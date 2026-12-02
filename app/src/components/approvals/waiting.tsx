@@ -4,17 +4,17 @@ import {
   approvalPhrase,
   approvalWords,
 } from "@openbot/shared/tool-name";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useState } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { ShareDetails, shareOf } from "@/components/approvals/share-details";
 import {
   IconDots,
   IconHandStop,
   IconMessageQuestion,
   IconX,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
-import { ShareDetails, shareOf } from "@/components/approvals/share-details";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   BoardRow,
@@ -63,12 +63,12 @@ import {
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
 import type { WaitingWhere } from "@/lib/tasks/groups";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 type WaitingQuestion = ApprovalInboxData["questions"][number];
 type WaitingRequest = ApprovalInboxData["requests"][number];
@@ -823,7 +823,10 @@ export function WaitingForYou({
         </p>
       ) : null}
       {rows.length > 0 ? (
-        <PageRows>
+        <PageRows
+          // A question and an approval are told apart by their marks, so the tiles stay.
+          icons
+        >
           {rows.map((row, index) => (
             <Fragment key={row.key}>
               {index > 0 ? <Separator /> : null}

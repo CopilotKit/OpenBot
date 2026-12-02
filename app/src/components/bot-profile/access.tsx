@@ -1,3 +1,6 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconApps,
   IconBox,
@@ -5,9 +8,6 @@ import {
   IconPlug,
   IconPlus,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -219,7 +219,10 @@ function YourApps({ agent }: { agent: AgentProfile }) {
           Connect an app to let your Bots use it.
         </PageEmpty>
       ) : (
-        <PageRows>
+        <PageRows
+          // Each app is told apart by its own mark, so the tiles stay.
+          icons
+        >
           {rows.map((app, index) => {
             const granted = app.access?.granted ?? false;
             const locked = granted && !app.access?.givenByOwner;
@@ -534,7 +537,10 @@ function Granted({
           )}
         </PageEmpty>
       ) : (
-        <PageRows>
+        <PageRows
+          // Each app is told apart by its own mark, so the tiles stay.
+          icons
+        >
           {shownStates.map((app, index) => {
             const labels = tools.get(app.key) ?? [];
             return (

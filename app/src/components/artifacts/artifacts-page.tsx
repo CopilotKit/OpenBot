@@ -247,7 +247,10 @@ export function ArtifactsPage({
           ))}
         </ul>
       ) : (
-        <PageRows>
+        <PageRows
+          // Each row is told apart by what kind of file it is, so the tiles stay.
+          icons
+        >
           {artifacts.map((artifact, index) => (
             <div key={artifact.id}>
               {index > 0 ? <Separator /> : null}

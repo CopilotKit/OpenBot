@@ -49,12 +49,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   long list never meets a proxy's limit on an address. The web app uses the new operations, and
   falls back to the old ones on a server from before them.
 
-**Shorter page intros.**
+**Lighter lists.**
 
-- **Each settings page and section opens with one short sentence.** A longer explanation, such as
-  the full approval rules or how Memory shares facts between Bots, is behind "Learn more", and
-  find-in-page still reaches it. Approvals, Memory, Notifications, Skills, Vault, a skill's page
-  and New routine are shorter to read.
+- **Settings and list pages read as lists, not admin forms.** Rows sit flat, split by thin lines,
+  with no box around each list and no icon beside every row. Icons stay where they tell rows apart,
+  such as app marks and file kinds. Section titles are small grey labels, and each page and section
+  opens with one short sentence. A longer explanation, such as the full approval rules, is behind
+  "Learn more".
 
 ## 1.2.7
 

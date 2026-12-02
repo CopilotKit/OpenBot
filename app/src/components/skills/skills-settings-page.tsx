@@ -224,8 +224,8 @@ export function SkillsSettingsPage({
     >
       <PageShell
         className="@container"
-        description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
-        learnMore="Skills are how your Bots do a task your way."
+        description="Skills are how your Bots do a task your way."
+        learnMore="Write one, teach a Bot by showing it, or review what OpenBot proposes."
         title="Skills"
       >
         {error ? (
