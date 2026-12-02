@@ -1639,6 +1639,8 @@ measures disk, which starts a container. An engine that does not answer within i
 as one that fails is, so a hung engine never holds the account step or a Start.
 */
 const ENGINE_QUERY_LIMIT: Duration = Duration::from_secs(15);
+/// How long the Windows probe may spend loading its check image before the CLI is left to pull it.
+const PROBE_LIMIT: Duration = Duration::from_secs(120);
 const ENGINE_RUN_LIMIT: Duration = Duration::from_secs(20);
 /// The most of an engine command's output the check reads: a long image list, at most.
 const ENGINE_OUTPUT_CAP: usize = 1024 * 1024;
@@ -4772,10 +4774,10 @@ fn run_downloading(
     images_limits: crate::local_images::Limits,
 ) -> Result<Report, Failure> {
     // A CLI whose images cannot be read runs exactly as before, with nothing asked of it first.
-    let downloaded = match (action, cli_images_of(cli)) {
+    let downloaded = match (action, cli_images_of(cli).as_ref()) {
         (Action::Update, Some(images)) => match update_resumes(cli, stack, cancel)? {
             Some(resumed) => download_images(
-                &images,
+                images,
                 &arguments(action, stack),
                 stack,
                 resumed.as_deref(),
@@ -5711,9 +5713,9 @@ pub(crate) fn setup_with(
 
 /// The image the CLI measures the engine with, and whether it is still to be loaded: `None` when
 /// the CLI does not say which image that is, or when the engine already has it.
-fn probe_image_to_load(source: &str, present: impl Fn(&str) -> bool) -> Option<String> {
+fn probe_image_to_load(source: &str, present: impl Fn(&str) -> Option<bool>) -> Option<String> {
     let image = crate::local_images::cli_probe_image(source)?;
-    (!present(&image)).then_some(image)
+    (present(&image) == Some(false)).then_some(image)
 }
 
 /// What the probe download says to the setup screen, and when it is to stop.
@@ -5768,7 +5770,8 @@ fn probe_image_present(
     image: &str,
     cancel: &Cancel,
     deadline: Instant,
-) -> bool {
+) -> Option<bool> {
+    let deadline = deadline.min(Instant::now() + ENGINE_QUERY_LIMIT);
     let Ok(mut child) = engine
         .command()
         .args(["image", "inspect", image])
@@ -5777,21 +5780,21 @@ fn probe_image_present(
         .stderr(Stdio::null())
         .spawn()
     else {
-        return false;
+        return None;
     };
     loop {
         if cancel.requested() || Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return false;
+            return None;
         }
         match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
+            Ok(Some(status)) => return Some(status.success()),
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return false;
+                return None;
             }
         }
     }
@@ -5826,14 +5829,19 @@ fn prepare_probe_image(
     if cancel.requested() || Instant::now() >= deadline {
         return;
     }
+    // Reserve at least half the remaining setup time for the CLI itself.
+    let now = Instant::now();
+    let budget = deadline.saturating_duration_since(now) / 2;
+    let deadline = deadline.min(now + budget.min(PROBE_LIMIT));
     let engine = probe_engine(&address, recorded_engine().as_ref());
+    let image_deadline = deadline.min(Instant::now() + ENGINE_QUERY_LIMIT);
     let Some(image) = probe_image_to_load(source, |image| {
-        probe_image_present(&engine, image, cancel, deadline)
+        probe_image_present(&engine, image, cancel, image_deadline)
     }) else {
         return;
     };
     let folder = crate::early_downloads::cache().join("probe-image");
-    log::info!("[local setup] loading {image} from the mirror for the engine check");
+    log::info!("[local setup] loading {image} for the engine check");
     let downloaded = crate::early_images::download(
         std::slice::from_ref(&image),
         &crate::early_images::Registries::openbot(),
@@ -5857,34 +5865,45 @@ fn prepare_probe_image(
             return;
         }
     };
-    for record in records {
-        if cancel.requested() || Instant::now() >= deadline {
-            return;
+    let load = || {
+        for record in records {
+            if cancel.requested() || Instant::now() >= deadline {
+                return;
+            }
+            if let Err(error) =
+                crate::early_images::load_named(&engine, &record, &folder, &image, &|| {
+                    cancel.requested() || Instant::now() >= deadline
+                })
+            {
+                if !cancel.requested() && Instant::now() < deadline {
+                    log::warn!(
+                        "[local setup] {image} could not be loaded, so the CLI pulls it: {error}"
+                    );
+                }
+                return;
+            }
         }
-        if let Err(error) =
-            crate::early_images::load_named(&engine, &record, &folder, &image, &|| {
-                cancel.requested() || Instant::now() >= deadline
-            })
+        if probe_image_present(&engine, &image, cancel, image_deadline) == Some(false)
+            && !cancel.requested()
+            && Instant::now() < image_deadline
         {
-            if !cancel.requested() && Instant::now() < deadline {
-                log::warn!(
-                    "[local setup] {image} could not be loaded, so the CLI pulls it: {error}"
-                );
-            }
-            return;
+            log::warn!("[local setup] {image} did not load under the name the CLI uses");
         }
+    };
+    load();
+    let verify_deadline = deadline.min(Instant::now() + ENGINE_QUERY_LIMIT);
+    if probe_image_present(&engine, &image, cancel, verify_deadline) != Some(true) {
+        return;
     }
-    if probe_image_present(&engine, &image, cancel, deadline) {
-        if let Err(error) = std::fs::remove_dir_all(&folder) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                log::warn!(
-                    "[local setup] could not remove {}: {error}",
-                    folder.display()
-                );
-            }
+    // The blobs can be reused on the next attempt, but the record of the download should not
+    // remain once the engine has the image under the CLI's reference.
+    if let Err(error) = std::fs::remove_dir_all(&folder) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            log::warn!(
+                "[local setup] could not remove {}: {error}",
+                folder.display()
+            );
         }
-    } else if !cancel.requested() && Instant::now() < deadline {
-        log::warn!("[local setup] {image} did not load under the name the CLI uses");
     }
 }
 
@@ -5901,10 +5920,11 @@ fn setup_downloading(
     deadline: Instant,
 ) -> Result<Report, Failure> {
     let source = cli_source(cli);
-    let downloaded = match source.as_deref().and_then(crate::local_images::cli_images) {
+    let images = source.as_deref().and_then(crate::local_images::cli_images);
+    let downloaded = match images.as_ref() {
         Some(images) => match stack_set_up_in(cli, installation, cancel)? {
             Some((stack, release, _)) => download_images(
-                &images,
+                images,
                 &setup_arguments(accepted),
                 &stack,
                 Some(&release),
@@ -5929,8 +5949,12 @@ fn setup_downloading(
                         return Err(Failure::Timeout);
                     }
                     if let Some(source) = source.as_deref() {
-                        let showing = crate::local_images::Showing::new(attempt);
-                        prepare_probe_image(source, cancel, Some(&showing), deadline);
+                        prepare_probe_image(
+                            source,
+                            cancel,
+                            Some(&crate::local_images::Showing::new(attempt)),
+                            deadline,
+                        );
                     }
                 }
                 if cancel.requested() {
@@ -5950,7 +5974,7 @@ fn setup_downloading(
                     accepted,
                     left,
                     cancel,
-                    &images,
+                    images,
                     attempt,
                     images_limits,
                 )?;
@@ -5961,7 +5985,7 @@ fn setup_downloading(
                     accepted,
                     limits,
                     cancel,
-                    &images,
+                    images,
                     attempt,
                     images_limits,
                 );
@@ -5969,6 +5993,26 @@ fn setup_downloading(
         },
         None => false,
     };
+    // The CLI measures the engine with an image even when its image list cannot be read. Load it
+    // too, on the same bounded probe.
+    if images.is_none() {
+        if cancel.requested() {
+            return Err(Failure::Cancelled);
+        }
+        if Instant::now() >= deadline {
+            return Err(Failure::Timeout);
+        }
+        if let Some(source) = source.as_deref() {
+            let showing = crate::local_images::Showing::new(attempt);
+            prepare_probe_image(source, cancel, Some(&showing), deadline);
+        }
+        if cancel.requested() {
+            return Err(Failure::Cancelled);
+        }
+        if Instant::now() >= deadline {
+            return Err(Failure::Timeout);
+        }
+    }
     let limits = if downloaded { limits.0 } else { limits.1 };
     setup(cli, installation, accepted, limits, cancel)
 }
@@ -10021,13 +10065,14 @@ fn main() {
     #[test]
     fn chooses_a_probe_only_when_it_is_known_and_missing() {
         let source = include_str!("../test-fixtures/local-images/cli-48a3863-excerpt.txt");
-        let image = probe_image_to_load(source, |_| false).unwrap();
+        let image = probe_image_to_load(source, |_| Some(false)).unwrap();
         assert!(image.starts_with("docker.io/rancher/k3s@sha256:"));
         assert_eq!(
-            probe_image_to_load(source, |candidate| candidate == image),
+            probe_image_to_load(source, |candidate| Some(candidate == image)),
             None
         );
-        assert_eq!(probe_image_to_load("unknown CLI", |_| false), None);
+        assert_eq!(probe_image_to_load(source, |_| None), None);
+        assert_eq!(probe_image_to_load("unknown CLI", |_| Some(false)), None);
 
         use crate::early_downloads::Progress;
         let cancel = Cancel::default();

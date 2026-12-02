@@ -291,6 +291,40 @@ fn a_download_stops_when_its_progress_is_cancelled() {
     let _ = std::fs::remove_dir_all(&cache);
 }
 
+/// A cancelled first source does not try the next one: cancellation stops the download itself.
+#[test]
+fn a_cancelled_download_does_not_try_the_next_source() {
+    struct CancelAfter(AtomicUsize);
+    impl Progress for CancelAfter {
+        fn bytes(&self, bytes: u64) {
+            if bytes > 0 {
+                self.0.store(1, Ordering::SeqCst);
+            }
+        }
+
+        fn cancelled(&self) -> bool {
+            self.0.load(Ordering::SeqCst) != 0
+        }
+    }
+
+    let (body, sha) = file(2_000_000);
+    let served = body.clone();
+    let server = Server::start(move |_, _| whole(&served, None));
+    let cache = temp_root("early-cancelled-source");
+    let pin = pinned(
+        "f",
+        &sha,
+        body.len(),
+        vec![server.url("/first"), server.url("/second")],
+    );
+    let error = fetch_waiting(&pin, &cache, &CancelAfter(AtomicUsize::new(0)), &NO_WAIT)
+        .expect_err("cancelled after the first bytes");
+    assert_eq!(error, "cancelled");
+    let paths: Vec<String> = server.seen().into_iter().map(|seen| seen.path).collect();
+    assert_eq!(paths, ["/first"]);
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
 /// A server that answers a range with the whole file starts the download again from nothing,
 /// rather than appending the whole file to the part already there.
 #[test]
