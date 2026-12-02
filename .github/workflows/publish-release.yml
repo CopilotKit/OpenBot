@@ -330,6 +330,9 @@ jobs:
       # their run at its first failure (.github/actions/stop-on-failure). On this push event `changes`
       # reads nothing and runs every check, and nothing is cancelled.
       actions: write
+      # CI's `release note` asks for it, to read a pull request's description. It runs on a pull
+      # request only, so on this push it is skipped and reads nothing.
+      pull-requests: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this
