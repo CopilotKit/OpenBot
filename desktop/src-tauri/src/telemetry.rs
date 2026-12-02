@@ -417,15 +417,14 @@ impl Telemetry {
     pub fn stop_sharing(&self) -> Result<()> {
         let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
         *guard = None;
-        // Nothing from before the opt-out names a step for what is said after it.
-        *self
-            .last_step_shown
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)? = None;
-        *self
-            .session_last_step_viewed
-            .lock()
-            .map_err(|_| TelemetryError::Poisoned)? = None;
+        // Nothing from before the opt-out names a step for what is said after it. A poisoned lock
+        // never stops the state file being deleted.
+        if let Ok(mut shown) = self.last_step_shown.lock() {
+            *shown = None;
+        }
+        if let Ok(mut viewed) = self.session_last_step_viewed.lock() {
+            *viewed = None;
+        }
         match fs::remove_file(&self.state_path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -3738,7 +3737,7 @@ mod tests {
 
     /// A screen shown after setup ended, then the same screen starting a setup on this computer:
     /// counted once, as any view said twice in a row, and the setup it starts is still abandoned
-    /// by a quit. Where a setup failure happened is the last screen shown either way, until setup
+    /// by a quit, or by the next launch after a crash. Where a setup failure happened is the last screen shown either way, until setup
     /// ends. With usage data off, nothing is recorded or kept.
     #[test]
     fn a_step_shown_after_setup_then_starting_one_is_counted_once_and_abandoned() {
@@ -3783,6 +3782,49 @@ mod tests {
             ]
         );
         assert_eq!(telemetry.last_step_shown().unwrap(), None, "setup ended");
+
+        // The same two views, then a crash: the setup they started is saved, so the next launch
+        // says it abandoned.
+        let crash_dir = temp_dir("shown-after-then-starting-crash");
+        let crashed = Telemetry::open_with_env(
+            &crash_dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        crashed.record_step_after_setup(Step::Welcome).unwrap();
+        crashed
+            .record(EventData::StepViewed {
+                step: Step::Welcome,
+            })
+            .unwrap();
+        drop(crashed);
+        let next_launch = Telemetry::open_with_env(
+            &crash_dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        let queue: Vec<EventData> = next_launch
+            .snapshot()
+            .unwrap()
+            .queue
+            .into_iter()
+            .map(|event| event.data)
+            .collect();
+        assert_eq!(
+            queue,
+            vec![
+                EventData::StepViewed {
+                    step: Step::Welcome
+                },
+                EventData::SetupAbandoned {
+                    step: Step::Welcome
+                },
+            ]
+        );
 
         let shown = Telemetry::open_with_env(
             temp_dir("shown-after-then-connected"),
@@ -3838,6 +3880,32 @@ mod tests {
                 step: Step::Welcome
             }
         );
+    }
+
+    /// Usage data turned off deletes the saved state even when a panic poisoned the locks on the
+    /// last screen shown: the opt-out never leaves the file behind.
+    #[test]
+    fn an_opt_out_deletes_the_saved_state_even_with_the_step_locks_poisoned() {
+        let dir = temp_dir("opt-out-poisoned-steps");
+        let telemetry = Telemetry::open_with_env(
+            &dir,
+            context("1.2.3", Engine::None),
+            Config::disabled_for_tests(),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record_step_after_setup(Step::Welcome).unwrap();
+        assert!(state_path(&dir).exists());
+        let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _shown = telemetry.last_step_shown.lock().unwrap();
+            let _viewed = telemetry.session_last_step_viewed.lock().unwrap();
+            panic!("a panic while the step locks are held");
+        }));
+        assert!(poisoned.is_err());
+        assert!(telemetry.last_step_shown.is_poisoned());
+        assert!(telemetry.session_last_step_viewed.is_poisoned());
+        telemetry.stop_sharing().unwrap();
+        assert!(!state_path(&dir).exists(), "the opt-out deleted the state");
     }
 
     /// A launch that knows setup already ended (a connection kept) closes the setup session the
