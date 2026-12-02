@@ -875,8 +875,8 @@ grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=<jwt>&scope=ord
 
 `scope` is sent only when one is set.
 
-**The assertion.** OpenBot signs it with its own key. The header's `alg` is `ES256`, and its `kid`
-is the key's RFC 7638 thumbprint. OpenBot publishes the public key at
+**The assertion.** OpenBot signs it with its own key. The header's `alg` is `ES256`, its `typ` is
+`JWT`, and its `kid` is the key's RFC 7638 thumbprint. OpenBot publishes the public key at
 `<OpenBot API address>/.well-known/jwks.json`. Check the assertion against that key set, and look a
 key up by `kid`.
 
@@ -886,6 +886,7 @@ key up by `kid`.
 | `sub` | The host's own `sub` for the person, the one their embedded sign-in token carried.                                                   |
 | `org` | `{ "id": "<host org id>" }`, under the claim name `OPENBOT_EMBED_CLAIM_ORG` sets. Left out where everyone works in one organization. |
 | `aud` | The token endpoint's URL, exactly as the admin gave it.                                                                              |
+| `iat` | When it is signed.                                                                                                                   |
 | `exp` | 60 seconds after it is signed.                                                                                                       |
 | `jti` | A new random id for every assertion. Accept each one once.                                                                           |
 
@@ -895,7 +896,8 @@ the server refused them. An `invalid_grant` error reads as the host not recogniz
 redirects, and gives up after 15 seconds.
 
 **Caching and re-checks.** A token is kept for each person, organization and server, until five
-minutes before its `expires_in`. Before it hands out any token, cached or new, OpenBot checks again
+minutes before its `expires_in`. One that lives five minutes or less, or comes with no `expires_in`,
+is used for that one call. Before it hands out any token, cached or new, OpenBot checks again
 that the person is still admitted, still a member of the organization, and still has their host
 account. A person removed in OpenBot gets no further token from it.
 

@@ -239,9 +239,11 @@ function listedTools<T extends { name: string }>(
 export function connectionKindFor(
   server: PluginServer | undefined,
   auth: CatalogueItem["auth"] | undefined,
-): CatalogueItem["auth"] | "brokered" | "person-entra" {
+): CatalogueItem["auth"] | "brokered" | "person-entra" | "person-host" {
   if (server && fromDirectory(server)) return "brokered";
   if (server?.entraScope) return "person-entra";
+  // Reached as the person asking, on a token the app that signs them in issues for them.
+  if (server?.hostTokenEndpoint) return "person-host";
   // Added by its address, and it signs each person in: the same shape as a catalogue OAuth vendor.
   if (server?.signIn) return "user-oauth";
   return auth ?? "deployment-bearer";
@@ -517,6 +519,7 @@ export function PluginPage({
     server?.source === "address" &&
     !server.signIn &&
     !server.entraScope &&
+    !server.hostTokenEndpoint &&
     !server.hasCredential;
   const title = entry?.title ?? server?.title ?? key;
 
@@ -1032,11 +1035,13 @@ export function PluginPage({
                     brokeredConnectionDescription(provider, brokeredApp)
                   : auth === "person-entra"
                     ? "This server answers as whoever is asking. Each call carries a token Microsoft Entra issues for that person, so a Bot only sees what they can see."
-                    : openByUrl
-                      ? `${title} answers without an account, so ${personal ? "your Bots use" : "Bots use"} it as it is. Add a key only if ${title} gives you one.`
-                      : personal
-                        ? `What OpenBot sends to ${title}. Your Bots all use it.`
-                        : "What OpenBot sends to the vendor. One credential for everybody in this organization."
+                    : auth === "person-host"
+                      ? "This server answers as whoever is asking. Each call carries a token the app that signs them in to OpenBot issues for that person, so a Bot only sees what they can see."
+                      : openByUrl
+                        ? `${title} answers without an account, so ${personal ? "your Bots use" : "Bots use"} it as it is. Add a key only if ${title} gives you one.`
+                        : personal
+                          ? `What OpenBot sends to ${title}. Your Bots all use it.`
+                          : "What OpenBot sends to the vendor. One credential for everybody in this organization."
           }
           title="Connection"
         >
@@ -1134,6 +1139,31 @@ export function PluginPage({
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
                     Microsoft Entra
+                  </span>
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {auth === "person-host" ? (
+              /*
+               * Nothing to click, as with Entra above. The token endpoint is set when the server is
+               * added by URL, and each call swaps a signed statement about the asking person for a
+               * token there.
+               */
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>How this is reached</ItemTitle>
+                  <ItemDescription>
+                    As the person asking, through the app that signs them in to
+                    OpenBot. There is no token to paste.
+                  </ItemDescription>
+                  <code className="mt-1 block break-all font-mono text-muted-foreground text-xs">
+                    {server?.hostTokenEndpoint}
+                  </code>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">
+                    Host app
                   </span>
                 </ItemActions>
               </Item>

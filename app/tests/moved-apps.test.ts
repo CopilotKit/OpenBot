@@ -246,6 +246,20 @@ describe("the apps a move left to connect again", () => {
         (auth) => needsNoAccountOfYours(catalogue, auth),
       ),
     ).toEqual([true, true, true, false]);
+    // Added by its address and reached as the person through the host app that signs them in:
+    // their token comes from that sign-in, so there is nothing for them to connect.
+    expect(
+      needsNoAccountOfYours(
+        appBody({
+          id: "host-tools",
+          title: "Host tools",
+          provenance: "custom",
+          url: "https://tools.example.com/mcp",
+          signIn: false,
+          hostTokenEndpoint: "https://auth.example.com/oauth/token",
+        }),
+      ),
+    ).toBe(true);
 
     const here = [byKey, signsIn];
     const cloudIdOf = (appId: string) => cloudAppFor(appId, here)?.id;
