@@ -241,6 +241,16 @@ const MENU_ITEM =
  */
 const CELLS_AT_TOP = "[&_td]:align-top";
 
+/*
+ * The second change: Copy, Download and Full screen show while the pointer is on the table or focus
+ * is in it, as a reply's own Copy shows on hover, so a reply with three tables isn't nine icons at
+ * rest. Where there is no hover (a touch screen), they always show. They fade rather than leave, so
+ * their row keeps its room and the table doesn't move when they appear, and they stay in the tab
+ * order: focus on one shows them all. An open menu keeps focus inside, so it keeps them shown.
+ */
+const ACTIONS_ON_HOVER =
+  "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/table:opacity-100";
+
 function Icon({ d, ...props }: SVGProps<SVGSVGElement> & { d: string }) {
   return (
     <svg
@@ -556,12 +566,15 @@ export function MarkdownTable({
 
   return (
     <div
-      className="my-4 flex flex-col gap-2 rounded-lg border border-border bg-sidebar p-2"
+      className="group/table my-4 flex flex-col gap-2 rounded-lg border border-border bg-sidebar p-2"
       data-streamdown="table-wrapper"
     >
       {showCopy || showDownload || showFullscreen ? (
         <div
-          className="flex items-center justify-end gap-1"
+          className={cn(
+            "flex items-center justify-end gap-1",
+            ACTIONS_ON_HOVER,
+          )}
           data-slot="markdown-table-actions"
         >
           {showCopy ? <CopyMenu /> : null}

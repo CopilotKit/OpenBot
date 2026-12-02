@@ -186,6 +186,7 @@ import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { FileTypeIcon } from "./file-icon";
+import { FoldedMessage } from "./folded-message";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { usePacedReveal } from "./paced-reveal";
@@ -1257,30 +1258,33 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 // emphasis. The chip is the one exception, and it is not reformatting: it is drawing
                 // the thing that was already a chip in the composer as a chip here too, so the
                 // transcript shows a skill was used rather than a slash that was typed.
-                <span className="whitespace-pre-wrap">
-                  {origin && (
-                    <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
-                      via {origin.via}
-                    </span>
-                  )}
-                  {invoked ? (
-                    <>
-                      {/*
-                       * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
-                       * thing was invoked before it says which one. `inline-flex` with
-                       * `align-middle` rather than a block: this sits mid-sentence, and a badge that
-                       * breaks the line it is in reads as a separate message.
-                       */}
-                      <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
-                        <IconBox className="size-3 shrink-0" />
-                        {invoked.chip}
+                // A long one folds to its first lines (see `FoldedMessage`).
+                <FoldedMessage>
+                  <span className="whitespace-pre-wrap">
+                    {origin && (
+                      <span className="mr-1.5 inline-flex items-center rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/70 text-xs">
+                        via {origin.via}
                       </span>
-                      {invoked.rest}
-                    </>
-                  ) : (
-                    said
-                  )}
-                </span>
+                    )}
+                    {invoked ? (
+                      <>
+                        {/*
+                         * The same icon the sidebar uses for Skills, so the badge says WHAT KIND of
+                         * thing was invoked before it says which one. `inline-flex` with
+                         * `align-middle` rather than a block: this sits mid-sentence, and a badge that
+                         * breaks the line it is in reads as a separate message.
+                         */}
+                        <span className="mr-1 inline-flex items-center gap-1 rounded bg-foreground/10 px-1.5 py-0.5 align-middle text-foreground/80 text-xs">
+                          <IconBox className="size-3 shrink-0" />
+                          {invoked.chip}
+                        </span>
+                        {invoked.rest}
+                      </>
+                    ) : (
+                      said
+                    )}
+                  </span>
+                </FoldedMessage>
               ) : (
                 /*
                  * A Bot's prose is markdown, and it arrives in pieces.
