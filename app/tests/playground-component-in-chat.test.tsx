@@ -152,7 +152,7 @@ async function open(
   theme: Theme,
   width: number,
   query = "",
-): Promise<{ page: Page; served: string[] }> {
+): Promise<{ page: Page; served: string[]; granted: Promise<void> }> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
@@ -162,6 +162,10 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const served: string[] = [];
+  let grantsServed = () => {};
+  const granted = new Promise<void>((resolve) => {
+    grantsServed = resolve;
+  });
   let publishedAt: Promise<void> | undefined;
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -183,7 +187,7 @@ async function open(
       await publishedAt;
       await new Promise((resolve) => setTimeout(resolve, GRANTS_LATER_MS));
       served.push("grants");
-      return route.fulfill({
+      await route.fulfill({
         json: {
           components: [
             { name: INVOICE.name, description: INVOICE.description },
@@ -191,6 +195,8 @@ async function open(
           nextCursor: null,
         },
       });
+      grantsServed();
+      return;
     }
     if (path.startsWith("/api/"))
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
@@ -200,7 +206,7 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}/${query}`);
-  return { page, served };
+  return { page, served, granted };
 }
 
 /** The app's stylesheet and font on the page, once what it draws is on it. */
@@ -235,15 +241,22 @@ async function sandboxTexts(page: Page): Promise<string[]> {
   return texts;
 }
 
-/** Waits until a sandboxed card shows these words, up to `ms`. */
-async function sandboxShows(page: Page, words: string, ms = 8000) {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if ((await sandboxTexts(page)).some((text) => text.includes(words)))
-      return true;
-    await page.waitForTimeout(100);
-  }
-  return false;
+/** Waits until the invoice card's sandbox shows these words. */
+function invoiceShows(page: Page, words: string) {
+  return page
+    .frameLocator(`[data-component=${INVOICE.name}] iframe`)
+    .getByText(words)
+    .waitFor({ timeout: 8000 });
+}
+
+/** Waits until the Bot's grants have been drawn: the component it is held back from is refused. */
+function grantsDrawn(page: Page) {
+  return page
+    .locator("[data-testid=component-refused]", {
+      hasText: "not available to this Bot",
+    })
+    .first()
+    .waitFor({ timeout: 8000 });
 }
 
 /** The refusals the conversation shows, as a person reads them. */
@@ -262,20 +275,12 @@ function refusals(page: Page) {
 describe.skipIf(!asked)("a Playground component in a conversation", () => {
   for (const engine of engines)
     test(`is drawn for a Bot holding it, and refused for one held back from it, in ${engine}`, async () => {
-      const { page, served } = await open(engine, "light", 1440);
+      const { page, served, granted } = await open(engine, "light", 1440);
       try {
         // The Bot's grants have arrived, after the published list, and the cards have drawn them.
-        const until = Date.now() + 8000;
-        while (!served.includes("grants") && Date.now() < until)
-          await page.waitForTimeout(50);
+        await granted;
         expect(served).toEqual(["published", "grants"]);
-        await page
-          .locator("[data-testid=component-refused]", {
-            hasText: "not available to this Bot",
-          })
-          .first()
-          .waitFor({ timeout: 8000 });
-        const drawn = await sandboxShows(page, "Invoice 1043");
+        await grantsDrawn(page);
 
         // Only the component the Bot is held back from, and the call refused when it was made.
         expect(await refusals(page)).toEqual([
@@ -283,7 +288,7 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
           "Not shown: Invoice card | That component was switched off for this Bot.",
         ]);
         // The invoice card itself, drawn from the call's arguments in the sandbox.
-        expect(drawn).toBe(true);
+        await invoiceShows(page, "Invoice 1043");
         expect(await sandboxTexts(page)).toEqual([
           "Invoice 1043 2 hours of design review, due Monday.",
         ]);
@@ -308,13 +313,8 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
         ] as const) {
           const { page } = await open(engine, theme, width);
           try {
-            await page
-              .locator("[data-testid=component-refused]", {
-                hasText: "not available to this Bot",
-              })
-              .first()
-              .waitFor({ timeout: 8000 });
-            await sandboxShows(page, "Invoice 1043");
+            await grantsDrawn(page);
+            await invoiceShows(page, "Invoice 1043");
             await styled(page);
             await page.screenshot({
               path: join(
@@ -329,7 +329,10 @@ describe.skipIf(!asked)("a Playground component in a conversation", () => {
         }
         const { page } = await open(engine, "light", 1440, "?playground");
         try {
-          await sandboxShows(page, "Invoice 1043");
+          await page
+            .frameLocator("iframe")
+            .getByText("Invoice 1043")
+            .waitFor({ timeout: 8000 });
           await styled(page);
           await page.screenshot({
             path: join(shots, `playground-component-preview-${engine}.png`),
