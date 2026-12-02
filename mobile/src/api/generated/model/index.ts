@@ -92,6 +92,7 @@ export * from "./botApp";
 export * from "./botAppAccount";
 export * from "./botAppAccountHolder";
 export * from "./botAppActionsInput";
+export * from "./botAppActionsRead";
 export * from "./botAppConflictResponse";
 export * from "./botAppConnect";
 export * from "./botAppGiven";
