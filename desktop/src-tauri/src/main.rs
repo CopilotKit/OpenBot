@@ -28963,15 +28963,38 @@ fn main() {
     /// without it, so the page knows to fade up from the ground setup faded out to.
     #[test]
     fn the_address_setup_opens_openbot_at_carries_the_mark_through_the_entry_address() {
-        let page: tauri::Url = "http://127.0.0.1:3010/".parse().unwrap();
+        use std::io::{BufRead, BufReader, Write};
+        // The owned OpenBot's server, which hands the window a one-use code to enter with.
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let origin = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
+                line.clear();
+            }
+            let body = r#"{"code":"c1","expiresAt":"2026-12-01T12:01:00.000Z"}"#;
+            write!(
+                stream,
+                "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let page: tauri::Url = origin.parse().unwrap();
         let marked = opened_by_setup(page.clone());
-        assert_eq!(marked.as_str(), "http://127.0.0.1:3010/#from-setup");
+        assert_eq!(marked.as_str(), format!("{origin}#from-setup"));
         assert_eq!(page.fragment(), None);
         let entered = openbot_desktop_lib::install_token::entry(&marked, Some("t"));
+        server.join().unwrap();
         assert_eq!(entered.fragment(), None);
         assert!(entered
             .query_pairs()
             .any(|(key, value)| key == "to" && value == "/#from-setup"));
+        assert!(entered
+            .query_pairs()
+            .any(|(key, value)| key == "code" && value == "c1"));
     }
 
     #[test]

@@ -23,6 +23,7 @@ import {
 } from "../../../shared/model-providers";
 import { signingFetch } from "./gemini-signatures";
 import { progressReminder } from "./progress-reminder";
+import { withPromptCache } from "./prompt-cache";
 import { withDefaultToolCallIndexes } from "./tool-call-index";
 
 /** The providers this Bot can drive: the ones whose SDK modules it loads below. */
@@ -66,10 +67,15 @@ async function buildModel(runKey?: string) {
     const { createAnthropic } = await import("@ai-sdk/anthropic");
     // Other harnesses accept an Anthropic origin; AI SDK expects the /v1 API prefix.
     const origin = (baseURL || "https://api.anthropic.com").replace(/\/+$/, "");
-    return createAnthropic({
-      baseURL: origin.endsWith("/v1") ? origin : `${origin}/v1`,
-      ...(key ? { apiKey: key } : {}),
-    })(model);
+    // Each step reads the prefix the step before it wrote from Anthropic's prompt cache
+    // (prompt-cache.ts).
+    return withPromptCache(
+      createAnthropic({
+        baseURL: origin.endsWith("/v1") ? origin : `${origin}/v1`,
+        ...(key ? { apiKey: key } : {}),
+      })(model),
+      origin,
+    );
   }
   const { createOpenAI } = await import("@ai-sdk/openai");
   const compatible =

@@ -259,7 +259,6 @@
     "shadowStep": 1
   },
   "routes/_authed/_app/connections.index.tsx": {
-    "darkColor": 1,
     "card": 1
   },
   "routes/_authed/admin/components/$name.tsx": {
