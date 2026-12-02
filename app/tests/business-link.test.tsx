@@ -9,8 +9,10 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { setupServer } from "msw/node";
 import { BusinessLink } from "@/components/edition/business-link";
 import { TeamFeaturesDialog } from "@/components/edition/team-features-dialog";
+import { getRecordBusinessEventMockHandler } from "@/lib/api/generated/product-events/product-events.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 
 /**
@@ -18,16 +20,25 @@ import { deploymentKeys } from "@/lib/deployment/queries";
  * the session, so it is back the next time the app starts.
  */
 
+/*
+ * Pressing the link counts the opening (`recordBusiness`). Here the count is answered by the
+ * handler generated from api/openapi.yaml, so it arrives and the console stays quiet; what is
+ * counted is business-events.test.tsx's to check. Any other request fails the test.
+ */
+const server = setupServer(getRecordBusinessEventMockHandler());
+
 // The dialog's booking calendar keeps its address but never fetches it: no test reaches Calendly.
-beforeAll(() =>
+beforeAll(() => {
   GlobalRegistrator.register({
     url: "http://localhost/",
     settings: { navigation: { disableChildFrameNavigation: true } },
-  }),
-);
+  });
+  server.listen({ onUnhandledRequest: "error" });
+});
 beforeEach(() => sessionStorage.clear());
 afterEach(cleanup);
 afterAll(async () => {
+  server.close();
   await GlobalRegistrator.unregister();
 });
 
