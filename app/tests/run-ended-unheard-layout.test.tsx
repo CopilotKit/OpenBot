@@ -639,8 +639,13 @@ async function openTo(page: Page, said: string) {
     }, level);
     for (let index = 0; index < count; index += 1)
       await page.locator(`summary[data-open-at="${level}"]`).nth(index).click();
-    // Nothing to open yet: the finished turn is still being drawn.
-    if (count === 0) await page.waitForTimeout(250);
+    // Nothing to open yet: the finished turn is still being drawn, so wait for its line or `said`.
+    if (count === 0)
+      await page
+        .locator("details:not([open]) > summary")
+        .or(found)
+        .first()
+        .waitFor({ state: "attached", timeout: 15_000 });
   }
   await found.waitFor({ state: "attached", timeout: 15_000 });
 }

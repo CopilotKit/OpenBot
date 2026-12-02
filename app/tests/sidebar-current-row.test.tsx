@@ -240,15 +240,27 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
             expect(named(onBots, "open")).toEqual(["Bots"]);
             expect(named(onBots, "current")).toEqual([]);
 
+            // Invitations is in the organization's switcher, the account menu's organization row
+            // (#2644): it lists the invitations waiting, and this person has one.
+            // Styled once the menu is open, before its row is pressed: styled after, the page moves
+            // under a pointer that has not, and the switcher closes.
             await account.click();
-            const entry = page.getByRole("menuitem", { name: /Invitations/ });
-            await entry.waitFor();
+            const switcher = page.locator(
+              '[data-slot="organization-switcher"]',
+            );
+            await switcher.waitFor();
             await style(page);
             await still(page);
+            await switcher.click();
+            const entry = page.getByRole("menuitem", { name: /Invitations/ });
+            await entry.waitFor();
             const box = await entry.boundingBox();
             await entry.click();
             await page.waitForURL(`${ORIGIN}/invitations`);
-            await page.getByRole("menu").waitFor({ state: "detached" });
+            // The account menu and its switcher both gone.
+            await page.waitForFunction(
+              () => document.querySelector('[role="menu"]') === null,
+            );
             // A few frames for the browser to work out what is under the pointer now.
             await page.evaluate(
               () =>
