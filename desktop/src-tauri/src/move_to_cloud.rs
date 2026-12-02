@@ -939,6 +939,12 @@ pub trait Credentials: Send + Sync {
         let _ = until;
         self.after_refused(used)
     }
+
+    /// The `Origin` every request carries, for credentials a page holds (the OpenBot window's
+    /// session cookie, `connected::window::WindowCredentials`). None for a token.
+    fn origin(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The person's sign-in to an OpenBot (`connected::sign_in::Session`), sent as a Bearer token. A
@@ -1266,6 +1272,9 @@ impl Api {
                 .client
                 .request(method.clone(), &url)
                 .header(header.0, &header.1);
+            if let Some(origin) = self.credentials.origin() {
+                request = request.header(reqwest::header::ORIGIN, origin);
+            }
             if let Some(deadline) = deadline {
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() {

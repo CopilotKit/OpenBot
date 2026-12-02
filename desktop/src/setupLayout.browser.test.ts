@@ -33,7 +33,10 @@ type Box = { x: number; y: number; width: number; height: number } | null;
 type Locator = {
   click(): Promise<void>;
   fill(value: string): Promise<void>;
-  waitFor(options?: { state?: "hidden" | "visible" }): Promise<void>;
+  waitFor(options?: {
+    state?: "hidden" | "visible";
+    timeout?: number;
+  }): Promise<void>;
   boundingBox(): Promise<Box>;
   textContent(): Promise<string | null>;
   count(): Promise<number>;
@@ -3830,6 +3833,26 @@ describe.skipIf(!asked)("an OpenBot this app is too old for", () => {
       said: "You're offline, or openbot.example.com isn't answering.",
       way: { role: "button", name: "Stop reconnecting" },
     },
+    // The window signed in at OpenBot's own address, and its page couldn't trade the browser's
+    // code for its session: the connect screen says which, with the way on.
+    {
+      name: "window-sign-in-expired",
+      at: "#connect-window-expired",
+      said: "Your sign-in at openbot.example.com didn't go through.",
+      way: { role: "button", name: "Sign in again" },
+    },
+    {
+      name: "window-sign-in-refused",
+      at: "#connect-window-refused",
+      said: "OpenBot couldn't sign you in at openbot.example.com.",
+      way: { role: "button", name: "Sign in again" },
+    },
+    {
+      name: "window-sign-in-unreachable",
+      at: "#connect-window-unreachable",
+      said: "OpenBot couldn't reach openbot.example.com.",
+      way: { role: "button", name: "Try again" },
+    },
   ];
   for (const state of states) {
     for (const [width, height] of [
@@ -4151,11 +4174,13 @@ describe.skipIf(!asked)(
             fake.up = true;
             fake.emit("status:refresh", null);
           });
+          // The window's own reading comes every 30 seconds (READ_EVERY_MS), so waiting for it
+          // needs longer than Playwright's own 30-second wait, which it raced and sometimes lost.
           await page
             .locator('section[aria-label="App"] .status-state', {
               hasText: "Running",
             })
-            .waitFor();
+            .waitFor({ timeout: 45_000 });
           await page.waitForTimeout(400);
           // Told the Start finished, as the native side tells it.
           await page.evaluate(() =>
@@ -4175,7 +4200,7 @@ describe.skipIf(!asked)(
         } finally {
           await page.close();
         }
-      }, 40_000);
+      }, 60_000);
     }
   },
 );
