@@ -10,7 +10,12 @@ import {
 } from "@/lib/native-shell/use-tab-navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { PageColumn, PageHeader, type ShellWidth } from "./page-parts";
+import {
+  PageColumn,
+  PageHeader,
+  type ShellWidth,
+  WIDE_COLUMN,
+} from "./page-parts";
 import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
 
 /**
@@ -48,7 +53,7 @@ export const DefaultPageBackProvider = DefaultPageBack.Provider;
 export function PageShell({
   action,
   children,
-  className,
+  className: given,
   description,
   title,
   width = "prose",
@@ -63,6 +68,8 @@ export function PageShell({
   width?: ShellWidth;
   backButton?: PageBack;
 }) {
+  // `wide` is the prose column made wider: its class comes after the column's own, and wins.
+  const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
   const fallbackBack = useContext(DefaultPageBack);
   /*
    * In the phone app's native shell every page under a tab's root has Back, even one that names

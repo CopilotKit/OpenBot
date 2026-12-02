@@ -96,6 +96,24 @@ export function trialUsedUp(plan: PlanStatus | undefined): boolean {
   );
 }
 
+/** From how much of the free trial used the message box and the Plan row say it is running out. */
+export const RUNNING_LOW_PERCENT = 80;
+
+/**
+ * Whether most of the free trial is used but runs are still left: the message box warns, and the
+ * Plan row offers the card where the server sent the way to add one. Never for a CopilotKit
+ * employee, whose runs never stop.
+ */
+export function trialRunningLow(plan: PlanStatus | undefined): boolean {
+  return (
+    plan?.required === true &&
+    plan.status === "free" &&
+    plan.copilotKitEmployee !== true &&
+    typeof plan.freeRunsUsedPercent === "number" &&
+    plan.freeRunsUsedPercent >= RUNNING_LOW_PERCENT
+  );
+}
+
 /**
  * Whether a CopilotKit employee who is an owner or an admin can pay for the organization's other
  * members: their own plan reads `free`, but the server sends the payment page (`addCardUrl`) when

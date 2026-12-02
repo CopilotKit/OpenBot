@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { Message } from "@ag-ui/core";
 import {
   CopilotChatConfigurationProvider,
@@ -10,7 +17,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { SUBAGENT_POLL_MS } from "@/lib/subagents/queries";
 import { queryClient } from "@/query-client";
+import { queryClock } from "./query-clock";
 import { settleReactWork } from "./settle-react-work";
 import { answered, handedBack, type RecordedSubtask } from "./subagent.fixture";
 
@@ -24,6 +33,10 @@ import { answered, handedBack, type RecordedSubtask } from "./subagent.fixture";
 const originalFetch = globalThis.fetch;
 /** The subagent threads the history route serves, by id. */
 const served = new Map<string, unknown[]>();
+/** How long the store takes to build a thread's history, when it is slow. */
+let buildMs = 0;
+/** Every read of a subagent thread the store was asked for. */
+let threadReads = 0;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
@@ -34,6 +47,9 @@ beforeAll(() => {
         path,
       )?.[1];
       const messages = id ? served.get(decodeURIComponent(id)) : undefined;
+      if (messages) threadReads++;
+      if (messages && buildMs > 0)
+        await new Promise((resolve) => setTimeout(resolve, buildMs));
       return messages
         ? Response.json({ messages })
         : Response.json({ error: "not served" }, { status: 404 });
@@ -46,6 +62,8 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   served.clear();
+  buildMs = 0;
+  threadReads = 0;
 });
 
 afterAll(async () => {
@@ -315,9 +333,11 @@ test("while it works, the folded line shows the subtask under way: what it was a
   /*
    * The line's next read. In the browser it comes every few seconds on its own; under this test's
    * DOM the query library loaded before the window existed and keeps no timers, so the read is asked
-   * for here, as its timer would.
+   * for here, as its timer would, once a poll's interval has gone by.
    */
+  setSystemTime(new Date(Date.now() + SUBAGENT_POLL_MS));
   await queryClient.refetchQueries({ queryKey: ["subagents"] });
+  setSystemTime();
   expect(await line().findByText("3 steps")).toBeTruthy();
   expect(line().getByText("Get account notes")).toBeTruthy();
 
@@ -334,3 +354,81 @@ test("while it works, the folded line shows the subtask under way: what it was a
   );
   expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
 }, 30_000);
+
+/** A subagent deep into its work: hundreds of steps, each a call and its answer. */
+function longThread(steps: number): unknown[] {
+  return [
+    ...answered.subagent.slice(0, 1),
+    ...Array.from({ length: steps }, (_, step) => [
+      {
+        id: `step-${step}`,
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: `call-${step}`,
+            type: "function",
+            function: {
+              name: "get_account_notes",
+              arguments: JSON.stringify({ page: step }),
+            },
+          },
+        ],
+      },
+      {
+        id: `answer-${step}`,
+        role: "tool",
+        toolCallId: `call-${step}`,
+        content: JSON.stringify({
+          notes: "A note on the account. ".repeat(40),
+        }),
+      },
+    ]).flat(),
+  ];
+}
+
+/*
+ * A LONG SUBAGENT'S STEPS SHOW, HOWEVER LONG ITS THREAD TAKES TO READ. Its row read the thread with
+ * the 1.5 s deadline a message waiting to be sent can afford, and asked again 1.5 s later. A thread
+ * the store takes three seconds to build was given up every time, so the row said nothing, and the
+ * store went on building every read nobody waited for.
+ */
+test("a working subagent with hundreds of steps, whose thread takes seconds to read, shows its steps", async () => {
+  buildMs = 3_000;
+  const view = await draw(
+    answered,
+    { settled: false, busy: true },
+    longThread(300),
+  );
+  const line = () => within(view.getByRole("list", { name: "Working now" }));
+  expect(
+    await line().findByText("300 steps", {}, { timeout: 6_000 }),
+  ).toBeTruthy();
+}, 15_000);
+
+/*
+ * ONE READ EVERY FIVE SECONDS, WHEREVER IT SHOWS. The row opened read the thread every 1.5 s, and its
+ * line in the folded turn every 5 s on a timer of its own: about fifty builds of the whole thread a
+ * minute while a person watched one subagent work.
+ */
+test("a working subagent shown opened and in the folded line is read once every five seconds, not fifty times a minute", async () => {
+  const clock = queryClock({ moveDate: true });
+  try {
+    const view = await draw(
+      answered,
+      { settled: false, busy: true },
+      longThread(40),
+    );
+    await clock.pass(10);
+    await subtaskRow(view);
+    await clock.pass(10);
+    const from = threadReads;
+    await clock.pass(60_000);
+    expect(threadReads - from).toBeLessThanOrEqual(
+      60_000 / SUBAGENT_POLL_MS + 1,
+    );
+    expect(threadReads - from).toBeGreaterThan(0);
+  } finally {
+    clock.stop();
+  }
+}, 15_000);

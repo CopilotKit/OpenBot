@@ -16,6 +16,7 @@
  * joined to the origin this code was given. Anything else is no return address at all, and the
  * person lands on home as they always did.
  */
+import { fittedReturn } from "./return-address";
 
 /**
  * The route that resumes a flow. This deployment's own, on its own origin. OpenBot Desktop's window
@@ -46,7 +47,10 @@ export function verifierPathFor(flowId: string | undefined): string | null {
     : null;
 }
 
-/** Longer than any page's address in this app, short enough to fit the server's own cap on `returnTo`. */
+/**
+ * Longer than any page's path in this app once a long query is parked (`fittedReturn`). Whether it
+ * fits with the origin in front is {@link resumeUrlFor}'s to decide.
+ */
 const MAX_RETURN_PATH_LENGTH = 2000;
 
 /** A character a browser drops or rewrites inside an address: `/\t/evil.test` opens `//evil.test`. */
@@ -69,7 +73,7 @@ const PROBE_ORIGIN = "http://openbot.invalid";
  * `//host` (another origin, to a browser), never a backslash or a control character a browser
  * would read its way to another origin through. Home (`/`) and the sign-in screen itself are no
  * return address either: home is where sign-in lands anyway, and sign-in returning to sign-in
- * would go round.
+ * would go round. Home with a query (`/?ask=`) is one: what the query holds would be lost.
  */
 export function signInReturnPath(next: unknown): string | undefined {
   if (typeof next !== "string") return undefined;
@@ -84,14 +88,18 @@ export function signInReturnPath(next: unknown): string | undefined {
     return undefined;
   }
   if (url.origin !== PROBE_ORIGIN) return undefined;
-  if (url.pathname === "/" || url.pathname === "/sign") return undefined;
+  // Home with a query is a page of its own: `/?ask=` starts the box with words.
+  if ((url.pathname === "/" && !url.search) || url.pathname === "/sign")
+    return undefined;
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /**
  * Where sign-in should send the browser back to: the verifier carrying the handle; else the page
  * the person was on (`next`, when {@link signInReturnPath} takes it), on this origin; else the
- * origin itself. Pure, so the resume is pinned without a DOM, a router or Better Auth.
+ * origin itself. Never longer than the longest return address (`RETURN_ADDRESS_MAX`) with the origin: past it, the page's
+ * path alone, else the origin (`fittedReturn`; the signed-in gate parked the query already).
+ * Pure, so the resume is pinned without a DOM, a router or Better Auth.
  */
 export function resumeUrlFor(
   origin: string,
@@ -99,7 +107,10 @@ export function resumeUrlFor(
   next?: string,
 ): string {
   const path = verifierPathFor(flowId) ?? signInReturnPath(next);
-  return path === undefined || path === null ? origin : `${origin}${path}`;
+  if (path === undefined || path === null) return origin;
+  const fitted = fittedReturn(`${origin}${path}`, { park: false });
+  // Home without the query it was too long to keep is just the origin, as any other way home is.
+  return fitted === `${origin}/` ? origin : fitted;
 }
 
 /**

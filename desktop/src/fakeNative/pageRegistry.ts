@@ -40,6 +40,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|set_organization",
   "plugin:openbot-desktop|set_usage_data",
   "plugin:openbot-desktop|settle_ai_connection",
+  "plugin:openbot-desktop|sign_in_refused",
   "plugin:openbot-desktop|sign_out",
   "plugin:openbot-desktop|speech_abort",
   "plugin:openbot-desktop|speech_available",
@@ -56,12 +57,14 @@ export type PageCommand = (typeof PAGE_COMMANDS)[number];
 
 /**
  * A resolved call to one of these sends the real window back to the setup screens
- * (app/src/lib/desktop/mutations.ts).
+ * (app/src/lib/desktop/mutations.ts). `sign_in_refused` resolves only when the sign-in has ended;
+ * it refuses, and the window stays, while the sign-in is kept.
  */
 export const HANDBACK_COMMANDS = [
   "plugin:openbot-desktop|change_ai_connection",
   "plugin:openbot-desktop|change_connection",
   "plugin:openbot-desktop|move_to_cloud",
+  "plugin:openbot-desktop|sign_in_refused",
   "plugin:openbot-desktop|sign_out",
   "plugin:openbot-desktop|stop",
 ] as const;

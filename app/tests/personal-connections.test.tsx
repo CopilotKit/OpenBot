@@ -33,13 +33,13 @@ import {
   seedAppReads,
   type TodayServer,
 } from "./apps-api";
-import { settleReactWork } from "./settle-react-work";
 import {
   connectionPage,
   MY_CONNECTIONS_PATH,
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -400,7 +400,7 @@ describe("Connections in the personal edition", () => {
   });
 });
 
-test("with a broker set up, the last tile browses its directory of more apps", async () => {
+test("with a broker set up, the navigation opens its directory of more apps", async () => {
   composio = true;
   const { view } = draw("personal");
   const browse = await view.findByTestId("account-browse");
@@ -425,13 +425,10 @@ test("Your apps and Connect an app are sections of the page itself, spaced as ev
     expect(section.parentElement?.closest("section")).toBeNull();
     expect(section.className.split(/\s+/)).toEqual(["mt-12"]);
   }
-  // The search is at the top of the page's first section, above them both.
   const search = view.getByRole("textbox", { name: "Search apps" });
-  const first = sectionOf(search);
-  expect(first.parentElement?.closest("section")).toBeNull();
-  expect(first.parentElement?.querySelector("section")).toBe(first);
+  expect(search.closest(".sticky")).toBeTruthy();
   expect(
-    first.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING,
+    search.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
 
@@ -446,7 +443,7 @@ test("a search that matches nothing says No matches, with no sections and no dir
   expect(
     view.container.querySelector(".icon-search:not([aria-hidden])"),
   ).not.toBeNull();
-  expect(view.queryByTestId("account-browse")).toBeNull();
+  expect(view.getByTestId("account-browse")).toBeTruthy();
   expect(view.queryByRole("heading", { name: "Your apps" })).toBeNull();
   expect(view.queryByRole("heading", { name: "Connect an app" })).toBeNull();
 

@@ -30,6 +30,7 @@ import {
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { IconWaveform } from "@/components/icons/waveform";
+import { TrialNote } from "@/components/plan/trial-note";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -2094,6 +2095,8 @@ export function Composer({
             </div>
           </DictationSurface>
         </form>
+        {/* Under the box once most of the free trial is used: components/plan/trial-note.tsx. */}
+        <TrialNote />
       </div>
     );
   }
@@ -2196,6 +2199,7 @@ export function Composer({
           </div>
         </DictationSurface>
       </form>
+      <TrialNote />
       {/* The notice's invisible copy, below the box: see above. Hidden from everyone and inert. */}
       <div
         aria-hidden="true"

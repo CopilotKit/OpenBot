@@ -10,6 +10,7 @@ installation is started, read or written while the app is connected.
 - `choice`: which of the two the person chose, in `connection.json`.
 - `address`: a typed address made into one the app can use, and checked to be an OpenBot it can
   connect to.
+- `cloud`: OpenBot Cloud's names, and its staging copy's.
 - `sign_in`: the browser sign-in, the token exchange, refresh and sign-out.
 - `credentials`: the refresh token, in Keychain, Credential Manager or the Secret Service.
 - `relay`: the loopback HTTP server the window loads.
@@ -18,6 +19,7 @@ installation is started, read or written while the app is connected.
 pub mod about;
 pub mod address;
 pub mod choice;
+pub mod cloud;
 pub mod credentials;
 pub mod relay;
 pub mod sign_in;
@@ -27,6 +29,9 @@ pub mod sign_in;
 #[cfg(test)]
 #[path = "fake_openbot_tests.rs"]
 pub(crate) mod fake_openbot;
+
+#[cfg(test)]
+mod stay_signed_in_tests;
 
 use crate::problem::Problem;
 
@@ -113,9 +118,13 @@ impl Kind {
                 "You signed in, but the OpenBot at {host} didn't let this app in. Ask whoever runs \
                  it to give you access, then sign in again."
             ),
-            Kind::SessionEnded => {
-                format!("Your sign-in to {host} has ended. Sign in again to keep going.")
-            }
+            // Said only when that OpenBot refused the sign-in itself: never for a network that
+            // dropped, which keeps it. Why it refused is that OpenBot's to know, so the usual
+            // reasons are named.
+            Kind::SessionEnded => format!(
+                "The OpenBot at {host} ended your sign-in. You may have signed out somewhere \
+                 else, or an admin changed your access. Sign in again to keep going."
+            ),
             Kind::CredentialStore => if cfg!(windows) {
                 "OpenBot couldn't save your sign-in on this computer. Check Windows Credential \
                  Manager, then try again."
@@ -231,7 +240,7 @@ mod tests {
         assert!(plain.get("kind").is_none());
         assert_eq!(
             Kind::SessionEnded.said("openbot.example.com"),
-            "Your sign-in to openbot.example.com has ended. Sign in again to keep going."
+            "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going."
         );
         assert_eq!(
             Kind::TooOld.said("127.0.0.1:4000"),

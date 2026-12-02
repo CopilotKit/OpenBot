@@ -19,7 +19,13 @@ import {
   fakeProvider,
   type Responder,
 } from "./fake-provider.ts";
-import { conversation, run, WEATHER_TOOL, withEngine } from "./helpers.ts";
+import {
+  conversation,
+  run,
+  threadAfter,
+  WEATHER_TOOL,
+  withEngine,
+} from "./helpers.ts";
 import {
   type Gateway,
   liveUpstreams,
@@ -305,9 +311,10 @@ async function conversationAcross(legs: Leg[]) {
             "RUN_FINISHED",
             `leg ${index} on ${leg.side.model}: ${inspect(result.events.at(-1))}`,
           );
-          const snapshot = result.events.findLast(
-            (event) => event.type === "MESSAGES_SNAPSHOT",
-          )?.messages as Record<string, unknown>[];
+          const snapshot = (await threadAfter(
+            ask({ runId: `run-leg-${index}`, messages: asked }),
+            result.events,
+          )) as unknown as Record<string, unknown>[];
           if (index === legs.length - 1) {
             assert.match(words(result.events), /pineapple/i);
             break;

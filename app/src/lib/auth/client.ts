@@ -2,6 +2,7 @@ import { ssoClient } from "@better-auth/sso/client";
 import { createAuthClient } from "better-auth/react";
 import { withClientName } from "@/lib/client";
 import type { AuthProviderId } from "./queries";
+import { fittedReturn } from "./return-address";
 
 export const authClient = createAuthClient({
   plugins: [ssoClient()],
@@ -83,7 +84,7 @@ export async function linkCompanyAccount(
         signIn: { sso: (i: unknown) => Promise<SocialResult> };
       }
     ).signIn.sso(input),
-  callbackURL: string = window.location.href,
+  callbackURL: string = fittedReturn(window.location.href),
 ) {
   const result = await start({ providerId, callbackURL });
   if (result.error)

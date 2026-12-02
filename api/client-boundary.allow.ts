@@ -83,6 +83,11 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
     why: "where a single-user OpenBot's own app enters with its install's token, which sets the cookie it carries",
   },
   {
+    prefix: "/api/install/codes",
+    rule: "sign-in-protocol",
+    why: "where a single-user OpenBot's own app trades its install's token, sent in a header, for a one-use code to enter with",
+  },
+  {
     prefix: "/api/copilotkit",
     rule: "runtime",
     why: "the CopilotKit runtime, which carries runs",
@@ -388,7 +393,13 @@ export const ALLOWED: Allowed[] = [
     file: "desktop/src-tauri/src/install_token.rs",
     what: "/api/install/enter",
     rule: "sign-in-protocol",
-    why: "the window enters the OpenBot on this computer once with its install's token",
+    why: "the window enters the OpenBot on this computer once, with a one-use code (or, on a server from before the codes, its install's token)",
+  },
+  {
+    file: "desktop/src-tauri/src/install_token.rs",
+    what: "/api/install/codes",
+    rule: "sign-in-protocol",
+    why: "Desktop asks the OpenBot on this computer for a one-use code to enter with, sending its install's token in a header so the token is never in an address",
   },
   {
     file: "scripts/start.sh",
@@ -426,6 +437,12 @@ export const ALLOWED: Allowed[] = [
     what: "/api/copilotkit/info",
     rule: "runtime",
     why: "whether the OpenBot serves its runtime to an app's sign-in, asked once after signing in",
+  },
+  {
+    file: "desktop/src-tauri/src/connected/sign_in.rs",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "where the person's browser lands after Desktop's sign-out ends that browser's session at the OpenBot: OpenBot's own page saying they are signed out",
   },
   {
     file: "desktop/src-tauri/src/connected/relay.rs",
@@ -472,12 +489,6 @@ export const ALLOWED: Allowed[] = [
     what: "fetch()",
     rule: "third-party",
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
-  },
-  {
-    file: "scripts/ci-stop.ts",
-    what: "fetch()",
-    rule: "third-party",
-    why: "GitHub's API, to read a pull request's runs and cancel them, never OpenBot's server",
   },
   {
     file: "scripts/model-compat.ts",

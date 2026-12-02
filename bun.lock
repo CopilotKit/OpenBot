@@ -8,6 +8,7 @@
         "playwright-core": "1.62.1",
       },
       "devDependencies": {
+        "@actions/expressions": "0.3.62",
         "@biomejs/biome": "2.5.10",
         "@copilotkit/aimock": "1.48.0",
         "@copilotkit/runtime": "1.88.0",
@@ -147,6 +148,7 @@
       "name": "@openbot/shared",
       "dependencies": {
         "canonicalize": "5.1.0",
+        "jose": "6.2.10",
         "zod": "^4.4.3",
       },
       "devDependencies": {
@@ -170,6 +172,8 @@
     "@0no-co/graphql.web": ["@0no-co/graphql.web@1.3.4", "", { "peerDependencies": { "graphql": "^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0" }, "optionalPeers": ["graphql"] }, "sha512-imSwulOeDQodRy/olQmVEo2PiY6ntjkZ9eiGdw6lMYylh/tay9b7MusyJBmEnkL8GiKRKr6ltr+D42mY5bd8Bg=="],
 
     "@a2ui/web_core": ["@a2ui/web_core@0.15.0", "", { "dependencies": { "@lit/context": "^1.1.6", "@preact/signals-core": "^1.14.2", "lit": "^3.3.3", "redos-detector": "^6.1.4", "validate-color": "^2.2.4", "zod": "^3.25.76", "zod-to-json-schema": "^3.25.2" } }, "sha512-S3k9rAJ9O55z5TlDeWy22ly3yQnDLO+XBWihlL5JQSuyxaCUmd7jgFnxO4eq/Bn6dSgdBF0WG8cve/euMoz8SA=="],
+
+    "@actions/expressions": ["@actions/expressions@0.3.62", "", {}, "sha512-z3cIOc3phey4kAUZeVQaAlphewdR3UGp68wyC9KKypMGS4RYTi+jr/qxTzKGV+CI5HIb7WwJn/8yuORNyOuV2w=="],
 
     "@ag-ui/a2ui-middleware": ["@ag-ui/a2ui-middleware@0.0.16", "", { "dependencies": { "@ag-ui/a2ui-toolkit": "0.0.5", "clarinet": "^0.12.6" }, "peerDependencies": { "@ag-ui/client": ">=1.0.0", "rxjs": "7.8.1" } }, "sha512-Q/yUAZWGzQDip2aVxfeCu2+HmfcPJrw6XOQwGeX9znxqC/S9xzdBpH/c8eVWZvab6KyxitfgaKBzUyPOkBFj4Q=="],
 
