@@ -96,8 +96,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",
   },
   "stay-signed-in-browser.test.tsx": {
-    most: 1,
-    why: "holds a while offline, checking each moment, to prove the person is never signed out",
+    most: 2,
+    why: "holds a while offline, checking each moment, to prove the person is never signed out; and holds a while after a sign-out elsewhere, to prove the tab asks OpenBot nothing more",
   },
   "too-many-follow-ups.test.tsx": {
     most: 3,
