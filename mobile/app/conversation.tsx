@@ -277,6 +277,9 @@ export default function ConversationScreen() {
           return;
         }
         setLive((runs) => reduce(runs, event));
+        // A run that failed has answered, with its failure: a reply is no longer owed, so "Thinking…" goes now
+        // and not when AWAIT_MS runs out (the messages may hold nothing from the Bot to say so).
+        if (event.type === "RUN_ERROR") setAwaiting(null);
         if (event.type === "RUN_STARTED") void refreshConversation();
         if (event.type === "RUN_FINISHED" || event.type === "RUN_ERROR")
           ended();
