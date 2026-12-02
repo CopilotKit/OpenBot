@@ -424,6 +424,8 @@ test("Harbor begins to hold her out while the app is open: the first request ref
   heldOut = false;
   const { view } = openApp();
   await view.findByText("The app");
+  // Home can draw before its socket opens: hold out an established page, not a pending handshake.
+  await waitFor(() => expect(sockets).toHaveLength(1));
 
   heldOut = true;
   // Anything the page asks next, as it would on its next read.
