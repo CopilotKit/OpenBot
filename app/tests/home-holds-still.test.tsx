@@ -47,8 +47,7 @@ const ANSWER_AFTER_MS = 400;
 /** How long a test waits for the page to ask for both lists and have them answered. */
 const ANSWERED_WITHIN_MS = 10_000;
 /** The person the fixture signs in, and what Home says to them before their first conversation. */
-const FIRST_CONVERSATION_GREETING =
-  "Hi Sam, what would you like to work on?";
+const FIRST_CONVERSATION_GREETING = "Hi Sam, what would you like to work on?";
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
