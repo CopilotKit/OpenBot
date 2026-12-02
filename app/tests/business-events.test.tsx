@@ -176,20 +176,24 @@ function signedIn() {
   return client;
 }
 
-/** The signed-in layout's one dialog, beside the entry that opens it. */
-function draw(entry: ReactNode, { strict = false } = {}) {
+/**
+ * The signed-in layout's one dialog, beside the entry that opens it. `redraw` draws it again from
+ * new elements, built afresh each time, as a parent's render would: handed the same element objects,
+ * React could skip the render the test means to make.
+ */
+function draw(entry: () => ReactNode, { strict = false } = {}) {
   const client = signedIn();
-  const tree = (
-    <QueryClientProvider client={client}>
-      {entry}
-      <TeamFeaturesDialog />
-    </QueryClientProvider>
-  );
-  const view = render(strict ? <StrictMode>{tree}</StrictMode> : tree);
-  return Object.assign(view, {
-    redraw: () =>
-      view.rerender(strict ? <StrictMode>{tree}</StrictMode> : tree),
-  });
+  const tree = () => {
+    const page = (
+      <QueryClientProvider client={client}>
+        {entry()}
+        <TeamFeaturesDialog />
+      </QueryClientProvider>
+    );
+    return strict ? <StrictMode>{page}</StrictMode> : page;
+  };
+  const view = render(tree());
+  return Object.assign(view, { redraw: () => view.rerender(tree()) });
 }
 
 /** The account menu's OpenBot for Business entry, as the personal edition lists it. */
@@ -303,7 +307,7 @@ describe("opening OpenBot for Business", () => {
   test.each(ENTRIES)(
     "%s sends one opened, by its place, at the spec's path, with keepalive and a key",
     async (_, { place, button, entry }) => {
-      const view = draw(entry());
+      const view = draw(entry);
       expect(sent).toEqual([]);
 
       fireEvent.click(view.getByRole("button", { name: button }));
@@ -347,7 +351,7 @@ describe("opening OpenBot for Business", () => {
       invoke: async () => null,
       transformCallback: () => 0,
     };
-    const view = draw(<BusinessLink />);
+    const view = draw(() => <BusinessLink />);
     fireEvent.click(
       view.getByRole("button", { name: "Meet OpenBot for Business" }),
     );
@@ -364,7 +368,7 @@ describe("opening OpenBot for Business", () => {
    */
   test("it is counted in the organization the person is working in", async () => {
     setCurrentOrganization("org-acme");
-    const view = draw(<BusinessComputerLink />);
+    const view = draw(() => <BusinessComputerLink />);
     fireEvent.click(
       view.getByRole("button", {
         name: "Give each Bot its own computer with OpenBot for Business.",
@@ -382,9 +386,11 @@ describe("opening OpenBot for Business", () => {
    */
   test("under StrictMode one press sends one opened, and drawing again sends nothing", async () => {
     const view = draw(
-      <NavigationTarget item={accountMenuItem()}>
-        {accountMenuItem().label}
-      </NavigationTarget>,
+      () => (
+        <NavigationTarget item={accountMenuItem()}>
+          {accountMenuItem().label}
+        </NavigationTarget>
+      ),
       { strict: true },
     );
     fireEvent.click(view.getByRole("button", { name: "OpenBot for Business" }));
@@ -398,12 +404,12 @@ describe("opening OpenBot for Business", () => {
   });
 
   test("closed and opened again is a second opening, by its own entry; opening it while it is open is not", async () => {
-    const view = draw(
+    const view = draw(() => (
       <>
         <BusinessLink />
         <ForATeam />
-      </>,
-    );
+      </>
+    ));
     const [home, admin] = view.getAllByRole("button", {
       name: "Meet OpenBot for Business",
     });
@@ -432,7 +438,7 @@ describe("a call booked in the dialog's calendar", () => {
    * the page itself or from another frame counts nothing, and neither does any other message.
    */
   test("sends one booked, by the entry that opened it; a message from another origin or frame sends nothing", async () => {
-    const view = draw(<SelfHostBanner />);
+    const view = draw(() => <SelfHostBanner />);
     fireEvent.click(view.getByRole("button", { name: "Book a call" }));
     await opened(view);
     await waitFor(() => expect(sent.length).toBe(1));
@@ -476,7 +482,7 @@ describe("a call booked in the dialog's calendar", () => {
   });
 
   test("under StrictMode one booking sends one booked", async () => {
-    const view = draw(<ForATeam />, { strict: true });
+    const view = draw(() => <ForATeam />, { strict: true });
     fireEvent.click(
       view.getByRole("button", { name: "Meet OpenBot for Business" }),
     );
@@ -501,7 +507,7 @@ describe("a call booked in the dialog's calendar", () => {
    * the next opening is counted as a new one.
    */
   test("signing out with it open closes it; a booking said after that sends nothing, and the next opening is counted", async () => {
-    const first = draw(<BusinessLink />);
+    const first = draw(() => <BusinessLink />);
     fireEvent.click(
       first.getByRole("button", { name: "Meet OpenBot for Business" }),
     );
@@ -516,7 +522,7 @@ describe("a call booked in the dialog's calendar", () => {
       { action: "opened", place: "home", surface: "web" },
     ]);
 
-    const again = draw(<BusinessLink />);
+    const again = draw(() => <BusinessLink />);
     expect(again.queryByRole("dialog")).toBeNull();
     fireEvent.click(
       again.getByRole("button", { name: "Meet OpenBot for Business" }),
@@ -530,7 +536,7 @@ describe("a call booked in the dialog's calendar", () => {
    * browser. The opening was counted; a booking made on that page is not one OpenBot hears of.
    */
   test("a calendar that can't load counted the opening, and nothing more", async () => {
-    const view = draw(<BusinessComputerLink />);
+    const view = draw(() => <BusinessComputerLink />);
     fireEvent.click(
       view.getByRole("button", {
         name: "Give each Bot its own computer with OpenBot for Business.",
@@ -602,7 +608,7 @@ describe("a count that does not arrive", () => {
             return answer();
           }),
         );
-        const view = draw(<BusinessLink />);
+        const view = draw(() => <BusinessLink />);
         fireEvent.click(
           view.getByRole("button", { name: "Meet OpenBot for Business" }),
         );
@@ -632,7 +638,7 @@ describe("a count that does not arrive", () => {
     const warned = spyOn(console, "warn").mockImplementation(() => {});
     try {
       server.use(http.post(BUSINESS_EVENTS_PATH, () => HttpResponse.error()));
-      const view = draw(<BusinessLink />);
+      const view = draw(() => <BusinessLink />);
       fireEvent.click(
         view.getByRole("button", { name: "Meet OpenBot for Business" }),
       );
@@ -661,7 +667,7 @@ describe("a count that does not arrive", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    const view = draw(<BusinessLink />);
+    const view = draw(() => <BusinessLink />);
     fireEvent.click(
       view.getByRole("button", { name: "Meet OpenBot for Business" }),
     );
