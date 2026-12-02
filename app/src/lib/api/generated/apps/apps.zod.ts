@@ -904,7 +904,9 @@ export const replaceAppBodyEntraScopeMax = 256;
 export const replaceAppBodyEntraScopeRegExp = new RegExp("^\\S+$");
 export const replaceAppBodyHostTokenOneTokenEndpointMax = 2048;
 
-export const replaceAppBodyHostTokenOneTokenEndpointRegExp = new RegExp("\\S");
+export const replaceAppBodyHostTokenOneTokenEndpointRegExp = new RegExp(
+  "^\\S+$",
+);
 export const replaceAppBodyHostTokenOneScopeMax = 1024;
 
 export const replaceAppBodyHostTokenOneScopeRegExp = new RegExp(
@@ -959,7 +961,7 @@ export const ReplaceAppBody = zod.object({
             .max(replaceAppBodyHostTokenOneTokenEndpointMax)
             .regex(replaceAppBodyHostTokenOneTokenEndpointRegExp)
             .describe(
-              "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space.",
+              "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space, spaces around it included: an endpoint with a space or newline before or after it is refused, not trimmed.",
             ),
           scope: zod
             .string()

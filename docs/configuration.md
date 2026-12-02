@@ -877,15 +877,21 @@ endpoint is `https`; plain `http` works only on `127.0.0.1` or `[::1]`, never `l
 resolve anywhere, and only where `OPENBOT_ALLOW_LOOPBACK_MCP=1`, as for MCP servers. The token
 request follows `REFUSE_PRIVATE_ADDRESSES` like every other address an admin gives.
 
-`OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS` refuses an `http` entry on any other host at start, `localhost`
-and `127.0.0.2` included, so start never takes an endpoint no call could reach. Blank entries are
-skipped. An entry with a control character in it, or longer than 2048 characters, is refused. The
-chart refuses the same entries at install.
+`OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS` refuses an `http` entry at start unless it is on `127.0.0.1` or
+`[::1]` and `OPENBOT_ALLOW_LOOPBACK_MCP=1` (exactly `1`): `localhost`, `127.0.0.2`, and a loopback
+entry without that setting are all refused, naming both settings, so start never takes an endpoint
+no call could reach. Blank entries are skipped. An entry with a control character in it, or longer
+than 2048 characters, is refused. The Helm chart is stricter at install: it takes `https` only,
+written in plain ASCII (a host of letters, digits, dots and hyphens or an IPv4 address, an optional
+port, a path, and only RFC 3986 path and query characters, with no quote, comma or bare `%`); an
+`xn--` host or a loopback `http` endpoint for development goes in through the server's environment
+instead.
 
 OpenBot keeps the endpoint in one spelling, the way the URL parser writes it: lower-case scheme and
 host, no default port, dot segments resolved. That spelling is what `hostTokenEndpoint` answers, what
 the assertion's `aud` carries, and what OpenBot calls. An endpoint with a user, password, fragment,
-backslash, space or an empty `?` is refused, as is one longer than 2048 characters.
+backslash, space (spaces or a newline around it included: it is refused, not trimmed) or an empty
+`?` is refused, as is one longer than 2048 characters.
 
 **The request.** OpenBot POSTs a form to the token endpoint, with no client secret:
 
@@ -927,23 +933,35 @@ assertion uses or a host reads as one (`iss`, `sub`, `aud`, `iat`, `nbf`, `exp`,
 path such as `app_metadata.org`. It is written as one top-level name; a namespaced name like
 `https://example.com/org` is fine.
 
-**What OpenBot needs back.** A `200` with JSON naming `token_type` `Bearer`, in any case (`bearer`
-too, as RFC 6749 §5.1 allows), and an `access_token` of printable characters with no spaces, and
-`expires_in` (a number, or a numeric string) for how long the token lasts. OpenBot follows no
-redirects and gives up after 15 seconds. What the person reads depends on the answer:
+**What OpenBot needs back.** A `200` with JSON (a leading byte order mark is skipped) naming
+`token_type` `Bearer`, in any case (`bearer` too, as RFC 6749 §5.1 allows), and an `access_token` of
+printable characters with no spaces, and `expires_in` (a number, or a numeric string) for how long
+the token lasts. OpenBot follows no redirects and gives up after 15 seconds. It reads at most 64 KiB
+of the answer: one that says it is longer, or turns out to be, is not read further and is refused,
+and the operator's log says so (`host-token-too-large`). What the person reads depends on the
+answer:
 
-| The host answers                                                                                                    | The person reads that                                                   |
-| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `invalid_grant`                                                                                                     | The host app doesn't recognize them.                                    |
-| `invalid_client`, `unauthorized_client`, `invalid_scope` or `invalid_request`                                       | The setup needs an admin, not them.                                     |
-| Nothing (network error, DNS failure, TLS failure or timeout), a `5xx`, or an answer cut off before its body arrived | OpenBot couldn't reach the host, and to try again in a moment.          |
-| The endpoint resolves to a private address the deployment refuses (`REFUSE_PRIVATE_ADDRESSES`)                      | An address OpenBot no longer trusts; ask an admin.                      |
-| Anything else (a redirect, another `4xx`, a `200` with no usable token)                                             | The host app wouldn't let OpenBot use the server as them; ask an admin. |
+| The host answers                                                                                                             | The person reads that                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `invalid_grant` (with any `4xx`)                                                                                             | The host app doesn't recognize them, or couldn't accept OpenBot's request for them, and to ask an admin of that app. |
+| `invalid_client`, `unauthorized_client`, `invalid_scope`, `invalid_request` or `unsupported_grant_type`                      | The setup needs an admin, not them.                                                                                  |
+| Nothing (network error, DNS failure, TLS failure or timeout), a `5xx`, a `429`, or an answer cut off before its body arrived | OpenBot couldn't reach the host, and to try again in a moment.                                                       |
+| The endpoint resolves to a private address the deployment refuses (`REFUSE_PRIVATE_ADDRESSES`)                               | An address OpenBot no longer trusts; ask an admin.                                                                   |
+| Anything else (a redirect, any other status but `200`, a `200` with no usable token, an answer longer than 64 KiB)           | The host app wouldn't let OpenBot use the server as them; ask an admin.                                              |
 
 For `invalid_grant` and anything else, the person reads that the host app refused, not the MCP
 server, which was never reached.
 
+RFC 7523 has a host answer `invalid_grant` both for a person it doesn't know or no longer allows and
+for an assertion it can't accept: signed with a key it hasn't fetched since a rotation, naming an
+`iss` that changed with OpenBot's API address, or outside its clock. Nothing in the answer tells
+these apart, so the person is told both and sent to an admin of the host app, and what they held
+from it in that organization is dropped either way. During a key rotation, a host that caches
+OpenBot's key set answers `invalid_grant` until it fetches it again (OpenBot sends `max-age=300`).
+
 OpenBot logs the status and the `error` code, never `error_description`, the assertion or the token.
+Text the runtime or the host wrote (an error message, a content type, a token type) is logged cut to
+200 characters, with any address in it cut to its origin.
 
 **Caching and re-checks.** A token is kept for each person, organization, host account and host
 organization, until five minutes before its `expires_in`, and never longer than a day, whatever
@@ -953,9 +971,15 @@ words) means the token is used for that one call and not kept, and the operator'
 that lives five minutes or less, or comes with no `expires_in`, is used for that one call. Before it
 hands out any token, cached or new, OpenBot checks again that the person is still admitted, still a
 member of the organization, still has their host account, and that their organization still maps to
-the same host organization. A refusal about the person, the host's `invalid_grant`, or the endpoint
-no longer allowed drops what OpenBot held for them (or from that endpoint). This includes a token
-that was on its way when the refusal came. A host that is down, or that turns down how OpenBot
+the same host organization. The person must have exactly one account from the host, and its subject
+must not be empty or have spaces around it; the host organization it maps to must not be empty or
+have spaces around it either. Otherwise nothing is signed: a person with several host accounts, or
+one whose subject is empty or padded, is told their account is in a state OpenBot can't name to the
+host app and to ask an admin (not to sign in again); an empty or padded host organization is refused
+as an organization the host app doesn't have here. A refusal about the person, the host's
+`invalid_grant`, the endpoint no longer allowed, or the endpoint now resolving to a private address
+the deployment refuses drops what OpenBot held for them (or from that endpoint). This includes a
+token that was on its way when the refusal came. A host that is down, or that turns down how OpenBot
 asked, drops nothing.
 
 **Requirements.**
