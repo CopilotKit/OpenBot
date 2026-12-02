@@ -12,6 +12,12 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
   act,
   cleanup,
   fireEvent,
@@ -32,6 +38,7 @@ import {
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
+import { OrganizationBoundary } from "@/components/organizations/organization-boundary";
 import { BusinessEventPlace } from "@/lib/api/generated/model";
 import { getRecordBusinessEventMockHandler } from "@/lib/api/generated/product-events/product-events.msw";
 import {
@@ -641,6 +648,82 @@ describe("a call booked in the dialog's calendar", () => {
     );
     await opened(again);
     await waitFor(() => expect(sent.length).toBe(2));
+  });
+
+  /*
+   * Working in another organization builds the signed-in layout again: routes/_authed.tsx mounts
+   * the dialog inside `OrganizationBoundary`, which is keyed by the organization. A switch with the
+   * dialog open closes it, and nothing of it is drawn again in the new organization: no dialog, open
+   * or closing, and no calendar. So a booking said by any calendar frame after the switch, the old
+   * one or another, is counted in neither organization. The next opening is counted in the new one.
+   */
+  test("switching organization with it open closes it and draws no dialog or calendar in the new one; a booking said by any calendar after that sends nothing, and the next opening is counted in the new organization", async () => {
+    const client = signedIn();
+    const root = createRootRoute({
+      component: () => (
+        <OrganizationBoundary>
+          <BusinessLink />
+          <TeamFeaturesDialog />
+        </OrganizationBoundary>
+      ),
+    });
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(
+      await view.findByRole("button", { name: "Meet OpenBot for Business" }),
+    );
+    await opened(view);
+    await waitFor(() => expect(sent.length).toBe(1));
+    const oldFrame = calendarFrame(view).contentWindow;
+
+    act(() => setCurrentOrganization("org-second"));
+    await sentAll();
+    // Every frame on the page now, and the old calendar's, each says a call was booked.
+    const frames = [
+      oldFrame,
+      ...Array.from(
+        document.querySelectorAll("iframe"),
+        (frame) => frame.contentWindow,
+      ),
+    ];
+    for (const frame of frames)
+      calendly(
+        "calendly.event_scheduled",
+        "https://calendly.com",
+        frame,
+        SCHEDULED_PAYLOAD,
+      );
+    await sentAll();
+    expect({
+      dialogs: document.querySelectorAll('[role="dialog"]').length,
+      calendars: document.querySelectorAll("[data-booking-calendar] iframe")
+        .length,
+      sent: sent.map((request) => [request.organizationId, request.body]),
+    }).toEqual({
+      dialogs: 0,
+      calendars: 0,
+      sent: [["default", { action: "opened", place: "home", surface: "web" }]],
+    });
+
+    fireEvent.click(
+      await view.findByRole("button", { name: "Meet OpenBot for Business" }),
+    );
+    await opened(view);
+    await waitFor(() => expect(sent.length).toBe(2));
+    await sentAll();
+    expect(
+      sent.map((request) => [request.organizationId, request.body]),
+    ).toEqual([
+      ["default", { action: "opened", place: "home", surface: "web" }],
+      ["org-second", { action: "opened", place: "home", surface: "web" }],
+    ]);
   });
 
   /*
