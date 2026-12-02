@@ -72,7 +72,7 @@ components above; a screen that sets its own is drifting.
 | Section → section | 48px | `PageSection` (`mt-12`) |
 | Label block → section content | 8px | `PageRows` / `PageEmpty` (`mt-2`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | about 60px with a description, never under 48px | `PageRows` sets each row's `py-2` and `min-h-12` |
+| A row in `PageRows` | about 55px with a description, never under 48px | `PageRows` sets each row's `py-2` and `min-h-12` |
 | Row text → column edge | 0px: the text lines up with the label above | `PageRows` (`-mx-2`, rows `px-2`) |
 | Divider between rows | lined up with the rows' text | `PageRows`, on every horizontal `Separator` inside it |
 
@@ -221,10 +221,8 @@ Only where the request asks for a dialog (Screens, Not Dialogs).
 ## Units
 
 The root is the browser's 16px, so Tailwind's spacing, sizes and widths are their documented values
-(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is the exception: `styles.css`
-sets every `--text-*` to Tailwind's default times 15/16, so `text-sm` is 13.125px and body text is
-15px. That is the scale this app has always read at; do not size text in px or rem by hand to match
-the docs.
+(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is on Tailwind's own scale
+too: `text-xs` is 12px, `text-sm` 14px and body text 16px. Do not size text in px or rem by hand.
 
 Even so, never hardcode a pixel constant derived from a Tailwind token, and never compute a ratio
 from one. Measure the element — `offsetWidth`, `clientWidth`, a `ResizeObserver` — and scale from what

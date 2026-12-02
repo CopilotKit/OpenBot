@@ -166,6 +166,43 @@ export async function invokeDesktop<T>(
   return (await shell.invoke(`${PLUGIN}|${command}`, args)) as T;
 }
 
+/** What a refusal from the desktop app says: its string, an error's message, or nothing. */
+export function desktopRefusalSaid(refusal: unknown): string {
+  if (typeof refusal === "string") return refusal;
+  if (refusal instanceof Error) return refusal.message;
+  return "";
+}
+
+/**
+ * Whether a refusal is Tauri's for a command the desktop app doesn't have: "openbot-desktop.<command> not allowed.
+ * Command not found" (tauri/src/ipc/authority.rs), or "Command <command> not found" from the webview. That is a
+ * desktop app from before the command.
+ */
+export function unknownDesktopCommand(refusal: unknown): boolean {
+  return /\b(command|plugin)\b[^.]*\bnot found\b/i.test(
+    desktopRefusalSaid(refusal),
+  );
+}
+
+/**
+ * Whether a refusal is Tauri's own for a command this window can't call: one the desktop app doesn't
+ * have ({@link unknownDesktopCommand}), or one its capabilities don't allow this page. Tauri 2.12's
+ * words (tauri/src/ipc/authority.rs, tauri/src/webview/mod.rs): "openbot-desktop.<command> not
+ * allowed. Command not found", "openbot-desktop.<command> not allowed. Permissions associated with
+ * this command: …", "<command> not allowed on origin […]…", "<command> not allowed on window …",
+ * "Command <command> not allowed by ACL", "Command <command> not found", "plugin <name> not found".
+ * Either way, a desktop app older than the command: an answer from the command itself never says so.
+ */
+export function desktopLacksCommand(refusal: unknown): boolean {
+  return (
+    unknownDesktopCommand(refusal) ||
+    // Tauri names the command first: `<plugin>.<command> not allowed…`, or `Command <command> not allowed by ACL`.
+    /^\s*(command\s+\S+|[\w-]+\.[\w-]+)\s+not allowed\b/i.test(
+      desktopRefusalSaid(refusal),
+    )
+  );
+}
+
 /**
  * Whether this window shows an OpenBot on this computer or one it is connected to. In a browser,
  * and in a desktop app from before it could connect (which refuses the question the same way every

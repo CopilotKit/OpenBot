@@ -44,7 +44,7 @@ const itemVariants = cva(
       },
       /*
        * Linear's settings row: 16px in from every edge and 12px between media, text and actions.
-       * A title over a one-line description comes to 65px, a single line to 48px.
+       * A title over a one-line description comes to 67px, a single line to 47px.
        */
       size: {
         default: "gap-3 px-4 py-3.5",

@@ -53,7 +53,8 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 
 On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a badge or a tile,
 `accent` for the highlighted row of a menu. Each surface and fill has a `-foreground` for the text
-on it. Every line is `border`, the text color at one strength, so no line is fainter than another.
+on it. Every line is `border`, the text color at one strength (10% in light, 12% in dark), so no
+line is fainter than another.
 
 - **Choose the level by what the thing is,** never by the shade you want. A form is a card. A
   list of rows sits on the panel, split by lines, with no card. If a card looks wrong where you
@@ -102,8 +103,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 - **The shared scales keep their meaning.** `rounded-lg`, `text-sm`, `p-4` and `shadow-lg` mean
   what they mean in Tailwind and shadcn. Corners all come from the one `--radius`: to make the app
   rounder or sharper, change that one value, as the look did. Don't set `--radius-lg` and its
-  neighbors to pixel values of your own. The type scale and the spacing grid in `theme.css` are
-  not redefined to match a design.
+  neighbors to pixel values of your own. The type scale and the spacing grid are Tailwind's own,
+  and are not redefined to match a design.
 - **Names are a contract.** A customer's theme sets tokens by name. A token is never renamed or
   removed; change its value.
 
@@ -136,8 +137,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
 icons a screen draws with. What it leaves to this page:
 
 - **No pixel value copied from a design** (`w-[91px]`, `h-[43px]`). Use the nearest step of the
-  scale, never a smaller one. Sizes stay: a new look changes how things are drawn, not how big they
-  are.
+  scale, never a smaller one. A look changes how things are drawn. A change of size is a change to
+  a scale, for every screen at once, agreed first.
 - **One typeface and one icon set, in every app.** Figtree and Hugeicons' free set today, in the
   web app, OpenBot Desktop and the extension. Changing either is a change for all three at once,
   agreed first. It never lands in one app. Figtree covers Latin only: Cyrillic, Greek and other
@@ -153,8 +154,10 @@ icons a screen draws with. What it leaves to this page:
   onboarding and empty states included. If a design hands you a video of an animation, build the
   animation.
 - **Check contrast before you choose a color,** in light and in dark: 4.5:1 for text, 3:1 for the
-  edge of a control that has no other cue, such as a checkbox, and for the focus ring. A color that
-  fails as text is not rescued with a second token for "the same color, as text".
+  edge of a control that has no other cue, such as a checkbox, and for the focus ring. A line
+  (`border`, `input`) is about 1.25:1 against a card in light and 1.38:1 in dark, so such an edge,
+  and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A color that fails as
+  text is not rescued with a second token for "the same color, as text".
 - **Motion stops when less motion is asked for.** An animation in code can stand still. Don't
   swap in a picture of one frame.
 

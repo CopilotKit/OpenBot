@@ -102,6 +102,9 @@ fn main() {
                     // `src/desktop_connected.rs`.
                     "connection",
                     "sign_out",
+                    // The page refused as not signed in: the desktop decides whether the sign-in
+                    // has really ended, and keeps it unless OpenBot itself refused it.
+                    "sign_in_refused",
                     "change_connection",
                     "set_organization",
                     // Settings' Move to OpenBot Cloud. See `src/desktop_move.rs`.

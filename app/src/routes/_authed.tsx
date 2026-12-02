@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
@@ -7,6 +8,7 @@ import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
+import { ConnectionBanner } from "../components/layout/connection-banner";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
@@ -18,16 +20,21 @@ import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
 import {
   connectedThroughDesktop,
-  signOutThroughDesktop,
+  signInRefusedThroughDesktop,
 } from "../lib/auth/mutations";
 import {
+  type AuthenticatedUser,
+  authKeys,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
 } from "../lib/auth/queries";
 import { signInReturnPath } from "../lib/auth/resume";
+import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { CopilotProvider } from "../lib/copilot/provider";
+import { whenConnectionBack } from "../lib/desktop/connection-lost";
+import { noteUnreachable } from "../lib/desktop/reachability";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
@@ -36,6 +43,7 @@ import {
   invitationIn,
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
+import { organizationKeys } from "../lib/organizations/queries";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
 import { SkinAccountSync } from "../skins/account-sync";
@@ -47,33 +55,34 @@ export const Route = createFileRoute("/_authed")({
    * runs it too, and must not change what the person did not choose, so the writes below wait for the visit.
    */
   beforeLoad: async ({ context, location, preload }) => {
-    const user = await signedInUser(context.queryClient);
+    /*
+     * Nobody signed in only when OpenBot says so, in its own words (lib/auth/signed-out.ts). A
+     * network that dropped, a server error or a captive portal never gets here: the question waits
+     * for OpenBot under the connection line (lib/desktop/connection-lost.ts), and is answered when
+     * it answers.
+     */
+    const user = await whoIsSignedIn(context.queryClient, preload);
     if (!user) {
-      // A hover on a link must not leave the invitation behind or sign Desktop out; only the visit does.
+      // A hover on a link must not leave the invitation behind; only the visit does.
       if (!preload) {
         // Nobody is signed in any more, so the next visit must not draw the app's frame before the sign-in screen.
         forgetSignedIn();
         // An invitation's link is kept while they sign in, and home hands them on to it.
         rememberInvitationLink(location.pathname);
-        /*
-         * Inside an OpenBot Desktop connected to an OpenBot that runs somewhere else, the desktop app
-         * holds the sign-in and this page has none to renew: the web sign-in screen would sign in a
-         * window that cannot keep it. The desktop app ends what is left of the sign-in and shows its
-         * own setup, where the person signs in again. If it cannot, the sign-in screen is still there.
-         */
-        if (await connectedThroughDesktop(context.queryClient)) {
-          await signOutThroughDesktop().catch(() => undefined);
-        }
       }
       /*
        * The page they opened goes with them (`?next=`, path and query), and sign-in brings them
        * back to it: a link from OpenBot Desktop's Settings, an email or a shared conversation lands
        * where it points, not on home. An invitation's link is the exception, as it has its own way
-       * back above; carrying both would hand them on to it twice.
+       * back above; carrying both would hand them on to it twice. A page too long to carry (home's
+       * `?ask=`, the what-if page's action) goes as its path, its query kept in this tab until
+       * sign-in brings them back (`fittedReturnPath`); a hover keeps nothing.
        */
       const next = invitationIn(location.pathname)
         ? undefined
-        : signInReturnPath(location.href);
+        : signInReturnPath(
+            preload ? location.href : fittedReturnPath(location.href),
+          );
       throw redirect({ to: "/sign", search: next ? { next } : {} });
     }
     /*
@@ -168,7 +177,11 @@ export const Route = createFileRoute("/_authed")({
    * While a page that stood in for the app ("Back in a moment", no organization) loads it again, that page is drawn
    * instead, so it never gives way to the empty frame or a blank page (lib/load-again.ts).
    */
-  pendingComponent: () => standingInWhileLoadingAgain() ?? <AppFrameSkeleton />,
+  pendingComponent: () =>
+    standingInWhileLoadingAgain() ?? (
+      // The connection line while the checks wait for OpenBot: in the frame where the app draws it, else alone.
+      <AppFrameSkeleton line={<ConnectionBanner />} />
+    ),
   pendingMs: 0,
   pendingMinMs: 0,
   /*
@@ -195,6 +208,59 @@ export const Route = createFileRoute("/_authed")({
     </BeingDeletedGate>
   ),
 });
+
+/** The longest the gate waits before asking again after OpenBot Desktop said the sign-in still stands. */
+const LONGEST_ASK_AGAIN_MS = 30_000;
+
+/** Forgets the answers to who is signed in, so the next question asks OpenBot again. */
+function forgetWhoIsSignedIn(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: authKeys.currentUser() });
+  queryClient.removeQueries({ queryKey: organizationKeys.mine() });
+}
+
+/**
+ * The signed-in person, or null when OpenBot says nobody is.
+ *
+ * Inside an OpenBot Desktop connected to an OpenBot that runs somewhere else, the desktop app holds
+ * the sign-in and this page has none to renew: the web sign-in screen would sign in a window that
+ * cannot keep it. So OpenBot refusing it is told to the desktop app (`sign_in_refused`), which
+ * renews the sign-in. When OpenBot refuses that too, Desktop ends the sign-in itself, says why and
+ * shows its own setup, where the person signs in again; if it can't, the sign-in screen is still
+ * here. When Desktop can't reach OpenBot to renew it, the sign-in is kept: the connection line shows,
+ * and who is signed in is asked again once OpenBot answers. When the renewed sign-in was accepted,
+ * it is asked again at once, and then after a growing wait, never in a tight loop.
+ *
+ * A hover (`preload`) only reads, and never asks the desktop app anything.
+ */
+async function whoIsSignedIn(
+  queryClient: QueryClient,
+  preload: boolean,
+): Promise<AuthenticatedUser | null> {
+  /*
+   * Asked first, so the relay's own answer for an OpenBot it couldn't reach is known as the
+   * connection lost from the first request, not only once the desktop app has said where it is.
+   */
+  const connected = await connectedThroughDesktop(queryClient);
+  let stillSignedIn = 0;
+  for (;;) {
+    const user = await signedInUser(queryClient);
+    if (user || preload || !connected) return user;
+    const answer = await signInRefusedThroughDesktop();
+    if (answer === "ended") return null;
+    if (answer === "unreachable") {
+      noteUnreachable();
+      await whenConnectionBack();
+    } else {
+      const wait = Math.min(
+        stillSignedIn === 0 ? 0 : 1000 * 2 ** (stillSignedIn - 1),
+        LONGEST_ASK_AGAIN_MS,
+      );
+      stillSignedIn += 1;
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    forgetWhoIsSignedIn(queryClient);
+  }
+}
 
 function AuthedApp() {
   return (
