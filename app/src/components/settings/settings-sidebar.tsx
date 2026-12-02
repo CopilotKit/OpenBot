@@ -232,7 +232,12 @@ export function SettingsSidebar({
               <SidebarMenu className="gap-px">
                 {entries.map((option) => (
                   <SidebarMenuItem key={option.title}>
+                    {/*
+                     * 36px rather than the menu's 32px: this list is the page's whole navigation,
+                     * read row by row, as Claude's and ChatGPT's settings menus are.
+                     */}
                     <SidebarMenuButton
+                      className="h-9"
                       render={(props) => (
                         <Link
                           {...option.linkOptions}

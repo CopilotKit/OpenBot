@@ -55,29 +55,42 @@ import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 import { EditSkill } from "./edit-skill";
 import { NewSkill } from "./new-skill";
+import { SkillDetail } from "./skill-detail";
 
 /**
  * Skills: the one page, for every Bot, that answers "what does it know how to do?", in the main
  * menu. It was Capabilities → Skills, Settings → Skills, and Settings → Learning.
  *
  * 1. Your skills: one list of the skills that are yours, each marked with how it was made. Skills
- *    you wrote open the side panel; in the personal edition the skills written for every Bot open
- *    their own page with a switch per Bot (`/skills/$slug`); learned ones open their dialog
- *    and keep the team edition's sharing switches (`LearningSharing`).
- * 2. Workspace skills, team edition only: the admin's, read-only.
- * 3. Waiting for your review: what OpenBot proposes, with Learn now and automatic approval.
- * 4. Teach a Bot: one row to the recording page, where OpenBot can run a browser for you.
+ *    you wrote open the side panel, read first, with Edit for the form; in the personal edition the
+ *    skills written for every Bot open their own page with a switch per Bot (`/skills/$slug`);
+ *    learned ones open their dialog and keep the team edition's sharing switches
+ *    (`LearningSharing`).
+ * 2. Workspace skills, team edition only: the admin's, read-only. Each opens the same panel, with
+ *    no Edit.
+ * 3. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
+ * 4. Waiting for your review: what OpenBot proposes, with Learn now and automatic approval.
+ * 5. Teach a Bot: one row to the recording page, where OpenBot can run a browser for you.
  *
- * Writing and editing a skill you own is a search parameter, as it was on Capabilities, so the list
- * stays behind the panel and the form is linkable and closed by Back.
+ * Reading, writing and editing a skill is a search parameter, as it was on Capabilities, so the list
+ * stays behind the panel and the panel is linkable and closed by Back.
  */
+/**
+ * Wider than the panel's 400px when a skill is read or edited, so its instructions have room beside
+ * the tools box (`SkillOverview`). Writing a new one keeps the default.
+ */
+const SKILL_PANEL_WIDTH = 600;
+
 export function SkillsSettingsPage({
   creating,
   editing,
+  viewing,
 }: {
   creating: boolean;
   /** The slug being edited, or undefined. */
   editing?: string;
+  /** The slug being read, or undefined. */
+  viewing?: string;
 }) {
   const navigate = useNavigate();
   const paths = useManagePaths();
@@ -98,6 +111,7 @@ export function SkillsSettingsPage({
   // Creating wins if both are somehow set: it is the more recent intent.
   const showCreate = creating;
   const showEdit = !showCreate && editing !== undefined;
+  const showView = !showCreate && !showEdit && viewing !== undefined;
   const loaded = !skillList.isPending && !me.isPending;
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
   const writtenKnown = skillList.data !== undefined && me.data !== undefined;
@@ -118,19 +132,26 @@ export function SkillsSettingsPage({
 
   const writtenRow = (skill: Skill) => (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBook />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>
-          {skill.title}
-          <SkillMark>Written</SkillMark>
-        </ItemTitle>
-        {/* What it is for, not its command: the `/` menu finds a skill by its name. */}
-        {skill.summary ? (
-          <ItemDescription>{skill.summary}</ItemDescription>
-        ) : null}
-      </ItemContent>
+      {/* The row opens the skill to read; the menu sits beside that link, not inside it. */}
+      <Link
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        search={{ skill: skill.slug }}
+        to="/skills"
+      >
+        <ItemMedia variant="icon">
+          <IconBook />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>
+            {skill.title}
+            <SkillMark>Written</SkillMark>
+          </ItemTitle>
+          {/* What it is for, not its command: the `/` menu finds a skill by its name. */}
+          {skill.summary ? (
+            <ItemDescription>{skill.summary}</ItemDescription>
+          ) : null}
+        </ItemContent>
+      </Link>
       <ItemActions>
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -210,6 +231,44 @@ export function SkillsSettingsPage({
     ? [...mine.map(writtenRow), ...(personal ? everyBot.map(everyBotRow) : [])]
     : [];
 
+  /*
+   * No menu on these rows: a workspace skill is the admin's, and the person reading this can't
+   * edit it, delete it or choose which Bots carry it. Each opens to be read. Hidden when there are
+   * none.
+   */
+  const workspace =
+    !personal && everyBot.length > 0 ? (
+      <PageSection
+        description="An admin writes these for everyone and picks which Bots use them."
+        title="Workspace skills"
+      >
+        <PageRows>
+          {everyBot.map((skill, index) => (
+            <StaggerItem index={index} key={skill.id}>
+              <Item
+                render={<Link search={{ skill: skill.slug }} to="/skills" />}
+                size="sm"
+              >
+                <ItemMedia variant="icon">
+                  <IconBook />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{skill.title}</ItemTitle>
+                  {skill.summary ? (
+                    <ItemDescription>{skill.summary}</ItemDescription>
+                  ) : null}
+                </ItemContent>
+                <ItemActions>
+                  <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+              {index !== everyBot.length - 1 && <Separator />}
+            </StaggerItem>
+          ))}
+        </PageRows>
+      </PageSection>
+    ) : null;
+
   return (
     <DetailPanel
       detail={
@@ -217,10 +276,13 @@ export function SkillsSettingsPage({
           <NewSkill />
         ) : editing ? (
           <EditSkill slug={editing} />
+        ) : viewing ? (
+          <SkillDetail slug={viewing} />
         ) : null
       }
+      {...(showEdit || showView ? { detailWidth: SKILL_PANEL_WIDTH } : {})}
       onClose={() => navigate({ to: "/skills", search: {} })}
-      open={showCreate || showEdit}
+      open={showCreate || showEdit || showView}
     >
       <PageShell
         className="@container"
@@ -261,40 +323,11 @@ export function SkillsSettingsPage({
               New skill
             </Button>
           }
+          afterSkills={workspace}
           heldAbove={heldAbove}
           written={written}
           writtenKnown={writtenKnown}
         />
-
-        {/*
-         * No menu on these rows: a workspace skill is the admin's, and the person reading this can't
-         * edit it, delete it or choose which Bots carry it. Hidden when there are none.
-         */}
-        {!personal && everyBot.length > 0 ? (
-          <PageSection
-            description="An admin writes these for everyone and picks which Bots use them."
-            title="Workspace skills"
-          >
-            <PageRows>
-              {everyBot.map((skill, index) => (
-                <StaggerItem index={index} key={skill.id}>
-                  <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <IconBook />
-                    </ItemMedia>
-                    <ItemContent>
-                      <ItemTitle>{skill.title}</ItemTitle>
-                      {skill.summary ? (
-                        <ItemDescription>{skill.summary}</ItemDescription>
-                      ) : null}
-                    </ItemContent>
-                  </Item>
-                  {index !== everyBot.length - 1 && <Separator />}
-                </StaggerItem>
-              ))}
-            </PageRows>
-          </PageSection>
-        ) : null}
 
         <LearningReview heldAbove={heldAbove} />
 

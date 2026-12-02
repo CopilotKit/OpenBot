@@ -42,6 +42,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   widen it, so each new scope refused it. Now it reaches every scope, new ones included. A token of
   any other app is allowed exactly the scopes it was granted.
 
+**Skills and Settings.**
+
+- **A skill opens to be read.** Opening a skill you wrote shows its name, who wrote it, its
+  one-liner, the tools it needs and its instructions. Edit opens the form. A workspace skill opens
+  the same way, with no Edit.
+- **Skills lists come first.** Your skills and Workspace skills are above the setting for who
+  else's Bots use your skills.
+- **Settings menu rows are 36px**, up from 32px.
+- **Vault counts your saved logins** in a heading over the list.
+
 **Smaller addresses.**
 
 - **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the

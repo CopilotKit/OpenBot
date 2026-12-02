@@ -92,7 +92,8 @@ export function EditSkill({ slug }: { slug: string }) {
         footer={<SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />}
         onSubmit={async (values) => {
           await saveSkill.mutateAsync(values);
-          await navigate({ search: {}, to: "/skills" });
+          // Back to the skill as it now reads.
+          await navigate({ search: { skill: skill.slug }, to: "/skills" });
         }}
         slugLocked
         submitLabel="Save changes"

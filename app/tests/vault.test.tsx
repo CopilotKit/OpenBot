@@ -32,7 +32,19 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function draw(edition: "team" | "personal") {
+const LOGIN = {
+  id: "l1",
+  origin: "https://example.com",
+  username: "me@example.com",
+  createdAt: "2026-11-01T00:00:00Z",
+  updatedAt: "2026-11-01T00:00:00Z",
+  lastUsedAt: null,
+};
+
+function draw(
+  edition: "team" | "personal",
+  logins: (typeof LOGIN)[] = [LOGIN],
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -44,16 +56,7 @@ function draw(edition: "team" | "personal") {
   });
   client.setQueryData(passwordKeys.logins(), {
     passwordManager: true,
-    logins: [
-      {
-        id: "l1",
-        origin: "https://example.com",
-        username: "me@example.com",
-        createdAt: "2026-11-01T00:00:00Z",
-        updatedAt: "2026-11-01T00:00:00Z",
-        lastUsedAt: null,
-      },
-    ],
+    logins,
   });
   client.setQueryData(credentialKeys.list(), [
     {
@@ -85,7 +88,9 @@ describe("the Vault", () => {
   test("holds saved logins and keys in the personal edition", async () => {
     const view = draw("personal");
     expect(await view.findByRole("heading", { name: "Vault" })).toBeTruthy();
-    expect(view.getByRole("heading", { name: "Logins" })).toBeTruthy();
+    expect(
+      view.getByRole("heading", { name: "Saved logins (1)" }),
+    ).toBeTruthy();
     expect(view.getByText("https://example.com")).toBeTruthy();
     expect(view.getByRole("heading", { name: "Keys" })).toBeTruthy();
     expect(view.getByText("openai")).toBeTruthy();
@@ -102,7 +107,7 @@ describe("the Vault", () => {
     expect(view.queryByText("openai")).toBeNull();
   });
 
-  test("in the team edition says it keeps logins alone, under no second heading", async () => {
+  test("in the team edition says it keeps logins alone, under a heading that counts them", async () => {
     const view = draw("team");
     await view.findByText("https://example.com");
     expect(
@@ -111,11 +116,28 @@ describe("the Vault", () => {
       ),
     ).toBeTruthy();
     expect(view.queryByText(/logins and keys/)).toBeNull();
-    // One section: the page title already names it.
-    expect(view.queryByRole("heading", { name: "Logins" })).toBeNull();
+    // One section, with a count over its rows.
     expect(view.getAllByRole("heading").map((h) => h.textContent)).toEqual([
       "Vault",
+      "Saved logins (1)",
     ]);
+  });
+
+  test("in the team edition, no heading over the empty state: it says what it needs on its own", async () => {
+    const view = draw("team", []);
+    expect(await view.findByText("No saved logins yet")).toBeTruthy();
+    expect(view.queryByRole("heading", { name: /Saved logins/ })).toBeNull();
+  });
+
+  test("the heading counts every saved login", async () => {
+    const view = draw("team", [
+      LOGIN,
+      { ...LOGIN, id: "l2", origin: "https://github.com" },
+      { ...LOGIN, id: "l3", origin: "https://acme.test" },
+    ]);
+    expect(
+      await view.findByRole("heading", { name: "Saved logins (3)" }),
+    ).toBeTruthy();
   });
 
   test("in the personal edition says it keeps logins and keys", async () => {

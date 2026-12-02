@@ -1,9 +1,11 @@
 import { IconPlus } from "@/components/icons";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { CredentialsList } from "@/components/manage/credentials-page";
 import { Button } from "@/components/ui/button";
 import { useManagePaths } from "@/lib/manage-paths";
+import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { SavedLogins } from "./saved-logins";
 
 /**
@@ -17,6 +19,9 @@ import { SavedLogins } from "./saved-logins";
 export function VaultPage() {
   const paths = useManagePaths();
   const personal = paths.edition === "personal";
+  // The same read the list makes, so the heading counts what the rows show.
+  const count = useQuery(savedLoginsQueryOptions()).data?.logins.length ?? 0;
+  const loginsTitle = count > 0 ? `Saved logins (${count})` : "Saved logins";
   return (
     <PageShell
       description={
@@ -27,18 +32,18 @@ export function VaultPage() {
       title="Vault"
     >
       {/*
-       * The team edition's Vault is its logins alone, one section, so it carries no heading: the
-       * page title already names it.
+       * A heading with a count over the rows. The team edition's Vault is its logins alone, so
+       * there the heading shows only over rows: an empty state says what it needs on its own.
        */}
       {personal ? (
         <PageSection
           description="Website logins you saved when signing a Bot in. You approve each use."
-          title="Logins"
+          title={loginsTitle}
         >
           <SavedLogins />
         </PageSection>
       ) : (
-        <PageSection>
+        <PageSection {...(count > 0 ? { title: loginsTitle } : {})}>
           <SavedLogins />
         </PageSection>
       )}

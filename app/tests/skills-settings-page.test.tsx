@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -69,6 +70,8 @@ function draw(
     learning = true,
     written = true,
     learned = [refundOrder] as unknown[],
+    viewing = undefined as string | undefined,
+    skills = undefined as Skill[] | undefined,
   } = {},
 ) {
   global.fetch = (async () =>
@@ -89,10 +92,13 @@ function draw(
     role: "user",
   });
   if (written) {
-    client.setQueryData(skillKeys.list(), [
-      skill("weekly-report", "Weekly report", "me"),
-      skill("onboarding", "Onboarding", null),
-    ]);
+    client.setQueryData(
+      skillKeys.list(),
+      skills ?? [
+        skill("weekly-report", "Weekly report", "me"),
+        skill("onboarding", "Onboarding", null),
+      ],
+    );
   }
   if (learning) {
     client.setQueryData(learningKeys.personal, {
@@ -112,7 +118,7 @@ function draw(
   const page = createRoute({
     path: "/skills",
     getParentRoute: () => root,
-    component: () => <SkillsSettingsPage creating={false} />,
+    component: () => <SkillsSettingsPage creating={false} viewing={viewing} />,
   });
   const router = createRouter({
     routeTree: root.addChildren([page]),
@@ -249,4 +255,98 @@ test("Capabilities and Learning open Skills and Memory", () => {
     to: "/skills",
     search: { edit: "weekly-report" },
   });
+});
+
+test("both lists come before the setting about who else's Bots use them", async () => {
+  const view = draw("team");
+  await view.findByRole("heading", { name: "Workspace skills" });
+  const headings = view
+    .getAllByRole("heading", { level: 2 })
+    .map((heading) => heading.textContent);
+  expect(headings.indexOf("Your skills")).toBeLessThan(
+    headings.indexOf("Workspace skills"),
+  );
+  expect(headings.indexOf("Workspace skills")).toBeLessThan(
+    headings.indexOf("Who else's Bots use your skills"),
+  );
+});
+
+test("a skill you wrote opens to be read, and a workspace skill too", async () => {
+  const view = draw("team");
+  await view.findByRole("heading", { name: "Workspace skills" });
+  const yours = section(view, "Your skills");
+  expect(
+    within(yours).getByText("Weekly report").closest("a")?.getAttribute("href"),
+  ).toBe("/skills?skill=weekly-report");
+  const workspace = section(view, "Workspace skills");
+  expect(
+    within(workspace)
+      .getByText("Onboarding")
+      .closest("a")
+      ?.getAttribute("href"),
+  ).toBe("/skills?skill=onboarding");
+});
+
+test("a skill opens read first: its name, who wrote it, its one-liner, tools and instructions, with Edit", async () => {
+  const view = draw("team", {
+    viewing: "weekly-report",
+    skills: [
+      {
+        ...skill("weekly-report", "Weekly report", "me"),
+        instructions: "Read the closed issues.\n\nWrite a short report.",
+      },
+    ],
+  });
+  const heading = await view.findByRole("heading", {
+    level: 1,
+    name: "Weekly report",
+  });
+  const panel = heading.closest("header")?.parentElement as HTMLElement;
+  expect(
+    within(panel).getByText("Written by you · /weekly-report"),
+  ).toBeTruthy();
+  expect(within(panel).getByText("Weekly report, step by step.")).toBeTruthy();
+  expect(
+    within(panel).getByRole("heading", { name: "Tools it needs" }),
+  ).toBeTruthy();
+  expect(within(panel).getByText("None")).toBeTruthy();
+  // The instructions as text, not in a field.
+  expect(within(panel).queryByRole("textbox")).toBeNull();
+  expect(within(panel).getByText(/Read the closed issues\./).textContent).toBe(
+    "Read the closed issues.\n\nWrite a short report.",
+  );
+  expect(
+    within(panel).getByText("Edit").closest("a")?.getAttribute("href"),
+  ).toBe("/skills?edit=weekly-report");
+  expect(within(panel).queryByText("Edit skill")).toBeNull();
+});
+
+test("a workspace skill opens read-only: an admin wrote it, so there is no Edit", async () => {
+  const view = draw("team", { viewing: "onboarding" });
+  const heading = await view.findByRole("heading", {
+    level: 1,
+    name: "Onboarding",
+  });
+  const panel = heading.closest("header")?.parentElement as HTMLElement;
+  expect(
+    within(panel).getByText("Written by an admin for everyone · /onboarding"),
+  ).toBeTruthy();
+  expect(within(panel).queryByText("Edit")).toBeNull();
+});
+
+test("the tools a skill needs are named by app, and one no app offers keeps its own name", async () => {
+  const view = draw("team", {
+    viewing: "weekly-report",
+    skills: [
+      {
+        ...skill("weekly-report", "Weekly report", "me"),
+        tools: [RESEARCH_ROLES[0]?.ref ?? "", "acme-crm/find_contact"],
+      },
+    ],
+  });
+  await view.findByRole("heading", { level: 1, name: "Weekly report" });
+  expect(await view.findByText("Web research")).toBeTruthy();
+  expect(view.getByText(RESEARCH_ROLES[0]?.label ?? "")).toBeTruthy();
+  expect(view.getByText("Not available here")).toBeTruthy();
+  expect(view.getByText("acme-crm/find_contact")).toBeTruthy();
 });
