@@ -316,6 +316,18 @@ jobs:
           test "${#tests[@]}" -gt 0
           printf '%s\n' "${tests[@]}"
           bun test "${tests[@]}"
+      # CI's `API spec` holds every deprecation's sunset to 365 days after the release that first
+      # serves it, and for a deprecation no release has served yet that day is this one's, known only
+      # now. So it runs again here, on the day this release is published, before anything is tagged:
+      # v1.2.8 shipped two sunsets 364 days out, and main's checks failed from the moment it was out.
+      - name: The published releases
+        if: steps.decide.outputs.full_checks == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+      - name: The 12-month support window holds on the day this is published
+        if: steps.decide.outputs.full_checks == 'false'
+        run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
 
   # The same checks CI runs, against the commit being published, unless `gate` found the release
   # commit is the release files on a commit main's CI passed. This or that run is the gate: nothing is
