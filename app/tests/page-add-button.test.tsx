@@ -136,12 +136,6 @@ function headerActions(text: string): string[] {
   return found;
 }
 
-/*
- * Apps still draws its Add custom MCP by hand on `main`. #2646 moves it into the page's own toolbar,
- * which is where Apps keeps its add; take the entry off when that lands.
- */
-const NOT_YET = ["routes/_authed/_app/connections.index.tsx"];
-
 describe("every page's header", () => {
   const pages = sources(SRC).map((path) => ({
     file: relative(SRC, path),
@@ -152,12 +146,8 @@ describe("every page's header", () => {
     .map(({ file }) => file);
 
   test("draws its add button with PageAddButton, not by hand", () => {
-    expect(handDrawn.filter((file) => !NOT_YET.includes(file))).toEqual([]);
-  });
-
-  test("the pages not yet moved are still listed for a reason", () => {
-    // A page taken off by its own change takes its entry off with it.
-    expect(NOT_YET.filter((file) => !handDrawn.includes(file))).toEqual([]);
+    // Apps keeps its add in the page's own toolbar, not in the header (#2646).
+    expect(handDrawn).toEqual([]);
   });
 
   test("the list pages each put PageAddButton, or a button made from it, in their header", () => {

@@ -309,6 +309,7 @@ describe("a pull request push", () => {
     expect(running(decision)).toEqual([
       "api",
       "app_browser",
+      "app_browser_webkit",
       "build",
       "startup",
       "static",
@@ -333,6 +334,54 @@ describe("a pull request push", () => {
       "static",
       "suite",
     ]);
+  });
+
+  // The WebKit list is the longest job on the 16-core runners and loads only the app.
+  test("a server change runs the browser jobs but not the app's list in WebKit", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["server/src/routes/bots.ts"] },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(false);
+  });
+
+  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: {
+          c2: [
+            "server/src/routes/bots.ts",
+            "app/tests/composer-dictation-language.test.tsx",
+          ],
+        },
+        files: {
+          "app/tests/composer-dictation-language.test.tsx":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(true);
+  });
+
+  test("a change to a package the app imports runs the app's list in WebKit", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["shared/marks/index.ts"] },
+      }),
+    );
+    expect(decision.run.app_browser_webkit).toBe(true);
   });
 
   test("docs only run nothing but the tests that name them", () => {
@@ -384,6 +433,7 @@ describe("a pull request push", () => {
     expect(running(withChangelog)).toEqual([
       "api",
       "app_browser",
+      "app_browser_webkit",
       "build",
       "startup",
       "static",
@@ -666,6 +716,7 @@ describe("CHANGELOG.md", () => {
     expect(running(decision)).toEqual([
       "api",
       "app_browser",
+      "app_browser_webkit",
       "build",
       "mobile",
       "startup",

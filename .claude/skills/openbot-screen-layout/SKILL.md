@@ -54,8 +54,10 @@ PageShell        the page: header (title, description, action, backButton) then 
 `PageShell` takes a `width`: `prose` (`max-w-3xl`, 768px) is the default, and every
 configuration screen uses it so no screen is wider than another. Sentences inside it are held to
 `max-w-prose`, so the column has room for a label beside its control without stretching the text.
-`wide` (`max-w-5xl`) exists for one screen — `admin/audit.tsx`, because an audit log is a table to be
-scanned and prose width would wrap every row. It is not a licence for anything else to be wide.
+`wide` (`max-w-4xl`, 896px) is for a grid of cards picked out by how they look: the Artifacts
+gallery, three cards a row on a desktop window. `full` (no column) exists for one screen, the audit
+log (`manage/audit-page.tsx`), because it is a table to be scanned and prose width would wrap every
+row. Neither is a licence for rows or forms to be wide.
 
 ## The Rhythm
 
@@ -72,7 +74,7 @@ components above; a screen that sets its own is drifting.
 | Section heading → description | 4px | `PageSection` |
 | Heading block → section content | 16px | `PageRows` / `PageEmpty` (`mt-4`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | 65px with a description, never under 56px | `Item` (`px-4 py-3.5 gap-3`), `PageRows` (`min-h-14`) |
+| A row in `PageRows` | 67px with a description, never under 56px | `Item` (`px-4 py-3.5 gap-3`), `PageRows` (`min-h-14`) |
 | Divider between rows | inset 16px from both edges | `PageRows`, on every horizontal `Separator` inside it |
 
 The 32px under the title is deliberately tighter than the 48px between sections: the title belongs
@@ -208,10 +210,8 @@ Only where the request asks for a dialog (Screens, Not Dialogs).
 ## Units
 
 The root is the browser's 16px, so Tailwind's spacing, sizes and widths are their documented values
-(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is the exception: `styles.css`
-sets every `--text-*` to Tailwind's default times 15/16, so `text-sm` is 13.125px and body text is
-15px. That is the scale this app has always read at; do not size text in px or rem by hand to match
-the docs.
+(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is on Tailwind's own scale
+too: `text-xs` is 12px, `text-sm` 14px and body text 16px. Do not size text in px or rem by hand.
 
 Even so, never hardcode a pixel constant derived from a Tailwind token, and never compute a ratio
 from one. Measure the element — `offsetWidth`, `clientWidth`, a `ResizeObserver` — and scale from what
@@ -231,7 +231,8 @@ is actually on screen. The root was once 15px, and every constant taken from the
 - A width, ratio or scale needs a number in pixels → the Units section. Measure, do not assume.
 - Choosing a margin or gap between blocks → the Rhythm table. If the frame already gives it, set none.
 - The screen genuinely does not fit this shape → say so in the response and comment the reason in the
-  code. There are two accepted precedents: a table (`admin/audit.tsx`, `width="wide"`), and the
+  code. There are three accepted precedents: a table (the audit log, `width="full"`), the
+  Artifacts gallery (`width="wide"`, a grid of cards), and the
   Connections tiles (`connections.index.tsx`), a grid of separate `variant="outline"` cards, 56px
   tall and 12px apart, because apps are picked out by their mark rather than read down as a list.
 - The question is which states the screen renders while loading or failing → not this skill;
@@ -243,7 +244,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 |--------|---------------|------------|
 | A hand-written `rounded-lg border border-border bg-card` div wrapping rows | `PageRows` re-implemented, and it will drift from the other seven screens | Use `PageRows` |
 | Rows separated by `gap-*` instead of `<Separator />` | A stack of cards rather than one card of rows | `<Separator />` between rows, none after the last |
-| `width="wide"` on anything that is not a table | Prose width is the default for a reason; wide was for the audit log | Leave `width` alone |
+| `width="wide"` or `"full"` on rows or a form | Prose width is the default for a reason; the others are for a grid of cards and a table | Leave `width` alone |
 | A `max-w-*`, `p-*` or text size invented for one screen | A fifth container width, which is what this layout exists to stop | Reach for the existing component |
 | Children on an element passed to `Item`'s `render` | They replace the row's own children; the row draws empty | Pass a childless element |
 | `bg-card` on a row inside a dialog | `--card` equals `--popover`; the row is invisible | `variant="muted"` |

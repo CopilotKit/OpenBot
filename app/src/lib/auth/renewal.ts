@@ -17,6 +17,7 @@
  * can call it.
  */
 import { HOSTED_SIGN_IN_PATH } from "./hosted";
+import { fittedReturn } from "./return-address";
 
 /** The API's code for a proof that has run out. */
 export const RENEWAL_REQUIRED = "HOSTED_SIGN_IN_RENEWAL_REQUIRED";
@@ -44,14 +45,17 @@ export function renewalRequired(error: unknown): boolean {
 
 /**
  * Where to send the browser: the sign-in the server named (a path on this OpenBot, else the hosted
- * sign-in's own), returning to `href` with the marker on it.
+ * sign-in's own), returning to `href` with the marker on it. A page too long to ride in `returnTo`
+ * comes back as its path, its query kept in this tab until then (`fittedReturn`).
  */
 export function renewalAddress(signIn: string | null, href: string): string {
   const start =
     signIn?.startsWith("/") && !signIn.startsWith("//")
       ? signIn
       : HOSTED_SIGN_IN;
-  const back = new URL(href);
+  const back = new URL(
+    fittedReturn(href, { reserve: RENEWED_MARKER.length + 3 }),
+  );
   back.searchParams.set(RENEWED_MARKER, "1");
   const address = new URL(start, back.origin);
   address.searchParams.set("returnTo", back.href);
@@ -77,27 +81,141 @@ export const renewalDeps = {
 /** Where the write a renewal interrupted waits, to be sent again once the page is back. */
 const PENDING = "openbot-renewal-pending";
 
+/** A file or a blob as it is kept: its name where it has one, its type, and its bytes as base64. */
+type KeptFile = { name?: string; type: string; base64: string };
+
+/** A body that isn't text, kept as text to be built again: a form's fields and files, or bytes. */
+export type KeptBody =
+  | {
+      kind: "form";
+      fields: (
+        | { name: string; value: string }
+        | { name: string; file: KeptFile }
+      )[];
+    }
+  | { kind: "bytes"; file: KeptFile };
+
 /**
  * A write the renewal interrupted, exactly as it was sent: its address, method, headers (its
  * Idempotency-Key among them) and body. Sent again once with the same key, so a write that did land
- * the first time is answered as a repeat, never done twice.
+ * the first time is answered as a repeat, never done twice. A body that was text is `body`; a form
+ * with files or a file is `kept`, and built again when it is sent (`pendingWriteBody`).
  */
 export type PendingWrite = {
   path: string;
   method: string;
   headers: Record<string, string>;
   body?: string;
+  kept?: KeptBody;
 };
 
 /**
- * The write `init` is, when it can be sent again safely: a write (not a read) carrying an
- * Idempotency-Key, with a body that is text. Null for anything else, which the page reads again
- * instead.
+ * The most of a form's files or a blob a write keeps for the way back, before base64: past it, the
+ * write is not kept and the person is told to do it again. The tab's storage holds a few megabytes.
  */
-export function pendingWrite(
+export const MOST_KEPT_BYTES = 2 * 1024 * 1024;
+
+/** A key for one write, as `idempotencyKey` (lib/api/request.ts) makes them, without importing it. */
+function newIdempotencyKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+function base64Of(bytes: Uint8Array): string {
+  let text = "";
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(text);
+}
+
+function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+  for (let at = 0; at < text.length; at += 1) bytes[at] = text.charCodeAt(at);
+  return bytes;
+}
+
+async function keptFile(blob: Blob): Promise<KeptFile> {
+  return {
+    ...(blob instanceof File ? { name: blob.name } : {}),
+    type: blob.type,
+    base64: base64Of(new Uint8Array(await blob.arrayBuffer())),
+  };
+}
+
+/** Whether a body is a plain object, which a caller meant to send as JSON. */
+function plainObject(body: unknown): body is Record<string, unknown> {
+  if (typeof body !== "object" || body === null) return false;
+  const prototype = Object.getPrototypeOf(body);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * A body as it can be kept, with the content type it goes with when it sets one; null when it
+ * can't be: a stream, which is read once and gone, or files past {@link MOST_KEPT_BYTES}.
+ *
+ * Text as it is (JSON among it: `lib/client.ts` serialises an object's body before it goes), a plain
+ * object as its JSON, a form's fields (`URLSearchParams`) as the text they are sent as, and a form
+ * with files (`FormData`), a file or a blob, or bytes, with their bytes.
+ */
+async function keepBody(
+  body: unknown,
+): Promise<
+  { body: string; type?: string } | { kept: KeptBody; type?: string } | null
+> {
+  if (typeof body === "string") return { body };
+  if (body instanceof URLSearchParams)
+    return {
+      body: body.toString(),
+      type: "application/x-www-form-urlencoded;charset=UTF-8",
+    };
+  if (body instanceof FormData) {
+    let size = 0;
+    for (const [, value] of body)
+      if (typeof value !== "string") size += value.size;
+    if (size > MOST_KEPT_BYTES) return null;
+    const fields: Extract<KeptBody, { kind: "form" }>["fields"] = [];
+    for (const [name, value] of body)
+      fields.push(
+        typeof value === "string"
+          ? { name, value }
+          : { name, file: await keptFile(value) },
+      );
+    return { kept: { kind: "form", fields } };
+  }
+  if (body instanceof Blob) {
+    if (body.size > MOST_KEPT_BYTES) return null;
+    return { kept: { kind: "bytes", file: await keptFile(body) } };
+  }
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+    const bytes =
+      body instanceof ArrayBuffer
+        ? new Uint8Array(body)
+        : new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+    if (bytes.byteLength > MOST_KEPT_BYTES) return null;
+    return {
+      kept: { kind: "bytes", file: { type: "", base64: base64Of(bytes) } },
+    };
+  }
+  if (plainObject(body))
+    return { body: JSON.stringify(body), type: "application/json" };
+  return null;
+}
+
+/**
+ * The write `init` is, kept to be sent again once the page is back: every write (not a read) the
+ * renewal interrupted. OpenBot refused it for renewal (401 `HOSTED_SIGN_IN_RENEWAL_REQUIRED`) before
+ * doing anything, so sending it again does it once. It goes with an Idempotency-Key all the same, so
+ * a second sending is answered as a repeat and never done twice: its own, or one given here when it
+ * had none. Its body is kept whatever kind it is (`keepBody`); only one that can't be (a stream, or
+ * files too large to keep) leaves it unkept, and the person is told to do it again.
+ */
+export async function keepPendingWrite(
   path: string,
   init: RequestInit,
-): PendingWrite | null {
+): Promise<PendingWrite | null> {
   const method = (init.method ?? "GET").toUpperCase();
   if (method === "GET" || method === "HEAD") return null;
   const headers: Record<string, string> = {};
@@ -105,19 +223,35 @@ export function pendingWrite(
     // Lowercase whatever the `Headers` in use gives: header names are case-insensitive.
     headers[name.toLowerCase()] = value;
   });
-  if (!headers["idempotency-key"]) return null;
-  if (
-    init.body !== undefined &&
-    init.body !== null &&
-    typeof init.body !== "string"
-  )
-    return null;
-  return {
-    path,
-    method,
-    headers,
-    ...(typeof init.body === "string" ? { body: init.body } : {}),
-  };
+  if (!headers["idempotency-key"])
+    headers["idempotency-key"] = newIdempotencyKey();
+  if (init.body === undefined || init.body === null)
+    return { path, method, headers };
+  const kept = await keepBody(init.body).catch(() => null);
+  if (!kept) return null;
+  if ("kept" in kept && kept.kept.kind === "form")
+    // A form sets its own type, with the boundary between its parts, each time it is sent.
+    delete headers["content-type"];
+  if (kept.type && !headers["content-type"])
+    headers["content-type"] = kept.type;
+  return "kept" in kept
+    ? { path, method, headers, kept: kept.kept }
+    : { path, method, headers, body: kept.body };
+}
+
+/** The body a kept write is sent again with, built again from what was kept. */
+export function pendingWriteBody(write: PendingWrite): BodyInit | undefined {
+  if (write.kept === undefined) return write.body;
+  const blob = (file: KeptFile) =>
+    file.name === undefined
+      ? new Blob([bytesOf(file.base64)], { type: file.type })
+      : new File([bytesOf(file.base64)], file.name, { type: file.type });
+  if (write.kept.kind === "bytes") return blob(write.kept.file);
+  const form = new FormData();
+  for (const field of write.kept.fields)
+    if ("value" in field) form.append(field.name, field.value);
+    else form.append(field.name, blob(field.file), field.file.name);
+  return form;
 }
 
 /**
@@ -177,7 +311,10 @@ export function takePendingWrite(): PendingWrite | null {
     const write = JSON.parse(kept) as PendingWrite;
     return typeof write?.path === "string" &&
       typeof write.method === "string" &&
-      typeof write.headers === "object"
+      typeof write.headers === "object" &&
+      (write.kept === undefined ||
+        write.kept.kind === "form" ||
+        write.kept.kind === "bytes")
       ? write
       : null;
   } catch {

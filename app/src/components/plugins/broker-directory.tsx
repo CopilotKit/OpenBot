@@ -1,11 +1,16 @@
-import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   type UseInfiniteQueryResult,
   useInfiniteQuery,
+  useQueries,
   useQuery,
 } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import * as React from "react";
+import {
+  AppsNavigation,
+  AppsToolbar,
+} from "@/components/connections/apps-toolbar";
+import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -34,11 +39,19 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
 import {
+  categories,
+  categorySearch,
+  type DiscoveryCategory,
+  popularNames,
+  sameAppName,
+} from "@/lib/apps/discovery";
+import {
   appsQueryOptions,
   type DirectoryApp,
   type DirectoryAppPage,
   directoryAppPagesQueryOptions,
   directorySlug,
+  popularAppQueryOptions,
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
@@ -66,12 +79,8 @@ import {
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 
 /**
- * The active broker's directory, searched rather than listed.
- *
- * The catalogue on the previous screen is a reviewed handful, and every entry there is a decision
- * somebody made about a vendor. This is a directory nobody here has reviewed, which is why it is a
- * search field and not a list: the only sensible entry point into a directory that size is the name
- * of the app you already came looking for.
+ * The active broker's directory. Connections offers curated picks and category shortcuts;
+ * Admin retains its paged list. Both use the same directory entries and connection actions.
  *
  * Adding one is account-wide, and it still reads nothing. Every app here is reached as whoever is
  * asking, so a person's own connection is what makes their own mail or messages readable.
@@ -130,7 +139,10 @@ export function BrokerDirectory({
    */
   const [query, setQuery] = React.useState("");
   React.useEffect(() => {
-    const timer = setTimeout(() => setQuery(search), 250);
+    const timer = setTimeout(() => {
+      if (search.trim()) setCategory(null);
+      setQuery(search);
+    }, 250);
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -139,7 +151,47 @@ export function BrokerDirectory({
    * (`MoreWhenSeen`). Reading every page before drawing any kept this screen on its placeholders
    * for a quarter of a minute.
    */
-  const apps = useInfiniteQuery(directoryAppPagesQueryOptions(query));
+  const discover = place === "connections";
+  const [category, setCategory] = React.useState<DiscoveryCategory | null>(
+    null,
+  );
+  const [all, setAll] = React.useState(false);
+  const popular = discover && !category && !all && !query.trim();
+  const picks = useQueries({
+    queries: popularNames.map((name) => ({
+      ...popularAppQueryOptions(name),
+      enabled: popular,
+    })),
+  });
+  const featured = picks.flatMap(
+    (result, index) =>
+      result.data?.apps.find((app) =>
+        sameAppName(app.title, popularNames[index]),
+      ) ?? [],
+  );
+  const loadingPicks = popular && picks.some((result) => result.isPending);
+  const showFeatured = popular && (loadingPicks || featured.length > 0);
+  const apps = useInfiniteQuery({
+    ...directoryAppPagesQueryOptions(
+      category ? categorySearch[category] : query,
+    ),
+    enabled: !showFeatured,
+  });
+  const toolbar = React.useRef<HTMLDivElement>(null);
+  const results = React.useRef<HTMLDivElement>(null);
+  function choose(next: DiscoveryCategory | null, showAll = false) {
+    setCategory(next);
+    setAll(showAll);
+    setSearch("");
+    setQuery("");
+    if (results.current && toolbar.current) {
+      const bottom = toolbar.current.getBoundingClientRect().bottom;
+      if (results.current.getBoundingClientRect().top < bottom) {
+        results.current.style.scrollMarginTop = `${toolbar.current.offsetHeight}px`;
+        results.current.scrollIntoView({ block: "start" });
+      }
+    }
+  }
   const personal = paths.edition === "personal";
   const role = useQuery(currentUserQueryOptions()).data?.role;
   const open = useAppsOpen();
@@ -169,21 +221,29 @@ export function BrokerDirectory({
   const press = useDirectoryPress(mode);
   const { tab, signingIn } = press;
   const { waiting } = tab;
-  /*
-   * In the order the server answers, which is the order this screen draws (apps you sign in to
-   * first, then apps that take a key, each by title). Sorting here instead would move rows already
-   * on screen each time a page arrived.
-   */
-  const listed = apps.data?.pages.flatMap((page) => page.apps) ?? [];
+  const entries = showFeatured
+    ? featured
+    : (apps.data?.pages.flatMap((page) => page.apps) ?? []);
+  const pending = showFeatured
+    ? loadingPicks && !featured.length
+    : apps.isPending;
+  const failure = showFeatured || apps.data ? null : apps.error;
   /** How many the whole list holds; counted from the rows only once they are all here. */
   const total =
-    apps.data?.pages[0]?.total ?? (apps.hasNextPage ? null : listed.length);
+    apps.data?.pages[0]?.total ?? (apps.hasNextPage ? null : entries.length);
   const stateOf = (entry: DirectoryApp) =>
     directoryAppState(entry, {
       servers: plugins.data,
       connections: connections.data?.connections,
     });
 
+  const listed = showFeatured
+    ? [
+        ...entries.filter((entry) => entry.appId === null),
+        ...entries.filter((entry) => entry.appId !== null),
+      ]
+    : entries;
+  const Rows = discover ? "div" : PageRows;
   /*
    * WHERE AN ADDED KEY VERSION'S PAGE IS, beside the sign-in it was offered under. Its key form opens
    * on arrival while this person hasn't connected it, as Connect on a key app's own row does.
@@ -225,28 +285,94 @@ export function BrokerDirectory({
 
   return (
     <PageShell
+      className={discover ? "[&>header+nav+*]:mt-0" : undefined}
       backButton={
-        place === "connections"
-          ? { label: "Apps", linkProps: { to: "/connections" } }
+        discover
+          ? undefined
           : { label: paths.pluginsLabel, linkProps: paths.plugins() }
       }
       description={description.page}
       title={directoryLabel}
     >
-      <PageSection description={description.search} title="Apps">
+      {discover && (
+        <>
+          <AppsNavigation provider={provider} browsing />
+          <div ref={toolbar} className="sticky top-0 z-10 bg-background">
+            <AppsToolbar
+              search={search}
+              onSearch={setSearch}
+              mayAdd={mode === "connect"}
+              placeholder="Search the app directory"
+            >
+              <fieldset
+                className="mt-2 flex flex-wrap gap-1.5"
+                aria-label="Categories"
+              >
+                {categories.map((name) => (
+                  <Button
+                    key={name}
+                    size="xs"
+                    variant={category === name ? "default" : "outline"}
+                    aria-pressed={category === name}
+                    onClick={() => choose(category === name ? null : name)}
+                  >
+                    {name}
+                  </Button>
+                ))}
+              </fieldset>
+            </AppsToolbar>
+          </div>
+        </>
+      )}
+      <PageSection
+        className={discover ? "mt-5" : undefined}
+        description={discover ? undefined : description.search}
+        title={discover ? undefined : "Apps"}
+      >
+        {discover && (
+          <div
+            ref={results}
+            className="mb-3 flex items-center justify-between gap-2"
+          >
+            <h2 className="text-lg font-semibold">
+              {category ??
+                (query
+                  ? "Search results"
+                  : showFeatured
+                    ? "Popular apps"
+                    : "All apps")}
+            </h2>
+            {!showFeatured && (
+              <span className="mr-auto text-sm text-muted-foreground">
+                {total !== null && !pending
+                  ? `${total.toLocaleString()} ${query ? (total === 1 ? "match" : "matches") : "apps"}`
+                  : null}
+              </span>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => choose(null, !all || !!category)}
+            >
+              {all && !category ? "Show popular apps" : "Browse all apps"}
+            </Button>
+          </div>
+        )}
         {press.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             <RefusalSaid error={press.error} />
           </p>
         ) : null}
 
-        <Input
-          aria-label="Search apps"
-          className="mt-4"
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by app name"
-          value={search}
-        />
+        {!discover && (
+          <Input
+            aria-label="Search apps"
+            className="mt-4"
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by app name"
+            value={search}
+          />
+        )}
 
         {/*
          * Pending, error, empty, rows. Pending draws placeholder rows until the first page comes,
@@ -254,7 +380,7 @@ export function BrokerDirectory({
          * nothing, so no sentence claims anything mid-fetch. The error is the first page's: a later
          * page that fails keeps the rows already here and says so under them (`MoreWhenSeen`).
          */}
-        {apps.isPending ? (
+        {pending ? (
           <div aria-busy="true" aria-label="Loading apps" role="status">
             <PageRows>
               {LOADING_ROWS.map((key, index) => (
@@ -273,7 +399,7 @@ export function BrokerDirectory({
               ))}
             </PageRows>
           </div>
-        ) : apps.data === undefined ? (
+        ) : failure ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {/*
              * The server's own sentence, as the enable failure above already does. A keyless
@@ -282,18 +408,20 @@ export function BrokerDirectory({
              * stays as the fallback for a failure that arrived carrying no message of its own.
              */}
             {loadFailure(
-              apps.error,
-              apps.error.message || directoryReadFailure(provider),
+              failure,
+              failure.message || directoryReadFailure(provider),
             )}
           </p>
         ) : listed.length === 0 ? (
           <PageEmpty
             icon={query ? IconSearch : IconPlug}
-            title={query ? "No matches" : "No apps"}
+            title={query || category ? "No matches" : "No apps"}
           >
             {query
               ? `No app matches "${query}".`
-              : "No apps to show yet. Try again in a moment."}
+              : category
+                ? `No apps in ${category} here yet.`
+                : "No apps to show yet. Try again in a moment."}
           </PageEmpty>
         ) : (
           <>
@@ -301,161 +429,204 @@ export function BrokerDirectory({
              * How many there are, before the list: with no search, this is the whole directory,
              * counted by the server across every page rather than by the rows read so far.
              */}
-            <p className="mt-4 text-muted-foreground text-xs">
-              {query
-                ? total === null
-                  ? null
-                  : `${total.toLocaleString()} ${total === 1 ? "match" : "matches"}`
-                : total === null
-                  ? "Search by name to narrow them."
-                  : `${total.toLocaleString()} apps. Search by name to narrow them.`}
-            </p>
-            <PageRows className="mt-2">
-              {listed.map((entry, index) => {
-                // One mutation serves every row, so which rows are mid-request is tracked beside it
-                // rather than read off it (`useDirectoryPress`).
-                const isAdding = press.adding.has(entry.id);
-                const slug = directorySlug(entry.id) ?? entry.id;
-                const state = stateOf(entry);
-                const mine = signingIn === entry.id;
+            {!discover && (
+              <p className="mt-4 text-muted-foreground text-xs">
+                {query
+                  ? total === null
+                    ? null
+                    : `${total.toLocaleString()} ${total === 1 ? "match" : "matches"}`
+                  : total === null
+                    ? "Search by name to narrow them."
+                    : `${total.toLocaleString()} apps. Search by name to narrow them.`}
+              </p>
+            )}
+            <div className={discover ? "@container" : undefined}>
+              <Rows
+                className={
+                  discover ? "grid gap-3 @min-[36rem]:grid-cols-2" : "mt-2"
+                }
+              >
+                {listed.map((entry, index) => {
+                  // One mutation serves every row, so which rows are mid-request is tracked beside it
+                  // rather than read off it (`useDirectoryPress`).
+                  const isAdding = press.adding.has(entry.id);
+                  const slug = directorySlug(entry.id) ?? entry.id;
+                  const state = stateOf(entry);
+                  const mine = signingIn === entry.id;
 
-                return (
-                  <React.Fragment key={entry.id}>
-                    {/* The test id names the screen, not the vendor: this module draws whichever
+                  return (
+                    <React.Fragment key={entry.id}>
+                      {/* The test id names the screen, not the vendor: this module draws whichever
                       broker is active, and the id is not user-visible. */}
-                    <Item
-                      data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
-                      size="sm"
-                    >
-                      {/* The vendor's own mark where the broker supplies one, and its initial where it
-                        does not, so a list of third parties still has a fixed left edge. */}
-                      <ItemMedia
-                        variant={entry.logo ? "image" : "icon"}
-                        className={entry.logo ? LOGO_TILE : undefined}
+                      <Item
+                        className={
+                          discover
+                            ? "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[1fr_auto] items-start gap-3 bg-card p-4"
+                            : undefined
+                        }
+                        variant={discover ? "outline" : undefined}
+                        data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
+                        size="sm"
                       >
-                        {entry.logo ? (
-                          <img alt="" src={entry.logo} />
-                        ) : (
-                          <AppInitial name={entry.title} />
-                        )}
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>{entry.title}</ItemTitle>
-                        <ItemDescription>{entry.summary}</ItemDescription>
-                        <KeyNeededNote app={entry} />
-                        {entry.appId !== null ? null : (
-                          <CoverageNote app={entry} />
-                        )}
-                        {entry.appId !== null ? null : (
-                          <BreadthNote app={entry} />
-                        )}
-                        {entry.keyVersion ? (
-                          <KeyVersionLine
-                            keyVersion={entry.keyVersion}
-                            link={keyVersionLink(entry.keyVersion.appId)}
-                            mode={mode}
-                            onPress={() => press.pressKey(entry)}
-                            pending={press.addingKey.has(entry.id)}
-                          />
-                        ) : null}
-                        {mine ? (
-                          <SignInNote name={entry.title} tab={tab} />
-                        ) : null}
-                      </ItemContent>
-                      <ItemActions>
-                        {/* The size of the decision, stated before it is made: an app is not one
-                          tool, and "167 actions" is what says so. */}
-                        <span className="text-muted-foreground text-xs">
-                          {entry.actionCount} actions
-                        </span>
-                        {/*
-                         * An app this deployment already has says where it stands rather than
-                         * offering to add it again. A second add would ask the server to record an
-                         * app it already holds, and there is nothing on the row to suggest that
-                         * would be harmless.
-                         */}
-                        {state.kind === "addable" && mode === "request" ? (
-                          requested.has(slug) ? (
-                            sent ? (
-                              <span
-                                className="flex max-w-56 flex-col items-end text-right text-muted-foreground text-xs"
-                                role="status"
-                              >
-                                <span>Requested</span>
-                                <span>{sent}</span>
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground text-xs">
-                                Requested
-                              </span>
-                            )
+                        {/* The vendor's own mark where the broker supplies one, and its initial where it
+                        does not, so a list of third parties still has a fixed left edge. */}
+                        <ItemMedia
+                          variant={entry.logo ? "image" : "icon"}
+                          className={entry.logo ? LOGO_TILE : undefined}
+                        >
+                          {entry.logo ? (
+                            <img alt="" src={entry.logo} />
                           ) : (
+                            <AppInitial name={entry.title} />
+                          )}
+                        </ItemMedia>
+                        <ItemContent>
+                          <ItemTitle
+                            className={
+                              discover ? "text-base font-semibold" : undefined
+                            }
+                          >
+                            {entry.title}
+                          </ItemTitle>
+                          <ItemDescription
+                            className={discover ? "text-sm" : undefined}
+                            title={entry.summary}
+                          >
+                            {entry.summary}
+                          </ItemDescription>
+                          <KeyNeededNote app={entry} />
+                          {entry.appId !== null ? null : (
+                            <CoverageNote app={entry} />
+                          )}
+                          {entry.appId !== null ? null : (
+                            <BreadthNote app={entry} />
+                          )}
+                          {entry.keyVersion ? (
+                            <KeyVersionLine
+                              keyVersion={entry.keyVersion}
+                              link={keyVersionLink(entry.keyVersion.appId)}
+                              mode={mode}
+                              onPress={() => press.pressKey(entry)}
+                              pending={press.addingKey.has(entry.id)}
+                            />
+                          ) : null}
+                          {mine ? (
+                            <SignInNote name={entry.title} tab={tab} />
+                          ) : null}
+                        </ItemContent>
+                        <ItemActions
+                          className={
+                            discover
+                              ? "col-span-2 justify-between border-t pt-2"
+                              : undefined
+                          }
+                        >
+                          {/* The size of the decision, stated before it is made: an app is not one
+                          tool, and "167 actions" is what says so. */}
+                          <span className="text-muted-foreground text-xs">
+                            {entry.actionCount} actions
+                          </span>
+                          {/*
+                           * An app this deployment already has says where it stands rather than
+                           * offering to add it again. A second add would ask the server to record an
+                           * app it already holds, and there is nothing on the row to suggest that
+                           * would be harmless.
+                           */}
+                          {state.kind === "addable" && mode === "request" ? (
+                            requested.has(slug) ? (
+                              sent ? (
+                                <span
+                                  className="flex max-w-56 flex-col items-end text-right text-muted-foreground text-xs"
+                                  role="status"
+                                >
+                                  <span>Requested</span>
+                                  <span>{sent}</span>
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground text-xs">
+                                  Requested
+                                </span>
+                              )
+                            ) : (
+                              <Button
+                                aria-label={`Request ${entry.title}`}
+                                disabled={press.requesting.has(slug)}
+                                onClick={() => press.press(entry)}
+                                size="sm"
+                                variant="outline"
+                              >
+                                {press.requesting.has(slug)
+                                  ? "Requesting…"
+                                  : "Request"}
+                              </Button>
+                            )
+                          ) : state.kind === "addable" ? (
+                            /*
+                             * Connect, never Add: the press adds the app and goes straight on to this
+                             * person's own sign-in or key form (`useDirectoryPress`).
+                             */
                             <Button
-                              aria-label={`Request ${entry.title}`}
-                              disabled={press.requesting.has(slug)}
+                              aria-label={
+                                isAdding ? undefined : `Connect ${entry.title}`
+                              }
+                              disabled={isAdding || (mine && tab.pending)}
                               onClick={() => press.press(entry)}
                               size="sm"
                               variant="outline"
                             >
-                              {press.requesting.has(slug)
-                                ? "Requesting…"
-                                : "Request"}
+                              {isAdding ? "Connecting…" : "Connect"}
                             </Button>
-                          )
-                        ) : state.kind === "addable" ? (
-                          /*
-                           * Connect, never Add: the press adds the app and goes straight on to this
-                           * person's own sign-in or key form (`useDirectoryPress`).
-                           */
-                          <Button
-                            aria-label={
-                              isAdding ? undefined : `Connect ${entry.title}`
-                            }
-                            disabled={isAdding || (mine && tab.pending)}
-                            onClick={() => press.press(entry)}
-                            size="sm"
-                            variant="outline"
-                          >
-                            {isAdding ? "Connecting…" : "Connect"}
-                          </Button>
-                        ) : (
-                          <DirectoryRowState
-                            connectLink={
-                              directoryConnect(entry) === "key" &&
-                              state.kind === "not_connected"
-                                ? ownPages
-                                  ? {
-                                      to: "/connections/$key",
-                                      params: { key: state.serverId },
-                                      search: { connect: true },
-                                    }
-                                  : paths.plugin(state.serverId)
-                                : null
-                            }
-                            name={entry.title}
-                            onConnect={
-                              state.kind === "not_connected"
-                                ? () => press.connect(entry.id, state.serverId)
-                                : undefined
-                            }
-                            opening={mine && tab.pending}
-                            personal={ownPages}
-                            state={state}
-                            waiting={mine && waiting}
-                          />
-                        )}
-                      </ItemActions>
-                    </Item>
-                    {index !== listed.length - 1 && <Separator />}
-                  </React.Fragment>
-                );
-              })}
-            </PageRows>
-            <MoreWhenSeen
-              failure={directoryReadFailure(provider)}
-              pages={apps}
-            />
+                          ) : (
+                            <DirectoryRowState
+                              connectLink={
+                                directoryConnect(entry) === "key" &&
+                                state.kind === "not_connected"
+                                  ? ownPages
+                                    ? {
+                                        to: "/connections/$key",
+                                        params: { key: state.serverId },
+                                        search: { connect: true },
+                                      }
+                                    : paths.plugin(state.serverId)
+                                  : null
+                              }
+                              name={entry.title}
+                              onConnect={
+                                state.kind === "not_connected"
+                                  ? () =>
+                                      press.connect(entry.id, state.serverId)
+                                  : undefined
+                              }
+                              opening={mine && tab.pending}
+                              personal={ownPages}
+                              state={state}
+                              waiting={mine && waiting}
+                            />
+                          )}
+                        </ItemActions>
+                      </Item>
+                      {!discover && index !== listed.length - 1 && (
+                        <Separator />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </Rows>
+            </div>
+            {!showFeatured && (
+              <MoreWhenSeen
+                failure={directoryReadFailure(provider)}
+                pages={apps}
+              />
+            )}
           </>
+        )}
+        {discover && (
+          <p className="mt-4 text-xs text-muted-foreground">
+            {personal
+              ? "OpenBot hasn’t reviewed these apps."
+              : "Nobody in your organization has reviewed these apps."}
+          </p>
         )}
       </PageSection>
       {/* OpenBot's step before a sign-in, in OpenBot Desktop's window. */}

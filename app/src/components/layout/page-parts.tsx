@@ -20,8 +20,16 @@ import {
  * at the pane's left edge, lined up with the table's first column rather than centred above a table
  * that is not, and the children fill what is left, so the table can be the one thing that scrolls.
  * It is not a licence for anything else to be wide. It is no column, so `PageShell` draws it itself.
+ *
+ * `wide` is `max-w-4xl`, 896px, for a gallery of cards that a person picks out by how they look
+ * (Artifacts). In the prose column such a gallery holds two cards a row with empty space beside
+ * them; this column holds three on a desktop window. It is for a grid of cards, not for rows or
+ * forms, which keep `prose`. `PageShell` widens the column with its class (`WIDE_COLUMN`).
  */
-export type ShellWidth = "prose" | "full";
+export type ShellWidth = "prose" | "wide" | "full";
+
+/** The `wide` column's measure, over the column's own `max-w-3xl`. */
+export const WIDE_COLUMN = "max-w-4xl";
 
 /**
  * The scroller and the centred `prose` column every configuration screen sits in, without the bar. The
@@ -173,8 +181,8 @@ export function PageRows({
      * inside a card of divided rows painted a hover as a floating pill: a middle row has no corners,
      * and the first and last cannot be concentric with the card while sitting a border inside it.
      *
-     * Every row is at least 56px, whatever it holds. A title over a description is 65px; a lone
-     * line would be 48px and look stunted beside it, so it is held up to the floor. A description
+     * Every row is at least 56px, whatever it holds. A title over a description is 67px; a lone
+     * line would be 47px and look stunted beside it, so it is held up to the floor. A description
      * that wraps to a second line still grows the row rather than being clipped.
      */
     <div
