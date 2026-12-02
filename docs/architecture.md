@@ -188,6 +188,15 @@ stays selected; roster order does not decide which Bot owns the conversation.
 
 A group conversation holds several Bots. An Intelligence thread admits exactly one agent, so each Bot gets a thread of its own in the group (`group_bot_threads`), and what the people in it read is a shared transcript (`group_messages`) with every reply attributed to its speaker. A Bot that names a peer as `@Name` hands the conversation to it under the same grant, caps and audit rows as any other hop.
 
+A shared conversation (`shared` on the conversation) holds people and one or more Bots that work
+for the conversation, not for whoever asks. Each Bot has one thread there, shared by every member,
+which belongs to the conversation in Intelligence rather than to a person; the person who asked a
+turn stays its actor. A run there reaches nothing that belongs to one person (their connected
+accounts, memory, saved logins, their own conversations), so every member reads every reply as it
+is written. Only the Bots a message names answer, side by side, one turn per Bot at a time. An app
+that does not name the `shared-conversations` capability is never shown one. See the design in
+`docs/superpowers/specs/2026-12-02-shared-conversations-design.md`.
+
 Who may reach one is decided by membership: every channel route resolves the caller in
 `channel_memberships` and refuses without a row. `channels.allowed_groups` is declared in the
 tenant package and stored, and is not part of that decision. `users.groups` is written only by SCIM

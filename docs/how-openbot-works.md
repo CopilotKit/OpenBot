@@ -29,7 +29,8 @@ You write to your Bot:
 
 A **conversation** is where you give a Bot work and where it reports back. You can write, talk, or
 send a file. A conversation can hold more than one Bot, and each takes the part of the work that is
-its job.
+its job. A conversation can also be shared with other people: then its Bots work for the conversation,
+everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
 ### 2. It becomes a routine
 
