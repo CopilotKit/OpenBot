@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import {
+  ANSWER_PROMPT,
   QuestionNotice,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
@@ -269,6 +270,8 @@ export function GroupChat({ channelId }: { channelId: string }) {
           pending={send.isPending || answer.isPending || working}
           autoFocus
           draftKey={`conversation:${channelId}`}
+          // While it waits, what is sent next answers it (below), and the box says so.
+          {...(question ? ANSWER_PROMPT : {})}
           onSubmit={async (draft) => {
             if (!draft.text) return;
             if (question && (!draft.agentId || draft.agentId === askerId)) {

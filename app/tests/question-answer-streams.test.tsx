@@ -376,6 +376,53 @@ function conversation() {
   );
 }
 
+/*
+ * Seen on OpenBot Cloud: the Bot asked one question, its card sat on the message box, and the box
+ * still said "Ask anything". The person could not tell where to answer it. While it waits, the box
+ * says the next message is the answer, and a screen reader calls it the same; once it is answered,
+ * the box is a message box again.
+ */
+test("while the Bot waits on one question the box asks for the answer, and goes back once it is sent", async () => {
+  const view = conversation();
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await view.findByRole("region", {
+    name: `${channel.name} is waiting on your answer`,
+  });
+  const composer = () =>
+    view.container.querySelector('form[data-slot="composer"]');
+
+  const box = await view.findByRole("textbox", { name: "Type your answer" });
+  expect(composer()?.textContent).toContain("Type your answer…");
+  expect(composer()?.textContent).not.toContain("Ask anything");
+  expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
+
+  await user.type(box, "Chicago");
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(answers).toEqual([{ response: "Chicago", inConversation: true }]),
+  );
+  await waitFor(() =>
+    expect(
+      view.queryByRole("region", {
+        name: `${channel.name} is waiting on your answer`,
+      }),
+    ).toBeNull(),
+  );
+  await view.findByRole("textbox", { name: "Message" });
+  expect(view.queryByRole("textbox", { name: "Type your answer" })).toBeNull();
+  // The Bot's turn on the answer ends, and the empty box says "Ask anything" again.
+  await view.findByText(WORKING);
+  finishRun?.();
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
+  );
+  await waitFor(() =>
+    expect(composer()?.textContent).toContain("Ask anything"),
+  );
+  expect(composer()?.textContent).not.toContain("Type your answer…");
+  expect(runs).toHaveLength(1);
+});
+
 test("the Bot's work on an answer streams in the conversation, and Stop stops it", async () => {
   const view = conversation();
   const user = userEvent.setup({ document: view.container.ownerDocument });
@@ -386,7 +433,7 @@ test("the Bot's work on an answer streams in the conversation, and Stop stops it
   await view.findByText("Find weekend plans");
 
   await user.type(
-    await view.findByRole("textbox", { name: "Message" }),
+    await view.findByRole("textbox", { name: "Type your answer" }),
     "Chicago",
   );
   await user.click(view.getByRole("button", { name: "Send message" }));
@@ -436,7 +483,7 @@ test("answering the Bot's question keeps the conversation at one turn, with no r
   await view.findByText("Find weekend plans");
 
   await user.type(
-    await view.findByRole("textbox", { name: "Message" }),
+    await view.findByRole("textbox", { name: "Type your answer" }),
     "Chicago",
   );
   await user.click(view.getByRole("button", { name: "Send message" }));
