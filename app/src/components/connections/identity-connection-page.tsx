@@ -105,8 +105,8 @@ export function IdentityConnectionPage({
 }
 
 /**
- * The vendor's mark beside the page's title, as on its tile in Apps: GitHub's or Slack's bundled
- * mark, with its icon if the mark ever fails to draw.
+ * The vendor's mark beside the page's title, as on its tile in Apps: GitHub's bundled mark, and
+ * Slack's own icon.
  */
 function IdentityMark({ provider }: { provider: LinkableProvider }) {
   const Icon = providerIcon(provider);
