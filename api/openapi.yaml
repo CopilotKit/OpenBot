@@ -8523,7 +8523,7 @@ paths:
           in: query
           deprecated: true
           x-deprecation-date: '2026-12-01'
-          x-sunset: '2027-12-01'
+          x-sunset: '2027-12-02'
           description: 'Deprecated: send the actions in a body with readBotApp (POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read) instead. Fifty actions of 300 characters make an address longer than proxies carry. Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn''t offer is left out.'
           style: form
           explode: false
@@ -23158,7 +23158,7 @@ paths:
       summary: Read the titles of a person's recordings (deprecated)
       deprecated: true
       x-deprecation-date: '2026-12-01'
-      x-sunset: '2027-12-01'
+      x-sunset: '2027-12-02'
       description: 'Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal''s evidence can name the recordings it was learned from. A recording that isn''t the person''s is left out. The person themselves or an administrator may read them.'
       x-openbot-singleton: true
       security:
