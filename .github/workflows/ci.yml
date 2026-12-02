@@ -51,7 +51,8 @@ concurrency:
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
-  # files alone run just those tests, docs alone run only the tests that name them, and a release PR
+  # files alone run just those tests (removing one reruns the suite's count floor), docs alone run
+  # only the tests that name them, and a release PR
   # of only the release files runs the checks publishing re-runs on it. main's run of a commit the
   # merge queue merged skips the checks the queue's run already passed on that same commit, and runs
   # only `component dockerfile`, any job whose cache key the push changed, and startup when the queue
@@ -155,6 +156,11 @@ jobs:
       - run: bun run format:check
       - run: bun run lint
       - run: bun run typecheck
+      # Desktop is not a root workspace; its test files still belong to its TypeScript project.
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - run: bun run typecheck
+        working-directory: desktop
       - name: Desktop version tracks the release version
         run: bun desktop/scripts/desktop-version.ts check
       # What each recorded OpenBot Desktop launch hands Compose, read with this tree's

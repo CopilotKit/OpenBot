@@ -185,7 +185,7 @@ if (args[0] === "run" && args[1] === "download") {
   const endpoint = args.find((arg) => arg.startsWith("repos/"));
   if (!(endpoint in fixture.responses)) process.exit(1);
   const response = fixture.responses[endpoint];
-  console.log(JSON.stringify(args.includes("--slurp") && !Array.isArray(response) ? [response] : response));
+  console.log(JSON.stringify(args.includes("--slurp") ? (Array.isArray(response) ? response : [response]) : (Array.isArray(response) ? response[0] : response)));
 }
 `,
     );
@@ -369,6 +369,140 @@ describe("what a changed file is", () => {
 });
 
 describe("a pull request push", () => {
+  test("an outstanding WebKit test survives a docs-only push after Chromium passed", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    for (const recovered of [false, true]) {
+      const base = deps({
+        passed: {
+          c2: recovered
+            ? ALL_CI
+            : ALL_CI.filter((name) => name !== "app (real browser, WebKit)"),
+          c1: ALL_CI,
+        },
+        changes: {
+          c2: ["README.md"],
+          c1: ["server/src/main.ts", file, "README.md"],
+        },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      });
+      const result = decide("ci", PR, {
+        ...base,
+        // The whole PR still includes the older edit; current passing baselines must supersede it.
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+      });
+      expect(result.run.app_browser).toBe(false);
+      expect(result.run.app_browser_webkit).toBe(false);
+      expect(result.browserTests).toEqual(recovered ? [] : [file]);
+      expect(result.webkitTests).toEqual(recovered ? [] : [file]);
+    }
+  });
+
+  test("an edited unlisted browser file runs even when no reusable baseline exists", () => {
+    const file = "app/tests/access-requests-layout.test.tsx";
+    const base = deps({ passed: {}, changes: {} });
+    const result = decide(
+      "ci",
+      { ...PR, checkout: "merge" },
+      {
+        ...base,
+        diff: (from, to) => {
+          expect(from).toBe(PR.base);
+          expect(to).toBe("merge");
+          return [{ path: file, deleted: false }];
+        },
+        read: () => "process.env.OPENBOT_APP_BROWSER",
+      },
+    );
+    expect(result.run.app_browser).toBe(true);
+    expect(result.browserTests).toEqual([file]);
+    expect(result.webkitTests).toEqual([file]);
+  });
+
+  test("cross-browser candidates importing their engines still run in WebKit", () => {
+    const file = "app/tests/with-shared-engines.test.tsx";
+    const result = decide(
+      "ci",
+      PR,
+      deps({
+        passed: {
+          c2: ALL_CI.filter((name) => name !== "app (real browser, WebKit)"),
+          c1: ALL_CI,
+        },
+        changes: { c2: ["README.md"], c1: [file, "README.md"] },
+        files: {
+          [file]:
+            'import { engines } from "./browser-support"; process.env.OPENBOT_APP_BROWSER;',
+        },
+      }),
+    );
+    expect(result.browserTests).toEqual([file]);
+    expect(result.webkitTests).toEqual([file]);
+  });
+
+  test("mixed code and test edits run browser files outside the full jobs' fixed lists", () => {
+    for (const source of [false, true]) {
+      const app = "app/tests/access-requests-layout.test.tsx";
+      const desktop = "desktop/src/another.browser.test.ts";
+      const result = decide(
+        "ci",
+        PR,
+        deps({
+          passed: { c2: ALL_CI },
+          changes: {
+            c2: [...(source ? ["server/src/main.ts"] : []), app, desktop],
+          },
+          files: { [app]: "process.env.OPENBOT_APP_BROWSER" },
+        }),
+      );
+      expect(result.run.app_browser).toBe(source);
+      expect(result.run.suite).toBe(source);
+      expect(result.browserTests).toEqual([app]);
+      expect(result.desktopBrowserTests).toEqual([desktop]);
+    }
+  });
+
+  test("code-only full browser runs do not repeat the same browser files in the partial job", () => {
+    const source = "app/src/main.tsx";
+    const file = "app/tests/existing-layout.test.tsx";
+    const result = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: [source] },
+        mentions: { [source]: [file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      }),
+    );
+    expect(result.run.app_browser).toBe(true);
+    expect(result.run.app_browser_webkit).toBe(true);
+    expect(result.run.partial).toBe(false);
+  });
+
+  test("removing a Bun test reruns the suite to validate its aggregate floor", () => {
+    // Change records expose paths/deletions, not how many cases remain inside a retained test file.
+    const file = "tests/removed.test.ts";
+    const result = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: [file] },
+        deleted: [file],
+      }),
+    );
+    expect(result.run.suite).toBe(true);
+    expect(result.tests).toEqual([]);
+  });
   test("compares the current PR's tested synthetic merge rather than its head", () => {
     const base = deps({ passed: { c2: ALL_CI }, changes: {} });
     const decision = decide(
@@ -534,6 +668,12 @@ describe("a pull request push", () => {
     );
     expect(decision.run.app_browser).toBe(true);
     expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.browserTests).toContain(
+      "app/tests/composer-dictation-language.test.tsx",
+    );
+    expect(decision.webkitTests).toContain(
+      "app/tests/composer-dictation-language.test.tsx",
+    );
   });
 
   test("a change to a package the app imports runs the app's list in WebKit", () => {
@@ -662,7 +802,7 @@ describe("a pull request push", () => {
     expect(decision.tests).toEqual([]);
   });
 
-  test("a changed browser test runs in a browser, with WebKit when it asks for it", () => {
+  test("changed browser files retain browser coverage from both browser baselines", () => {
     const decision = decide(
       "ci",
       PR,
@@ -691,13 +831,14 @@ describe("a pull request push", () => {
     ]);
     expect(decision.webkitTests).toEqual([
       "app/tests/composer-dictation-language.test.tsx",
+      "app/tests/maths-rendering.test.tsx",
     ]);
     expect(decision.desktopBrowserTests).toEqual([
       "desktop/src/setupLayout.browser.test.ts",
     ]);
   });
 
-  test("a deleted test is not run, a test that names it is", () => {
+  test("a deleted test is not selected; the full suite runs tests that name it", () => {
     const decision = decide(
       "ci",
       PR,
@@ -708,7 +849,8 @@ describe("a pull request push", () => {
         mentions: { "tests/old.test.ts": ["scripts/test-floor.test.ts"] },
       }),
     );
-    expect(decision.tests).toEqual(["scripts/test-floor.test.ts"]);
+    expect(decision.run.suite).toBe(true);
+    expect(decision.tests).toEqual([]);
   });
 
   test("a change to CI itself runs every job", () => {
@@ -1066,6 +1208,23 @@ describe("a merge group", () => {
     ?.checks as string[];
   const GROUP: MergeGroup = { head: "g", pr: { labels: [], head: "h" } };
 
+  test("a merge group without passing baselines retains changed browser files from its event base", () => {
+    const file = "app/tests/access-requests-layout.test.tsx";
+    const base = groupDeps({ passed: {}, changes: { "event-base": [file] } });
+    const result = decideMergeGroup(
+      "ci",
+      [file],
+      {
+        ...base,
+        read: () => "process.env.OPENBOT_APP_BROWSER",
+      },
+      { ...GROUP, base: "event-base" },
+    );
+    expect(result.run.app_browser).toBe(true);
+    expect(result.browserTests).toEqual([file]);
+    expect(result.webkitTests).toEqual([file]);
+  });
+
   test("compares a PR's passing jobs with its tested merge tree, never its untested head", () => {
     // h needs a fix on main. CI passed on merge m with that fix. Main later reverted it:
     // g equals h, but differs from the actual passing merge m, so its checks are owed.
@@ -1201,7 +1360,7 @@ describe("a merge group", () => {
 });
 
 describe("the checkout a passing run proves", () => {
-  test("a successful partial rerun reuses the original run-scoped checkout proof", () => {
+  test("passing checks on later job pages remain reusable after partial reruns", () => {
     const result = actionsDecision({
       event: "pull_request",
       proof: true,
@@ -1213,17 +1372,52 @@ describe("the checkout a passing run proves", () => {
                 id: 1,
                 path: ".github/workflows/ci.yml",
                 event: "pull_request",
-                run_attempt: 2,
+                run_attempt: 3,
                 head_repository: { full_name: "CopilotKit/OpenBot" },
               },
             ],
           },
         "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: ALL_CI.map((name) => ({ name, conclusion: "success" })) },
+          [
+            {
+              jobs: Array.from({ length: 100 }, () => ({
+                name: "app (real browser)",
+                conclusion: "failure",
+              })),
+            },
+            { jobs: ALL_CI.map((name) => ({ name, conclusion: "success" })) },
+          ],
       }),
     });
     expect(result.suite).toBe("false");
-    expect(result.static).toBe("false");
+    expect(result.app_browser).toBe("false");
+    expect(result.app_browser_webkit).toBe("false");
+  });
+  test("first attempts and successful partial reruns reuse the run-scoped checkout proof", () => {
+    for (const attempt of [1, 2]) {
+      const result = actionsDecision({
+        event: "pull_request",
+        proof: true,
+        responses: (sha) => ({
+          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+            {
+              workflow_runs: [
+                {
+                  id: 1,
+                  path: ".github/workflows/ci.yml",
+                  event: "pull_request",
+                  run_attempt: attempt,
+                  head_repository: { full_name: "CopilotKit/OpenBot" },
+                },
+              ],
+            },
+          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+            { jobs: ALL_CI.map((name) => ({ name, conclusion: "success" })) },
+        }),
+      });
+      expect(result.suite).toBe("false");
+      expect(result.static).toBe("false");
+    }
   });
 
   test("missing or malformed artifacts cannot stand in for a tested checkout", () => {
@@ -1584,6 +1778,43 @@ describe("a release PR", () => {
 
 describe("the Desktop workflow", () => {
   const ALL_DESKTOP = DESKTOP_RULES.flatMap((rule) => rule.checks);
+
+  test("a Desktop test-only edit gets a frozen install and Desktop types in static CI", () => {
+    for (const source of [false, true]) {
+      const decision = decide(
+        "ci",
+        PR,
+        deps({
+          passed: { c2: ALL_CI },
+          changes: {
+            c2: [
+              "desktop/src/App.test.tsx",
+              ...(source ? ["server/src/main.ts"] : []),
+            ],
+          },
+        }),
+      );
+      expect(decision.run.static).toBe(true);
+    }
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: {
+        static: { steps: { run?: string; "working-directory"?: string }[] };
+      };
+    };
+    const steps = workflow.jobs.static.steps;
+    const check = steps.findIndex(
+      (step) =>
+        step["working-directory"] === "desktop" &&
+        step.run === "bun run typecheck",
+    );
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(steps.slice(0, check)).toContainEqual({
+      run: "bun install --frozen-lockfile",
+      "working-directory": "desktop",
+    });
+  });
 
   test("a release commit on main builds nothing; any other push, or one it cannot read, builds everything", () => {
     // v1.2.7's release commit (843b8029f): CHANGELOG.md, and package.json, backend-images.env and

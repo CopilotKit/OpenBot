@@ -11,7 +11,7 @@
  *
  * Three shapes of change come out small:
  *
- * - Test files only. The suite's shards are skipped and the changed test files run on their own,
+ * - Test files only, with none removed. The suite's shards are skipped and changed files run on their own,
  *   with any test that names one of them, in `tests (changed files)`; `format, lint, types` still
  *   runs, since it formats, lints and type checks the tests. A test file that drives a real browser
  *   runs in one there.
@@ -497,6 +497,7 @@ export function decide(
     pr.checkout ?? pr.head,
     [deps.ancestors(pr.head)],
     deps,
+    () => deps.diff(pr.base, pr.checkout ?? pr.head),
   );
 }
 
@@ -512,6 +513,7 @@ function decideFrom(
   head: string,
   histories: string[][],
   deps: Deps,
+  currentChanges?: () => Change[],
 ): Decision {
   const rules = rulesOf(workflow);
   const passedAt = new Map<string, Set<string>>();
@@ -629,7 +631,13 @@ function decideFrom(
         );
       }
     }
-    decideSuite(decision, changesFor(SUITE_RULE), changesFor, deps);
+    decideSuite(
+      decision,
+      changesFor(SUITE_RULE),
+      changesFor,
+      deps,
+      currentChanges,
+    );
   }
   return decision;
 }
@@ -640,11 +648,19 @@ function decideSuite(
   suiteChanges: Change[] | undefined,
   changesFor: (rule: Rule) => Change[] | undefined,
   deps: Deps,
+  currentChanges?: () => Change[],
 ) {
   const { run, reasons } = decision;
   const code = suiteChanges?.filter((change) => isCode(change.path));
-  run.suite = !suiteChanges || (code?.length ?? 0) > 0;
-  if (suiteChanges && code && code.length > 0) {
+  const removed = suiteChanges?.filter(
+    (change) => change.deleted && isBunTest(change.path),
+  );
+  run.suite = !suiteChanges || (code?.length ?? 0) + (removed?.length ?? 0) > 0;
+  if (suiteChanges && removed && removed.length > 0) {
+    reasons.push(
+      `suite: runs, ${describe(removed)} removed; the aggregate test floor must be checked again.`,
+    );
+  } else if (suiteChanges && code && code.length > 0) {
     reasons.push(`suite: runs, ${describe(code)} changed.`);
   } else if (suiteChanges) {
     reasons.push(
@@ -652,13 +668,23 @@ function decideSuite(
     );
   }
 
-  // The test files to run on their own: the ones changed since the suite last passed, and every test
-  // that names a changed file. Those the full suite or the browser job runs anyway are left out.
+  // Non-browser tests can reuse the suite. Browser jobs run fixed file lists, so changed browser
+  // files remain candidates even when those jobs run. Each browser rule has its own passing tree.
   const candidates = new Set<string>();
-  const add = (changes: Change[] | undefined, browser: boolean) => {
+  const webkit = new Set<string>();
+  const add = (
+    changes: Change[] | undefined,
+    browser: boolean,
+    fullJob = false,
+    forceWebKit = false,
+  ) => {
     if (!changes) return;
     const named = changes
-      .filter((change) => !manualOnly(change.path))
+      .filter(
+        (change) =>
+          !manualOnly(change.path) &&
+          (!fullJob || isTestFile(change.path) || isDocs(change.path)),
+      )
       .map((change) => change.path);
     const files = [
       ...changes
@@ -667,18 +693,27 @@ function decideSuite(
       ...deps.mentions(named),
     ];
     for (const file of files) {
-      if (isBunTest(file) && isBrowserTest(file, deps) === browser)
+      if (isBunTest(file) && isBrowserTest(file, deps) === browser) {
         candidates.add(file);
+        if (forceWebKit && !file.startsWith("desktop/")) webkit.add(file);
+      }
     }
   };
   if (!run.suite) add(suiteChanges, false);
-  if (!run.app_browser) {
-    add(
-      changesFor(
-        CI_RULES.find((rule) => rule.output === "app_browser") as Rule,
-      ),
-      true,
+  let current: Change[] | undefined;
+  for (const output of ["app_browser", "app_browser_webkit"]) {
+    // Without a historical pass, full jobs still cannot cover edited files outside their lists.
+    // Only then fall back to this PR/group's diff; an old PR edit may already have passed later.
+    let changes = changesFor(
+      CI_RULES.find((rule) => rule.output === output) as Rule,
     );
+    if (!changes) {
+      current ??= currentChanges?.().filter(
+        (change) => !isIgnored(change.path),
+      );
+      changes = current;
+    }
+    add(changes, true, run[output], output === "app_browser_webkit");
   }
 
   for (const file of [...candidates].sort()) {
@@ -688,7 +723,10 @@ function decideSuite(
       decision.desktopBrowserTests.push(file);
     } else {
       decision.browserTests.push(file);
-      if (deps.read(file)?.includes("OPENBOT_APP_ENGINES")) {
+      if (
+        webkit.has(file) ||
+        deps.read(file)?.includes("OPENBOT_APP_ENGINES")
+      ) {
         decision.webkitTests.push(file);
       }
     }
@@ -902,6 +940,8 @@ export function decideDesktopMainPush(
 export type MergeGroup = {
   /** The group's commit: main, or the groups queued ahead, with this pull request on top. */
   head: string;
+  /** The event's base commit, before the queued changes. */
+  base?: string;
   /** The queued pull request, or undefined when it could not be read. */
   pr?: {
     labels: string[];
@@ -1015,15 +1055,21 @@ export function decideMergeGroup(
   }
   const histories = [ancestors(group.head)];
   if (group.pr?.head) histories.push(ancestors(group.pr.head));
-  const decision = decideFrom(workflow, group.head, histories, {
-    ancestors,
-    passed,
-    testedTrees: deps.testedTrees,
-    diff,
-    releaseViolations,
-    mentions: deps.mentions,
-    read: deps.read,
-  });
+  const decision = decideFrom(
+    workflow,
+    group.head,
+    histories,
+    {
+      ancestors,
+      passed,
+      testedTrees: deps.testedTrees,
+      diff,
+      releaseViolations,
+      mentions: deps.mentions,
+      read: deps.read,
+    },
+    () => diff(group.base ?? histories[0]?.[1] ?? group.head, group.head),
+  );
   decision.reasons.unshift(
     group.pr?.head
       ? "A merge group: each job runs unless nothing it reads changed since it passed on main or on the pull request."
@@ -1060,7 +1106,7 @@ type ApiRun = {
 type ApiJob = { name: string; conclusion: string | null; run_attempt?: number };
 
 /** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
-function jobsOf(repository: string, run: CiRun): ApiJob[] {
+function jobsOf(repository: string, run: Pick<CiRun, "id">): ApiJob[] {
   const pages = JSON.parse(
     exec([
       "gh",
@@ -1175,13 +1221,7 @@ function liveDeps(
       }
       if (!tree) continue;
       const names = trees.get(tree) ?? new Set<string>();
-      const jobs = JSON.parse(
-        exec([
-          "gh",
-          "api",
-          `repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
-        ]),
-      ).jobs as ApiJob[];
+      const jobs = jobsOf(repository, run);
       for (const job of jobs)
         if (job.conclusion === "success") names.add(job.name);
       trees.set(tree, names);
@@ -1455,6 +1495,7 @@ if (import.meta.main) {
         ]),
         {
           head: event.merge_group.head_sha,
+          base: event.merge_group.base_sha,
           pr: queuedPull(repository, event.merge_group.head_ref),
         },
       );
