@@ -205,7 +205,7 @@ function NameRow({
  * On the free trial it shows how much of it is used, as a bar and a percentage
  * (`freeRunsUsedPercent`, the person's own share), and a line on what happens at 100%. Never a
  * count or a limit: the server sends neither while runs are left. From 80% used it offers the card
- * beside the bar, where the server sent the way to add one (`addCardUrl`). A CopilotKit employee
+ * under the bar, where the server sent the way to add one (`addCardUrl`). A CopilotKit employee
  * who has used it all keeps the full bar, with the line that says their runs are free.
  */
 function PlanRow() {
@@ -272,20 +272,22 @@ function PlanRow() {
                 </a>
               </>
             ) : null}
-          </ItemContent>
-          {/* Beside the bar once most of it is used, where the server sent the way to add a card. */}
-          {trialRunningLow(plan) && plan.addCardUrl ? (
-            <ItemActions className="self-start">
+            {/*
+             * Once most of it is used, where the server sent the way to add a card. Under the bar,
+             * as the employee's button is, so the bar keeps its width in a narrow window.
+             */}
+            {trialRunningLow(plan) && plan.addCardUrl ? (
               <a
                 className={cn(
                   buttonVariants({ size: "sm", variant: "outline" }),
+                  "mt-2 self-start",
                 )}
                 href={plan.addCardUrl}
               >
                 {cardAction(plan)}
               </a>
-            </ItemActions>
-          ) : null}
+            ) : null}
+          </ItemContent>
         </Item>
       </>
     );

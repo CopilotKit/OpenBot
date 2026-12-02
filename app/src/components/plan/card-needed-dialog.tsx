@@ -24,7 +24,6 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import {
   type OrganizationMemberSummary,
-  organizationMembersQueryOptions,
   useCurrentOrganizationName,
   useOrganizationAdmins,
 } from "@/lib/organizations/queries";
@@ -50,7 +49,6 @@ import {
   cardAction,
   coversEveryone,
   employeeStoppedWords,
-  monthlyTotal,
   PLAN_CARD,
   PRICE_AMOUNT,
   PRICE_PER,
@@ -67,8 +65,7 @@ import { queryClient } from "@/query-client";
  * Bots can't run until a card is added: the free trial is used up, or the last payment failed.
  * Top to bottom: the person's Bots, faded, marked Paused; the title, and a line with the size of
  * the trial the server sent, how many Bots that paused and that nothing is lost; the trial's bar,
- * full. An admin then gets a plan card (the price, what adding the card does, and what this
- * organization would pay a month) and the one way on (`addCardUrl`, the server's verdict on who may
+ * full. An admin then gets a plan card (the price and what adding the card does) and the one way on (`addCardUrl`, the server's verdict on who may
  * add a card) with Not now beside it. A member gets the owners and admins to ask, as rows
  * (`useOrganizationAdmins`), and Got it. A failed payment has no bar and no plan card.
  *
@@ -181,7 +178,7 @@ export function CardNeededDialog() {
                   <ProgressValue>{() => trialUsed(100)}</ProgressValue>
                 </Progress>
               ) : null}
-              {words.plan ? <PlanCard organizationId={organizationId} /> : null}
+              {words.plan ? <PlanCard /> : null}
               {words.ask ? (
                 <AdminsToAsk admins={admins} ask={words.ask} />
               ) : null}
@@ -253,16 +250,12 @@ function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
 }
 
 /**
- * For an admin, what adding a card does: the price, two lines that are true today, and what this
- * organization would pay a month, from its members list once it has answered.
+ * For an admin, what adding a card does: the price and two lines that are true today. No monthly
+ * total: the plan API sends no billed seat count, and the members list includes people who may not
+ * be billed, so a total worked out here could disagree with the bill.
  */
-function PlanCard({ organizationId }: { organizationId: string | undefined }) {
+function PlanCard() {
   const name = useCurrentOrganizationName();
-  const members = useQuery({
-    ...organizationMembersQueryOptions(organizationId ?? ""),
-    enabled: organizationId !== undefined,
-  }).data;
-  const total = members?.length ? monthlyTotal(members.length) : null;
   return (
     <div
       className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-border ring-inset"
@@ -285,12 +278,6 @@ function PlanCard({ organizationId }: { organizationId: string | undefined }) {
           </li>
         ))}
       </ul>
-      {total ? (
-        <div className="flex justify-between border-border border-t pt-3 text-muted-foreground text-sm tabular-nums">
-          <span>{total.who}</span>
-          <span className="font-medium text-foreground">{total.cost}</span>
-        </div>
-      ) : null}
     </div>
   );
 }

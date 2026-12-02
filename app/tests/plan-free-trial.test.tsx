@@ -407,11 +407,9 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   const bar = dialog()?.querySelector('[role="progressbar"]');
   expect(bar?.getAttribute("aria-valuenow")).toBe("100");
   expect(bar?.textContent).toContain("100% used");
-  // The plan card: the price, what the card does, and this organization's month.
+  // The plan card: the price and what the card does. No total: the API sends no billed count.
   await waitFor(() =>
-    expect(
-      dialog()?.querySelector('[data-slot="plan-card"]')?.textContent,
-    ).toContain("3 members$15 a month"),
+    expect(dialog()?.querySelector('[data-slot="plan-card"]')).not.toBeNull(),
   );
   const card =
     dialog()?.querySelector('[data-slot="plan-card"]')?.textContent ?? "";
@@ -419,6 +417,7 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   expect(card).toContain("$5 per member a month");
   expect(card).toContain("Your Bots run again as soon as the card is added");
   expect(card).toContain("Covers everyone in this organization");
+  expect(card).not.toMatch(/members|\$15/);
   const said = dialog()?.textContent ?? "";
   expect(said).not.toContain(EMPLOYEE_LINE);
   expect(said).not.toContain("Ask an admin");

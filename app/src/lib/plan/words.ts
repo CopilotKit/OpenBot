@@ -12,13 +12,8 @@ function onDate(at: string): string {
 /** What OpenBot costs a member for a month, in dollars, once the free trial is used up. */
 const PRICE_DOLLARS = 5;
 
-/** "$5", or what `members` members cost a month: "$20". */
-function dollars(members = 1): string {
-  return `$${(PRICE_DOLLARS * members).toLocaleString()}`;
-}
-
 /** What OpenBot costs a member for a month: "$5". */
-export const PRICE_AMOUNT = dollars();
+export const PRICE_AMOUNT = `$${PRICE_DOLLARS}`;
 
 /** What OpenBot costs once the free trial is used up, as every screen says it in a sentence. */
 export const PRICE = `${PRICE_AMOUNT} a month for each member of this organization`;
@@ -35,14 +30,6 @@ export const PLAN_CARD = {
 /** The plan card's second line: "Covers everyone in Acme". */
 export function coversEveryone(organizationName: string | undefined): string {
   return `Covers everyone in ${organizationName?.trim() || "this organization"}`;
-}
-
-/** The plan card's total, from the members list: "4 members", "$20 a month". */
-export function monthlyTotal(members: number): { who: string; cost: string } {
-  return {
-    who: `${members.toLocaleString()} ${members === 1 ? "member" : "members"}`,
-    cost: `${dollars(members)} a month`,
-  };
 }
 
 /** Under the admins a member is told to ask, while the free trial is what stopped them. */
