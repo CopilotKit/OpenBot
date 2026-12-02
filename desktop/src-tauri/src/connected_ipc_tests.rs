@@ -555,6 +555,87 @@ mod connected_ipc {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    /// A first launch's Connect through the relay, from the first screen: the connection it keeps
+    /// ends the setup session the launch opened, whether or not the window named its screen (only
+    /// then is it counted `completed`), so neither the quit nor the next launch says
+    /// `setup_abandoned`. The window's events are its own JSON (`ConnectToOpenBot.tsx`: `started`
+    /// only with a screen, and the screen and the wait sent with Connect).
+    #[test]
+    fn a_first_launchs_connect_through_the_relay_ends_setup_so_its_quit_is_not_abandoned() {
+        use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData, Step};
+        for named in [true, false] {
+            let data = temp_root("openbot-relay-connect-telemetry");
+            let address = window_stand_in(WindowStand::new(false));
+            let shell = launched_with_usage_data(false, &data);
+            let (_browser, _opened) = approving_browser();
+            window_says(
+                &shell,
+                &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+            );
+            let mut asked = serde_json::json!({ "address": address });
+            if named {
+                window_says(
+                    &shell,
+                    &serde_json::json!({
+                        "kind": "openbot_connect", "screen": "connect_openbot", "outcome": "started"
+                    }),
+                );
+                asked["screen"] = "connect_openbot".into();
+                asked["waitedMs"] = 400.into();
+            }
+            shell
+                .ask_with(SETUP, "connect_to_openbot", asked)
+                .expect("connected");
+            assert!(desktop_connected::relay_origin(shell.handle()).is_some());
+            assert_eq!(
+                choice::read(&shell.config).connected_to(),
+                Some(address.as_str()),
+                "named {named}: the choice kept"
+            );
+            let mut shown = vec![
+                EventData::StepViewed {
+                    step: Step::Welcome,
+                },
+                EventData::StepViewed {
+                    step: Step::ConnectOpenbot,
+                },
+            ];
+            if named {
+                shown.push(EventData::OpenbotConnect {
+                    screen: ConnectScreen::ConnectOpenbot,
+                    outcome: ConnectOutcome::Started,
+                    duration_ms: None,
+                });
+                // From the press: the window's 400 ms, then the sign-in's own time.
+                let took = queued(&shell).last().and_then(|event| match event {
+                    EventData::OpenbotConnect {
+                        outcome: ConnectOutcome::Completed,
+                        duration_ms,
+                        ..
+                    } => *duration_ms,
+                    _ => None,
+                });
+                assert!(took.is_some_and(|ms| ms >= 400), "{:?}", queued(&shell));
+                shown.push(EventData::OpenbotConnect {
+                    screen: ConnectScreen::ConnectOpenbot,
+                    outcome: ConnectOutcome::Completed,
+                    duration_ms: took,
+                });
+            }
+            desktop_telemetry::shutdown(shell.handle());
+            assert_eq!(queued(&shell), shown, "named {named}: on quit");
+            let next = relaunched(&shell, &data);
+            let mut expected = shown;
+            expected.push(EventData::StepViewed {
+                step: Step::Welcome,
+            });
+            assert_eq!(queued(&next), expected, "named {named}: next launch");
+            drop(next);
+            drop(shell);
+            let _ = std::fs::remove_dir_all(&data);
+        }
+    }
+
     /// The first screen shown again by the desktop itself, then said by the window: a sign-in that
     /// ends while OpenBot shows (`session_ended`, which puts setup back) when `ended`, otherwise a
     /// saved OpenBot that cannot be reached (`show_connected`, asked by the window, failing).

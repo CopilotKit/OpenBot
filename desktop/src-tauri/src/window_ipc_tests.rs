@@ -36,9 +36,9 @@ impl WindowStand {
 }
 
 /// An OpenBot stand-in on 127.0.0.1: the two public questions (with or without the window's
-/// sign-in), the window sign-in sending the browser back with a code, Better Auth's sign-out, the
-/// token endpoint for a sign-in of the app's own, and the person's organizations and email to the
-/// window's session cookie only.
+/// sign-in), the window sign-in and the authorization of a sign-in of the app's own each sending
+/// the browser back with a code, Better Auth's sign-out, the token endpoint for a sign-in of the
+/// app's own, and the person's organizations and email to the window's session cookie only.
 fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -105,7 +105,7 @@ fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
                         }
                         (200, None, metadata.to_string())
                     }
-                    ("GET", "/api/auth/window/sign-in") => {
+                    ("GET", "/api/auth/window/sign-in" | "/api/auth/oauth2/authorize") => {
                         let asked: std::collections::HashMap<_, _> =
                             url.query_pairs().into_owned().collect();
                         let mut back = reqwest::Url::parse(&asked["redirect_uri"]).unwrap();
