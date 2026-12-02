@@ -256,6 +256,7 @@ async function stylesheet(classes: string[]): Promise<string> {
       return { path, base: dirname(path), content: readFileSync(path, "utf8") };
     },
   });
+  await Bun.sleep(Number(process.env.DIAG_COMPILE_DELAY ?? 0));
   return compiler.build(classes);
 }
 
@@ -313,8 +314,14 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  for (const c of classes) collected.add(c);
+  const t0 = performance.now();
+  const css = await stylesheet([...new Set(classes)]);
+  compileMs.push(Math.round(performance.now() - t0));
+  await page.addStyleTag({ content: css });
 }
+const collected = new Set<string>();
+const compileMs: number[] = [];
 
 async function shoot(page: Page, name: string) {
   await style(page);
@@ -352,6 +359,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         ])
           test(`dismissed with ${how} stays dismissed through a reload, until the next turn, in ${engine}, ${theme}, ${window.width}px`, async () => {
             scene = { runs: 0, recorded: [], stored: [] };
+            collected.clear();
             const browser = browsers.get(engine);
             if (!browser) throw new Error(`no ${engine}`);
             const page = await browser.newPage({
@@ -394,6 +402,54 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                   sideways: document.documentElement.scrollWidth > innerWidth,
                 };
               });
+              if (!drawn.besideSentence || process.env.DIAG_ALWAYS)
+                console.error(
+                  "DIAG",
+                  JSON.stringify(
+                    await stopped.evaluate((row, had) => {
+                      const r = (e: Element | null) =>
+                        e ? JSON.stringify(e.getBoundingClientRect()) : null;
+                      const chain: string[] = [];
+                      for (
+                        let e: Element | null = row;
+                        e && chain.length < 12;
+                        e = e.parentElement
+                      )
+                        chain.push(
+                          `${e.localName}.${[...e.classList].join(".")} ${getComputedStyle(e).display} w=${Math.round(e.getBoundingClientRect().width)}`,
+                        );
+                      const now = new Set(
+                        [...document.querySelectorAll("[class]")].flatMap(
+                          (e) => [...e.classList],
+                        ),
+                      );
+                      return {
+                        missing: [...now].filter((c) => !had.includes(c)),
+                        chain,
+                        narrow: matchMedia("(width < 40rem)").matches,
+                        inner: [innerWidth, innerHeight],
+                        since: Math.round(performance.now()),
+                        display: getComputedStyle(row).display,
+                        wrap: getComputedStyle(row).flexWrap,
+                        sheets: [...document.styleSheets].map(
+                          (s) =>
+                            `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, 100)}`,
+                        ),
+                        row: r(row),
+                        parent: r(row.parentElement),
+                        kids: [...row.children].map((k) => [
+                          k.className,
+                          getComputedStyle(k).display,
+                          r(k),
+                        ]),
+                        html: row.outerHTML.slice(0, 3000),
+                        fonts: document.fonts.status,
+                      };
+                    }, [...collected]),
+                  ),
+                  "compileMs",
+                  compileMs,
+                );
               expect(drawn).toEqual({
                 inside: true,
                 besideSentence: true,
