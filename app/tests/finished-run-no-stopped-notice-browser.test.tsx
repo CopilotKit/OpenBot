@@ -88,28 +88,91 @@ const QUIET_MS = 30_000;
 const SETTLED_WITHIN_MS = 30_000;
 
 /**
+ * How the stored thread takes in a run's reply: each piece is in it `lagMs` after it was written,
+ * and no sooner than `pieceMs` after the piece before it (a store working through a backlog, as
+ * Intelligence projects a run's events one after another).
+ */
+type Store = { lagMs: number; pieceMs: number };
+/** Every piece {@link STORE_LAG_MS} after it was written, as staging's trailed the run. */
+const TRAILING: Store = { lagMs: STORE_LAG_MS, pieceMs: 0 };
+/**
+ * A store working through the run's pieces a little slower than the Bot wrote them: part way through
+ * the reply, and more of it than the page drew, for the first ten seconds after the run ends.
+ */
+const CATCHING_UP: Store = { lagMs: 0, pieceMs: 120 };
+/** A store with every piece the moment it is written. */
+const UP_TO_DATE: Store = { lagMs: 0, pieceMs: 0 };
+
+/**
  * The cases. Each is when the run ends (or stops) against the page's way back, by how fast the Bot
  * writes: about six seconds after the socket goes (while the network is still gone), or about
- * thirteen (after it is back).
+ * thirteen (after it is back). `burst`: the Bot waits at {@link BEFORE_DROP} pieces until the socket
+ * goes, then writes the rest in half a second, so the run is over before the page asks about it.
+ * `mute`: the gateway stops sending to the page's socket and leaves it open, so the page only asks
+ * once it is shown again.
  */
-const CASES = [
+type Case = {
+  name: string;
+  pieceMs: number;
+  stopsAt: number | null;
+  store: Store;
+  burst?: boolean;
+  mute?: boolean;
+};
+const CASES: readonly Case[] = [
   {
     name: "run ends while the network is gone",
     pieceMs: 70,
     stopsAt: null,
+    store: TRAILING,
   },
   {
     name: "run ends after the network is back",
     pieceMs: 150,
     stopsAt: null,
+    store: TRAILING,
   },
   {
     name: "run stops part way while the network is gone",
     pieceMs: 70,
     stopsAt: 40,
+    store: TRAILING,
   },
+  /*
+   * THE STORE HOLDS MORE THAN THE PAGE DREW, AND NOT ALL OF IT. The run is over when the page asks
+   * (its socket found gone, or the page shown again), so the page reads the reply back from the
+   * store, which holds more than the page drew and less than the Bot wrote.
+   */
+  {
+    name: "run ends before the page asks, store catching up",
+    pieceMs: 70,
+    stopsAt: null,
+    store: CATCHING_UP,
+    burst: true,
+  },
+  {
+    name: "run ends before the page is shown, store catching up",
+    pieceMs: 70,
+    stopsAt: null,
+    store: CATCHING_UP,
+    burst: true,
+    mute: true,
+  },
+  // The same read-back with the store up to date: the reply is the stored one, at once, as before.
+  {
+    name: "run ends before the page asks, store up to date",
+    pieceMs: 70,
+    stopsAt: null,
+    store: UP_TO_DATE,
+    burst: true,
+  },
+];
+
+/** The window widths each case runs at: a phone's, and a laptop's. */
+const WIDTHS = [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
 ] as const;
-type Case = (typeof CASES)[number];
 
 const BOT = {
   ...getGetBotResponseMock().bot,
@@ -131,6 +194,10 @@ type Scene = {
   /** How fast the Bot writes, and the piece it stops at without finishing (null: it finishes). */
   pieceMs: number;
   stopsAt: number | null;
+  store: Store;
+  /** The Bot waits at {@link BEFORE_DROP} pieces until `released`, then writes the rest at once. */
+  burst: boolean;
+  released: boolean;
   /** The pieces the Bot has written so far, whoever is listening, and when each was written. */
   written: number;
   writtenAt: number[];
@@ -152,6 +219,9 @@ const freshScene = (of: Case): Scene => ({
   messages: [],
   pieceMs: of.pieceMs,
   stopsAt: of.stopsAt,
+  store: of.store,
+  burst: of.burst === true,
+  released: false,
   written: 0,
   writtenAt: [],
   finished: false,
@@ -163,12 +233,19 @@ const freshScene = (of: Case): Scene => ({
 });
 /** Whether the run is over on the server, finished or stopped. */
 const over = () => scene.finished || scene.stopped;
-/** The reply as the stored thread holds it now: what was written {@link STORE_LAG_MS} ago. */
-const stored = () =>
-  PIECES.slice(
-    0,
-    scene.writtenAt.filter((at) => at <= Date.now() - STORE_LAG_MS).length,
-  ).join("");
+/** The reply as the stored thread holds it now: see {@link Store}. */
+const stored = () => {
+  const { lagMs, pieceMs } = scene.store;
+  const now = Date.now();
+  let held = 0;
+  let last = Number.NEGATIVE_INFINITY;
+  for (const at of scene.writtenAt) {
+    last = Math.max(at + lagMs, last + pieceMs);
+    if (last > now) break;
+    held += 1;
+  }
+  return PIECES.slice(0, held).join("");
+};
 
 const ANSWER = "answer";
 const STARTED = 0;
@@ -197,6 +274,19 @@ const piece = (index: number) =>
 
 const sleep = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+/**
+ * The gateway stops sending anything to the sockets joined now, and leaves them open: a socket gone
+ * quiet, which the page can't tell from a run with nothing to say. Its heartbeats are still answered.
+ */
+function mute(): number {
+  const muted = [...scene.listeners];
+  for (const listener of muted) {
+    (listener.socket as { data: { open: boolean } }).data.open = false;
+    scene.listeners.delete(listener);
+  }
+  return muted.length;
+}
 
 /** Send a listener every event of the run past what it has had, in order. */
 function catchUp(listener: Listener) {
@@ -246,7 +336,9 @@ async function write() {
         listener.floor = pieceSeq(index);
         listener.send("ag_ui_event", piece(index));
       }
-    await sleep(scene.pieceMs);
+    while (scene.burst && scene.written === BEFORE_DROP && !scene.released)
+      await sleep(10);
+    await sleep(scene.burst && scene.released ? 5 : scene.pieceMs);
   }
   scene.finished = true;
   scene.endedAt = Date.now();
@@ -662,6 +754,17 @@ async function visibility(page: Page, state: "hidden" | "visible") {
 
 const flat = (words: string) => words.replace(/\s+/g, " ");
 
+/** How much of the reply, from its start, the conversation as drawn reads. */
+function replyShown(text: string): number {
+  const reply = flat(WHOLE);
+  const from = text.indexOf(reply.slice(0, 12));
+  if (from === -1) return 0;
+  let length = 0;
+  while (length < reply.length && text[from + length] === reply[length])
+    length += 1;
+  return length;
+}
+
 /** The conversation as drawn, its whitespace run together. */
 async function drawn(page: Page): Promise<string> {
   return flat(await page.locator("main").last().innerText());
@@ -670,137 +773,196 @@ async function drawn(page: Page): Promise<string> {
 describe.skipIf(!asked)("a reply whose page was away with no network", () => {
   for (const engine of engines)
     for (const one of CASES)
-      test(`${one.stopsAt === null ? "reads whole with no notice" : "says the Bot stopped, with Carry on"}, ${one.name}, in ${engine}`, async () => {
-        scene = freshScene(one);
-        const browser = browsers.get(engine);
-        if (!browser) throw new Error(`no ${engine}`);
-        // A phone's window.
-        const page = await browser.newPage({
-          viewport: { width: 390, height: 844 },
-          reducedMotion: "reduce",
-        });
-        await page.addInitScript(watchSockets);
-        page.on("pageerror", (error) => console.error(error));
-        try {
-          await page.goto(
-            `${origin}/channel/${CONVERSATION}?quietMs=${QUIET_MS}`,
-          );
-          const box = page.getByRole("textbox", { name: "Message" });
-          await box.waitFor({ timeout: 15_000 });
-          await style(page);
-          await box.click();
-          await page.keyboard.type(ASKED);
-          await page.getByRole("button", { name: "Send message" }).click();
-
-          // The reply streams in, and the person reads its start.
-          await page
-            .getByText(PIECES.slice(0, 3).join(""), { exact: false })
-            .waitFor({ timeout: 15_000 });
-          while (scene.written < BEFORE_DROP) await sleep(20);
-
-          const drop = () =>
-            page.evaluate(() =>
-              (
-                window as unknown as { __sockets: { drop: () => number } }
-              ).__sockets.drop(),
+      for (const viewport of WIDTHS)
+        test(`${one.stopsAt === null ? "reads whole with no notice" : "says the Bot stopped, with Carry on"}, ${one.name}, in ${engine} at ${viewport.width} px`, async () => {
+          scene = freshScene(one);
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const page = await browser.newPage({
+            viewport,
+            reducedMotion: "reduce",
+          });
+          // The reply on screen each time it is looked at: it is never cut back.
+          const seen: number[] = [];
+          await page.addInitScript(watchSockets);
+          page.on("pageerror", (error) => console.error(error));
+          try {
+            await page.goto(
+              `${origin}/channel/${CONVERSATION}?quietMs=${QUIET_MS}`,
             );
-          const block = (on: boolean) =>
-            page.evaluate(
-              (to) =>
+            const box = page.getByRole("textbox", { name: "Message" });
+            await box.waitFor({ timeout: 15_000 });
+            await style(page);
+            await box.click();
+            await page.keyboard.type(ASKED);
+            await page.getByRole("button", { name: "Send message" }).click();
+
+            // The reply streams in, and the person reads its start.
+            await page
+              .getByText(PIECES.slice(0, 3).join(""), { exact: false })
+              .waitFor({ timeout: 15_000 });
+            while (scene.written < BEFORE_DROP) await sleep(20);
+
+            const drop = () =>
+              page.evaluate(() =>
                 (
-                  window as unknown as {
-                    __sockets: { block: (on: boolean) => void };
-                  }
-                ).__sockets.block(to),
-              on,
-            );
-          // They switch away: the page is hidden, its socket dropped and none able to connect.
-          await visibility(page, "hidden");
-          await block(true);
-          expect(await drop()).toBe(1);
-          const droppedAt = Date.now();
-          await sleep(AWAY_MS);
-          // Shown again with the network still gone, and the network back six seconds later.
-          await visibility(page, "visible");
-          const shownAt = Date.now();
-          await sleep(SLOW_NETWORK_MS);
-          await block(false);
-          const backAt = Date.now();
+                  window as unknown as { __sockets: { drop: () => number } }
+                ).__sockets.drop(),
+              );
+            const block = (on: boolean) =>
+              page.evaluate(
+                (to) =>
+                  (
+                    window as unknown as {
+                      __sockets: { block: (on: boolean) => void };
+                    }
+                  ).__sockets.block(to),
+                on,
+              );
+            // They switch away: the page is hidden, its socket dropped and none able to connect. Or,
+            // muted, its socket left open with nothing more sent down it.
+            await visibility(page, "hidden");
+            await block(true);
+            expect(one.mute ? mute() : await drop()).toBe(1);
+            const droppedAt = Date.now();
+            scene.released = true;
+            /*
+             * Looked at from now on, every tenth of a second: anything said under the turn (a notice
+             * that comes and goes is still a false one), how much of the reply reads, and when the
+             * reply first reads whole and the turn first reads over.
+             */
+            let notice = false;
+            let wholeAt: number | null = null;
+            let stopGoneAt: number | null = null;
+            let looking = true;
+            const stop = page.getByRole("button", { name: "Stop the Bot" });
+            const look = (async () => {
+              while (looking) {
+                if ((await page.getByText(RUN_ENDED_UNHEARD).count()) > 0)
+                  notice = true;
+                const now = await drawn(page);
+                seen.push(replyShown(now));
+                if (wholeAt === null && now.includes(flat(WHOLE)))
+                  wholeAt = Date.now();
+                // When the turn last read as over: a Stop back again is a turn still going.
+                if ((await stop.count()) > 0) stopGoneAt = null;
+                else stopGoneAt ??= Date.now();
+                await sleep(100);
+              }
+            })();
+            await sleep(AWAY_MS);
+            // Shown again with the network still gone, and the network back six seconds later.
+            await visibility(page, "visible");
+            const shownAt = Date.now();
+            await sleep(SLOW_NETWORK_MS);
+            await block(false);
+            const backAt = Date.now();
 
-          // The run ends on the server, and the turn ends on the page. Anything said under the turn
-          // meanwhile is noted: a notice that comes and goes is still a false one.
-          const until = Date.now() + 60_000;
-          while (!over() && Date.now() < until) await sleep(100);
-          expect(over()).toBe(true);
-          const endedAt = scene.endedAt ?? Date.now();
-          let notice = false;
-          let wholeMs: number | null = null;
-          const stop = page.getByRole("button", { name: "Stop the Bot" });
-          while (Date.now() - endedAt < SETTLED_WITHIN_MS) {
-            if ((await page.getByText(RUN_ENDED_UNHEARD).count()) > 0)
-              notice = true;
-            if (wholeMs === null && (await drawn(page)).includes(flat(WHOLE)))
-              wholeMs = Date.now() - endedAt;
-            if ((await stop.count()) === 0 && (notice || wholeMs !== null))
-              break;
-            await sleep(100);
-          }
-          await stop.waitFor({ state: "detached", timeout: 30_000 });
-          await style(page);
-          await page.evaluate(() => document.fonts.ready);
-          await still(page);
-          if (shots) {
-            mkdirSync(shots, { recursive: true });
-            await page.screenshot({
-              path: join(
-                shots,
-                `finished-notice-${one.name.replace(/[^a-z]+/g, "-")}-${engine}.png`,
-              ),
-            });
-          }
-          const text = await drawn(page);
-          console.info(
-            JSON.stringify({
-              engine,
-              case: one.name,
-              endedAfterShownMs: endedAt - shownAt,
-              endedAfterBackMs: endedAt - backAt,
-              wholeMs,
-              notice,
-              joins: scene.joins.map((entry) => ({
-                afterBackMs: entry.at - backAt,
-                mode: entry.mode,
-              })),
-              sinceDropMs: Date.now() - droppedAt,
-            }),
-          );
-          // The run ended where the case says, against the page's way back.
-          if (one.name === "run ends after the network is back")
-            expect(endedAt).toBeGreaterThan(backAt);
-          else expect(endedAt).toBeLessThan(backAt);
-          expect(await page.getByText(RUN_UNREACHABLE).count()).toBe(0);
-          expect(
-            await page.evaluate(
-              () => document.documentElement.scrollWidth > innerWidth,
-            ),
-          ).toBe(false);
-          if (one.stopsAt === null) {
-            // Finished: the reply whole and once, and nothing ever said the Bot stopped.
-            expect(notice).toBe(false);
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
-            expect(wholeMs).not.toBeNull();
-            expect(text.split(flat(WHOLE)).length - 1).toBe(1);
-          } else {
-            // Stopped part way: it says so, with Carry on, under what was written.
-            expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(1);
+            // The run ends on the server, and the turn ends on the page.
+            const until = Date.now() + 60_000;
+            while (!over() && Date.now() < until) await sleep(100);
+            expect(over()).toBe(true);
+            const endedAt = scene.endedAt ?? Date.now();
+            while (
+              Date.now() - endedAt < SETTLED_WITHIN_MS &&
+              !(
+                stopGoneAt !== null &&
+                stopGoneAt > endedAt &&
+                (notice || wholeAt !== null)
+              )
+            )
+              await sleep(100);
+            looking = false;
+            await look;
+            const wholeMs = wholeAt === null ? null : wholeAt - endedAt;
+            const stopGoneMs =
+              stopGoneAt === null ? null : stopGoneAt - endedAt;
+            await stop.waitFor({ state: "detached", timeout: 30_000 });
+            await style(page);
+            await page.evaluate(() => document.fonts.ready);
+            await still(page);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `finished-notice-${one.name.replace(/[^a-z]+/g, "-")}-${engine}-${viewport.width}.png`,
+                ),
+              });
+            }
+            const text = await drawn(page);
+            seen.push(replyShown(text));
+            console.info(
+              JSON.stringify({
+                engine,
+                width: viewport.width,
+                case: one.name,
+                endedAfterShownMs: endedAt - shownAt,
+                endedAfterBackMs: endedAt - backAt,
+                endedAfterDropMs: endedAt - droppedAt,
+                wholeMs,
+                stopGoneMs,
+                shown: `${seen.at(-1)} of ${flat(WHOLE).length}`,
+                notice,
+                joins: scene.joins.map((entry) => ({
+                  afterBackMs: entry.at - backAt,
+                  mode: entry.mode,
+                })),
+                sinceDropMs: Date.now() - droppedAt,
+              }),
+            );
+            // The run ended where the case says, against the page's way back.
+            if (one.name === "run ends after the network is back")
+              expect(endedAt).toBeGreaterThan(backAt);
+            else expect(endedAt).toBeLessThan(backAt);
+            // Before the page could ask about it: a second after its socket went, or on being shown.
+            if (one.burst) expect(endedAt - droppedAt).toBeLessThan(1_000);
+            // What the reply reads on screen is never cut back to less than it read.
+            for (const [at, length] of seen.entries())
+              expect(length).toBeGreaterThanOrEqual(seen[at - 1] ?? 0);
+            /*
+             * A store already holding the whole reply: read back whole, and the turn over, while the
+             * page's sockets still can't connect, as before. Nothing waits for the network or reads
+             * the reply in twice.
+             */
+            if (one.store === UP_TO_DATE) {
+              expect(wholeAt ?? Number.POSITIVE_INFINITY).toBeLessThan(backAt);
+              expect(stopGoneAt ?? Number.POSITIVE_INFINITY).toBeLessThan(
+                backAt,
+              );
+              // From what was drawn before the socket went straight to the whole reply.
+              expect(
+                seen.filter(
+                  (length) =>
+                    length > (seen[0] ?? 0) && length < flat(WHOLE).length,
+                ),
+              ).toEqual([]);
+            }
+            expect(await page.getByText(RUN_UNREACHABLE).count()).toBe(0);
             expect(
-              await page.getByRole("button", { name: "Carry on" }).count(),
-            ).toBe(1);
-            expect(text).toContain(flat(PIECES.slice(0, BEFORE_DROP).join("")));
-            expect(text).not.toContain(flat(WHOLE));
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+            if (one.stopsAt === null) {
+              // Finished: the reply whole and once, and nothing ever said the Bot stopped.
+              expect(notice).toBe(false);
+              expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(0);
+              expect(wholeMs).not.toBeNull();
+              expect(text.split(flat(WHOLE)).length - 1).toBe(1);
+            } else {
+              // Stopped part way: it says so, with Carry on, under what was written.
+              expect(await page.getByText(RUN_ENDED_UNHEARD).count()).toBe(1);
+              expect(
+                await page.getByRole("button", { name: "Carry on" }).count(),
+              ).toBe(1);
+              expect(text).toContain(
+                flat(PIECES.slice(0, BEFORE_DROP).join("")),
+              );
+              expect(text).not.toContain(flat(WHOLE));
+            }
+          } finally {
+            await page.close();
           }
-        } finally {
-          await page.close();
-        }
-      }, 150_000);
+        }, 150_000);
 });
