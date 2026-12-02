@@ -1,3 +1,4 @@
+import { opensAsGroup } from "@/lib/channels/kind";
 import {
   IconHome,
   IconLogout,
@@ -233,7 +234,7 @@ function ConversationRow({
   });
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
   const unread = isUnread(channel, openId);
   const busy = channel.busy || (channel.work?.length ?? 0) > 0;
   const title =

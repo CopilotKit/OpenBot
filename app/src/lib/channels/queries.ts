@@ -50,6 +50,8 @@ export type AgentChannel = {
    * Kept so an older event arriving late does not put back a list that has moved on.
    */
   workAt?: string;
+  /** Present and true for a shared conversation: its Bots work for it, its people read every reply. */
+  shared?: boolean;
 };
 
 /**

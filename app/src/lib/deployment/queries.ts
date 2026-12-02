@@ -98,6 +98,8 @@ export type DeploymentCapabilities = {
    * conversation.
    */
   computerStepsByReference?: boolean;
+  /** Whether this OpenBot offers shared conversations. Absent or false, the app shows none. */
+  sharedConversations?: boolean;
 };
 
 /**
@@ -326,6 +328,7 @@ export function deploymentCapabilitiesQueryOptions() {
         botComputers: body.botComputers !== false,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
+        sharedConversations: body.sharedConversations === true,
       };
     },
   });

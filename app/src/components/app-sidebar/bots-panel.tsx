@@ -186,6 +186,7 @@ function BotConversations({
           }
           name={channel.name}
           participantIds={channel.agentIds}
+          shared={channel.shared === true}
           pinned={channel.pinned}
           summary={channel.summary ?? undefined}
           unread={isUnread(channel, openChannelId)}

@@ -1,3 +1,4 @@
+import { opensAsGroup } from "@/lib/channels/kind";
 import {
   IconChevronRight,
   IconLogout,
@@ -415,7 +416,7 @@ function ConversationRow({
     emphasis === "agent"
       ? [channel.name, title]
       : [title, when ? `${channel.name} · ${when}` : channel.name];
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
 
   return (
     <>

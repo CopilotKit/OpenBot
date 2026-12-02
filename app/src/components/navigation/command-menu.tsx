@@ -1,4 +1,5 @@
 import { IconMessage, IconPlus, IconSearch } from "@/components/icons";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -240,10 +241,9 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
       () =>
         void navigate({
           // Two or more Bots is a group conversation, as the sidebar opens it.
-          to:
-            channel.agentIds.length > 1
-              ? "/group/$channelId"
-              : "/channel/$channelId",
+          to: opensAsGroup(channel)
+            ? "/group/$channelId"
+            : "/channel/$channelId",
           params: { channelId: channel.id },
         }),
     ),
