@@ -21,7 +21,8 @@ paths:
         Bots may hold; it is refused to anybody who is not an admin of the
         organization. Somebody else's private Bot comes withheld there: its
         name and avatar, and nothing from inside it (see the Bot's withheld).
-        A missing cursor starts at the first page and nextCursor null ends the
+        Every Bot a person owns comes with its owner there (see the Bot's
+        owner). A missing cursor starts at the first page and nextCursor null ends the
         list.
       security:
         - webSession: []
@@ -60,6 +61,8 @@ paths:
               examples:
                 lastPage:
                   $ref: '#/components/examples/BotPageLast'
+                organization:
+                  $ref: '#/components/examples/BotPageOrganization'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -1767,13 +1770,24 @@ components:
           description: >-
             Whether the caller created it. Separate from canManage, which is
             also true for an administrator on everybody's Bots.
+        owner:
+          $ref: '#/components/schemas/BotOwner'
+          readOnly: true
+          description: >-
+            The person who owns it, on listBots with scope=organization only,
+            so an admin's screens can tell one person's Bot from another's of
+            the same name (each person's own copy of a Bot OpenBot starts
+            with, for one). Absent on a Bot nobody owns (see ownerless), on
+            every other list and read, and from a server older than this
+            field, where a client names the Bot alone. Never accepted when a
+            Bot is created or changed.
         withheld:
           type: boolean
           description: >-
             Whether it is somebody else's private Bot, listed for an admin's
             screens (listBots with scope=organization) and nothing more. Such
-            a Bot carries its id, name, avatar and the caller's own state with
-            it only: title and roleDescription are empty, endpoint is null,
+            a Bot carries its id, name, avatar, owner and the caller's own
+            state with it only: title and roleDescription are empty, endpoint is null,
             instructions and framework are absent, hasAuth, hasCallbackToken,
             isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage
             are false. Absent or false on every other Bot.
@@ -1825,6 +1839,25 @@ components:
             Why an isolated Bot runs on a shared computer instead. admin: its
             owner no longer holds Isolated Bots. deployment: this deployment
             cannot make another computer. Null otherwise.
+    BotOwner:
+      type: object
+      description: >-
+        The person a Bot belongs to, as an admin's screens name them: what
+        OpenBot calls them, the address they sign in with, and their picture.
+      required: [id, name, email, image]
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type: [string, 'null']
+          description: What OpenBot calls them. Null when nothing has named them.
+        email:
+          type: string
+          description: The address they sign in with.
+        image:
+          type: [string, 'null']
+          description: The picture their identity provider gave, when it gave one.
     BotPage:
       type: object
       required: [bots, nextCursor]
@@ -2823,6 +2856,69 @@ components:
             assignedToMe: false
             builtIn: false
             runsOnOpenBotModel: true
+            keyFromOpenBot: false
+            isolationActive: false
+            isolationOffReason: null
+        nextCursor: null
+    BotPageOrganization:
+      summary: >-
+        Every Bot in the organization, for an admin: two people's own copies
+        of the same Bot, each named with its owner.
+      value:
+        bots:
+          - id: 7c1e2a90-5d3b-4f6e-9a18-2b4c6d8e0f13
+            name: General Assistant
+            title: Everyday Work
+            roleDescription: Help with everyday work using clear, concise, and accurate answers.
+            avatarSeed: general-assistant
+            visibility: private
+            hidden: false
+            pinned: false
+            systemOwned: false
+            packageBotId: general-assistant
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            framework: OpenBot
+            canManage: true
+            mine: true
+            owner:
+              id: user_2b8kq4
+              name: Ada Okafor
+              email: ada@example.com
+              image: null
+            assignedToMe: false
+            builtIn: true
+            runsOnOpenBotModel: true
+            keyFromOpenBot: true
+            isolationActive: false
+            isolationOffReason: null
+          - id: 3f9d4b21-8e6a-4c07-b2d5-91a7e3c0f468
+            name: General Assistant
+            title: ''
+            roleDescription: ''
+            avatarSeed: general-assistant
+            visibility: private
+            hidden: false
+            pinned: false
+            systemOwned: false
+            packageBotId: general-assistant
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            canManage: false
+            mine: false
+            withheld: true
+            owner:
+              id: user_7h3mz1
+              name: Sam Rivera
+              email: sam@example.com
+              image: https://images.example.com/sam.png
+            assignedToMe: false
+            builtIn: false
+            runsOnOpenBotModel: false
             keyFromOpenBot: false
             isolationActive: false
             isolationOffReason: null
