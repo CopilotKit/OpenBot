@@ -42,6 +42,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   widen it, so each new scope refused it. Now it reaches every scope, new ones included. A token of
   any other app is allowed exactly the scopes it was granted.
 
+**Routines.**
+
+- **Routines shows what is on and what is paused.** Each row has its own on/off switch and says
+  when it runs next. A Bot's group heads with its name and "3 routines". A routine's page puts On,
+  Run now and Edit beside its title, shows what it does first, and moves Delete to the bottom of the
+  page. New routine fits on one screen: When is one line, and Done when, Posts in and Name are
+  under Advanced settings. Time zones show only when they differ from yours.
+
 **Smaller addresses.**
 
 - **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the

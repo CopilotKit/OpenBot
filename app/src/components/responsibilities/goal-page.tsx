@@ -266,73 +266,62 @@ export function GoalPage({
   return (
     <PageShell
       backButton={{ label: "Routines", linkProps: back }}
+      action={
+        goal.status === "completed" ? undefined : (
+          <div className="flex shrink-0 items-center gap-2">
+            <Switch
+              aria-label="Active"
+              checked={goal.status === "active"}
+              disabled={action.isPending}
+              onCheckedChange={(active) =>
+                action.mutate({
+                  id: goal.id,
+                  action: active ? "resume" : "pause",
+                })
+              }
+            />
+            <span
+              aria-hidden="true"
+              className="-order-1 w-12 text-right text-muted-foreground text-sm"
+            >
+              {goal.status === "active" ? "Active" : "Paused"}
+            </span>
+            <Button
+              className="ml-2"
+              aria-label="Run now"
+              disabled={goal.status !== "active" || action.isPending}
+              onClick={() => {
+                // Bots can't run until a card is added: the dialog says why, in place of a run.
+                if (stopIfNeedsCard()) return;
+                action.mutate({ id: goal.id, action: "run" });
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <IconPlayerPlay />
+              <span className="max-sm:sr-only">Run now</span>
+            </Button>
+          </div>
+        )
+      }
       description={summaryFor(goal, triggers.data, routines)}
       title={goal.title}
     >
-      {/* What can be done to it now. The page title names it, so this first section has no heading. */}
-      <PageSection>
+      {/*
+       * What starts it, then what else can be done to it. The page title names it, so this first
+       * section has no heading.
+       */}
+      <PageSection
+        description={
+          goal.status === "completed"
+            ? undefined
+            : goal.status === "active"
+              ? `Its ${starters} start it.`
+              : `Paused. Its ${starters} won't start it.`
+        }
+      >
         <PageRows>
-          {goal.status !== "completed" ? (
-            <>
-              <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconTarget />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>Active</ItemTitle>
-                  <ItemDescription>
-                    {goal.status === "active"
-                      ? `Its ${starters} start it.`
-                      : `Paused. Its ${starters} won't start it.`}
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Switch
-                    aria-label="Active"
-                    checked={goal.status === "active"}
-                    disabled={action.isPending}
-                    onCheckedChange={(active) =>
-                      action.mutate({
-                        id: goal.id,
-                        action: active ? "resume" : "pause",
-                      })
-                    }
-                  />
-                </ItemActions>
-              </Item>
-              <Separator />
-            </>
-          ) : null}
-          {goal.status === "active" ? (
-            <>
-              <Item
-                render={
-                  <button
-                    disabled={action.isPending}
-                    onClick={() => {
-                      // Bots can't run until a card is added: the dialog says why, in place of a run.
-                      if (stopIfNeedsCard()) return;
-                      action.mutate({ id: goal.id, action: "run" });
-                    }}
-                    type="button"
-                  />
-                }
-                size="sm"
-              >
-                <ItemMedia variant="icon">
-                  <IconPlayerPlay />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>Run now</ItemTitle>
-                  <ItemDescription>
-                    Runs it now, for real. The Bot does the work and can post
-                    and take actions.
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
-              <Separator />
-            </>
-          ) : null}
           {goal.status !== "completed" ? (
             <>
               <Item
@@ -379,16 +368,6 @@ export function GoalPage({
               <IconChevronRight className="size-4 text-muted-foreground" />
             </ItemActions>
           </Item>
-          <Separator />
-          <DeleteRow
-            description={deleteWords(routines)}
-            label={`Delete the goal ${goal.title}`}
-            onClick={() => {
-              remove.reset();
-              setConfirmingDelete(true);
-            }}
-            title="Delete goal"
-          />
         </PageRows>
         {action.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
@@ -554,6 +533,21 @@ export function GoalPage({
 
       <Triggers goal={goal} />
       <Runs channelId={goal.conversationId} goalId={goal.id} />
+
+      {/* Away from the everyday controls, at the bottom. */}
+      <PageSection>
+        <PageRows>
+          <DeleteRow
+            description={deleteWords(routines)}
+            label={`Delete the goal ${goal.title}`}
+            onClick={() => {
+              remove.reset();
+              setConfirmingDelete(true);
+            }}
+            title="Delete goal"
+          />
+        </PageRows>
+      </PageSection>
 
       <Dialog onOpenChange={setConfirmingDelete} open={confirmingDelete}>
         <DialogContent>

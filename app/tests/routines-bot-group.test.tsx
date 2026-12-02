@@ -145,8 +145,11 @@ test("a failed last run reads as a warning", async () => {
 test("a paused routine reads Paused, at 60% opacity", async () => {
   const view = draw([routineRow({ enabled: false })]);
 
-  const fact = await view.findByText("Paused");
-  expect(fact.closest("a")?.className).toContain("opacity-60");
+  await view.findByText("Paused");
+  // The name is dimmed; the state beside it is already muted.
+  expect(view.getByText("Standup summary").parentElement?.className).toContain(
+    "opacity-60",
+  );
 });
 
 test("a routine that is off shows the pause icon even when its last run failed", async () => {
@@ -162,7 +165,9 @@ test("a routine that is off shows the pause icon even when its last run failed",
   expect(row?.querySelector("svg")?.getAttribute("class")).toContain(
     "icon-player-pause",
   );
-  expect(row?.className).not.toContain("opacity-60");
+  expect(
+    view.getByText("Standup summary").parentElement?.className,
+  ).not.toContain("opacity-60");
 });
 
 test("a check-in with no subject reads Everything it reads", async () => {
@@ -172,4 +177,34 @@ test("a check-in with no subject reads Everything it reads", async () => {
   expect(name.closest("a")?.getAttribute("href")).toBe(
     "/routines/check-ins/k1",
   );
+});
+
+test("the group says how many routines it has, in words", async () => {
+  const view = draw([routineRow(), routineRow({ id: "r2" }), checkInRow()]);
+  expect(await view.findByText("3 routines")).toBeTruthy();
+});
+
+test("one routine is said in the singular", async () => {
+  const view = draw([routineRow()]);
+  expect(await view.findByText("1 routine")).toBeTruthy();
+});
+
+test("each row has its own on/off switch, outside the link", async () => {
+  const view = draw([
+    routineRow(),
+    routineRow({ id: "r2", title: "Inbox sweep", enabled: false }),
+  ]);
+  const on = await view.findByRole("switch", { name: "Standup summary: on" });
+  expect(on.getAttribute("aria-checked")).toBe("true");
+  expect(on.closest("a")).toBeNull();
+  const switches = view.getAllByRole("switch");
+  expect(switches).toHaveLength(2);
+  expect(switches[1]?.getAttribute("aria-checked")).toBe("false");
+});
+
+test("a row says when it runs next, beside its schedule", async () => {
+  const soon = new Date(Date.now() + 3 * 3_600_000 + 60_000).toISOString();
+  const view = draw([routineRow({ nextRunAt: soon })]);
+  expect(await view.findByText("Next run in 3 hours")).toBeTruthy();
+  expect(view.getByText("Every weekday at 9:00")).toBeTruthy();
 });
