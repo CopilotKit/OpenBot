@@ -45,7 +45,9 @@ export function ReportDetailPage({
           : { label: "Your bug reports", linkProps: { to: "/bug-reports" } }
       }
       description={
-        report.data ? `Reported ${reportDate(report.data.createdAt)}.` : undefined
+        report.data
+          ? `Reported ${reportDate(report.data.createdAt)}.`
+          : undefined
       }
       title={report.data ? reportName(report.data.number) : "Bug report"}
     >

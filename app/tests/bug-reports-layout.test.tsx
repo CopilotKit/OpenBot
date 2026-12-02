@@ -245,7 +245,12 @@ describe.skipIf(!asked)("Report a bug, in a real browser", () => {
         const name = `${engine}-${width}-${theme}`;
 
         test(`the form sits where adding a credential's does, takes a file, refuses one, and says the report is saved, in ${name}`, async () => {
-          const before = await open(engine, width, theme, "/admin/credentials/new");
+          const before = await open(
+            engine,
+            width,
+            theme,
+            "/admin/credentials/new",
+          );
           let credentialFrame: Awaited<ReturnType<typeof frame>>;
           try {
             await before

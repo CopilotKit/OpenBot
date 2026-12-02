@@ -224,9 +224,7 @@ const router = createRouter({
         scope="mine"
       />
     )),
-    screen("/admin/bug-reports", () => (
-      <ReportListPage scope="organization" />
-    )),
+    screen("/admin/bug-reports", () => <ReportListPage scope="organization" />),
     screen("/admin/bug-reports/$reportId", () => (
       <ReportDetailPage
         reportId={location.pathname.split("/").pop() ?? ""}
