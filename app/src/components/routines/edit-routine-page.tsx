@@ -1,6 +1,11 @@
 import { useSelector } from "@tanstack/react-form";
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { IconCalendarTime } from "@/components/icons";
+import { PageCard, PageShell } from "@/components/layout/page-shell";
+import { routinesOf } from "@/components/routines/new-routine-page";
+import { RoutineDetailMissing } from "@/components/routines/routine-detail-missing";
 import {
   ScheduleWhen,
   useRoutineForm,
@@ -15,15 +20,6 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox";
 import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Field,
   FieldDescription,
   FieldError,
@@ -33,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { UpdateRoutineRequest } from "@/lib/api/generated/model";
+import { failureSaid } from "@/lib/load-failure";
 import {
   browserTimeZone,
   cronFrom,
@@ -42,17 +39,19 @@ import {
   scheduleFrom,
 } from "@/lib/routines/form";
 import { updateRoutineMutationOptions } from "@/lib/routines/mutations";
-import type { RoutineRecord } from "@/lib/routines/queries";
+import {
+  type RoutineRecord,
+  routinesQueryOptions,
+} from "@/lib/routines/queries";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
-/** The fields this dialog draws, each with the first rule its answer breaks. */
+/** The fields this page draws, each with the first rule its answer breaks. */
 type Edited = "title" | "instruction" | "time";
 type Messages = Partial<Record<Edited, string>>;
 
 const EDITED: readonly Edited[] = ["title", "instruction", "time"];
 
-/** The rules New routine holds a routine on, for the fields this dialog draws. */
+/** The rules New routine holds a routine on, for the fields this page draws. */
 function brokenRules(values: RoutineFormValues): Messages {
   const messages: Messages = {};
   const parsed = routineFormSchema.safeParse(values);
@@ -75,7 +74,7 @@ function sameMessages(a: Messages, b: Messages): boolean {
 /**
  * Every time zone the browser knows, with the routine's own and the person's first. A zone the
  * browser doesn't list (an older alias the routine was saved with) is still offered, so opening the
- * dialog never changes it.
+ * page never changes it.
  */
 function timeZones(current: string): string[] {
   let known: string[] = [];
@@ -88,54 +87,60 @@ function timeZones(current: string): string[] {
 }
 
 /**
+ * Edit routine at `/routines/schedules/$routineId/edit`, reached from Edit on the routine's page. It
+ * was a dialog over that page; more than one value is edited, so it is a screen of its own.
+ *
+ * Read from the routines list, as the routine's page is. `agentId` is the Bot whose Routines page it
+ * came from, kept on the way back to the routine so the routine's own back link still returns there.
+ */
+export function EditRoutineRoutePage({
+  routineId,
+  agentId,
+}: {
+  routineId: string;
+  agentId?: string;
+}) {
+  const routines = useQuery(routinesQueryOptions());
+  const routine = routines.data?.routines.find((row) => row.id === routineId);
+  if (!routine)
+    return (
+      <RoutineDetailMissing
+        back={routinesOf(agentId)}
+        icon={IconCalendarTime}
+        kind="routine"
+        read={routines}
+      />
+    );
+  return (
+    <EditRoutinePage agentId={agentId} key={routine.id} routine={routine} />
+  );
+}
+
+/**
  * Edit routine: its name, what the Bot does, when it runs and the time zone that's read in. The same
- * fields and the same schedule picker as New routine, prefilled with what it is now. Saving changes
- * only what was changed, and the routine keeps its id, its conversation and its runs.
+ * fields and the same schedule picker as New routine, prefilled with what it is now, in one card.
+ * Saving changes only what was changed, and the routine keeps its id, its conversation and its runs.
+ * Save and Cancel both return to the routine's page.
  *
  * A schedule the picker can't express (a Bot wrote "every other Tuesday") is offered first, by the
  * words its row uses, and kept unless another is picked. A routine that runs a goal does what its
  * goal says, so it has no What to do here.
  */
-export function EditRoutineDialog({
+export function EditRoutinePage({
   routine,
-  open,
-  onOpenChange,
+  agentId,
 }: {
   routine: RoutineRecord;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  agentId?: string;
 }) {
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit routine</DialogTitle>
-          <DialogDescription>
-            It keeps its runs and its conversation.
-          </DialogDescription>
-        </DialogHeader>
-        {/* Mounted per opening, so each one starts from the routine as it is now. */}
-        {open ? (
-          <EditRoutineForm
-            onDone={() => onOpenChange(false)}
-            routine={routine}
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EditRoutineForm({
-  routine,
-  onDone,
-}: {
-  routine: RoutineRecord;
-  onDone: () => void;
-}) {
-  const formId = useId();
+  const navigate = useNavigate();
+  const toRoutine = linkOptions({
+    to: "/routines/schedules/$routineId",
+    params: { routineId: routine.id },
+    search: agentId ? { agentId } : {},
+  });
   const update = useMutation(updateRoutineMutationOptions(queryClient));
-  // Taken once, when the dialog opened: a refetch landing while it is open must not reset the answers.
+  // Taken once, when the page opened: a refetch landing while it is open must not reset the answers.
   const [opened] = useState(() => {
     const schedule = scheduleFrom(routine.cron);
     return {
@@ -154,6 +159,7 @@ function EditRoutineForm({
   const [timeZone, setTimeZone] = useState(routine.timezone);
   const [zones] = useState(() => timeZones(routine.timezone));
   const runsGoal = routine.goalId !== null;
+  const done = () => navigate(toRoutine);
 
   const form = useRoutineForm(opened.values, async (value) => {
     if (Object.keys(brokenRules(value)).length > 0) return;
@@ -168,18 +174,18 @@ function EditRoutineForm({
       if (cron !== routine.cron) changes.cron = cron;
     }
     if (timeZone !== routine.timezone) changes.timezone = timeZone;
-    // Nothing changed is not a save: close as Cancel would.
+    // Nothing changed is not a save: go back as Cancel would.
     if (Object.keys(changes).length === 0) {
-      onDone();
+      await done();
       return;
     }
     try {
       await update.mutateAsync({ id: routine.id, changes });
     } catch {
-      // Said under the fields, from `update.error`. Staying open says it wasn't saved.
+      // Said under the fields, from `update.error`. Staying here says it wasn't saved.
       return;
     }
-    onDone();
+    await done();
   });
 
   // A message shows once its field was worked on, or on every field once Save was pressed.
@@ -212,16 +218,40 @@ function EditRoutineForm({
 
   const saving = update.isPending;
   return (
-    <>
-      <DialogBody className="mt-4">
-        <form
-          id={formId}
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!saving) void form.handleSubmit();
-          }}
-          ref={formRef}
+    <PageShell
+      // Not a link while the change is on its way, as Cancel isn't: leaving would hide its answer.
+      backButton={{ label: "Routine", linkProps: toRoutine, disabled: saving }}
+      description="It keeps its runs and its conversation."
+      title="Edit routine"
+    >
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving) void form.handleSubmit();
+        }}
+        ref={formRef}
+      >
+        <PageCard
+          footer={
+            <>
+              {saving ? (
+                <Button disabled variant="outline">
+                  Cancel
+                </Button>
+              ) : (
+                <Button
+                  render={(props) => <Link {...props} {...toRoutine} />}
+                  variant="outline"
+                >
+                  Cancel
+                </Button>
+              )}
+              <Button disabled={saving} type="submit">
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </>
+          }
         >
           <FieldGroup>
             <form.Field name="title">
@@ -350,28 +380,15 @@ function EditRoutineForm({
                 The schedule's times are read in this time zone.
               </FieldDescription>
             </Field>
+
+            {update.error ? (
+              <p className="text-destructive text-sm" role="alert">
+                {failureSaid(update.error)}
+              </p>
+            ) : null}
           </FieldGroup>
-        </form>
-        {update.error ? (
-          <p className="text-destructive text-sm" role="alert">
-            {failureSaid(update.error)}
-          </p>
-        ) : null}
-      </DialogBody>
-      <DialogFooter className="mt-4">
-        <Button
-          disabled={saving}
-          onClick={onDone}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          Cancel
-        </Button>
-        <Button disabled={saving} form={formId} size="sm" type="submit">
-          {saving ? "Saving…" : "Save changes"}
-        </Button>
-      </DialogFooter>
-    </>
+        </PageCard>
+      </form>
+    </PageShell>
   );
 }

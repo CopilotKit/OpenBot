@@ -280,10 +280,18 @@ test("a skill you wrote opens its own screen, and a workspace skill too", async 
   const yours = section(view, "Your skills");
   const written = within(yours).getByText("Weekly report").closest("a");
   expect(written?.getAttribute("href")).toBe("/skills/weekly-report");
-  // A chevron, as the learned and workspace rows have.
+  // Its menu sits beside the link, not inside it, and the row has no chevron: one outside the
+  // link would open nothing.
+  const row = written?.closest("[data-slot=item]");
   expect(
-    written?.parentElement?.querySelector("[data-slot=item-actions] > svg"),
+    written?.querySelector('[aria-label="More for Weekly report"]'),
+  ).toBeNull();
+  expect(
+    row?.querySelector(
+      '[data-slot=item-actions] [aria-label="More for Weekly report"]',
+    ),
   ).toBeTruthy();
+  expect(row?.querySelector("[data-slot=item-actions] > svg")).toBeNull();
   const workspace = section(view, "Workspace skills");
   expect(
     within(workspace)
