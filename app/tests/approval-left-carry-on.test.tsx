@@ -6,7 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
-import type { ApprovalInboxData } from "@/lib/approvals";
+import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { queryClient } from "@/query-client";
@@ -77,7 +77,7 @@ let stored: Message[];
 let runs: RunAgentInput[] = [];
 let originalFetch: typeof fetch;
 
-function inbox(): ApprovalInboxData {
+function inbox(): ApprovalQueueData & Partial<ApprovalSettingsData> {
   return {
     enabled: true,
     requests: [
@@ -107,7 +107,7 @@ function inbox(): ApprovalInboxData {
     rules: [],
     teamRules: [],
     questions: [],
-  } as unknown as ApprovalInboxData;
+  } as unknown as ApprovalQueueData & Partial<ApprovalSettingsData>;
 }
 
 function sse(events: unknown[]) {

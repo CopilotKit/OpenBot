@@ -23,6 +23,7 @@ import {
   RoutineDetailMissing,
   useDeletedHere,
 } from "@/components/routines/routine-detail-missing";
+import { MoreRuns } from "@/components/routines/routine-runs";
 import { useRoutineRuns } from "@/components/routines/use-routine-runs";
 import { Button } from "@/components/ui/button";
 import {
@@ -114,7 +115,8 @@ export function runStatusOf(status: string) {
 /**
  * Every firing of one routine, newest first, each linking to the conversation it ran in. A run's
  * reason, a skipped one's included, is the server's own words under it; nothing is inferred from a
- * status. Polled with the routine's runs read, so the one Run now started appears without a reload.
+ * status. The newest page, read again when the server says a run started or ended, so the one Run now
+ * started appears without a reload; older runs on Show more.
  */
 function RoutineRuns({ routine }: { routine: RoutineRecord }) {
   const runs = useRoutineRuns(routine.id);
@@ -180,6 +182,7 @@ function RoutineRuns({ routine }: { routine: RoutineRecord }) {
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>
       )}
+      <MoreRuns runs={runs} />
     </PageSection>
   );
 }

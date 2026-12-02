@@ -57,9 +57,9 @@ import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ApprovalDecision,
-  type ApprovalInboxData,
+  type ApprovalQueueData,
   answerPersonQuestionMutationOptions,
-  approvalInboxOptions,
+  approvalQueueOptions,
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
@@ -70,8 +70,8 @@ import type { WaitingWhere } from "@/lib/tasks/groups";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
-type WaitingQuestion = ApprovalInboxData["questions"][number];
-type WaitingRequest = ApprovalInboxData["requests"][number];
+type WaitingQuestion = ApprovalQueueData["questions"][number];
+type WaitingRequest = ApprovalQueueData["requests"][number];
 
 /**
  * What waits on the person in the approval inbox, for one Bot or for all of them: the questions its
@@ -79,7 +79,7 @@ type WaitingRequest = ApprovalInboxData["requests"][number];
  * the Bot whose conversation it is.
  */
 function useWaiting(agentId: string | undefined) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const ours = (botId: string) => agentId === undefined || botId === agentId;
   return {
     error: inbox.error,

@@ -114,7 +114,7 @@ test("another conversation's answer isn't shown here", async () => {
   const view = draw("thread-1");
   await settleReactWork();
   await waitFor(() =>
-    expect(queryClient.getQueryData(["approvals"])).toBeTruthy(),
+    expect(queryClient.getQueryData(["approvals", "grants"])).toBeTruthy(),
   );
   expect(
     view.queryByRole("region", { name: "Allowed in this conversation" }),

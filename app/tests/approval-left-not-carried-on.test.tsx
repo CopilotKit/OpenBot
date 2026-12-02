@@ -7,7 +7,7 @@ import {
   InlineApproval,
   PendingApprovals,
 } from "@/components/approvals/inline-approval";
-import { type ApprovalInboxData, leftAnswers } from "@/lib/approvals";
+import { type ApprovalQueueData, leftAnswers } from "@/lib/approvals";
 import {
   repairUnansweredToolCalls,
   UNANSWERED,
@@ -70,10 +70,10 @@ function inbox(left: { done: boolean; message: string; answer: string }) {
     rules: [],
     teamRules: [],
     questions: [],
-  } as unknown as ApprovalInboxData;
+  } as unknown as ApprovalQueueData;
 }
 
-function drawn(data: ApprovalInboxData) {
+function drawn(data: ApprovalQueueData) {
   global.fetch = (async (input: RequestInfo | URL) =>
     approvalInboxResponse(input, data) ??
     Response.json({})) as unknown as typeof fetch;
