@@ -59,6 +59,7 @@ export async function readScreenshot(
     const body: unknown = await getComputerScreenshot(
       organizationId(),
       computerId,
+      undefined,
       { fallback: unavailable },
     );
     const notReady = notReadyOf(body);
