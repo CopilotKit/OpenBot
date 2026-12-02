@@ -420,7 +420,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         try {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
-          expect(await browse.innerText()).toContain("ask an admin");
+          expect(await browse.innerText()).toContain("Browse apps");
           await search(page, "linear");
           const linear = page.getByTestId("directory-linear");
           await linear.waitFor({ timeout: 15_000 });

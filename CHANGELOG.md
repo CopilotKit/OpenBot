@@ -19,6 +19,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
     Send the ids in the body of `POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read`
     (`readRecordingTitles`) instead.
 
+**Apps.**
+
+- Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
+  within reach as you scroll through the directory or your connections.
+
 **OpenBot Desktop.**
 
 - **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
