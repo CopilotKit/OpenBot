@@ -55,16 +55,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   API key, with the scope and organization it has on the artifact's REST operations. A credential
   that isn't good there opens what nobody signed in opens, as before.
 
-**List pages.**
-
-- **One filled add button beside the page title.** Bots, Skills, Memory, the Vault, Teams, a Bot's
-  Routines, API keys, and Admin's Skills, Apps, Vault, Teams, Boundaries and Identity providers
-  each drew their add button their own way: plain, outlined, large, or in a section lower down.
-  Each is now the same filled button with a plus, beside the page title. Empty states keep their
-  outlined button.
-- **Memory says Add fact** on its button and its dialog, and no longer has a "Your memories"
-  heading under the page title.
-
 **Smaller addresses.**
 
 - **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the
