@@ -254,6 +254,10 @@ pub fn powershell_with_path(script: &str, variable: &str, path: &Path) -> std::p
     command
 }
 
+/// The exit code that means the person said no to Windows' approval prompt: `ERROR_CANCELLED`, as
+/// the WSL fix reads it (`windows::DECLINED`).
+const ERROR_CANCELLED: i32 = 1223;
+
 /// The all-users install: Windows' approval prompt, then Docker's installer as an administrator,
 /// waited for, its exit code PowerShell's. The installer's path is `INSTALLER_PATH`.
 pub fn elevated_install(installer: &Path, arguments: &[String]) -> std::process::Command {
@@ -261,12 +265,23 @@ pub fn elevated_install(installer: &Path, arguments: &[String]) -> std::process:
         .iter()
         .map(|argument| format!("'{}'", argument.replace('\'', "''")))
         .collect();
-    let script = format!(
+    let start = format!(
         "$p = Start-Process -FilePath $env:{INSTALLER_PATH} -ArgumentList {} -Verb RunAs -Wait \
-         -PassThru; exit $p.ExitCode",
+         -PassThru",
         quoted.join(",")
     );
-    powershell_with_path(&script, INSTALLER_PATH, installer)
+    powershell_with_path(&elevated_script(&start), INSTALLER_PATH, installer)
+}
+
+/// `start`, which raises Windows' approval prompt and sets `$p`, exiting with `$p`'s exit code. A
+/// no to the prompt exits `ERROR_CANCELLED`, found by its Win32 code in the error, never by its
+/// words, which are in Windows' own language.
+fn elevated_script(start: &str) -> String {
+    format!(
+        "$ErrorActionPreference = 'Stop'; try {{ {start}; exit $p.ExitCode }} catch {{ \
+         $e = $_.Exception; while ($e) {{ if ($e.NativeErrorCode -eq {ERROR_CANCELLED}) \
+         {{ exit {ERROR_CANCELLED} }}; $e = $e.InnerException }}; throw }}"
+    )
 }
 
 /// Whether the answer to `AUTHENTICODE_QUERY` is a valid signature by Docker Inc.
@@ -776,11 +791,12 @@ fn run_installer(mounted: &Mounted) -> Installed {
     }
 }
 
-/// Whether `elevated_install` stopped because the person said no to Windows' approval prompt:
-/// `Start-Process -Verb RunAs` then fails with "The operation was canceled by the user."
+/// Whether `elevated_install` stopped because the person said no to Windows' approval prompt: it
+/// then exits `ERROR_CANCELLED` (`elevated_script`). What PowerShell said is in Windows' own
+/// language, so it is never read for this.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn closed_the_prompt(said: &str) -> bool {
-    said.contains("canceled by the user") || said.contains("cancelled by the user")
+fn closed_the_prompt(code: Option<i32>) -> bool {
+    code == Some(ERROR_CANCELLED)
 }
 
 #[cfg(target_os = "windows")]
@@ -795,7 +811,7 @@ fn run_installer(installer: &Path, per_user: bool) -> Installed {
         Ok(output) if output.status.success() => Installed::Done,
         Ok(output) => {
             let said = crate::quiet::said(&output.stderr);
-            if closed_the_prompt(&said) {
+            if closed_the_prompt(output.status.code()) {
                 return Installed::Declined;
             }
             Installed::Failed(Problem::with(
@@ -1719,22 +1735,52 @@ Internal requirements count=1 size=180
         );
     }
 
-    /// What Windows PowerShell prints when the person says no to the approval prompt that
-    /// `elevated_install` raises, and when Docker's installer fails behind it.
+    /// A no to Windows' approval prompt is told by `elevated_install`'s exit code, 1223
+    /// (`ERROR_CANCELLED`), as the WSL fix tells it. It was told by PowerShell's English words,
+    /// so on a German or Japanese Windows a no read as a failed installer, and Docker's own
+    /// installer was opened for the person to finish.
     #[test]
-    fn a_no_to_windows_approval_prompt_is_told_from_a_failed_installer() {
-        const SAID_NO: &str = "Start-Process : This command cannot be run due to the error: The \
-            operation was canceled by the user.\r\nAt line:1 char:6\r\n+ $p = Start-Process \
-            -FilePath $env:OPENBOT_INSTALLER_PATH -ArgumentList 'install','--quiet' ...\r\n+      \
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + \
-            CategoryInfo          : InvalidOperation: (:) [Start-Process], \
-            InvalidOperationException\r\n    + FullyQualifiedErrorId : \
-            InvalidOperationException,Microsoft.PowerShell.Commands.StartProcessCommand\r\n";
-        assert!(closed_the_prompt(SAID_NO));
-        assert!(!closed_the_prompt(""));
-        assert!(!closed_the_prompt(
-            "Start-Process : This command cannot be run due to the error: The system cannot find \
-             the file specified."
-        ));
+    fn a_no_to_windows_approval_prompt_is_told_by_its_exit_code_in_any_language() {
+        assert!(closed_the_prompt(Some(ERROR_CANCELLED)));
+        // Any other exit is the installer failing, whatever the words say.
+        assert!(!closed_the_prompt(Some(1)));
+        assert!(!closed_the_prompt(Some(0)));
+        assert!(!closed_the_prompt(None));
+        // The script reads the Win32 code, never the words.
+        let script = elevated_script("$p = Start-Process x -Verb RunAs -Wait -PassThru");
+        assert!(script.contains("NativeErrorCode -eq 1223"), "{script}");
+        assert!(script.contains("exit 1223"), "{script}");
+        assert!(
+            script.contains("$ErrorActionPreference = 'Stop'"),
+            "{script}"
+        );
+        assert!(!script.contains("canceled"), "{script}");
+    }
+
+    /// The script `elevated_install` runs, in real Windows PowerShell, with `Start-Process` standing
+    /// in for by the error it throws when the person says no: a Win32 `ERROR_CANCELLED` inside the
+    /// `InvalidOperationException`, worded in German. It exits 1223. Any other error exits 1.
+    #[test]
+    #[cfg(windows)]
+    fn the_elevated_install_script_exits_1223_on_a_no_in_any_language() {
+        let run = |native: i32| {
+            let start = format!(
+                "throw [System.InvalidOperationException]::new('Dieser Befehl kann aufgrund des \
+                 folgenden Fehlers nicht ausgeführt werden.', \
+                 [System.ComponentModel.Win32Exception]::new({native}))"
+            );
+            let output = powershell_with_path(
+                &elevated_script(&start),
+                INSTALLER_PATH,
+                Path::new(r"C:\nowhere\Docker Desktop Installer.exe"),
+            )
+            .output()
+            .unwrap();
+            output.status.code()
+        };
+        assert_eq!(run(ERROR_CANCELLED), Some(ERROR_CANCELLED));
+        let other = run(2);
+        assert_ne!(other, Some(ERROR_CANCELLED));
+        assert_ne!(other, Some(0));
     }
 }
