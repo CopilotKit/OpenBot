@@ -154,7 +154,9 @@ fn keep<R: tauri::Runtime>(
         .and_then(|dir| choice::write(&dir, chosen).map_err(|error| error.to_string()));
     // Connected is first kept once a connection worked, or once the window's own sign-in came
     // back from the browser: setup on this computer ended with it, whether or not the connection
-    // was counted (`openbot_connect` `completed`, Move to Cloud).
+    // was counted (`openbot_connect` `completed`, Move to Cloud). An organization switch
+    // (`set_organization_now`) and a window sign-in let go (`forget_window_sign_in`) keep a choice
+    // that was already connected, so setup had already ended, and ending it again changes nothing.
     if written.is_ok() && chosen.mode == choice::Mode::Connected {
         crate::desktop_telemetry::setup_ended(app);
     }
