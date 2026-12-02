@@ -70,6 +70,11 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   following. It came to rest partway up the history with the scroll-to-end button showing, seen most
   in WebKit: OpenBot Desktop on a Mac, and Safari. Now only the person (a wheel, keys, a touch, the
   scrollbar) stops it following.
+- **A page shown again doesn't join a conversation a second time while its Bot is still writing.**
+  Shown again, a page asks a moment later whether its Bot's run is still going, and a run still going
+  ended that check as if nothing of it could reach the page, so the page joined the conversation
+  again in the middle of the reply, beside its own connection coming back. It now waits as it does
+  for any quiet run, and joins again only if nothing arrives in that time.
 
 ## 1.2.7
 
