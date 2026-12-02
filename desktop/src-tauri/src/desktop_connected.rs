@@ -749,7 +749,8 @@ pub async fn sign_out_of_openbot<R: tauri::Runtime>(
 }
 
 /// Back to OpenBot on this computer: signed out, the choice switched, and the setup window, which
-/// carries on as it does for an installation here.
+/// carries on as it does for an installation here. A setup starts at its first screen, as at a
+/// first launch (`desktop_telemetry::launched`), so a quit before `activated` is `setup_abandoned`.
 #[tauri::command]
 pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
     blocking(move || {

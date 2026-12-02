@@ -201,12 +201,13 @@ pub(crate) fn initialize_for_test<R: tauri::Runtime>(
 }
 
 /**
-The first screen viewed: at every launch, and when This computer is chosen once connected
+The first screen viewed: at every launch, and when OpenBot (Self-Contained) is chosen once connected
 (`desktop_connected::use_this_computer`), before the window has shown anything. Once setup ended
-with a connection to an OpenBot that runs elsewhere (`desktop_connected::setup_ended_with_connection`)
-it starts no setup session: a launch that opens that OpenBot, or shows the first screen to sign in
-again, and is then quit is not `setup_abandoned`. Otherwise it is where a setup starts, as it always
-was, so a quit before the window shows anything still abandons it.
+with a connection to an OpenBot that runs elsewhere
+(`desktop_connected::setup_ended_with_connection`) it starts no setup session: a launch that opens
+that OpenBot, or shows the first screen to sign in again, and is then quit is not `setup_abandoned`.
+Otherwise it is where a setup starts, as it always was, so a quit before the window shows anything
+still abandons it.
 */
 pub fn launched<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     first_screen(
@@ -591,7 +592,8 @@ pub fn setup_ended<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// A setup step shown again once setup ended with a connection (`Telemetry::record_step_after_setup`).
+/// A setup step shown again once setup ended with a connection
+/// (`Telemetry::record_step_after_setup`).
 pub fn record_step_after_setup<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     step: telemetry::Step,
