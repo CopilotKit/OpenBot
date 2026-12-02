@@ -4,6 +4,7 @@ import {
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import type { RealtimeTrouble } from "./realtime-trouble";
 
 /**
  * A run that has gone quiet, and whether it is still a run.
@@ -217,6 +218,18 @@ export const RUN_ENDING_RETRY_MS = 2_000;
 export const WAKE_ASK_MS = 5_000;
 
 /**
+ * A SOCKET THAT IS GONE IS JOINED AGAIN AT ONCE, WITH A FRESH TOKEN. The socket a run's events come
+ * down can't come back by itself on the join token it opened with: the gateway takes a token once
+ * (`realtime-trouble.ts`). So when the socket is found gone (`watchQuietRun`'s `realtime`), the
+ * server is asked about the run this long after, and a run going that nothing has been heard of
+ * since is joined again (`silent`), which asks for a fresh token; a run that ended meanwhile is read
+ * back (`over`). Unlike a page shown again (`WAKE_ASK_MS`), this is not a socket that may still be
+ * coming back: it is one that can't, unless it already has, and then it is heard and nothing is
+ * joined. An ask the server doesn't answer changes nothing here: the quiet watch goes on as before.
+ */
+export const TROUBLE_ASK_MS = 1_000;
+
+/**
  * The times the asks here wait, read as each is asked. Always the values above in the app; a test of
  * the whole screen shortens them with the quiet period (`quietRunPeriod`), at the same scale.
  */
@@ -225,6 +238,7 @@ export const askTimes = {
   retryMs: UNANSWERED_RETRY_MS,
   endingRetryMs: RUN_ENDING_RETRY_MS,
   wakeMs: WAKE_ASK_MS,
+  troubleMs: TROUBLE_ASK_MS,
 };
 
 /**
@@ -367,6 +381,14 @@ export function watchQuietRun(options: {
   onWake?: (wake: () => void) => () => void;
   /** How long after the page is shown again the server is asked ({@link WAKE_ASK_MS}). */
   wakeMs?: number;
+  /**
+   * The socket the run's events come down, watched for going (`realtime-trouble.ts`): gone, the
+   * server is asked {@link TROUBLE_ASK_MS} later, and a run going that has not been heard since ends
+   * the watch `silent`, to be joined again with a fresh token. See {@link TROUBLE_ASK_MS}.
+   */
+  realtime?: RealtimeTrouble;
+  /** How long after the socket is found gone the server is asked ({@link TROUBLE_ASK_MS}). */
+  troubleMs?: number;
 }): {
   heard: () => void;
   /**
@@ -444,17 +466,12 @@ export function watchQuietRun(options: {
               ++goingUnheard < silentAfter
             )
               return wait();
-            stopped = true;
-            forgetWakes();
-            settle("silent");
-            return;
+            return end("silent");
           }
           // Not answered: asked again soon, and only a server that stays silent ends the turn.
           if (answer === "unreachable" && ++unanswered < unansweredTries)
             return wait(retryMs);
-          stopped = true;
-          forgetWakes();
-          settle(answer);
+          end(answer);
         });
     }, ms);
   };
@@ -466,6 +483,52 @@ export function watchQuietRun(options: {
     if (asking) wokeSince = true;
     else wait(wakeMs(), true);
   });
+
+  /*
+   * The socket gone: see `TROUBLE_ASK_MS`. Asked on a timer of its own, so the quiet period and the
+   * asks it counts go on as they were whatever the answer.
+   */
+  const realtime = options.realtime;
+  let troubleTimer: ReturnType<typeof setTimeout> | undefined;
+  let troubleAsking = false;
+  // Whether anything arrived, or the run came to rest, since the socket was last found gone.
+  let heardSinceTrouble = false;
+  const troubleMs = () => options.troubleMs ?? askTimes.troubleMs;
+  const end = (outcome: QuietEnding) => {
+    stopped = true;
+    clearTimeout(timer);
+    clearTimeout(troubleTimer);
+    forgetWakes();
+    forgetTrouble();
+    settle(outcome);
+  };
+  const askOnTrouble = () => {
+    troubleTimer = undefined;
+    if (stopped || resting || heardSinceTrouble || troubleAsking || !realtime)
+      return;
+    if (!realtime.down()) return;
+    troubleAsking = true;
+    void options
+      .ask()
+      .catch(() => "unreachable" as const)
+      .then((answer) => {
+        troubleAsking = false;
+        if (stopped || resting || heardSinceTrouble) return;
+        // A run going, nothing of it heard, and the socket still gone: joined again.
+        if (answer === "live" && realtime.down()) return end("silent");
+        // The run ended while nothing of it could reach here: read back now, not a quiet period on.
+        if (answer === "over") return end("over");
+      });
+  };
+  const forgetTrouble = realtime
+    ? realtime.watch(() => {
+        if (stopped || resting) return;
+        heardSinceTrouble = false;
+        if (troubleTimer === undefined)
+          troubleTimer = setTimeout(askOnTrouble, troubleMs());
+      })
+    : () => {};
+
   return {
     // Something arrived: the quiet starts again, and an answer on its way is about a run that
     // has since spoken, so it is not taken.
@@ -473,19 +536,23 @@ export function watchQuietRun(options: {
       resting = false;
       unanswered = 0;
       goingUnheard = 0;
+      heardSinceTrouble = true;
       if (asking) heardSince = true;
       else wait();
     },
     rest: () => {
       resting = true;
       goingUnheard = 0;
+      heardSinceTrouble = true;
       if (asking) heardSince = true;
       else wait();
     },
     stop: () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(troubleTimer);
       forgetWakes();
+      forgetTrouble();
     },
     over,
   };
