@@ -275,6 +275,9 @@ pub fn fetch_waiting(
                 return Ok(path);
             }
             Err(error) => {
+                if progress.cancelled() {
+                    return Err(error);
+                }
                 if !last {
                     log::warn!(
                         "[download] {error}; downloading {} instead",
