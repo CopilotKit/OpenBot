@@ -36,12 +36,15 @@ permissions:
 # GitHub drops from the group's one pending slot is re-run later by Contributor CI
 # (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
 #
-# A pull request's newer push or label starts a replacement run. The release's call runs with the release
-# push's context, a push to main or to a release branch, and is never cancelled by the next one
-# (scripts/workflow-concurrency.test.ts).
+# A pull request's newer push, or the `full-ci` label, starts a replacement run. Any other label waits
+# for the run in progress instead of cancelling it: once that run is done, the waiting run finds every
+# check it passed on the same commit, skips them, and takes a minute. A label run cannot simply skip
+# everything up front: a skipped `verify` counts as passing, and could turn a failing pull request
+# green. The release's call runs with the release push's context, a push to main or to a release
+# branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') }}
 
 # Runners. The checks run on the 16-core larger runners (org runner group openbot-larger, billed per
 # minute) for main, releases and pull requests from this repository: the standard runners are shared
@@ -607,8 +610,12 @@ jobs:
   # link, the page, a reload, and the bare address an older tab kept. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
+  # Each shard runs twice, once per engine: OPENBOT_APP_ENGINES names one, and every file opens only
+  # the engines it names (app/tests/browser-engines.ts). A file that only ever runs in Chromium skips
+  # itself in the WebKit leg, so no file runs the same browser twice (scripts/ci-changes.test.ts).
+  #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
-  # per core: each file opens Chromium and WebKit, and sixteen workers' 32 browsers on 16 cores
+  # per core: each file used to open Chromium and WebKit, and sixteen workers' 32 browsers on 16 cores
   # starved the tests that wait on a clock (a hold's Retry-After, a menu's load). This job began
   # with one file and ran its list one file after another; by 24 November it held 30 files in two
   # engines each, took 35 minutes and was the whole length of a run. Add a new file to this one
@@ -631,7 +638,8 @@ jobs:
     name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 3)
     needs: changes
     strategy:
-      # Each engine/shard keeps its own runner and result; failures leave the other legs running.
+      # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
+      # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
       fail-fast: false
       matrix:
         engine: [Chromium, WebKit]
@@ -813,13 +821,18 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      # A list, as in the jobs above, so scripts/ci-changes.ts can tell this job covers the file and a
+      # change to it does not run it a second time in `tests (changed files)`. Paths from desktop/.
       - run: |
+          files=(
+            src/setupLayout.browser.test.ts
+          )
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test src/setupLayout.browser.test.ts
+            bun test "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
       - run: |

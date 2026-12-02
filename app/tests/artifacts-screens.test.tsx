@@ -20,6 +20,7 @@ import {
   THUMBNAIL_DARK_SHA,
   THUMBNAIL_LIGHT_SHA,
 } from "./artifacts-api";
+import { ownBrowsersAsked } from "./browser-engines";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 
@@ -43,7 +44,8 @@ import { still } from "./page-still";
  * <screen>-<theme>-<width>.png, in light and dark, wide (1440), narrow (700, the panel a sheet) and
  * at a phone's width (390), beside one of the app's own pages (Teams) to compare them with.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");

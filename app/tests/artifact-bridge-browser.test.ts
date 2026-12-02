@@ -2,6 +2,7 @@ import { afterAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Frame, Page } from "playwright-core";
+import { ownBrowsersAsked } from "./browser-engines";
 import { test } from "./renderer-crash";
 
 /**
@@ -20,7 +21,8 @@ import { test } from "./renderer-crash";
  * Why it is worth a browser: an opaque origin, the sandbox, CSP and MessageChannel transfer are the
  * browser's, and a test without them proves nothing about them.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 
 const APP = join(import.meta.dir, "..");
 

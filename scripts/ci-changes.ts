@@ -44,7 +44,9 @@
  * GITHUB_RUN_ID and GH_TOKEN, as Actions sets them, and WORKFLOW_NAME (`github.workflow`).
  * CI_HISTORY_BUDGET_MS can shorten the 45000 ms historical-proof deadline (0..45000); each remote
  * history call is limited to the remaining time or 5000 ms, whichever is less. The optional queued
- * PR lookup shares a separate 5000 ms deadline, shortened by the same override (0 skips it). Writes one
+ * PR lookup's API call has a separate 5000 ms deadline and the fetch of its head 15000 ms, both
+ * shortened by the same override (0 skips them); a fetch that fails or runs out is named in the
+ * summary. Writes one
  * output per job (`true` to run it), the changed tests as JSON arrays, and `queue_run` (the merge
  * queue's run that stands in for this one, or empty) to $GITHUB_OUTPUT, and what it decided and why
  * to $GITHUB_STEP_SUMMARY.
@@ -755,6 +757,16 @@ function decideSuite(
   };
   if (!run.suite) add(suiteChanges, false);
   let current: Change[] | undefined;
+  // A job that runs its full list covers the changed files in that list, whichever rule's changes
+  // name them: running them again in `tests (changed files)` repeats work (the desktop setup
+  // window's file alone is 12 minutes).
+  const runningJobs = Object.entries(BROWSER_JOBS)
+    .filter(([output]) => run[output])
+    .flatMap(([, jobs]) => jobs);
+  const coveredByRunning =
+    runningJobs.length > 0
+      ? fullBrowserFiles(deps, runningJobs)
+      : new Set<string>();
   for (const output of ["app_browser", "app_browser_webkit"]) {
     // Without a historical pass, full jobs still cannot cover edited files outside their lists.
     // Only then fall back to this PR/group's diff; an old PR edit may already have passed later.
@@ -767,7 +779,13 @@ function decideSuite(
       );
       changes = current;
     }
-    add(changes, true, run[output], output === "app_browser_webkit");
+    add(
+      changes,
+      true,
+      run[output],
+      output === "app_browser_webkit",
+      coveredByRunning,
+    );
   }
   // Passing fixed lists prove nothing about files outside them, even when an older passing tree
   // is restored exactly. Keep those files owed by this PR/group's own diff until they join a list.
@@ -813,6 +831,12 @@ function decideSuite(
     );
   }
 }
+
+/** The real-browser jobs each browser rule's output runs, by job id in ci.yml. */
+const BROWSER_JOBS: Record<string, string[]> = {
+  app_browser: ["app-browser", "app-browser-desktop"],
+  app_browser_webkit: ["app-browser-webkit"],
+};
 
 /** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
 function fullBrowserFiles(
@@ -905,7 +929,10 @@ function fullBrowserFiles(
           )
         )
           continue;
-        for (const path of paths) files.add(path);
+        // The desktop setup window's job runs from desktop/ (docker's --workdir), so its paths are
+        // desktop's; the decision names files from the repository root.
+        const root = id === "app-browser-desktop" ? "desktop/" : "";
+        for (const path of paths) files.add(`${root}${path}`);
       }
     }
     return files;
@@ -1124,6 +1151,8 @@ export type MergeGroup = {
     labels: string[];
     /** Its head commit when that commit's history was fetched, from this repository only. */
     head?: string;
+    /** Why there is no head, said in the run's summary: a fork, or a fetch that failed or ran out. */
+    noHead?: string;
   };
 };
 
@@ -1257,7 +1286,7 @@ export function decideMergeGroup(
   decision.reasons.unshift(
     group.pr?.head
       ? "A merge group: each job runs unless nothing it reads changed since it passed on main or on the pull request."
-      : "A merge group: each job runs unless nothing it reads changed since it passed on main.",
+      : `A merge group: each job runs unless nothing it reads changed since it passed on main. The pull request's own runs are not used${group.pr?.noHead ? `: ${group.pr.noHead}` : ""}.`,
   );
   return { ...decision, ignoredOnly: false };
 }
@@ -1340,8 +1369,11 @@ export function testedCheckout(
   return undefined;
 }
 
-/** One monotonic deadline for optional remote proof commands, with a shorter test override. */
-function historyCommands(maximumMs: number) {
+/**
+ * One monotonic deadline for optional remote proof commands, with a shorter test override. Each
+ * command gets the remaining time or `perCommandMs`, whichever is less.
+ */
+function historyCommands(maximumMs: number, perCommandMs = 5_000) {
   const requested = process.env.CI_HISTORY_BUDGET_MS;
   const budgetMs =
     requested !== undefined && /^\d+$/.test(requested)
@@ -1352,7 +1384,7 @@ function historyCommands(maximumMs: number) {
   return {
     remaining,
     run: (cmd: string[]) => {
-      const timeout = Math.min(5_000, remaining());
+      const timeout = Math.min(perCommandMs, remaining());
       if (timeout <= 0) throw new Error("Historical CI proof budget exhausted");
       return exec(cmd, undefined, timeout);
     },
@@ -1615,10 +1647,14 @@ function queuedPull(
     const labels = (pull.labels ?? []).map((label) => label.name);
     const ours =
       pull.head.repo?.full_name?.toLowerCase() === repository.toLowerCase();
-    if (!ours || !/^[0-9a-f]{40}$/.test(pull.head.sha)) return { labels };
-    // Its commits and trees share the API call's deadline; failed lookups retain readable labels.
+    if (!ours || !/^[0-9a-f]{40}$/.test(pull.head.sha))
+      return { labels, noHead: "it comes from another repository" };
+    // Its commits and trees, on a deadline of their own: a fetch slower than the API call's five
+    // seconds used to drop the pull request's history without a word, and every job it had passed
+    // ran again in the queue. Failed lookups keep the labels already read.
+    const { run: fetchCommand } = historyCommands(15_000, 15_000);
     try {
-      run([
+      fetchCommand([
         "git",
         "fetch",
         "--no-tags",
@@ -1626,10 +1662,13 @@ function queuedPull(
         "origin",
         `+refs/pull/${number}/head:refs/remotes/origin/queued-pr`,
       ]);
-      run(["git", "cat-file", "-e", `${pull.head.sha}^{commit}`]);
+      fetchCommand(["git", "cat-file", "-e", `${pull.head.sha}^{commit}`]);
       return { labels, head: pull.head.sha };
-    } catch {
-      return { labels };
+    } catch (error) {
+      return {
+        labels,
+        noHead: `its head could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
   } catch {
     return undefined;

@@ -276,7 +276,7 @@ describe("main, a release branch, a tag, a schedule and a manual run are never c
   });
 });
 
-describe("a label preserves the active run or starts its complete CI replacement", () => {
+describe("only full-ci starts a CI replacement; any other label preserves the active run", () => {
   const labelled = pullRequestWorkflows.filter((file) =>
     triggers(file).pull_request?.types?.includes("labeled"),
   );
@@ -295,6 +295,16 @@ describe("a label preserves the active run or starts its complete CI replacement
         concurrency(file, pullRequest(file, 101, "same-push"))?.group,
       );
       expect(concurrency(file, label)?.cancel).toBe(true);
+      // Any other label (a reviewer's `windows-signing`, a release PR's `release`) waits for the
+      // run in progress in the same group instead of cancelling it, then finds its checks passed.
+      const other = pullRequest(file, 101, "same-push", {
+        action: "labeled",
+        label: "windows-signing",
+      });
+      expect(concurrency(file, other)?.group).toBe(
+        concurrency(file, pullRequest(file, 101, "same-push"))?.group,
+      );
+      expect(concurrency(file, other)?.cancel).toBe(false);
     } else {
       expect(concurrency(file, label)?.cancel).toBe(false);
     }

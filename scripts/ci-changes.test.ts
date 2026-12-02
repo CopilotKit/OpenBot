@@ -4,8 +4,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -21,8 +21,8 @@ import {
   decideDesktopMainPush,
   decideMainPush,
   decideMergeGroup,
-  isBunTest,
   isBrowserTest,
+  isBunTest,
   isCode,
   isDocs,
   isIgnored,
@@ -613,7 +613,9 @@ describe("a pull request push", () => {
       expect(result.run.app_browser_webkit).toBe(true);
       expect(result.browserTests).toEqual(extra ? [unlisted] : []);
       expect(result.webkitTests).toEqual(extra ? [unlisted] : []);
-      expect(result.desktopBrowserTests).toEqual(extra ? [desktop] : []);
+      // The app changed, so the desktop setup window's job runs its whole file: no second run.
+      expect(result.run.app_browser).toBe(true);
+      expect(result.desktopBrowserTests).toEqual([]);
       expect(result.run.partial).toBe(extra);
     }
   });
@@ -1926,6 +1928,19 @@ describe("a merge group", () => {
     // Without the pull request's run, the WebKit list reads the app change since main's run.
     expect(decision.run.app_browser_webkit).toBe(true);
     expect(decision.run.python_harness).toBe(false);
+    // The summary says why, so a slow fetch is never a silent rerun of what the pull request passed.
+    const slow = decideMergeGroup(
+      "ci",
+      ["app/src/lib/marks.ts"],
+      groupDeps(APP_PR_HARNESS_MAIN),
+      {
+        head: "g",
+        pr: { labels: [], noHead: "its head could not be fetched: timed out" },
+      },
+    );
+    expect(slow.reasons[0]).toContain(
+      "The pull request's own runs are not used: its head could not be fetched: timed out.",
+    );
   });
 
   test("runs everything for a pull request labelled full-ci, or one that could not be read", () => {
@@ -1990,15 +2005,39 @@ describe("a merge group", () => {
     });
   }
 
-  test("queued API and fetch share one deadline rather than starting a timer per command", () => {
+  test("the queued head's fetch has its own deadline, not what the API call left", () => {
     const result = actionsDecision({
       event: "merge_group",
       historyBudgetMs: 600,
       commits: [{ "server/src/main.ts": "changed" }],
       queue: {
         delays: { api: 350, fetch: 350 },
+        calls: ["api", "fetch", "presence"],
+        reason: "passed on main or on the pull request",
+      },
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
+          files: [{ filename: "server/src/main.ts" }],
+        },
+        "repos/CopilotKit/OpenBot/pulls/7": {
+          labels: [],
+          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
+        },
+      }),
+    });
+    expect(result.suite).toBe("true");
+  });
+
+  test("a fetch that runs out of its own deadline falls back to main and says so", () => {
+    const result = actionsDecision({
+      event: "merge_group",
+      historyBudgetMs: 600,
+      commits: [{ "server/src/main.ts": "changed" }],
+      queue: {
+        delays: { fetch: 900 },
         calls: ["api", "fetch"],
-        reason: "passed on main.",
+        reason:
+          "The pull request's own runs are not used: its head could not be fetched",
       },
       responses: (sha, commits) => ({
         [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
