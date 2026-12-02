@@ -219,6 +219,20 @@ function listedTools<T extends { name: string }>(
 }
 
 /**
+ * The host a token endpoint is on (`auth.example.com`), which names the app OpenBot is part of on
+ * the row that says a server is reached through it. The server keeps the endpoint in the URL
+ * parser's own spelling, so it parses; anything that doesn't is shown as it is.
+ */
+function endpointHost(endpoint: string | null | undefined): string {
+  if (!endpoint) return "";
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
+
+/**
  * How this vendor is reached, from whichever record we have.
  *
  * Where the app came from (its `source`) is asked first because it is a fact this deployment
@@ -242,7 +256,7 @@ export function connectionKindFor(
 ): CatalogueItem["auth"] | "brokered" | "person-entra" | "person-host" {
   if (server && fromDirectory(server)) return "brokered";
   if (server?.entraScope) return "person-entra";
-  // Reached as the person asking, on a token the app that signs them in issues for them.
+  // Reached as the person asking, on a token the app OpenBot is part of issues for them.
   if (server?.hostTokenEndpoint) return "person-host";
   // Added by its address, and it signs each person in: the same shape as a catalogue OAuth vendor.
   if (server?.signIn) return "user-oauth";
@@ -1036,7 +1050,7 @@ export function PluginPage({
                   : auth === "person-entra"
                     ? "This server answers as whoever is asking. Each call carries a token Microsoft Entra issues for that person, so a Bot only sees what they can see."
                     : auth === "person-host"
-                      ? "This server answers as whoever is asking. Each call carries a token the app that signs them in to OpenBot issues for that person, so a Bot only sees what they can see."
+                      ? "This server answers as whoever is asking. Each call carries that person's token from the app OpenBot is part of. A Bot only sees what they can see."
                       : openByUrl
                         ? `${title} answers without an account, so ${personal ? "your Bots use" : "Bots use"} it as it is. Add a key only if ${title} gives you one.`
                         : personal
@@ -1154,8 +1168,8 @@ export function PluginPage({
                 <ItemContent>
                   <ItemTitle>How this is reached</ItemTitle>
                   <ItemDescription>
-                    As the person asking, through the app that signs them in to
-                    OpenBot. There is no token to paste.
+                    As the person asking, through the app OpenBot is part of.
+                    There is no token to paste.
                   </ItemDescription>
                   <code className="mt-1 block break-all font-mono text-muted-foreground text-xs">
                     {server?.hostTokenEndpoint}
@@ -1163,7 +1177,7 @@ export function PluginPage({
                 </ItemContent>
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">
-                    Host app
+                    {endpointHost(server?.hostTokenEndpoint)}
                   </span>
                 </ItemActions>
               </Item>

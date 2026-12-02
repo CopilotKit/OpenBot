@@ -749,7 +749,8 @@ SCIM wrote, never one an administrator wrote.
 
 ### Embedded sign-in
 
-An app that already signs its own people in can open OpenBot for them without a second login. The
+An app that already signs its own people in can open OpenBot for them without a second login. These
+docs call it the host app. What OpenBot shows a person calls it "the app OpenBot is part of". The
 host app vouches for each person with a short-lived signed token, and OpenBot trusts that one
 issuer. It is off while `OPENBOT_EMBED_ISSUER` is unset.
 
@@ -951,23 +952,24 @@ of the answer: one that says it is longer, or turns out to be, is not read furth
 and the operator's log says so (`host-token-too-large`). What the person reads depends on the
 answer:
 
-| The host answers                                                                                                             | The person reads that                                                                                                |
-| ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `invalid_grant` (with any `4xx`)                                                                                             | The host app doesn't recognize them, or couldn't accept OpenBot's request for them, and to ask an admin of that app. |
-| `invalid_client`, `unauthorized_client`, `invalid_scope`, `invalid_request` or `unsupported_grant_type`                      | The setup needs an admin, not them.                                                                                  |
-| Nothing (network error, DNS failure, TLS failure or timeout), a `5xx`, a `429`, or an answer cut off before its body arrived | OpenBot couldn't reach the host, and to try again in a moment.                                                       |
-| The endpoint resolves to a private address the deployment refuses (`REFUSE_PRIVATE_ADDRESSES`)                               | An address OpenBot no longer trusts; ask an admin.                                                                   |
-| Anything else (a redirect, any other status but `200`, a `200` with no usable token, an answer longer than 64 KiB)           | The host app wouldn't let OpenBot use the server as them; ask an admin.                                              |
+| The host answers                                                                                                             | The person reads that                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_grant` (with any `4xx`)                                                                                             | The app OpenBot is part of doesn't recognize them, or couldn't accept OpenBot's request for them, and to ask an admin of that app. |
+| `invalid_client`, `unauthorized_client`, `invalid_scope`, `invalid_request` or `unsupported_grant_type`                      | The setup needs an admin, not them.                                                                                                |
+| Nothing (network error, DNS failure, TLS failure or timeout), a `5xx`, a `429`, or an answer cut off before its body arrived | OpenBot couldn't reach the host, and to try again in a moment.                                                                     |
+| The endpoint resolves to a private address the deployment refuses (`REFUSE_PRIVATE_ADDRESSES`)                               | An address OpenBot no longer trusts; ask an admin.                                                                                 |
+| Anything else (a redirect, any other status but `200`, a `200` with no usable token, an answer longer than 64 KiB)           | The app OpenBot is part of wouldn't let OpenBot use the server as them; ask an admin.                                              |
 
-For `invalid_grant` and anything else, the person reads that the host app refused, not the MCP
-server, which was never reached.
+For `invalid_grant` and anything else, the person reads that the app OpenBot is part of refused, not
+the MCP server, which was never reached.
 
 RFC 7523 has a host answer `invalid_grant` both for a person it doesn't know or no longer allows and
 for an assertion it can't accept: signed with a key it hasn't fetched since a rotation, naming an
 `iss` that changed with OpenBot's API address, or outside its clock. Nothing in the answer tells
-these apart, so the person is told both and sent to an admin of the host app, and what they held
-from it in that organization is dropped either way. During a key rotation, a host that caches
-OpenBot's key set answers `invalid_grant` until it fetches it again (OpenBot sends `max-age=300`).
+these apart, so the person is told both and sent to an admin of the app OpenBot is part of, and what
+they held from it in that organization is dropped either way. During a key rotation, a host that
+caches OpenBot's key set answers `invalid_grant` until it fetches it again (OpenBot sends
+`max-age=300`).
 
 OpenBot logs the status and the `error` code, never `error_description`, the assertion or the token.
 Text the runtime or the host wrote (an error message, a content type, a token type) is logged cut to
@@ -978,20 +980,20 @@ organization, until five minutes before its `expires_in`, and never longer than 
 `expires_in` says. OpenBot takes `expires_in` as a positive number of seconds, or as a string of
 digits (spaces around it are ignored). Anything else (`0`, a negative number, `"1e3"`, `"3600.5"`,
 words) means the token is used for that one call and not kept, and the operator's log says so. One
-that lives five minutes or less, or comes with no `expires_in` (or `expires_in: null`, which says the
-same), is used for that one call, and only the other cases are logged. Before it
-hands out any token, cached or new, OpenBot checks again that the person is still admitted, still a
-member of the organization, still has their host account, and that their organization still maps to
-the same host organization. The person must have exactly one account from the host, and its subject
-must not be empty or have spaces around it; the host organization it maps to must not be empty or
-have spaces around it either. Otherwise nothing is signed: a person with several host accounts, or
-one whose subject is empty or padded, is told their account is in a state OpenBot can't name to the
-host app and to ask an admin (not to sign in again); an empty or padded host organization is refused
-as an organization the host app doesn't have here. A refusal about the person, the host's
-`invalid_grant`, the endpoint no longer allowed, or the endpoint now resolving to a private address
-the deployment refuses drops what OpenBot held for them (or from that endpoint). This includes a
-token that was on its way when the refusal came. A host that is down, or that turns down how OpenBot
-asked, drops nothing.
+that lives five minutes or less, or comes with no `expires_in` (or `expires_in: null`, which says
+the same), is used for that one call, and only the other cases are logged. Before it hands out any
+token, cached or new, OpenBot checks again that the person is still admitted, still a member of the
+organization, still has their host account, and that their organization still maps to the same host
+organization. The person must have exactly one account from the host, and its subject must not be
+empty or have spaces around it; the host organization it maps to must not be empty or have spaces
+around it either. Otherwise nothing is signed: a person with several host accounts, or one whose
+subject is empty or padded, is told their account is in a state OpenBot can't name to the app
+OpenBot is part of and to ask an admin (not to sign in again); an empty or padded host organization
+is refused as an organization the app OpenBot is part of doesn't have here. A refusal about the
+person, the host's `invalid_grant`, the endpoint no longer allowed, or the endpoint now resolving to
+a private address the deployment refuses drops what OpenBot held for them (or from that endpoint).
+This includes a token that was on its way when the refusal came. A host that is down, or that turns
+down how OpenBot asked, drops nothing.
 
 **Requirements.**
 
