@@ -14,9 +14,16 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { subagentThreadId } from "@openbot/shared/subagent";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { SUBAGENT_POLL_MS } from "@/lib/subagents/queries";
 import { queryClient } from "@/query-client";
 import { queryClock } from "./query-clock";
@@ -60,6 +67,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded, as on a reload.
+  forgetOpenedLines();
   queryClient.clear();
   served.clear();
   buildMs = 0;
@@ -148,8 +157,24 @@ function open(line: HTMLElement) {
   fireEvent(details, new Event("toggle"));
 }
 
+/**
+ * The turn's folded lines opened, as a person does to see its steps, which are drawn once a line is
+ * opened. Each step's own row (in the line's list) stays as it is.
+ */
+async function openWork(view: Awaited<ReturnType<typeof draw>>) {
+  await waitFor(() => {
+    for (const fold of view.container.querySelectorAll("details:not([open])"))
+      if (fold.parentElement?.localName !== "li")
+        open(fold.querySelector("summary") as HTMLElement);
+    expect(
+      view.container.querySelector('[aria-label="Tool steps"]'),
+    ).not.toBeNull();
+  });
+}
+
 /** The subtask's own row, opened, from inside the turn's folded work line. */
 async function subtaskRow(view: Awaited<ReturnType<typeof draw>>) {
+  await openWork(view);
   const row = (await view.findByText("Subtask")).closest("li") as HTMLElement;
   open(row.querySelector("summary") as HTMLElement);
   return within(row);
@@ -159,7 +184,9 @@ test("a subtask is one step of the turn's work line, not a card of its own", asy
   const view = await draw(answered, { settled: true, busy: false });
   expect(await view.findByText("Ran a subtask")).toBeTruthy();
   expect(view.container.querySelector("figure")).toBeNull();
-  // Its own line says what it was asked and how many steps it took.
+  // Opened, its own line says what it was asked and how many steps it took.
+  await openWork(view);
+  expect(view.container.querySelector("figure")).toBeNull();
   const line = within(
     view.getByText("Subtask").closest("summary") as HTMLElement,
   );
@@ -186,6 +213,7 @@ test("a subtask that answered without calling a tool says it answered directly, 
       { settled: true, busy: false },
       answered.subagent.slice(0, 1),
     );
+    await openWork(view);
     const line = within(
       (await view.findByText("Subtask")).closest("summary") as HTMLElement,
     );
@@ -221,6 +249,7 @@ test("when it is done, its row opens to the answer and the steps it took", async
 
 test("an action it handed back is said plainly, and nothing asks for an approval it cannot give", async () => {
   const view = await draw(handedBack, { settled: true, busy: false });
+  await openWork(view);
   expect(await view.findByText("Handed back")).toBeTruthy();
   expect(view.queryByText("Needs your approval")).toBeNull();
   const row = await subtaskRow(view);
@@ -234,6 +263,7 @@ test("an action it handed back is said plainly, and nothing asks for an approval
 
 test("a subtask its turn left behind says it never finished, and one the server refused says so", async () => {
   const stopped = await draw(answered, { settled: false, busy: false });
+  await openWork(stopped);
   expect(await stopped.findByText("Not completed")).toBeTruthy();
   expect(stopped.queryByText("Working")).toBeNull();
   cleanup();
@@ -247,6 +277,7 @@ test("a subtask its turn left behind says it never finished, and one the server 
     },
     { settled: true, busy: false },
   );
+  await openWork(refused);
   expect(await refused.findByText("Blocked")).toBeTruthy();
 });
 
@@ -285,6 +316,7 @@ test("subtasks started together share one line that counts them while their turn
     ),
   );
   expect(await view.findByText("Working on 2 subtasks…")).toBeTruthy();
+  await openWork(view);
   expect(view.getAllByText("Subtask")).toHaveLength(2);
   expect(view.getAllByText(/^Working( · \d+ steps?)?$/)).toHaveLength(2);
   expect(view.queryByText("Not completed")).toBeNull();

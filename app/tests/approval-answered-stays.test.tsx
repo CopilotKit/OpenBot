@@ -16,6 +16,7 @@ import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { approvalQueueOptions } from "@/lib/approvals";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse, approvalWriteResponse } from "./approvals-api";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -160,9 +161,15 @@ function draw(messages: Message[]) {
   );
 }
 
-/** The folded line that says what the person answered, found by the words it starts with. */
+/**
+ * The folded line that says what the person answered, found by the words it starts with, in the
+ * turn's "Worked for" line, opened as a person opens it to read what the turn did.
+ */
 async function answerLine(view: ReturnType<typeof draw>, said: string) {
-  const label = await view.findByText(`${said}:`);
+  const label = await waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByText(`${said}:`);
+  });
   const line = label.closest("details");
   if (!line) throw new Error(`"${said}:" is not a line that opens`);
   return line;
@@ -245,6 +252,8 @@ test("a request a rule decided, with no answer from the person, draws no answer 
   await act(() =>
     queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
   );
+  // Nowhere, the turn's "Worked for" line opened included.
+  openWorkedFor(view.container);
   for (const said of ["Allowed once:", "Always allowed:", "Denied:"])
     expect(view.queryByText(said)).toBeNull();
 });
