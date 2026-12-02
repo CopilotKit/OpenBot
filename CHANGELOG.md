@@ -20,13 +20,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **OpenBot Cloud.**
 
-- **The free trial warns before it runs out, and the dialog at the end is shorter.** From 80% used,
-  a line under the message box says how much is used, with Add a card for an owner or an admin
-  where OpenBot offers it, and "Ask an admin to add a card" for a member. Once it's used up, the
-  dialog says it once, that your Bots, conversations and memory are all kept, and the price, "$5
-  per member per month", with Not now beside Add a card. A member is told which admins to ask, by
-  name. Settings, Organization's Plan row draws a thicker bar and says "When it's used up, Bots
-  pause until a card is added."
+- **The free trial warns before it runs out, and the dialog at the end shows what stopped.** From
+  80% used, a line under the message box says how much is used, with Add a card for an owner or an
+  admin where OpenBot offers it, and "Ask an admin to add a card" for a member. Once it's used up,
+  the dialog shows your Bots marked Paused, says how many runs were used and that your Bots,
+  conversations and memory are all kept, and shows the full bar. An owner or an admin gets the
+  price, $5 per member a month, with what the organization would pay a month, and Not now beside
+  Add a card. A member sees the owners and admins to ask, with their roles. Settings,
+  Organization's Plan row draws a thicker bar and says "When it's used up, Bots pause until a card
+  is added."
 
 **API.**
 
