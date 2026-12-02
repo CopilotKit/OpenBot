@@ -191,7 +191,7 @@ function QuestionParts({
             <QuestionnaireChoices className="gap-1.5">
               {part.options.map((option) => (
                 <QuestionnaireChoice
-                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card dark:bg-card"
+                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card"
                   key={option}
                   value={option}
                 >
@@ -202,7 +202,7 @@ function QuestionParts({
           ) : null}
           <QuestionnaireInput
             aria-label={`${part.header}, in your own words`}
-            className="min-h-9 bg-card dark:bg-card"
+            className="min-h-9 bg-card"
             placeholder={
               part.options ? "Or answer in your own words" : "Your answer"
             }

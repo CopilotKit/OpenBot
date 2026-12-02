@@ -559,12 +559,7 @@ function Stopped({
    */
   const row = (
     <Item
-      /*
-       * Card-filled, and framed in both themes as every card in a conversation is (the help-request
-       * card, `dark:border-border`): an outlined row drops its border in dark, and there the notice
-       * read as a filled block with no edge.
-       */
-      className="w-full bg-card dark:border-border"
+      className="w-full bg-card"
       data-held={held ? "" : undefined}
       data-testid="transcript-stopped"
       size="sm"

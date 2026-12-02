@@ -10,21 +10,11 @@
     "cornerStep": 1,
     "darkColor": 1
   },
-  "components/app-sidebar/account-label.tsx": {
-    "text": 1
-  },
-  "components/app-sidebar/channel-item-content.tsx": {
-    "text": 3
-  },
-  "components/approvals/question-notice.tsx": {
-    "darkColor": 2
-  },
   "components/approvals/share-details.tsx": {
     "cornerStep": 1
   },
   "components/approvals/waiting.tsx": {
-    "cornerStep": 1,
-    "text": 1
+    "cornerStep": 1
   },
   "components/audit/audit-cells.tsx": {
     "cornerStep": 1
@@ -32,9 +22,6 @@
   "components/audit/audit-table.tsx": {
     "corner": 1,
     "cornerStep": 2
-  },
-  "components/auth/cloud-sign-in.tsx": {
-    "darkColor": 3
   },
   "components/bot-profile/attention.tsx": {
     "text": 2
@@ -59,8 +46,7 @@
     "text": 5
   },
   "components/channels/chat-transcript.tsx": {
-    "cornerStep": 3,
-    "darkColor": 1
+    "cornerStep": 3
   },
   "components/channels/coding-tool-cards.tsx": {
     "corner": 1,
@@ -225,8 +211,7 @@
     "text": 1
   },
   "components/what-if/what-if-result.tsx": {
-    "cornerStep": 1,
-    "darkColor": 1
+    "cornerStep": 1
   },
   "lib/copilot/a2ui-breakdown.tsx": {
     "corner": 2,

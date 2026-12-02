@@ -213,7 +213,7 @@ export function WhatIfResultView({
 }) {
   const outcome = OUTCOMES[result.outcome];
   const decider = result.layers.find((layer) => layer.decides);
-  const rows = cn(inDialog && "bg-muted dark:bg-muted");
+  const rows = cn(inDialog && "bg-muted");
   return (
     <div className="flex flex-col" data-what-if-result={result.outcome}>
       <PageRows className={cn(rows, inDialog && "mt-0")}>

@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { OpenBotVersion } from "../layout/openbot-version";
 
 /** The version's type under the strip's avatar: tiny and quiet. */
-const versionClassName = "text-[10px] leading-3 text-muted-foreground";
+const versionClassName = "text-xs text-muted-foreground";
 
 function UserAvatar() {
   const { data: currentUser } = useQuery(currentUserQueryOptions());
@@ -33,7 +33,7 @@ function UserAvatar() {
   return (
     <div
       aria-hidden="true"
-      className="size-[28px] shrink-0 bg-muted-foreground/10 text-foreground/70 rounded-full flex items-center justify-center text-xs overflow-hidden"
+      className="size-7 shrink-0 bg-muted-foreground/10 text-foreground/80 rounded-full flex items-center justify-center text-xs overflow-hidden"
     >
       {initials}
     </div>
