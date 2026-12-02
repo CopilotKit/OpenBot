@@ -669,6 +669,7 @@ jobs:
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/renderer-crash.test.ts
+            app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/service-terms.test.tsx

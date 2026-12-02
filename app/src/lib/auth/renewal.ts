@@ -23,6 +23,10 @@
  * Embedded, the window is the host page's and is never sent anywhere: the host's assertion renews
  * the session (`lib/embed/session.ts`), so nothing here navigates.
  *
+ * Whenever the page itself leaves for the hosted sign-in, what the person typed and hasn't saved
+ * goes with them and is put back (`kept-typing.ts`). In Desktop's window, where the page stays, there
+ * is nothing to keep.
+ *
  * Imports nothing of the app but the hosted sign-in's address, the window's own way to the browser
  * and the embed settings, so the transport (`lib/client.ts`) can call it.
  */
@@ -32,6 +36,7 @@ import {
 } from "@/lib/desktop/window-sign-in";
 import { embedConfig } from "@/lib/embed/config";
 import { HOSTED_SIGN_IN_PATH } from "./hosted";
+import { carriedBy, keepTyping } from "./kept-typing";
 import { fittedReturn } from "./return-address";
 
 /** The API's code for a proof that has run out. */
@@ -314,15 +319,35 @@ export function renewHostedSignIn(
     // In the person's browser, and the window offers Try again. A desktop app that can't open it there renews here.
     void renewalDeps.openInBrowser(address).then(
       (opened) => {
-        if (!opened) renewalDeps.navigate(address);
+        if (opened) return;
+        // The window itself leaves after all: what was typed goes with it.
+        keepTypingForTrip();
+        renewalDeps.navigate(address);
       },
       () => undefined,
     );
     for (const listener of [...listeners]) listener(address);
     return "offered";
   }
+  keepTypingForTrip();
   renewalDeps.navigate(address);
   return "sent";
+}
+
+/**
+ * Keep what the person typed and hasn't saved, as the page leaves for the round trip: by itself, or
+ * on "Sign in again". What the refused write carries is left out, as it is sent again on its own.
+ */
+export function keepTypingForTrip(): void {
+  const storage = renewalDeps.storage();
+  let write: PendingWrite | null = null;
+  try {
+    const kept = storage?.getItem(PENDING);
+    write = kept ? (JSON.parse(kept) as PendingWrite) : null;
+  } catch {
+    // No write kept, or none readable: everything typed is kept.
+  }
+  keepTyping(storage, carriedBy(write));
 }
 
 /** Hear when renewing needs the person's click. Returns how to stop. */
