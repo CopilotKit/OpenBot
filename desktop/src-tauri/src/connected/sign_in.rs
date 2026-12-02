@@ -946,11 +946,13 @@ pub fn end_page_for(ending: Ending) -> String {
 
 /**
 The styles of the tab's page, inline: it is served by this app from 127.0.0.1 and loads nothing.
-OpenBot's own tokens (written here from `tokens/src/scheme.ts` by `bun run tokens:generate`):
-the frame's lavender ground with a card on it, its type, its 10px radius, and the orb, OpenBot's
-mark, as the setup window draws it. Light and dark follow the system, as the setup window does.
-Figtree when the computer has it, the system's own face otherwise: a font is a file, and this page
-fetches none.
+OpenBot's own tokens (written here from `tokens/src/scheme.ts` by `bun run tokens:generate`), in
+the sign-in pages' look: the page's background with a soft, still orb glow behind a card with 20px
+corners and a lavender shadow, the orb at 76px with its glow at the card's top, OpenBot's name at
+the top left, and the card rising in (still when less motion is asked for). The glow stands in for
+Home's animated orb field, which needs a script this page does not run. Light and dark follow the
+system. Figtree when the computer has it, the system's own face otherwise: a font is a file, and
+this page fetches none.
 */
 const END_PAGE_STYLE: &str = r#"
 :root {
@@ -962,8 +964,9 @@ const END_PAGE_STYLE: &str = r#"
   --border: oklch(0.108 0.042 264.7 / 20%);
   --sidebar: oklch(0.948 0.01 251.8);
   /* end of tokens/src/scheme.ts */
-  --radius: 0.625rem;
-  --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
+  --glow: oklch(0.82 0.08 285 / 55%);
+  --glow-2: oklch(0.86 0.07 340 / 35%);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -976,19 +979,25 @@ const END_PAGE_STYLE: &str = r#"
     --border: oklch(0.956 0.004 252 / 16%);
     --sidebar: oklch(0.156 0.017 252);
     /* end of tokens/src/scheme.ts */
-    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.4), 0 1px 2px -1px rgb(0 0 0 / 0.4);
+    --shadow: 0 1px 2px oklch(0 0 0 / 30%), 0 24px 64px -16px oklch(0 0 0 / 60%);
+    --glow: oklch(0.45 0.12 280 / 28%);
+    --glow-2: oklch(0.45 0.13 340 / 16%);
     color-scheme: dark;
   }
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { min-height: 100%; }
 body {
   margin: 0;
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
-  background: var(--sidebar);
+  padding: 72px 16px 48px;
+  background:
+    radial-gradient(ellipse 34rem 26rem at 50% 50%, var(--glow), transparent 70%),
+    radial-gradient(ellipse 22rem 16rem at 58% 62%, var(--glow-2), transparent 70%),
+    var(--background);
   color: var(--foreground);
   font-family: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 15px;
@@ -996,24 +1005,39 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+.brand {
+  position: fixed;
+  top: 20px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.brand .orb { width: 24px; height: 24px; margin: 0; }
 main {
+  position: relative;
   width: 100%;
-  max-width: 26rem;
+  max-width: 26.25rem;
   padding: 36px 32px 32px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 1.4);
+  border-radius: 20px;
   box-shadow: var(--shadow);
   text-align: center;
+  animation: rise 700ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
+@media (max-width: 30rem) { main { padding: 28px 20px 24px; } }
 .orb {
   --c1: oklch(68% 0.21 350);
   --c2: oklch(70% 0.18 210);
   --c3: oklch(66% 0.2 285);
   --c4: oklch(72% 0.19 325);
-  width: 56px;
-  height: 56px;
-  margin: 0 auto 20px;
+  width: 76px;
+  height: 76px;
+  margin: 0 auto 24px;
   border-radius: 50%;
   position: relative;
   isolation: isolate;
@@ -1026,6 +1050,7 @@ main {
     radial-gradient(circle at 62% 38%, var(--c4), transparent 62%);
   filter: saturate(0.9);
 }
+main .orb { box-shadow: 0 0 28px 4px oklch(70% 0.18 300 / 35%); overflow: visible; }
 .orb::before {
   content: "";
   position: absolute;
@@ -1046,16 +1071,21 @@ main {
     inset 0 2px 4px hsl(0 0% 100% / 0.22);
 }
 h1 {
-  margin: 0 0 8px;
-  font-size: 1.40625rem;
-  line-height: 1.25;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 p {
-  margin: 0;
+  max-width: 30ch;
+  margin: 10px auto 0;
   color: var(--muted-foreground);
+  text-wrap: pretty;
 }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { main { animation: none; } }
 "#;
 
 /// The tab's page: OpenBot's orb on a card, a heading, and a sentence. No script, and
@@ -1065,7 +1095,8 @@ pub fn end_page(heading: &str, sentence: &str) -> String {
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\"><title>OpenBot</title>\
-         <style>{END_PAGE_STYLE}</style></head><body><main>\
+         <style>{END_PAGE_STYLE}</style></head><body>\
+         <div class=\"brand\"><div class=\"orb\" aria-hidden=\"true\"></div>OpenBot</div><main>\
          <div class=\"orb\" aria-hidden=\"true\"></div>\
          <h1>{heading}</h1><p>{sentence}</p></main></body></html>"
     )

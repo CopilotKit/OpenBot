@@ -1,22 +1,19 @@
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import * as React from "react";
 import {
-  IconApps,
+  AppsNavigation,
+  AppsToolbar,
+} from "@/components/connections/apps-toolbar";
+import {
   IconBrandGoogleDrive,
   IconBrandNotion,
   IconCheck,
   IconChevronRight,
   IconLock,
   IconPlug,
-  IconPlus,
   IconSearch,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import {
-  createFileRoute,
-  Link,
-  type LinkOptions,
-  linkOptions,
-} from "@tanstack/react-router";
-import * as React from "react";
 import {
   PageEmpty,
   PageRows,
@@ -38,11 +35,6 @@ import {
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
 import {
   Item,
   ItemActions,
@@ -100,8 +92,8 @@ import {
   connectionsQueryOptions,
   personalConnections,
 } from "@/lib/plugins/queries";
-import { searchTextEntry } from "@/lib/search-text";
 import { loadFirstScreen } from "@/lib/route-data";
+import { searchTextEntry } from "@/lib/search-text";
 
 /**
  * The services a Bot reads as you.
@@ -451,7 +443,7 @@ function RouteComponent() {
   const mayAddServer = mayAdd;
   const connectApp = useConnectApp();
   const paths = useManagePaths();
-  // The broker's directory of more apps, as one more tile, where a broker is set up.
+  // Only installations with a directory get the Browse apps tab.
   const provider = directoryProvider(setup.data);
   const directoryAvailable = setup.data?.directoryAvailable ?? false;
   const moreApps = moreAppsRow(provider, directoryAvailable, "personal");
@@ -460,19 +452,7 @@ function RouteComponent() {
    * copy: a member can't open Admin, and an admin opening it there adds an app for everybody without
    * connecting their own account.
    */
-  const browse =
-    edition !== undefined && moreApps.linked
-      ? {
-          title: moreApps.title,
-          description: mayAdd
-            ? moreApps.description
-            : "Find more apps and ask an admin for them.",
-        }
-      : null;
-  const browseLink =
-    provider === "arcade"
-      ? linkOptions({ to: "/connections/browse/arcade" })
-      : linkOptions({ to: "/connections/browse/composio" });
+  const browse = edition !== undefined && moreApps.linked;
   const authorizationNotice = authorizationNoticeFor(
     arrival.authorized,
     paths.edition,
@@ -524,13 +504,19 @@ function RouteComponent() {
         links: links.data ?? [],
         providers: providers.data,
       });
-  const matching = rows.filter((row) =>
-    `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query),
-  );
+  const matching = rows
+    .filter((row) =>
+      `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.state === "needs_reconnect") -
+          Number(a.state === "needs_reconnect") ||
+        a.title.localeCompare(b.title),
+    );
   /*
    * The personal edition answers two questions, one section each: what your Bots use, and what you
-   * can add. Every app you could add is in the second, the ones that need a key included, and the
-   * broker's directory is its last tile.
+   * can add. Every app you could add is in the second, including apps that need a key.
    */
   const yourApps = matching.filter((row) => row.state !== "available");
   /*
@@ -614,7 +600,7 @@ function RouteComponent() {
     !loading &&
     !appsError &&
     !connections.error &&
-    (rows.length > 0 || teamToAdd.length > 0 || browse !== null);
+    (rows.length > 0 || teamToAdd.length > 0 || browse);
   /*
    * A search that matches nothing, here or in the directory, says so once, with no section or
    * directory tile under it.
@@ -631,30 +617,18 @@ function RouteComponent() {
 
   return (
     <PageShell
-      /*
-       * The page's one verb: an MCP server OpenBot doesn't list, added by its address. Its own screen,
-       * because it takes a name, an address and sometimes a key (the layout skill's Procedure 5).
-       */
-      action={
-        mayAddServer ? (
-          <Button
-            render={(props) => <Link {...props} to="/connections/new" />}
-            size="sm"
-            variant="outline"
-          >
-            <IconPlus />
-            Add custom MCP
-          </Button>
-        ) : undefined
-      }
-      className="@container"
+      className="@container [&>header+nav+*]:mt-0"
       description={
         personal
           ? "Connect your accounts so your Bots can use apps on your behalf."
-          : "Connect your accounts so Bots can use apps on your behalf."
+          : browse && !mayAdd && role === "member"
+            ? "Connect your accounts here. To get another app, open Browse apps and ask an admin for it."
+            : "Connect your accounts so Bots can use apps on your behalf."
       }
       title="Apps"
     >
+      {browse && <AppsNavigation provider={provider} />}
+      <AppsToolbar search={search} onSearch={setSearch} mayAdd={mayAddServer} />
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
        * came back to now reads "Connected", which is the same news told by the thing it is news
@@ -707,13 +681,7 @@ function RouteComponent() {
       />
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
-      {/*
-       * The first section has no heading of its own: in the team edition it is the page's one list,
-       * and "Your connections" under the page's own title said the same thing twice. It holds the search,
-       * which filters every section under it. In the personal edition Your apps and Connect an app
-       * follow as sections of their own.
-       */}
-      <PageSection>
+      <PageSection className="mt-5">
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
          * listConnections that failed would leave the `connected` set empty and every row
@@ -788,27 +756,24 @@ function RouteComponent() {
           </PageEmpty>
         ) : (
           <>
-            <InputGroup className="h-9 border-transparent bg-muted/60 shadow-none dark:bg-muted/60">
-              <InputGroupAddon>
-                <IconSearch aria-hidden="true" className="size-4" />
-              </InputGroupAddon>
-              <InputGroupInput
-                aria-label="Search apps"
-                placeholder="Search apps"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </InputGroup>
             {nothingMatches ? (
               <PageEmpty icon={IconSearch} title="No matches">
                 Nothing matches “{search.trim()}”.
               </PageEmpty>
             ) : personal || matching.length === 0 ? null : (
-              <ConnectionGrid
-                connectApp={connectApp}
-                press={press}
-                rows={matching}
-              />
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-semibold text-base">Your connections</h2>
+                  <span className="text-sm text-muted-foreground">
+                    {matching.length} {matching.length === 1 ? "app" : "apps"}
+                  </span>
+                </div>
+                <ConnectionGrid
+                  connectApp={connectApp}
+                  press={press}
+                  rows={matching}
+                />
+              </>
             )}
             {searchesDirectory && directory.error ? (
               <p className="mt-4 text-destructive text-sm" role="alert">
@@ -847,20 +812,18 @@ function RouteComponent() {
       ) : null}
       {/*
        * Connect an app, in both editions: the apps you could add (the personal edition's catalogue), the
-       * directory's matches for a search, and Browse apps last. In the team edition an admin's press
+       * directory's matches for a search. In the team edition an admin's press
        * adds and connects, and so does everybody's with apps open; locked down, a member's asks an
        * admin.
        */}
-      {showingApps && (toAdd.length + found.length > 0 || browse) ? (
+      {showingApps && toAdd.length + found.length > 0 ? (
         <PageSection title="Connect an app">
           <ConnectionGrid
             connectApp={connectApp}
             press={press}
             rows={[...toAdd, ...found]}
             directory={directoryEntries}
-          >
-            {browse ? <BrowseTile browse={browse} link={browseLink} /> : null}
-          </ConnectionGrid>
+          />
         </PageSection>
       ) : null}
       {/* OpenBot's step before a sign-in, in OpenBot Desktop's window. */}
@@ -897,14 +860,13 @@ function RouteComponent() {
  * Tiles two across, where every other list is one `PageRows` card of divided rows. The accepted
  * exception: connections are apps you pick out by their mark, so they are laid out as tiles rather
  * than read down as a list. In the personal edition, pressing a tile that is not in use connects or
- * adds it. `children` go after the tiles.
+ * adds it.
  */
 function ConnectionGrid({
   rows,
   connectApp,
   press,
   directory = [],
-  children,
 }: {
   rows: ConnectionRow[];
   connectApp: ReturnType<typeof useConnectApp>;
@@ -912,7 +874,6 @@ function ConnectionGrid({
   press: DirectoryPress;
   /** The directory entries those tiles stand for. */
   directory?: readonly DirectoryApp[];
-  children?: React.ReactNode;
 }) {
   /*
    * RECONNECT IS ONE PRESS: the app's page opens with its connect started (the sign-in, or the key
@@ -965,7 +926,6 @@ function ConnectionGrid({
           />
         );
       })}
-      {children}
     </div>
   );
 }
@@ -1034,35 +994,6 @@ function ConnectionsLoading() {
   );
 }
 
-/** The broker's directory of more apps, as the last tile of Connect an app. */
-function BrowseTile({
-  browse,
-  link,
-}: {
-  browse: { title: string; description: string };
-  link: LinkOptions;
-}) {
-  return (
-    <Item
-      className="min-h-14 min-w-0 flex-nowrap gap-3 bg-card px-3 py-1.5"
-      data-testid="account-browse"
-      render={<Link {...link} />}
-      size="sm"
-      variant="outline"
-    >
-      <RowMark className="size-9">
-        <IconApps className="size-4" />
-      </RowMark>
-      <ItemContent className="min-w-0 gap-0.5">
-        <ItemTitle className="block w-auto truncate">{browse.title}</ItemTitle>
-        <ItemDescription className="line-clamp-1">
-          {browse.description}
-        </ItemDescription>
-      </ItemContent>
-    </Item>
-  );
-}
-
 /**
  * One connection: its mark, its name, one line, and where it stands. Opens its own page, or, given
  * `onPress`, is the press that connects it (the personal edition's Connect and Add).
@@ -1078,7 +1009,7 @@ function ConnectionItem({
 }) {
   return (
     <Item
-      className="min-h-14 min-w-0 flex-nowrap gap-3 bg-card px-3 py-1.5 text-left"
+      className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-3 bg-card p-4 text-left"
       data-testid={
         row.directoryEntryId ? `directory-${row.key}` : `account-${row.key}`
       }
@@ -1100,7 +1031,9 @@ function ConnectionItem({
         <ConnectionMark mark={row.mark} name={row.title} />
       </RowMark>
       <ItemContent className="min-w-0 gap-0.5">
-        <ItemTitle className="block w-auto truncate">{row.title}</ItemTitle>
+        <ItemTitle className="block w-auto truncate text-base font-semibold">
+          {row.title}
+        </ItemTitle>
         {row.summary ? (
           <ItemDescription
             className="line-clamp-1 break-all text-xs"
@@ -1110,8 +1043,11 @@ function ConnectionItem({
           </ItemDescription>
         ) : null}
       </ItemContent>
-      <ItemActions className="shrink-0">
+      <ItemActions className="col-span-2 justify-between border-t pt-2">
         <ConnectionStateLabel pending={pending} row={row} />
+        {!onPress && !row.requested && (
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        )}
       </ItemActions>
     </Item>
   );

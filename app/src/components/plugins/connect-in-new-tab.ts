@@ -14,6 +14,7 @@ import { finishInBackground } from "@/lib/plugins/finish-on-return";
 import {
   connectAccountMutationOptions,
   connectAnotherAccountMutationOptions,
+  invalidateAppConnection,
 } from "@/lib/plugins/mutations";
 import { pluginKeys } from "@/lib/plugins/queries";
 
@@ -228,14 +229,15 @@ export function useConnectInNewTab(
     }
     /*
      * ALREADY CONNECTED: the account was held at the vendor with no row here, and the route
-     * recorded it on this press. There is no page to visit, so the claimed tab goes, and every
-     * query is refetched once, as the card does on its own connected edge. Whoever drew the
-     * button reads the new row there, and the Bot's next turn is asked against it.
+     * recorded it on this press. There is no page to visit, so the claimed tab goes, and the app's
+     * reads are refetched once (`invalidateAppConnection`), as the card does on its own connected
+     * edge. Whoever drew the button reads the new row there, and the Bot's next turn is asked
+     * against it.
      */
     if (start !== null && "connected" in start) {
       tab?.close();
       handle.current = null;
-      void queryClient.invalidateQueries();
+      void invalidateAppConnection(queryClient);
       return;
     }
     /*
