@@ -28,6 +28,12 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **OpenBot Desktop.**
 
+- **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
+  person's email in plain text into `~/.copilotkit/cli.log`, the log of the tool Desktop sets up
+  the backend with. It now writes the account's ids instead, and every line it writes has email
+  addresses, tokens, keys and the user name in a home folder path taken out. A `cli.log` written
+  before this update keeps what it already holds.
+
 - **Desktop's sign-in address stays short, and a sign-in gets new features without signing in
   again.** Desktop asked for every permission the server listed, more than ninety, by name in the
   address it sends the browser to. That address grew past 2,048 characters, which broke sign-in to
@@ -62,6 +68,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   titles of the recordings a learned skill came from, now send their lists in a request body, so a
   long list never meets a proxy's limit on an address. The web app uses the new operations, and
   falls back to the old ones on a server from before them.
+
+**Conversations.**
+
+- **A long conversation opened again comes to rest at its newest message.** When it was laid out
+  shorter for a moment as it opened (its rows drawn again as the Bot's last turn was replayed), the
+  browser pulled the view up to fit, and the view took that for the person scrolling up and stopped
+  following. It came to rest partway up the history with the scroll-to-end button showing, seen most
+  in WebKit: OpenBot Desktop on a Mac, and Safari. Now only the person (a wheel, keys, a touch, the
+  scrollbar) stops it following.
 
 ## 1.2.7
 
