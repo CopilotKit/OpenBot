@@ -348,7 +348,7 @@ test("the password prompt waits for Continue in the step, and a closed one is sa
 
   // Closed without a password: what that means, and Try again.
   const declined =
-    "OpenBot needs your password to install what it needs to run. It asks again in a moment, or choose Try again.";
+    "OpenBot needs your password to install what it needs to run. Choose Try again when you're ready.";
   screen.rerender(account({ line: declined, beforePrompt: false }));
   expect(
     screen.getByRole("region", { name: "Your password is needed" }),

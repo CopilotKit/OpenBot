@@ -776,6 +776,13 @@ fn run_installer(mounted: &Mounted) -> Installed {
     }
 }
 
+/// Whether `elevated_install` stopped because the person said no to Windows' approval prompt:
+/// `Start-Process -Verb RunAs` then fails with "The operation was canceled by the user."
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn closed_the_prompt(said: &str) -> bool {
+    said.contains("canceled by the user") || said.contains("cancelled by the user")
+}
+
 #[cfg(target_os = "windows")]
 fn run_installer(installer: &Path, per_user: bool) -> Installed {
     let arguments = install_arguments("windows", per_user, None);
@@ -788,7 +795,7 @@ fn run_installer(installer: &Path, per_user: bool) -> Installed {
         Ok(output) if output.status.success() => Installed::Done,
         Ok(output) => {
             let said = crate::quiet::said(&output.stderr);
-            if said.contains("canceled by the user") || said.contains("cancelled by the user") {
+            if closed_the_prompt(&said) {
                 return Installed::Declined;
             }
             Installed::Failed(Problem::with(
@@ -835,7 +842,7 @@ pub fn update(
     );
     keeping_containers(
         running_containers,
-        || apply(&plan, progress, back, cancelled),
+        |containers| apply(&plan, containers, progress, back, cancelled),
         start_again,
     )?;
     // Over half a gigabyte, and nothing reads it again.
@@ -852,11 +859,12 @@ Quitting Docker Desktop stops every container in it, the person's own included, 
 updater does: on a Windows tester's computer their `my-web` came back "Exited (255)" after the
 update. So the containers running now are recorded before Docker Desktop is quit, and started again
 once the new one answers, as a Podman machine's are (`acquire::start_machine_named`). A failed update
-starts nothing: Docker may not be running to start them in.
+starts nothing: Docker may not be running to start them in. `update` gets them too, to start them
+again in the old Docker Desktop when the person closes the system's prompt (`Updating::reopen`).
 */
 fn keeping_containers(
     running: impl FnOnce() -> Vec<String>,
-    update: impl FnOnce() -> Result<(), Problem>,
+    update: impl FnOnce(&[String]) -> Result<(), Problem>,
     start: impl FnOnce(&[String]),
 ) -> Result<(), Problem> {
     let ids = running();
@@ -864,7 +872,7 @@ fn keeping_containers(
         "[docker update] {} container(s) running before the update",
         ids.len()
     );
-    update()?;
+    update(&ids)?;
     if !ids.is_empty() {
         start(&ids);
     }
@@ -911,16 +919,95 @@ fn start_again(ids: &[String]) {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn apply(
-    plan: &Plan,
+/// What installing the update does to the computer, one step at a time, so the order the steps run
+/// in (`install_update`) can be tested without Docker.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+trait Updating {
+    /// Quit Docker Desktop and wait until it has (`quit`).
+    fn quit(
+        &mut self,
+        progress: &mut dyn FnMut(StepLine),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), Problem>;
+    /// Say the system's prompt comes next, then run the installer behind it.
+    fn install(&mut self, progress: &mut dyn FnMut(StepLine)) -> Installed;
+    /// After the person closed the prompt: Docker Desktop, as it was, and the containers that ran
+    /// in it, started again.
+    fn reopen(&mut self, progress: &mut dyn FnMut(StepLine), back: &dyn Fn());
+    /// Open the installer for the person to finish (`finish_by_hand`).
+    fn by_hand(
+        &mut self,
+        why: Problem,
+        progress: &mut dyn FnMut(StepLine),
+        back: &dyn Fn(),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), Problem>;
+    /// Docker Desktop opened after its update, and answering (`started`).
+    fn started(
+        &mut self,
+        progress: &mut dyn FnMut(StepLine),
+        back: &dyn Fn(),
+    ) -> Result<(), Problem>;
+}
+
+/**
+Quit Docker Desktop, install the update behind the system's prompt, and open Docker Desktop again.
+
+A prompt the person closes is their answer. Docker Desktop is started again as it was, with the
+containers that ran in it, and the window says why the update waits, with Try again. Nothing asks
+again until they choose it: in 1.2.7 the prompt came back every 15 s, forever, while Docker Desktop
+stayed quit. Try again quits Docker Desktop once more and raises the prompt.
+*/
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+fn install_update(
+    updating: &mut dyn Updating,
+    go_ahead: &crate::install::GoAhead,
+    clock: &dyn crate::install::Clock,
     progress: &mut dyn FnMut(StepLine),
     back: &dyn Fn(),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), Problem> {
-    let mounted = verify_mac(&plan.installer)?;
-    quit(progress, cancelled)?;
     loop {
+        updating.quit(progress, cancelled)?;
+        let installed = updating.install(progress);
+        back();
+        match installed {
+            Installed::Done => return updating.started(progress, back),
+            Installed::Declined => {
+                updating.reopen(progress, back);
+                go_ahead.wait_for_go_ahead(clock, || progress(declined_line()), cancelled)?;
+            }
+            Installed::Failed(problem) => {
+                return updating.by_hand(problem, progress, back, cancelled)
+            }
+        }
+    }
+}
+
+/// The update on this computer: the verified installer, and the containers that ran before it.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+struct ThisComputer<'a> {
+    plan: &'a Plan,
+    /// Docker's disk image, mounted, until Docker Desktop is opened again.
+    #[cfg(target_os = "macos")]
+    mounted: Option<Mounted>,
+    #[cfg(target_os = "windows")]
+    per_user: bool,
+    containers: &'a [String],
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl Updating for ThisComputer<'_> {
+    fn quit(
+        &mut self,
+        progress: &mut dyn FnMut(StepLine),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), Problem> {
+        quit(progress, cancelled)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn install(&mut self, progress: &mut dyn FnMut(StepLine)) -> Installed {
         progress(
             StepLine::elsewhere(format!(
                 "{UPDATING_WHY} Your Mac will ask for your password."
@@ -929,28 +1016,91 @@ fn apply(
             .logged("Installing Docker Desktop; macOS asks for the password."),
         );
         std::thread::sleep(crate::install::BEFORE_PROMPT);
-        let installed = run_installer(&mounted);
-        back();
-        match installed {
-            Installed::Done => break,
-            Installed::Declined => crate::install::PODMAN_GO_AHEAD_GATE.wait(
-                crate::install::ASK_AGAIN_AFTER,
-                || progress(declined_line()),
-                cancelled,
-            )?,
-            Installed::Failed(problem) => {
-                drop(mounted);
-                return finish_by_hand(&plan.installer, problem, progress, back, cancelled);
-            }
+        match &self.mounted {
+            Some(mounted) => run_installer(mounted),
+            None => Installed::Failed(Problem::with(
+                "Docker's installer stopped before it finished.",
+                "Docker's disk image was already unmounted",
+            )),
         }
     }
-    drop(mounted);
-    started(progress, back)
+
+    #[cfg(target_os = "windows")]
+    fn install(&mut self, progress: &mut dyn FnMut(StepLine)) -> Installed {
+        progress(if self.per_user {
+            updating_line(Some(INSTALL_ALLOWANCE.as_secs() / 60))
+                .logged("Installing Docker Desktop for this account.")
+        } else {
+            StepLine::elsewhere(format!(
+                "{UPDATING_WHY} Windows will ask for your approval."
+            ))
+            .updating()
+            .logged("Installing Docker Desktop for all users; Windows asks for approval.")
+        });
+        run_installer(&self.plan.installer, self.per_user)
+    }
+
+    fn reopen(&mut self, progress: &mut dyn FnMut(StepLine), back: &dyn Fn()) {
+        match started(progress, back) {
+            Ok(()) if !self.containers.is_empty() => start_again(self.containers),
+            Ok(()) => {}
+            Err(problem) => log::warn!(
+                "[docker update] Docker Desktop did not start again after the prompt was closed: {}",
+                problem.detail.as_deref().unwrap_or(&problem.said)
+            ),
+        }
+    }
+
+    fn by_hand(
+        &mut self,
+        why: Problem,
+        progress: &mut dyn FnMut(StepLine),
+        back: &dyn Fn(),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), Problem> {
+        #[cfg(target_os = "macos")]
+        drop(self.mounted.take());
+        finish_by_hand(&self.plan.installer, why, progress, back, cancelled)
+    }
+
+    fn started(
+        &mut self,
+        progress: &mut dyn FnMut(StepLine),
+        back: &dyn Fn(),
+    ) -> Result<(), Problem> {
+        #[cfg(target_os = "macos")]
+        drop(self.mounted.take());
+        started(progress, back)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn apply(
+    plan: &Plan,
+    containers: &[String],
+    progress: &mut dyn FnMut(StepLine),
+    back: &dyn Fn(),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), Problem> {
+    let mounted = verify_mac(&plan.installer)?;
+    install_update(
+        &mut ThisComputer {
+            plan,
+            mounted: Some(mounted),
+            containers,
+        },
+        &crate::install::PODMAN_GO_AHEAD_GATE,
+        &crate::install::SystemClock,
+        progress,
+        back,
+        cancelled,
+    )
 }
 
 #[cfg(target_os = "windows")]
 fn apply(
     plan: &Plan,
+    containers: &[String],
     progress: &mut dyn FnMut(StepLine),
     back: &dyn Fn(),
     cancelled: &dyn Fn() -> bool,
@@ -962,38 +1112,24 @@ fn apply(
             .map(PathBuf::from)
             .as_deref(),
     );
-    quit(progress, cancelled)?;
-    loop {
-        progress(if per_user {
-            updating_line(Some(INSTALL_ALLOWANCE.as_secs() / 60))
-                .logged("Installing Docker Desktop for this account.")
-        } else {
-            StepLine::elsewhere(format!(
-                "{UPDATING_WHY} Windows will ask for your approval."
-            ))
-            .updating()
-            .logged("Installing Docker Desktop for all users; Windows asks for approval.")
-        });
-        let installed = run_installer(&plan.installer, per_user);
-        back();
-        match installed {
-            Installed::Done => break,
-            Installed::Declined => crate::install::PODMAN_GO_AHEAD_GATE.wait(
-                crate::install::ASK_AGAIN_AFTER,
-                || progress(declined_line()),
-                cancelled,
-            )?,
-            Installed::Failed(problem) => {
-                return finish_by_hand(&plan.installer, problem, progress, back, cancelled)
-            }
-        }
-    }
-    started(progress, back)
+    install_update(
+        &mut ThisComputer {
+            plan,
+            per_user,
+            containers,
+        },
+        &crate::install::PODMAN_GO_AHEAD_GATE,
+        &crate::install::SystemClock,
+        progress,
+        back,
+        cancelled,
+    )
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn apply(
     _plan: &Plan,
+    _containers: &[String],
     _progress: &mut dyn FnMut(StepLine),
     _back: &dyn Fn(),
     _cancelled: &dyn Fn() -> bool,
@@ -1007,10 +1143,12 @@ fn apply(
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn declined_line() -> StepLine {
     StepLine::asks(
-        "OpenBot needs your approval to update Docker. It asks again in a moment, or choose Try \
-         again.",
+        "OpenBot needs your approval to update Docker. Choose Try again when you're ready.",
     )
-    .logged("The system prompt was closed, so Docker isn't updated yet; asking again.")
+    .logged(
+        "The system prompt was closed, so Docker isn't updated yet; Docker Desktop is started \
+             again and the update waits for Try again.",
+    )
 }
 
 /// Docker Desktop opened after its update, and answering. Its own window may show updated terms;
@@ -1395,7 +1533,7 @@ Internal requirements count=1 size=180
                 order.borrow_mut().push("recorded".to_string());
                 ids()
             },
-            || {
+            |_: &[String]| {
                 order.borrow_mut().push("updated".to_string());
                 Ok(())
             },
@@ -1412,7 +1550,7 @@ Internal requirements count=1 size=180
         let started = std::cell::Cell::new(false);
         let failed = keeping_containers(
             ids,
-            || {
+            |_: &[String]| {
                 Err(Problem::with(
                     "Docker's installer stopped before it finished.",
                     "1603",
@@ -1424,6 +1562,179 @@ Internal requirements count=1 size=180
         assert!(!started.get());
 
         // Nothing running, nothing started.
-        keeping_containers(Vec::new, || Ok(()), |_| panic!("nothing to start")).unwrap();
+        keeping_containers(Vec::new, |_| Ok(()), |_| panic!("nothing to start")).unwrap();
+    }
+
+    /// Docker Desktop and its installer as the update sees them, each step written down.
+    #[derive(Clone, Default)]
+    struct Recorded {
+        done: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        /// The person chose Try again: the next prompt is answered.
+        tried_again: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        /// The installer fails rather than asking.
+        fails: bool,
+    }
+
+    impl Recorded {
+        fn add(&self, what: impl Into<String>) {
+            self.done.lock().unwrap().push(what.into());
+        }
+
+        fn all(&self) -> Vec<String> {
+            self.done.lock().unwrap().clone()
+        }
+
+        fn wait_for(&self, what: &str) {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !self.all().iter().any(|done| done.starts_with(what)) {
+                assert!(Instant::now() < deadline, "{:?}", self.all());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    impl Updating for Recorded {
+        fn quit(
+            &mut self,
+            _: &mut dyn FnMut(StepLine),
+            _: &dyn Fn() -> bool,
+        ) -> Result<(), Problem> {
+            self.add("Docker Desktop quit");
+            Ok(())
+        }
+
+        fn install(&mut self, _: &mut dyn FnMut(StepLine)) -> Installed {
+            self.add("prompt");
+            if self.fails {
+                Installed::Failed(Problem::with(
+                    "Docker's installer stopped before it finished.",
+                    "exit 1603",
+                ))
+            } else if self.tried_again.load(std::sync::atomic::Ordering::SeqCst) {
+                Installed::Done
+            } else {
+                Installed::Declined
+            }
+        }
+
+        fn reopen(&mut self, _: &mut dyn FnMut(StepLine), _: &dyn Fn()) {
+            self.add("Docker Desktop started again");
+        }
+
+        fn by_hand(
+            &mut self,
+            why: Problem,
+            _: &mut dyn FnMut(StepLine),
+            _: &dyn Fn(),
+            _: &dyn Fn() -> bool,
+        ) -> Result<(), Problem> {
+            self.add("installer opened");
+            Err(why)
+        }
+
+        fn started(&mut self, _: &mut dyn FnMut(StepLine), _: &dyn Fn()) -> Result<(), Problem> {
+            self.add("updated Docker Desktop started");
+            Ok(())
+        }
+    }
+
+    const AN_HOUR: Duration = Duration::from_secs(60 * 60);
+
+    /// The person closes the system's prompt for Docker Desktop's update. In 1.2.7 it came back
+    /// every 15 s, forever, while Docker Desktop stayed quit, so the person had no Docker until they
+    /// gave in. Now Docker Desktop is started again as it was, the window says why the update
+    /// waits, and over an hour on the step's own clock the prompt has come up once. Try again quits
+    /// Docker Desktop and asks once more.
+    #[test]
+    fn a_closed_prompt_starts_docker_desktop_again_and_waits_for_try_again() {
+        let gate = std::sync::Arc::new(crate::install::GoAhead::new());
+        let clock = std::sync::Arc::new(crate::install::SimulatedClock::new());
+        let docker = Recorded::default();
+        let update = {
+            let (gate, clock, docker) = (gate.clone(), clock.clone(), docker.clone());
+            std::thread::spawn(move || {
+                let said = docker.clone();
+                install_update(
+                    &mut docker.clone(),
+                    &gate,
+                    &*clock,
+                    &mut |line| {
+                        if line.asks {
+                            said.add(format!("asks: {}", line.said));
+                        }
+                    },
+                    &|| {},
+                    &|| false,
+                )
+            })
+        };
+        docker.wait_for("asks: ");
+        clock.run_to(AN_HOUR);
+        clock.reached(AN_HOUR);
+        assert_eq!(
+            docker.all(),
+            [
+                "Docker Desktop quit",
+                "prompt",
+                "Docker Desktop started again",
+                "asks: OpenBot needs your approval to update Docker. Choose Try again when you're \
+                 ready.",
+            ]
+        );
+        docker
+            .tried_again
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(gate.give(), "nothing waited for Try again");
+        update.join().unwrap().unwrap();
+        assert_eq!(
+            docker.all()[4..],
+            [
+                "Docker Desktop quit",
+                "prompt",
+                "updated Docker Desktop started",
+            ]
+        );
+    }
+
+    /// An installer that fails is still opened for the person to finish, at once, with nothing
+    /// started again and nothing waited for.
+    #[test]
+    fn a_failed_install_still_opens_the_installer_for_the_person() {
+        let docker = Recorded {
+            fails: true,
+            ..Recorded::default()
+        };
+        let failed = install_update(
+            &mut docker.clone(),
+            &crate::install::GoAhead::new(),
+            &crate::install::SimulatedClock::new(),
+            &mut |_| {},
+            &|| {},
+            &|| false,
+        );
+        assert!(failed.is_err());
+        assert_eq!(
+            docker.all(),
+            ["Docker Desktop quit", "prompt", "installer opened"]
+        );
+    }
+
+    /// What Windows PowerShell prints when the person says no to the approval prompt that
+    /// `elevated_install` raises, and when Docker's installer fails behind it.
+    #[test]
+    fn a_no_to_windows_approval_prompt_is_told_from_a_failed_installer() {
+        const SAID_NO: &str = "Start-Process : This command cannot be run due to the error: The \
+            operation was canceled by the user.\r\nAt line:1 char:6\r\n+ $p = Start-Process \
+            -FilePath $env:OPENBOT_INSTALLER_PATH -ArgumentList 'install','--quiet' ...\r\n+      \
+            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n    + \
+            CategoryInfo          : InvalidOperation: (:) [Start-Process], \
+            InvalidOperationException\r\n    + FullyQualifiedErrorId : \
+            InvalidOperationException,Microsoft.PowerShell.Commands.StartProcessCommand\r\n";
+        assert!(closed_the_prompt(SAID_NO));
+        assert!(!closed_the_prompt(""));
+        assert!(!closed_the_prompt(
+            "Start-Process : This command cannot be run due to the error: The system cannot find \
+             the file specified."
+        ));
     }
 }

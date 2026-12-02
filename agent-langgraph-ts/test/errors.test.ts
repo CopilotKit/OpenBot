@@ -303,6 +303,111 @@ for (const each of CASES) {
   });
 }
 
+/*
+ * The same refusals sent part way through a stream that began with a 200. Anthropic's and OpenAI's
+ * SDKs throw them as their `APIError` with no status (Anthropic's `event: error`, OpenAI's
+ * `data: {"error":…}`), and the run ended as "The Bot stopped before it finished answering." with no
+ * code and no category, where the same refusal answered as a status was told as what it is. The
+ * status here is the one each provider answers that kind of error with.
+ */
+const STREAMED: typeof CASES = [
+  {
+    name: "Anthropic, overloaded part way",
+    provider: "anthropic",
+    turn: {
+      text: "Let me look",
+      streamError: {
+        type: "error",
+        error: { type: "overloaded_error", message: "Overloaded" },
+      },
+    },
+    code: "OPENBOT_MODEL_REFUSED",
+    category: "server_error",
+    words: /^Error code: 529 - Overloaded$/,
+  },
+  {
+    name: "Anthropic, a request it could not take, part way",
+    provider: "anthropic",
+    turn: {
+      streamError: {
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message:
+            "messages.1.content.0.image.source.base64: invalid base64 data",
+        },
+      },
+    },
+    code: "OPENBOT_MODEL_REFUSED",
+    category: "invalid_request",
+    words:
+      /^Error code: 400 - messages\.1\.content\.0\.image\.source\.base64: invalid base64 data$/,
+  },
+  {
+    name: "Anthropic, a rate limit part way",
+    provider: "anthropic",
+    turn: {
+      streamError: {
+        type: "error",
+        error: {
+          type: "rate_limit_error",
+          message:
+            "This request would exceed the rate limit for your organization of 30,000 input tokens per minute.",
+        },
+      },
+    },
+    code: "OPENBOT_MODEL_REFUSED",
+    category: "rate_limit",
+    words: /^Error code: 429 - This request would exceed the rate limit/,
+  },
+  {
+    name: "Anthropic, out of credit part way",
+    provider: "anthropic",
+    turn: {
+      streamError: {
+        type: "error",
+        error: {
+          type: "billing_error",
+          message:
+            "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+        },
+      },
+    },
+    code: "OPENBOT_MODEL_BILLING",
+    category: "billing_error",
+    words:
+      /^Anthropic didn't answer: .*Anthropic said: "Your credit balance is too low/,
+  },
+  {
+    name: "OpenAI, its server failing part way",
+    provider: "openai",
+    turn: {
+      text: "Let me look",
+      streamError: {
+        error: {
+          message:
+            "The server had an error processing your request. Sorry about that! You can retry your request.",
+          type: "server_error",
+          param: null,
+          code: null,
+        },
+      },
+    },
+    code: "OPENBOT_MODEL_REFUSED",
+    category: "server_error",
+    words: /^Error code: 500 - The server had an error processing/,
+  },
+];
+
+for (const each of STREAMED) {
+  test(`${each.name}: ${each.category}`, async () => {
+    const error = await runError(each.provider, each.turn);
+    assert.equal(error.code, each.code);
+    assert.equal(error.metadata?.errorCategory, each.category);
+    assert.match(error.message, each.words);
+  });
+}
+
 /** A port nothing listens on: one the system just gave out and took back. */
 async function closedPort(): Promise<number> {
   const server = createServer();

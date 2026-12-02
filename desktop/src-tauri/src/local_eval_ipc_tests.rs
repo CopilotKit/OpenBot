@@ -944,4 +944,113 @@ process.stdout.write(JSON.stringify({{ token, keys: JSON.stringify({{ [kid]: key
         let _ = std::fs::remove_file(&socket);
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    /// Every `.log` file under `folder`, at any depth.
+    fn logs_under(folder: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![folder.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "log") {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    /**
+    A SIGN-IN WRITES NO EMAIL ADDRESS OR TOKEN TO ANY LOG.
+
+    Found in the 1.2.6 and 1.2.7 release gates on a fresh Windows install: line 1 of
+    `~/.copilotkit/cli.log` held the signed-in person's email in plain text, from the CLI's
+    `login.credentials-saved` line. That log is in the person's home folder, and they are asked to
+    send it.
+
+    The CLI this app pins signs in here exactly as the window asks it to
+    (`ACCOUNT_SIGN_IN_ARGUMENTS`), with a home folder of its own, against a stand-in for the sign-in
+    service on 127.0.0.1 that approves the code at once (the CLI's `--ops-api-url` and
+    `--ops-frontend-url`). Then every log under that home is read.
+    */
+    #[test]
+    fn a_sign_in_through_the_pinned_cli_writes_no_email_or_token_to_any_log() {
+        const EMAIL: &str = "dana.rivera@acme-robotics.io";
+        const TOKEN: &str = "cli_9f8e7d6c5b4a39281706f5e4d3c2b1a0ffee";
+        let entry = pinned_cli();
+        let node = on_path("node");
+        let root = crate::test_support::temp_root("sign-in-writes-no-email");
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+
+        let user = serde_json::json!({
+            "id": "user_2xQ7rLmN4pK8sT1vW3yZ5aB6cD", "email": EMAIL, "name": "Dana Rivera",
+        });
+        let session = serde_json::json!({
+            "cliToken": TOKEN,
+            "user": user,
+            "organization": { "clerkOrgId": ORGANIZATION, "organizationName": "Test organization" },
+        })
+        .to_string();
+        let verified = serde_json::json!({
+            "user": user,
+            "organization": { "clerkOrgId": ORGANIZATION, "organizationName": "Test organization" },
+        })
+        .to_string();
+        let device = serde_json::json!({
+            "deviceCode": "A".repeat(43), "userCode": "WDJBMJHT", "expiresIn": 600, "interval": 1,
+        })
+        .to_string();
+        let ops = serve(move |path| match path {
+            "/api/cli/auth/device" => ("200 OK", device.clone()),
+            "/api/cli/auth/device/token" => ("200 OK", session.clone()),
+            path if path.starts_with("/api/cli/auth/verify") => ("200 OK", verified.clone()),
+            _ => ("404 Not Found", r#"{"error":{"code":"NOT_FOUND"}}"#.into()),
+        });
+        let ops = format!("http://127.0.0.1:{ops}");
+
+        let signed_in = std::process::Command::new(&node)
+            .arg(&entry)
+            .args(local_eval::ACCOUNT_SIGN_IN_ARGUMENTS)
+            .args(["--ops-api-url", &ops, "--ops-frontend-url", &ops])
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("TMPDIR", &root)
+            // No browser is opened for the sign-in page.
+            .env("BROWSER", "none")
+            .env("COPILOTKIT_TELEMETRY_DISABLED", "1")
+            .output()
+            .expect("node should run the pinned CLI");
+        let stdout = String::from_utf8_lossy(&signed_in.stdout);
+        assert!(
+            signed_in.status.success() && stdout.contains(r#""type":"completed""#),
+            "the sign-in did not finish: {:?}\n{stdout}\n{}",
+            signed_in.status,
+            String::from_utf8_lossy(&signed_in.stderr)
+        );
+
+        let cli_log = std::fs::read_to_string(home.join(".copilotkit").join("cli.log"))
+            .expect("the sign-in should write cli.log");
+        assert!(cli_log.contains("login.credentials-saved"), "{cli_log}");
+        // The ids a failure is found by are kept.
+        assert!(cli_log.contains(ORGANIZATION), "{cli_log}");
+        let logs = logs_under(&root);
+        assert!(!logs.is_empty());
+        for log in logs {
+            let written = std::fs::read_to_string(&log).unwrap();
+            for secret in [EMAIL, TOKEN] {
+                assert!(
+                    !written.contains(secret),
+                    "{} holds {secret}:\n{written}",
+                    log.display()
+                );
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

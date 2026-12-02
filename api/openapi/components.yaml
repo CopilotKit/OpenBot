@@ -891,11 +891,18 @@ components:
   headers:
     PrivateRevalidate:
       description: >-
-        The page is the caller's alone, and may be kept by the caller's own
-        browser only to ask with its ETag whether it changed.
+        The page is the caller's alone. private, no-cache when the request
+        sent If-None-Match or named a view: the caller's own browser may keep
+        the page only to ask with its ETag whether it changed. private,
+        no-store otherwise, as every release before the ETag answered. The
+        ETag, and the 304 to a request naming it, are the same either way, so
+        a client sends If-None-Match itself from the ETag it holds rather than
+        relying on the browser's cache.
       schema:
         type: string
-        const: private, no-cache
+        enum:
+          - private, no-store
+          - private, no-cache
     ComponentPageETag:
       description: >-
         Names this page as the caller sees it. Sent back in If-None-Match, it

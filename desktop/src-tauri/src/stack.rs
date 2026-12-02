@@ -4723,6 +4723,9 @@ The running containers that are this installation's, by name, for the Status lis
 By the Compose project label, which Compose puts on its own containers and the supervisor on the
 Bots' computers, and not by name: an installation running as `openbot` would otherwise claim every
 `openbot-…` container on the engine, another project's `openbot-kite-demo-…` among them.
+
+Two processes however many containers there are: the listing, and one inspection of them all. An
+inspection per container started one process for each Bot's computer, every few seconds.
 */
 pub fn running_containers_of(engine: &Address, root: &Path) -> Vec<String> {
     let project = recorded_project(root);
@@ -4736,32 +4739,38 @@ pub fn running_containers_of(engine: &Address, root: &Path) -> Vec<String> {
     else {
         return Vec::new();
     };
-    let mut names = Vec::new();
-    for id in listed.split_whitespace() {
-        let Ok(inspect) = engine
-            .command()
-            .current_dir(root)
-            .args(["container", "inspect", id])
-            .output()
-        else {
-            continue;
-        };
-        let inspected: serde_json::Value =
-            serde_json::from_slice(&inspect.stdout).unwrap_or_default();
-        for container in inspected.as_array().into_iter().flatten() {
-            let name = container["Name"]
-                .as_str()
-                .unwrap_or_default()
-                .trim_start_matches('/');
-            if container["State"]["Running"].as_bool() == Some(true)
+    let ids: Vec<&str> = listed.split_whitespace().collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    // One removed since the listing fails the command, and the engine still prints the others.
+    let Ok(inspect) = engine
+        .command()
+        .current_dir(root)
+        .args(["container", "inspect"])
+        .args(&ids)
+        .output()
+    else {
+        return Vec::new();
+    };
+    let inspected: serde_json::Value = serde_json::from_slice(&inspect.stdout).unwrap_or_default();
+    inspected
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|container| {
+            container["State"]["Running"].as_bool() == Some(true)
                 && container["Config"]["Labels"]["com.docker.compose.project"].as_str()
                     == Some(project.as_str())
-            {
-                names.push(name.to_owned());
-            }
-        }
-    }
-    names
+        })
+        .map(|container| {
+            container["Name"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_start_matches('/')
+                .to_owned()
+        })
+        .collect()
 }
 
 /// For reading only, where no engine is at hand to decide with: the recorded project, else the
@@ -8013,20 +8022,40 @@ fn main() {
                     println!("{}", container.id);
                 }
             }
+            // Containers removed after this listing, before anything inspects them.
+            for id in std::fs::read_to_string(".fixture-gone").unwrap_or_default().split_whitespace() {
+                println!("{id}");
+            }
             return;
-        } else if actual.len() == 3 && actual[0] == "container" && actual[1] == "inspect" {
-            let Some(container) = fixture_containers().into_iter().find(|container| container.id == actual[2]) else {
-                eprintln!("no such container: {}", actual[2]);
+        } else if actual.len() >= 3 && actual[0] == "container" && actual[1] == "inspect" {
+            // Every container asked about that the engine has, in one array; one it does not have
+            // is said on stderr and fails the command, as Docker and Podman both do.
+            let containers = fixture_containers();
+            let mut found = Vec::new();
+            let mut missing = false;
+            for id in &actual[2..] {
+                let Some(container) = containers.iter().find(|container| &container.id == id) else {
+                    eprintln!("no such container: {id}");
+                    missing = true;
+                    continue;
+                };
+                // Docker reports names with a leading slash; Podman does not.
+                let slash = if args.first().map(String::as_str) == Some("--connection") { "" } else { "/" };
+                let labels: Vec<String> = container.labels.iter().map(|(k, v)| format!("\"{k}\":{}", serde_json_string(v))).collect();
+                let mounts: Vec<String> = container.mounts.iter().map(|m| format!("{{\"Type\":\"volume\",\"Name\":\"{m}\"}}")).collect();
+                found.push(format!(
+                    "{{\"Id\":\"{}\",\"Name\":\"{slash}{}\",\"State\":{{\"Status\":\"{}\",\"Running\":{}}},\"Config\":{{\"Labels\":{{{}}}}},\"Mounts\":[{}]}}",
+                    container.id, container.name, container.status, container.status == "running", labels.join(","), mounts.join(",")
+                ));
+            }
+            if found.is_empty() && missing {
                 std::process::exit(1);
-            };
-            // Docker reports names with a leading slash; Podman does not.
-            let slash = if args.first().map(String::as_str) == Some("--connection") { "" } else { "/" };
-            let labels: Vec<String> = container.labels.iter().map(|(k, v)| format!("\"{k}\":{}", serde_json_string(v))).collect();
-            let mounts: Vec<String> = container.mounts.iter().map(|m| format!("{{\"Type\":\"volume\",\"Name\":\"{m}\"}}")).collect();
-            print!(
-                "[{{\"Id\":\"{}\",\"Name\":\"{slash}{}\",\"State\":{{\"Status\":\"{}\",\"Running\":{}}},\"Config\":{{\"Labels\":{{{}}}}},\"Mounts\":[{}]}}]",
-                container.id, container.name, container.status, container.status == "running", labels.join(","), mounts.join(",")
-            );
+            }
+            print!("[{}]", found.join(","));
+            if missing {
+                std::io::stdout().flush().unwrap();
+                std::process::exit(1);
+            }
             return;
         } else if actual.len() == 3 && actual[0] == "container" && actual[1] == "rm" {
             let containers = fixture_containers();
@@ -13990,6 +14019,94 @@ fn main() {
         assert_eq!(
             running_containers_of(&docker, &root),
             ["openbot-postgres-1", "openbot-computer-person-me"]
+        );
+    }
+
+    /// An installation with forty Bots' computers beside its own services, some stopped: its
+    /// running containers are listed with one `ps` and one `container inspect` for all of them.
+    /// The Status window inspected each container with a process of its own, every 5 seconds.
+    #[test]
+    fn status_lists_many_containers_with_two_processes() {
+        if crate::test_support::isolated_process(
+            "stack::tests::status_lists_many_containers_with_two_processes",
+        ) {
+            return;
+        }
+        let path = PathFixture::with_fake_engine("postgres-volume");
+        let docker = Address::new(crate::engine::Engine::Docker, None);
+        let (root, record) = project_choice_root(&path, "status-many");
+        std::fs::write(root.join(PROJECT_FILE), r#"{"project":"openbot"}"#).unwrap();
+        let services = [
+            "server",
+            "postgres",
+            "worker",
+            "supervisor",
+            "harness",
+            "sidecar",
+        ];
+        let mut rows: String = services
+            .iter()
+            .enumerate()
+            .map(|(n, service)| {
+                compose_container_row(&format!("svc{n}"), service, "openbot", &root)
+            })
+            .collect();
+        for n in 0..40 {
+            let row = compose_container_row(&format!("bot{n}"), "computer", "openbot", &root)
+                .replace(
+                    "openbot-computer-1",
+                    &format!("openbot-computer-person-{n}"),
+                );
+            // Every fourth Bot's computer has stopped.
+            rows.push_str(&if n % 4 == 0 {
+                row.replace("\trunning\t", "\texited\t")
+            } else {
+                row
+            });
+        }
+        std::fs::write(root.join(".fixture-containers"), rows).unwrap();
+        let listed = running_containers_of(&docker, &root);
+        assert_eq!(listed.len(), 6 + 30);
+        assert!(listed.contains(&"openbot-server-1".to_owned()));
+        assert!(listed.contains(&"openbot-computer-person-39".to_owned()));
+        assert!(!listed.contains(&"openbot-computer-person-0".to_owned()));
+        let commands: Vec<String> = std::fs::read_to_string(&record)
+            .unwrap()
+            .lines()
+            .filter_map(|line| line.split_once('\t').map(|(_, command)| command.to_owned()))
+            .collect();
+        assert_eq!(commands.len(), 2, "{commands:#?}");
+        assert!(commands[0].starts_with("ps --all --quiet"), "{commands:#?}");
+        assert!(
+            commands[1].starts_with("container inspect svc0 ") && commands[1].ends_with(" bot39"),
+            "{commands:#?}"
+        );
+    }
+
+    /// A container removed between the listing and the inspection is left out; the others are
+    /// still listed, as the engine prints them before it says which one it did not find.
+    #[test]
+    fn a_container_gone_before_it_is_inspected_leaves_the_others_listed() {
+        if crate::test_support::isolated_process(
+            "stack::tests::a_container_gone_before_it_is_inspected_leaves_the_others_listed",
+        ) {
+            return;
+        }
+        let path = PathFixture::with_fake_engine("postgres-volume");
+        let docker = Address::new(crate::engine::Engine::Docker, None);
+        let (root, _) = project_choice_root(&path, "status-gone");
+        std::fs::write(root.join(PROJECT_FILE), r#"{"project":"openbot"}"#).unwrap();
+        let rows = [
+            compose_container_row("own1", "postgres", "openbot", &root),
+            compose_container_row("own2", "server", "openbot", &root),
+        ]
+        .concat();
+        std::fs::write(root.join(".fixture-containers"), rows).unwrap();
+        // The engine lists `own1`, `own2` and `gone`, and `gone` is removed before the inspection.
+        std::fs::write(root.join(".fixture-gone"), "gone").unwrap();
+        assert_eq!(
+            running_containers_of(&docker, &root),
+            ["openbot-postgres-1", "openbot-server-1"]
         );
     }
 
