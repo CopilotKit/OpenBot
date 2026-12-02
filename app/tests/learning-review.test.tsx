@@ -89,6 +89,11 @@ let busy = false;
 const UNREACHABLE = "Couldn't reach Learning in the backend. Try again.";
 const posts: string[] = [];
 const patches: { url: string; body: unknown }[] = [];
+/** Whether the server reads recordings' titles with their ids in a body (readRecordingTitles). */
+let titlesInBody = true;
+/** Every read of recordings' titles: in the body or in the address, and the ids it named. */
+const titleReads: { via: "body" | "address"; url: string; ids: string[] }[] =
+  [];
 
 const proposal = (
   key: string,
@@ -147,6 +152,8 @@ beforeEach(() => {
   queryClient.clear();
   posts.length = 0;
   patches.length = 0;
+  titlesInBody = true;
+  titleReads.length = 0;
   review = body(false);
   insights = [];
   recordingTitles = [];
@@ -174,6 +181,7 @@ beforeEach(() => {
           );
         if (request.path === ME.recordingTitles) {
           const ids = (request.query.get("ids") ?? "").split(",");
+          titleReads.push({ via: "address", url, ids });
           return served(learningContract.GetRecordingTitlesResponse, {
             recordings: recordingTitles.filter((recording) =>
               ids.includes(recording.id),
@@ -210,6 +218,20 @@ beforeEach(() => {
         return served(learningContract.UpdatePersonLearningSettingsResponse, {
           mode: "closed",
           autoApprove: request.body?.autoApprove ?? null,
+        });
+      }
+      // The titles with their ids in the body, unless this is an OpenBot from before it.
+      if (
+        request.method === "POST" &&
+        request.path === `${ME.recordingTitles}/read` &&
+        titlesInBody
+      ) {
+        const ids = (request.body as { ids?: string[] } | undefined)?.ids ?? [];
+        titleReads.push({ via: "body", url, ids });
+        return served(learningContract.ReadRecordingTitlesResponse, {
+          recordings: recordingTitles.filter((recording) =>
+            ids.includes(recording.id),
+          ),
         });
       }
       if (request.method === "POST") {
@@ -502,6 +524,53 @@ test("evidence names the recording by its title", async () => {
   expect(await view.findByText("Refund an order")).toBeTruthy();
   expect(view.getByText("A recording")).toBeTruthy();
   expect(view.getAllByText("Open the order, Click Refund")).toHaveLength(2);
+});
+
+/*
+ * A proposal learned from many recordings: 120 of them, read fifty at a time. The ids go in the body
+ * (readRecordingTitles), so no list of ids rides in an address however many there are.
+ */
+test("the titles of 120 recordings are read fifty at a time, with the ids in the body", async () => {
+  const keys = Array.from({ length: 120 }, (_, index) => `rec${index}`);
+  // Two insights of sixty recordings each: an insight cites at most a hundred.
+  insights = [0, 1].map((half) => ({
+    id: testId(`i${half}`),
+    statement: `Refunds start from the order page, part ${half + 1}.`,
+    impact: "Faster refunds.",
+    evidence: keys
+      .slice(half * 60, half * 60 + 60)
+      .map((key) => recording(key, 1, ["Open the order"])),
+  }));
+  recordingTitles = keys.map((key) => ({
+    id: testId(key),
+    title: `Refund ${key}`,
+  }));
+  const view = draw();
+  fireEvent.click(await view.findByText("Refund order"));
+  expect(await view.findByText("Refund rec119")).toBeTruthy();
+  expect(titleReads.map((read) => [read.via, read.ids.length])).toEqual([
+    ["body", 50],
+    ["body", 50],
+    ["body", 20],
+  ]);
+  expect(titleReads.every((read) => !read.url.includes("ids="))).toBe(true);
+});
+
+test("an OpenBot from before the read in a body is asked for titles in the address, as before", async () => {
+  titlesInBody = false;
+  insights = [
+    {
+      id: testId("i1"),
+      statement: "Refunds start from the order page.",
+      impact: "Faster refunds.",
+      evidence: [recording("r1", 2, ["Open the order", "Click Refund"])],
+    },
+  ];
+  recordingTitles = [{ id: testId("r1"), title: "Refund an order" }];
+  const view = draw();
+  fireEvent.click(await view.findByText("Refund order"));
+  expect(await view.findByText("Refund an order")).toBeTruthy();
+  expect(titleReads.map((read) => read.via)).toEqual(["address"]);
 });
 
 test("the personal edition shows Learning with automatic approval on and no sharing", async () => {

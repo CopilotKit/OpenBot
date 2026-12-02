@@ -41,6 +41,8 @@ import {
   UserGroupIcon,
   UserIcon,
   UserMultipleIcon,
+  ViewIcon,
+  ViewOffSlashIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -109,8 +111,10 @@ export const IconCpu = defineIcon("cpu", CpuIcon);
 export const IconDatabase = defineIcon("database", Database01Icon);
 export const IconDeviceDesktop = defineIcon("device-desktop", ComputerIcon);
 export const IconDeviceLaptop = defineIcon("device-laptop", LaptopIcon);
-export const IconFileText = defineIcon("file-text", File02Icon);
+export const IconEye = defineIcon("eye", ViewIcon);
+export const IconEyeOff = defineIcon("eye-off", ViewOffSlashIcon);
 export const IconFiles = defineIcon("files", Files01Icon);
+export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconHistory = defineIcon("history", HistoryIcon);
 export const IconListCheck = defineIcon("list-check", CheckListIcon);
 export const IconLogin2 = defineIcon("login-2", Login01Icon);

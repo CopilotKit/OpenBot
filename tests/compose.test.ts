@@ -723,6 +723,43 @@ test("publishes every service that holds a secret on loopback only", () => {
       expect(["127.0.0.1:", "[::1]:"]).toContain(mapping[1]);
     }
   }
+  // The artifacts host's, which has no default port: on 127.0.0.1 alone.
+  expect(
+    [...compose.matchAll(/^\s*- "([^"\n]*?)\$\{ARTIFACTS_PORT-\}:3001"/gm)].map(
+      (mapping) => mapping[1],
+    ),
+  ).toEqual(["127.0.0.1:"]);
+});
+
+/**
+ * An artifact's page is served from the artifacts host and framed by the app. OpenBot Desktop gave
+ * the server no artifacts host, so every page read "This page can't be shown here". It names
+ * ARTIFACTS_PORT, and the file makes the host from it: 127.0.0.1 and that port, published to the
+ * same server, so it is another origin than the app's and nothing but this machine can open it.
+ * Without ARTIFACTS_PORT (`scripts/start.sh`) there is no artifacts host, as before.
+ */
+test("serves artifacts from a loopback port of their own where ARTIFACTS_PORT names one", () => {
+  type Port = { host_ip?: string; published?: string; target?: number };
+  const server = (env: Record<string, string>) =>
+    (
+      runComposeConfig(env).services as Record<
+        string,
+        { environment: Record<string, string>; ports?: Port[] }
+      >
+    ).server;
+  const desktop = server({ ARTIFACTS_PORT: "3011", APP_PORT: "3010" });
+  expect(desktop?.environment.ARTIFACTS_PUBLIC_HOST).toBe("127.0.0.1:3011");
+  expect(
+    (desktop?.ports ?? []).filter((port) => port.published === "3011"),
+  ).toEqual([
+    expect.objectContaining({
+      host_ip: "127.0.0.1",
+      published: "3011",
+      target: 3001,
+    }),
+  ]);
+  const checkout = server({});
+  expect(checkout?.environment.ARTIFACTS_PUBLIC_HOST ?? "").toBe("");
 });
 
 /**
@@ -1146,8 +1183,10 @@ test("starts the server once PostgreSQL is healthy, because it migrates as it st
   const server = composeServices().server;
 
   expect(server.command).toBeUndefined();
+  // And once the artifacts bucket is made and versioned, which it checks as it starts.
   expect(server.depends_on).toEqual({
     postgres: { condition: "service_healthy" },
+    "object-storage-init": { condition: "service_completed_successfully" },
   });
 });
 
@@ -1335,6 +1374,8 @@ test("gives the server container addresses, not the host's loopback", () => {
     AGENT_COMPUTER_URL: "http://agent-computer:4100",
   });
   for (const [name, value] of Object.entries(environment)) {
+    // The artifacts host is the one address here a browser opens, never one the server dials.
+    if (name === "ARTIFACTS_PUBLIC_HOST") continue;
     expect(`${name}=${value}`).not.toMatch(/localhost|127\.0\.0\.1|\[::1\]/);
   }
   // Production refuses `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`, which a local OpenBot needs.
@@ -1364,13 +1405,114 @@ test("puts the server beside the database and the Bots, and nothing a Bot can re
   const besideTheDatabase = Object.entries(services)
     .filter(([, service]) => service.networks?.includes("data"))
     .map(([name]) => name);
-  // `migrate` and `worker` for this one release, on `data` alone, as they always were.
+  // `migrate` and `worker` for this one release, on `data` alone, as they always were. The
+  // artifacts store and its bucket's set-up, on `data` alone: a Bot's computer cannot reach them.
   expect(besideTheDatabase.sort()).toEqual([
     "migrate",
+    "object-storage",
+    "object-storage-init",
     "postgres",
     "server",
     "worker",
   ]);
+  for (const name of ["object-storage", "object-storage-init"])
+    expect(services[name]?.networks).toEqual(["data"]);
+});
+
+/**
+ * Artifacts are kept in a versioned S3-compatible store, never in Postgres. The store runs beside
+ * the database with no published port; a one-shot service makes the bucket and switches versioning
+ * on, on every start, and the server waits for it; the server is pointed at it with exactly the
+ * settings it reads. One set of credentials reaches all three, so the server signs in with the key
+ * the store was started with.
+ */
+test("keeps artifacts in a versioned bucket the server waits for, on a store nothing else reaches", () => {
+  const services = composeServices();
+  const store = services["object-storage"];
+  const init = services["object-storage-init"];
+  expect(store?.image).toStartWith(
+    "ghcr.io/copilotkit/intelligence/local-object-storage@sha256:",
+  );
+  expect(init?.image).toStartWith(
+    "ghcr.io/copilotkit/intelligence/local-object-storage-init@sha256:",
+  );
+  expect(store?.volumes).toEqual(["artifacts-data:/data"]);
+  expect(
+    Object.keys(
+      (parse(composeFile()) as { volumes: Record<string, unknown> }).volumes,
+    ),
+  ).toContain("artifacts-data");
+  expect(composeFile()).not.toMatch(/^\s*- "[^"]*:9000"/m);
+  const script = init?.command?.join(" ") ?? "";
+  expect(script).toContain("mc mb --ignore-existing local/openbot-artifacts");
+  expect(script).toContain("mc version enable local/openbot-artifacts");
+  expect(init?.depends_on).toEqual({
+    "object-storage": { condition: "service_healthy" },
+  });
+  expect(services.server.depends_on?.["object-storage-init"]).toEqual({
+    condition: "service_completed_successfully",
+  });
+
+  const config = runComposeConfig({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  const rendered = config.services as Record<
+    string,
+    { environment: Record<string, string>; ports?: unknown[] }
+  >;
+  expect(rendered["object-storage"]?.ports).toBeUndefined();
+  expect(rendered["object-storage-init"]?.ports).toBeUndefined();
+  expect(rendered["object-storage"]?.environment).toMatchObject({
+    MINIO_ROOT_USER: "0123456789abcdef0123",
+    MINIO_ROOT_PASSWORD: "0123456789abcdef0123456789abcdef01234567",
+  });
+  expect(rendered["object-storage-init"]?.environment).toMatchObject({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  const server = rendered.server?.environment ?? {};
+  expect(
+    Object.fromEntries(
+      Object.entries(server).filter(
+        ([name]) => name.startsWith("ARTIFACTS_") || name.startsWith("S3_"),
+      ),
+    ),
+  ).toEqual({
+    // No artifacts host without ARTIFACTS_PORT (see the test below).
+    ARTIFACTS_PUBLIC_HOST: "",
+    ARTIFACTS_STORE: "s3",
+    ARTIFACTS_BUCKET: "openbot-artifacts",
+    ARTIFACTS_PREFIX: "openbot/",
+    ARTIFACTS_ENDPOINT: "http://object-storage:9000",
+    ARTIFACTS_REGION: "us-east-1",
+    ARTIFACTS_FORCE_PATH_STYLE: "true",
+    ARTIFACTS_ACCESS_KEY_ID: "0123456789abcdef0123",
+    ARTIFACTS_SECRET_ACCESS_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  // The artifacts store's keys are its own: a deployment's files-store keys don't change them,
+  // and Compose hands the files store none of the artifacts store's.
+  const ownKeys = runComposeConfig({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+    S3_ACCESS_KEY_ID: "AKIAFILESSTOREKEY000",
+    S3_SECRET_ACCESS_KEY: "files-store-secret",
+  }).services.server?.environment;
+  expect(ownKeys?.ARTIFACTS_ACCESS_KEY_ID).toBe("0123456789abcdef0123");
+  expect(ownKeys?.ARTIFACTS_SECRET_ACCESS_KEY).toBe(
+    "0123456789abcdef0123456789abcdef01234567",
+  );
+  expect(ownKeys?.S3_ACCESS_KEY_ID).toBeUndefined();
+  // The store's credentials reach the store, its set-up and the server, and no Bot.
+  const holders = Object.entries(rendered)
+    .filter(([, service]) =>
+      Object.values(service.environment ?? {}).includes(
+        "0123456789abcdef0123456789abcdef01234567",
+      ),
+    )
+    .map(([name]) => name)
+    .sort();
+  expect(holders).toEqual(["object-storage", "object-storage-init", "server"]);
 });
 
 test("hands the desktop's host-access token to the server and nothing else", () => {

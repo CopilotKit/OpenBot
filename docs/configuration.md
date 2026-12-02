@@ -747,6 +747,85 @@ deny-lists the address, retires the connector credentials they granted and their
 (see Linked accounts), and stops their Bots' computers. Reactivating them lifts a deny-list entry
 SCIM wrote, never one an administrator wrote.
 
+### Embedded sign-in
+
+An app that already signs its own people in can open OpenBot for them without a second login. The
+host app vouches for each person with a short-lived signed token, and OpenBot trusts that one
+issuer. It is off while `OPENBOT_EMBED_ISSUER` is unset.
+
+The server and web app side of embedded sign-in comes in a later release. Until then, what's here
+is the token contract a host app builds against and the token checker below.
+
+**The token.** The host signs a JWT and OpenBot checks it against the issuer's published keys.
+
+- Header: `alg` is `ES256`, `RS256` or `EdDSA`, and `kid` is required. Every key in the JWKS has a
+  `kid`. To rotate, publish the new key before signing with it.
+- `typ` says what the token is for. The token that starts a web session (the one `getAssertion`
+  returns) has the header `{ "alg": "ES256", "kid": "<kid>", "typ": "openbot-embed-session+jwt" }`.
+  A token sent as `Authorization: Bearer` must not carry that `typ`; any other `typ`, or none, is
+  fine. A session outlives a five-minute bearer token, so a leaked bearer token can't be traded for
+  a long session.
+- Claims: `iss`, `aud`, `sub` (stable and never reused for another person), `email`, `iat`, `exp`
+  (at most `iat` + 300 seconds) and `jti` (required, and accepted once, at sign-in) are required.
+  `name`, `org` (`{ id, name }`) and `role` are optional. Without `name`, OpenBot uses the email.
+  Without `org`, everyone works in the one organization (`local`). Where there are several, a token
+  without `org` is refused. A `role` other than `"admin"` means `member`.
+- Clock skew of at most 60 seconds is tolerated.
+
+| Variable                        | Meaning                                                                                                                                |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENBOT_EMBED_ISSUER`          | The `iss` OpenBot accepts. Unset switches embedded sign-in off.                                                                        |
+| `OPENBOT_EMBED_JWKS_URL`        | Where the issuer publishes its keys, such as `https://app.example.com/.well-known/jwks.json`.                                          |
+| `OPENBOT_EMBED_AUDIENCE`        | The `aud` the token must carry, such as `https://openbot.example.com`.                                                                 |
+| `OPENBOT_EMBED_ORIGINS`         | Comma-separated origins of the host pages allowed to embed OpenBot, such as `https://app.example.com`.                                 |
+| `OPENBOT_EMBED_CLAIM_EMAIL`     | Claim that holds the email. Default `email`.                                                                                           |
+| `OPENBOT_EMBED_CLAIM_NAME`      | Claim that holds the name. Default `name`.                                                                                             |
+| `OPENBOT_EMBED_CLAIM_ORG`       | Claim that holds the organization. Default `org`.                                                                                      |
+| `OPENBOT_EMBED_CLAIM_ROLE`      | Claim that holds the role. Default `role`.                                                                                             |
+| `OPENBOT_EMBED_SESSION_SECONDS` | How long a session lasts. Default `3600`.                                                                                              |
+| `OPENBOT_EMBED_COOKIE`          | `lax` or `none-partitioned`. Use `lax` when the host is on the same site as OpenBot and `none-partitioned` when it is on another site. |
+
+OpenBot refuses to start when the settings break one of three rules. The JWKS URL must be `https`
+(`http` only on a loopback address). Setting `OPENBOT_EMBED_ISSUER` requires both
+`OPENBOT_EMBED_JWKS_URL` and `OPENBOT_EMBED_AUDIENCE`. Embedded sign-in is refused together with
+`OPENBOT_SINGLE_USER` or `OPENBOT_ORGANIZATION_AUTH_URL`.
+
+**Web.** The host page sets `window.__OPENBOT_EMBED__` or calls
+`configureEmbed({ apiBaseUrl, getAssertion, onSignedOut })`. `getAssertion` returns a token whose
+header has `"typ": "openbot-embed-session+jwt"`. The app POSTs the token to
+`/api/auth/embed/session` and gets OpenBot's normal session cookie back. When a request returns
+`401`, it asks `getAssertion` for a fresh token and renews. **Native apps and devices** skip the
+cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`, with a token
+that does not carry the session `typ`.
+
+**Removing people.** A bearer token lasts at most five minutes. A web session lasts
+`OPENBOT_EMBED_SESSION_SECONDS` (default an hour) and is not renewed once the host stops issuing
+tokens. To remove someone at once, use `revokePersonAccess` with an admin API key, or SCIM.
+
+**Trust.** OpenBot knows an embedded person by the issuer and `sub` alone, never by email. A token
+with a new `sub` and an email another account already holds is refused (`EMBED_EMAIL_TAKEN`). The
+issuer still decides who is signed in and their role, so the host must only put addresses it has
+verified in `email`. Trust only an issuer you would trust with your people's OpenBot accounts.
+
+**Organizations.** With `OPENBOT_ORGANIZATION_AUTHORITY=local`, everyone works in one organization.
+With `intelligence-platform`, there is one OpenBot organization per host `org.id`, created by the
+first `admin` to arrive. A `member` who arrives first is refused with `EMBED_NO_ORGANIZATION`. A
+person in several host organizations lands in the one the token names.
+
+**Check a token.** Before wiring up a host, check one against the same rules:
+
+```sh
+bun scripts/check-embed-token.ts --jwks <url> --issuer <iss> --audience <aud> [--token <jwt>] \
+  [--use session|bearer] [--claim-email <name>] [--claim-name <name>] [--claim-org <name>] [--claim-role <name>]
+```
+
+Without `--token` it reads the token from stdin. `--use` says what the token is for: `session` (the
+default), a token from `getAssertion`, which must have the session `typ`; or `bearer`, which must
+not. Pass the `--claim-*` flags when the server sets
+`OPENBOT_EMBED_CLAIM_*`; each defaults to the field's own name. It exits `0` when the token is
+accepted, `1` when it is refused, and `2` on a usage error or when the issuer's keys could not be
+fetched. It does not check `jti` reuse.
+
 ## One Bot handing work to another
 
 | Variable                   | Meaning                                                                                     |
@@ -1349,6 +1428,13 @@ Teams. They are read from `GET /api/v2/organizations/{organizationId}/setup-chec
 | `agent-langgraph-ts` | 4215                       | `LANGGRAPH_TS_PORT` |
 | `supervisor`      | 4500 host / 4300 container | `SUPERVISOR_PORT` |
 | PostgreSQL        | 5432                       | `POSTGRES_PORT`   |
+| artifacts host    | none (OpenBot Desktop: 3011) | `ARTIFACTS_PORT` |
+
+`ARTIFACTS_PORT` is the artifacts host on this machine: a second port of the `server` service,
+published on 127.0.0.1 only, where an artifact's page is served sandboxed for the app to frame.
+`docker-compose.yml` names it to the server as `ARTIFACTS_PUBLIC_HOST=127.0.0.1:<port>`, so a page
+always runs on another origin than the app's. A single-user OpenBot refuses any artifacts host that
+isn't loopback. Unset, there is no artifacts host and pages aren't framed.
 
 Set these in `.env` or in the environment. `docker-compose.yml` publishes on them and
 `scripts/start.sh` reads the same names to decide where to look, so one setting moves a service and

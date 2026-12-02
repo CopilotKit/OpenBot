@@ -5,6 +5,10 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import {
+  READ_RESULT_PART,
+  withoutPartNote,
+} from "@openbot/shared/read-result-part";
 import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
 import {
@@ -20,18 +24,9 @@ import {
   ownToolLabel,
   readToolName,
 } from "@openbot/shared/tool-name";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
-  IconFilePlus,
-  IconFileText,
-  IconFolder,
-  IconPlug,
-  IconSearch,
-  IconSubtask,
-  IconTerminal2,
-  IconTool,
-  IconWorld,
-} from "@/components/icons";
-import {
+  createContext,
   type ReactNode,
   useCallback,
   useContext,
@@ -48,8 +43,27 @@ import {
   TerminalBlock,
 } from "@/components/computer/terminal-block";
 import { TurnInFlightContext } from "@/components/gallery/streaming";
+import {
+  IconChevronRight,
+  IconFilePlus,
+  IconFileText,
+  IconFolder,
+  IconLoader2,
+  IconPlug,
+  IconSearch,
+  IconSubtask,
+  IconTerminal2,
+  IconTool,
+  IconWorld,
+} from "@/components/icons";
+import {
+  appVendorLogo,
+  appVendorMark,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
 import { useOverflows } from "@/hooks/use-overflows";
+import { appsQueryOptions } from "@/lib/apps/queries";
 import { readOutcome } from "@/lib/computers/activity";
 import { useActiveBotHolder, useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
@@ -82,6 +96,7 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { readTeamBotConsent } from "@/lib/team-bots";
+import { queryClient as appQueryClient } from "@/query-client";
 import {
   awaitingFreshLook,
   browserStepDetails,
@@ -385,6 +400,7 @@ export type StepDetails = {
   pages: number;
   /** The connector a connector step reached, said the way a person would. */
   connector?: string;
+  appId?: string;
   inputs: [string, string][];
   output?: string;
   /** The output is a file, a command's output or a search's matches: drawn as it came, not as markdown. */
@@ -558,7 +574,9 @@ function detailsOf(
   const reason = refusalOf(answer);
   const refused = reason !== undefined;
   // A refusal is said in the person's words, never in the sentence written for the Bot.
-  const body = refused ? outcomeForPerson(reason) : answer;
+  // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
+  const part = answer === undefined ? undefined : withoutPartNote(answer);
+  const body = refused ? outcomeForPerson(reason) : part?.text;
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
   const own = answersTheModel(name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
@@ -583,6 +601,22 @@ function detailsOf(
   const folderSubject = folderStepSubject(name, args, folders);
   // Not a connector: one of this deployment's own tools, or one an external agent runs itself.
   // Named in words, never as an identifier.
+  if (name === READ_RESULT_PART) {
+    // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
+    const app = appOfRead(args);
+    const detail = partRead(args, part);
+    return {
+      ...outcome,
+      label: readToolName(name, outcome.pending).label,
+      ...(detail ? { detail } : {}),
+      // What it was given is for the model: the read's tool name and arguments, and a number.
+      inputs: [],
+      pages: 0,
+      ...(app
+        ? { kind: "connector", connector: connectorName(app), appId: app }
+        : { kind: "tool" }),
+    };
+  }
   if (!name.startsWith("mcp__"))
     return {
       ...outcome,
@@ -641,10 +675,64 @@ function detailsOf(
   return {
     ...base,
     kind: "connector",
-    ...(detail ? { detail } : {}),
+    ...(detail
+      ? { detail: detail === server ? connectorName(server) : detail }
+      : {}),
     pages: 0,
     connector: connectorName(server),
+    appId: server,
   };
+}
+
+/**
+ * Which answer a `read_result_part` step read on in, and which part, in words: "Get transcript on
+ * Fireflies, part 2 of 3". The call names the read by the tool's name the Bot was offered, which
+ * for a Bot at an address has no `mcp__` in front (`server__tool`), and the part by its number; how
+ * many there are is in the note after the part it read.
+ */
+function readOf(args: Record<string, unknown>): string {
+  const tool = typeof args.tool === "string" ? args.tool.trim() : "";
+  return tool.startsWith("mcp__") || !tool.includes("__")
+    ? tool
+    : `mcp__${tool}`;
+}
+
+/** The app whose answer a `read_result_part` step read on in, by its key, when it is an app's. */
+function appOfRead(args: Record<string, unknown>): string | undefined {
+  const [prefix, server] = readOf(args).split("__");
+  return prefix === "mcp" && server ? server : undefined;
+}
+
+/** The words beside a `read_result_part` step: see `readOf`. */
+function partRead(
+  args: Record<string, unknown>,
+  part: { part?: number; parts?: number } | undefined,
+): string | undefined {
+  const whole = readOf(args);
+  const read = whole ? readToolName(whole) : undefined;
+  const named = read
+    ? read.detail
+      ? `${read.label} on ${read.detail}`
+      : read.label
+    : undefined;
+  const number =
+    part?.part ??
+    (typeof args.part === "number"
+      ? args.part
+      : typeof args.part === "string" && /^\d+$/.test(args.part.trim())
+        ? Number(args.part)
+        : undefined);
+  const which =
+    number === undefined
+      ? undefined
+      : part?.parts
+        ? `part ${number} of ${part.parts}`
+        : `part ${number}`;
+  if (named && which) return `${named}, ${which}`;
+  return (
+    named ??
+    (which ? which.charAt(0).toUpperCase() + which.slice(1) : undefined)
+  );
 }
 
 /**
@@ -933,12 +1021,88 @@ const KIND_ICONS = {
 export function StepIcon({
   kind,
   size = "size-4",
+  appId,
 }: {
   kind: StepKind;
   size?: string;
+  appId?: string;
 }) {
+  const apps = useContext(ActivityApps);
   const Icon = KIND_ICONS[kind];
+  if (appId) {
+    const app = apps?.find((entry) => entry.id === appId);
+    const logo = app?.logo || appVendorLogo(appId);
+    const Brand = appVendorMark(appId);
+    return (
+      <span
+        aria-hidden
+        className={`flex ${size} shrink-0 items-center justify-center [&_img]:size-full`}
+      >
+        {logo || !Brand ? (
+          <PluginLogo logo={logo} name={app?.title ?? connectorName(appId)} />
+        ) : (
+          <Brand className="size-full" />
+        )}
+      </span>
+    );
+  }
   return <Icon aria-hidden className={`${size} shrink-0`} stroke={2} />;
+}
+
+type ActivityApp = { id: string; title: string; logo: string | null };
+const ActivityApps = createContext<readonly ActivityApp[] | undefined>(
+  undefined,
+);
+
+export function LiveConnectorStep({
+  appId,
+  label,
+}: {
+  appId: string;
+  label: string;
+}) {
+  const apps = useContext(ActivityApps);
+  const title =
+    apps?.find((app) => app.id === appId)?.title ?? connectorName(appId);
+  return (
+    <span
+      className="inline-flex min-w-0 items-center gap-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-sm leading-snug"
+      data-slot="live-connector-step"
+    >
+      <StepIcon appId={appId} kind="connector" />
+      <span className="min-w-0 break-words">
+        <span className="font-medium text-foreground">{title}</span>
+        <span aria-hidden className="mx-1.5 text-muted-foreground">
+          ·
+        </span>
+        <span className="text-muted-foreground">{label}</span>
+      </span>
+      <IconLoader2
+        aria-hidden
+        className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin"
+      />
+      <span className="sr-only">In progress</span>
+    </span>
+  );
+}
+
+export function ActivityAppMarks({
+  children,
+  needed,
+}: {
+  children: ReactNode;
+  needed: boolean;
+}) {
+  const client = useContext(QueryClientContext);
+  const { data } = useQuery(
+    {
+      ...appsQueryOptions(),
+      enabled: Boolean(client) && needed,
+      staleTime: 5 * 60_000,
+    },
+    client ?? appQueryClient,
+  );
+  return <ActivityApps.Provider value={data}>{children}</ActivityApps.Provider>;
 }
 
 /**
@@ -947,18 +1111,25 @@ export function StepIcon({
  * The first is drawn on top. Drawn the other way, each circle's ring cuts into the icon before it,
  * and a magnifying glass with its handle cut off reads as the letter C.
  */
-function IconStack({ kinds }: { kinds: StepKind[] }) {
+function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
+  const icons = Array.from(
+    new Map(marks.map((mark) => [mark.appId ?? mark.kind, mark])).values(),
+  );
+  if (icons.length === 1) {
+    const [mark] = icons;
+    if (mark?.appId) return <StepIcon appId={mark.appId} kind={mark.kind} />;
+  }
   return (
     <span aria-hidden className="flex items-center">
-      {kinds.map((kind, index) => (
+      {icons.map(({ kind, appId }, index) => (
         <span
-          key={kind}
-          style={{ zIndex: kinds.length - index }}
+          key={appId ?? kind}
+          style={{ zIndex: icons.length - index }}
           className={`relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
             index > 0 ? "-ml-1.5" : ""
           }`}
         >
-          <StepIcon kind={kind} size="size-4" />
+          <StepIcon appId={appId} kind={kind} size="size-4" />
         </span>
       ))}
     </span>
@@ -981,7 +1152,20 @@ function serverStepKind(name: string): StepKind {
  * different kind of thing. Bots that say a line between their steps leave many such single lines.
  */
 export function ServerStepIcon({ name }: { name: string }) {
-  return <IconStack kinds={[serverStepKind(name)]} />;
+  const kind = serverStepKind(name);
+  return (
+    <IconStack
+      marks={[
+        { kind, appId: kind === "connector" ? name.split("__")[1] : undefined },
+      ]}
+    />
+  );
+}
+
+export function WorkAppIcons({ names }: { names: string[] }) {
+  return (
+    <IconStack marks={names.map((appId) => ({ kind: "connector", appId }))} />
+  );
 }
 
 export function StepStatus({
@@ -1010,9 +1194,11 @@ export function StepStatus({
 export function StepRow({
   step,
   active,
+  liveConnector,
 }: {
   step: StepDetails;
   active: boolean;
+  liveConnector?: boolean;
 }) {
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
@@ -1022,27 +1208,30 @@ export function StepRow({
    * row: a person watching four "Fetch emails" lines and a fifth with no result took the Bot for dead.
    */
   const running = active && step.pending;
-  const line = (
-    <span className="flex min-w-0 items-center gap-2">
-      <StepIcon kind={step.kind} />
-      <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
-        {step.label}
+  const line =
+    running && liveConnector && step.appId ? (
+      <LiveConnectorStep appId={step.appId} label={step.label} />
+    ) : (
+      <span className="flex min-w-0 items-center gap-2">
+        <StepIcon appId={step.appId} kind={step.kind} />
+        <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
+          {step.label}
+        </span>
+        {step.href ? (
+          <a
+            href={step.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
+          >
+            {step.detail ?? step.href}
+          </a>
+        ) : step.detail ? (
+          <span className="truncate text-muted-foreground">{step.detail}</span>
+        ) : null}
+        <StepStatus step={step} active={active} />
       </span>
-      {step.href ? (
-        <a
-          href={step.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
-        >
-          {step.detail ?? step.href}
-        </a>
-      ) : step.detail ? (
-        <span className="truncate text-muted-foreground">{step.detail}</span>
-      ) : null}
-      <StepStatus step={step} active={active} />
-    </span>
-  );
+    );
   const reason =
     step.failed && step.kind === "browser" ? (
       <p className="mt-0.5 pl-6 text-destructive">
@@ -1113,11 +1302,12 @@ function StepFold({
   return (
     <details className="tool-line min-w-0">
       <summary className="flex cursor-pointer list-none items-center gap-1.5">
+        {/* The chevron every line that opens wears (`ToolLine`), a step inside one included. */}
         <span
           aria-hidden
-          className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+          className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
         >
-          ▸
+          <IconChevronRight className="size-3.5" />
         </span>
         {line}
       </summary>
@@ -1221,7 +1411,7 @@ export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
           <SubtaskLiveLine key={step.id} step={step} />
         ) : (
           <li className="flex min-w-0 items-center gap-2" key={step.id}>
-            <StepIcon kind={step.kind} />
+            <StepIcon appId={step.appId} kind={step.kind} />
             <span className="shrink-0 text-foreground/80 tool-line-running">
               {step.label}
             </span>
@@ -1255,10 +1445,14 @@ export function stepsUnderWay(
 export function ToolActivity({
   group,
   active,
+  conversation = false,
+  expanded,
 }: {
   group: ToolGroup;
   /** This is the newest row of a turn still in flight, so a step without a result is running. */
   active: boolean;
+  conversation?: boolean;
+  expanded?: boolean;
 }) {
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
@@ -1280,7 +1474,6 @@ export function ToolActivity({
     issues ? plural(issues, "issue", "issues") : null,
     interrupted ? `${interrupted} interrupted` : null,
   ].filter(Boolean);
-  const kinds = [...new Set(steps.map((step) => step.kind))];
   /*
    * WHAT IS HAPPENING NOW, UNDER THE FOLDED LINE. FOUND ON OPENBOT CLOUD, in a phone's browser: a
    * Bot gave each row of a table to a subtask, and for minutes the conversation showed one folded
@@ -1291,12 +1484,42 @@ export function ToolActivity({
   const live = running
     ? rows.filter((step) => step.pending && !step.interrupted)
     : [];
+  const showLiveSteps =
+    conversation &&
+    inFlight &&
+    rows.some((step) => step.pending && !step.interrupted) &&
+    rows.every((step) => step.kind === "connector");
+  const list = (
+    <ol className="space-y-2 py-1" aria-label="Tool steps">
+      {rows.map((step) => (
+        <StepRow
+          key={step.id}
+          step={step}
+          active={active || showLiveSteps}
+          liveConnector={showLiveSteps}
+        />
+      ))}
+    </ol>
+  );
+  const approvals = (
+    <PendingApprovals
+      toolCallIds={group.steps.map((step) => step.toolCall.id)}
+    />
+  );
+  if (expanded || showLiveSteps) {
+    return (
+      <>
+        {list}
+        {approvals}
+      </>
+    );
+  }
   // The folded line draws its own steps, so a waiting approval gets its card beside it, not inside.
   return (
     <>
       <ToolLine
         bare
-        icon={<IconStack kinds={kinds} />}
+        icon={<IconStack marks={steps} />}
         openKey={group.id}
         live={live.length ? <WorkingNow steps={live} /> : undefined}
         label={
@@ -1311,15 +1534,9 @@ export function ToolActivity({
         detail={asides.length ? asides.join(" · ") : undefined}
         running={running}
       >
-        <ol className="space-y-2 py-1">
-          {rows.map((step) => (
-            <StepRow key={step.id} step={step} active={active} />
-          ))}
-        </ol>
+        {list}
       </ToolLine>
-      <PendingApprovals
-        toolCallIds={group.steps.map((step) => step.toolCall.id)}
-      />
+      {approvals}
     </>
   );
 }

@@ -27,6 +27,8 @@
  *    screen and does not loop.
  */
 
+import { parseHTMLDocument } from "@/lib/trusted-types";
+
 /** How each engine words an import whose file didn't load, and Vite's for a stylesheet's. */
 const CHUNK_LOAD_MESSAGES = [
   // Chromium, with the file's address after it.
@@ -85,8 +87,9 @@ export async function servedBuild(): Promise<string | null> {
     if (!(response.headers.get("content-type") ?? "").includes("text/html"))
       return null;
     const html = await response.text();
+    // Parsed through OpenBot's own policy: the default one would clean the scripts this reads.
     return entryScriptOf(
-      new DOMParser().parseFromString(html, "text/html"),
+      parseHTMLDocument(html),
       response.url || window.location.href,
     );
   } catch {

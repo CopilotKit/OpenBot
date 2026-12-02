@@ -109,7 +109,8 @@ info:
     its step by threadId and toolCallId; `conversation-work-turn`, a
     conversation's work can name the person's own turn that the server is
     carrying on (kind turn); and, on the conversation events socket only,
-    `data-changed`, the socket is sent dataChanged (api/asyncapi.yaml). A
+    `data-changed`, the socket is sent dataChanged, and `artifact-activity`,
+    the socket is sent artifactActivity (api/asyncapi.yaml). A
     request without a token is answered as before its shape existed. A
     program of your own need not send the header.
 
@@ -181,6 +182,12 @@ tags:
   - { name: CopilotKit management, description: "Connecting a self-hosted OpenBot to CopilotKit's management service, which keeps it up to date in the company's own cluster through an agent installed there. Only the administrators of the organization `default` manage it, and only on the team edition a company runs itself." }
   - { name: Web push, description: "The browsers a person turned notifications on in, which their Bots send push notifications to through each browser's own push service, and the key a browser subscribes with." }
   - { name: Moving to OpenBot Cloud, description: "Moving what a person has in an OpenBot on their own computer to an organization on OpenBot Cloud: exporting it there as a bundle, importing the bundle on Cloud, and checking that everything arrived before anything is removed. Connections to apps never carry their sign-in, and a model key moves only when the person chooses, sealed to the import." }
+  - { name: Artifacts, description: "The documents, decks, dashboards, sheets, diagrams and pages a Bot or a person makes, each kept with every version: v1, v2, v3 and on. A save built on an older version is refused, a restore adds a new version, and nothing is ever lost from the history." }
+  - { name: Artifact sharing, description: "Who can see and edit an artifact: its audience (only its owner, everyone in the organization, or anyone with its link), the people and teams it is shared with as viewers or editors, people outside the organization invited by email with a one-time code, requests for access, and the organization's artifact policy. Every route that touches an artifact asks the same rule." }
+  - { name: Artifact exports, description: "Turning one version of an artifact into a real file to open elsewhere: a document as PDF, Word or Markdown, a deck as PowerPoint, PDF or pictures, a dashboard as PDF or a picture, a sheet as Excel or CSV, a diagram as SVG, a picture or PDF, and a page as one HTML file, PDF or a picture." }
+  - { name: Artifact comments, description: "The comment threads people leave on an artifact, and sending one to a Bot, which answers for the person who sent it. Only people who open the artifact in OpenBot see them." }
+  - { name: Artifact presence, description: "Who has an artifact open right now, shown as their pictures in the viewer. An admin can turn it off." }
+  - { name: Artifact pages, description: "What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -311,6 +318,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/grants/{grantId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1grants~1{grantId}' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1read' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/give: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1give' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/take-back: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1take-back' }
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/approve: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1approve' }
@@ -526,6 +534,7 @@ paths:
   /api/v2/organizations/{organizationId}/recorder/activity: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1recorder~1activity' }
   /api/v2/organizations/{organizationId}/product-events: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1product-events' }
   /api/v2/organizations/{organizationId}/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-errors' }
+  /api/v2/app-errors: { $ref: './conversations.yaml#/paths/~1api~1v2~1app-errors' }
   /api/v2/organizations/{organizationId}/nudge-events: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1nudge-events' }
   /api/v2/organizations/{organizationId}/settings/learning: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1learning' }
   /api/v2/organizations/{organizationId}/settings/learning/create-container: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1learning~1create-container' }
@@ -541,6 +550,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/learning-review: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-review' }
   /api/v2/organizations/{organizationId}/people/{personId}/learning-proposals: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-proposals' }
   /api/v2/organizations/{organizationId}/people/{personId}/recording-titles: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1recording-titles' }
+  /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1recording-titles~1read' }
   /api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learned-skills~1{skillName}' }
   /api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}/share: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learned-skills~1{skillName}~1share' }
   /api/v2/organizations/{organizationId}/settings/learning/proposals: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1learning~1proposals' }
@@ -580,6 +590,48 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversations~1{conversationId}~1approvals' }
   /api/v2/organizations/{organizationId}/web-push-key: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1web-push-key' }
   /api/v2/organizations/{organizationId}/people/{personId}/web-push-subscriptions/{subscriptionId}: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1web-push-subscriptions~1{subscriptionId}' }
+  /api/v2/organizations/{organizationId}/artifacts: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/content: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1content' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/edits: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1edits' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/patches: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1patches' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/versions: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1versions' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/versions/{versionNumber}: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1versions~1{versionNumber}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/versions/{versionNumber}/restore: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1versions~1{versionNumber}~1restore' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/diff: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1diff' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/duplicate: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1duplicate' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/assets: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1assets' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/assets/{assetSha256}: { $ref: './artifacts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1assets~1{assetSha256}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/visibility: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1visibility' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/people/{personId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1people~1{personId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/teams/{teamId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1teams~1{teamId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/invites: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1invites' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/invites/{inviteId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1invites~1{inviteId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/sharing/access-requests/{requestId}: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1sharing~1access-requests~1{requestId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/access-requests: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1access-requests' }
+  /api/v2/organizations/{organizationId}/settings/artifacts: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1artifacts' }
+  /api/v2/artifact-invites/redeem: { $ref: './artifact-sharing.yaml#/paths/~1api~1v2~1artifact-invites~1redeem' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports~1{exportId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/exports/{exportId}/file: { $ref: './artifact-exports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1exports~1{exportId}~1file' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1comment-threads' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1comment-threads~1{threadId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/comments: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1comment-threads~1{threadId}~1comments' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/comments/{commentId}: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1comment-threads~1{threadId}~1comments~1{commentId}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/resolve: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1comment-threads~1{threadId}~1resolve' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/reopen: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1comment-threads~1{threadId}~1reopen' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/comment-threads/{threadId}/send-to-bot: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1comment-threads~1{threadId}~1send-to-bot' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/presence: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1presence' }
+  /api/v2/organizations/{organizationId}/settings/artifact-collaboration: { $ref: './artifact-comments.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1artifact-collaboration' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/permissions: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1permissions' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/permissions/{capability}: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1permissions~1{capability}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/data/{scope}: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1data~1{scope}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/data/{scope}/{key}: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1data~1{scope}~1{key}' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/model: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1model' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/apps: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1apps' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/apps/call: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1apps~1call' }
+  /api/v2/organizations/{organizationId}/artifacts/{artifactId}/page/user: { $ref: './artifact-pages.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1artifacts~1{artifactId}~1page~1user' }
 components:
   securitySchemes:
     webSession:
@@ -660,6 +712,18 @@ components:
         there.
 
 
+        OpenBot's own apps ask for two scopes: `openbot` and `offline_access`.
+        `openbot` is every other scope here, decided as each request is made,
+        so a sign-in also gets scopes added after it was made, and the
+        address the person's browser is sent to stays short. A server that
+        does not list `openbot` in its metadata's `scopes_supported` is asked
+        for every scope it lists instead. A server that lists `openbot` allows
+        a token of OpenBot's own apps every scope, whatever scopes it was
+        granted, so a sign-in made before `openbot` also gets the scopes added
+        after it. A token of any other app is allowed exactly the scopes it
+        was granted.
+
+
         An install for one person on one computer has no sign-in, so it has
         no OAuth: there is nobody to authorize an app as.
       flows:
@@ -668,6 +732,7 @@ components:
           tokenUrl: /api/auth/oauth2/token
           refreshUrl: /api/auth/oauth2/token
           scopes:
+            openbot: Everything the signed-in person can do through OpenBot's own apps, every other scope here, including ones added later, decided as each request is made. Only OpenBot's own apps (`openbot-desktop-oauth`, `openbot-mobile`, `openbot-cli`) may use it; for any other app it allows nothing.
             conversations:read: Read the signed-in person's conversations, and watch a Bot's runs in them.
             conversations:write: Start, rename, pin and delete the signed-in person's conversations, and send messages and files in them.
             tasks:read: Read the signed-in person's tasks.
@@ -757,6 +822,12 @@ components:
             exports:write: Start and remove the signed-in person's exports for moving to OpenBot Cloud.
             imports:read: Read the signed-in person's imports into OpenBot Cloud and check what arrived.
             imports:write: Start an import into OpenBot Cloud as the signed-in person, upload its bundle and import it.
+            artifacts:read: Read the artifacts the signed-in person can open, their versions, the files they use and who they are shared with.
+            artifacts:write: Create, save, edit, restore, duplicate, rename, pin, share and delete artifacts as the signed-in person, and ask for access to others.
+            artifact-comments:read: Read the comments on artifacts the signed-in person may view, and who has them open.
+            artifact-comments:write: Comment on artifacts the signed-in person may view, resolve and reopen threads, send them to a Bot, and say the person has an artifact open.
+            artifact-pages:read: Read what page artifacts may use for the signed-in person, and the data, apps and identity they allowed a page.
+            artifact-pages:write: Allow or refuse page artifacts a capability, and write page data, ask the model and run app actions for a page, as the signed-in person.
     apiKey:
       type: http
       scheme: bearer
@@ -788,6 +859,19 @@ components:
         person disconnects the browser, when their sign-in ends, or when it
         expires.
     # ---- computers sub-area C (sign-in requests, saved logins, the Recorder): security scheme end ----
+    artifactInvite:
+      type: apiKey
+      in: cookie
+      name: openbot-artifact-invite
+      description: >-
+        Somebody outside the organization, on the artifacts address (Cloud's
+        artifacts.open.bot). The cookie the artifacts address sets when an
+        invitation's code is used (redeemArtifactInvite), named
+        __Host-openbot-artifact-invite over HTTPS. It opens the artifact each
+        invitation is for, to view, for as long as the invitation stands and
+        the organization lets people outside it in, and only the reads an
+        artifact's link makes: its record, its current version, the files it
+        uses and a file of it.
   parameters:
     OrganizationId:
       name: organizationId

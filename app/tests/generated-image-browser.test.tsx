@@ -124,6 +124,11 @@ const ART: Record<keyof typeof PICTURES, string> = {
     <div style="position:absolute;left:-10%;right:30%;top:58%;height:50%;border-radius:50% 50% 0 0;background:#1f6f68"></div>
     <div style="position:absolute;left:35%;right:-15%;top:66%;height:50%;border-radius:50% 50% 0 0;background:#145552"></div>
     <div style="position:absolute;right:6%;top:24%;text-align:right;font:700 7vw Georgia,serif;letter-spacing:.08em;color:#f3e6c8">OFFSITE<br>2026</div>`,
+  poster: `<div style="position:absolute;inset:0;background:linear-gradient(#123f45,#2f8f86 58%,#f3e6c8 58%)"></div>
+    <div style="position:absolute;left:50%;top:40%;width:58%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:repeating-linear-gradient(#f6a86b 0 7%,transparent 7% 10%)"></div>
+    <div style="position:absolute;left:-20%;right:10%;top:50%;height:35%;border-radius:50% 50% 0 0;background:#1f6f68"></div>
+    <div style="position:absolute;left:25%;right:-25%;top:57%;height:35%;border-radius:50% 50% 0 0;background:#145552"></div>
+    <div style="position:absolute;left:0;right:0;top:6%;text-align:center;font:700 14vw Georgia,serif;letter-spacing:.06em;color:#f3e6c8">OFFSITE</div>`,
   chart: `<div style="position:absolute;inset:0;background:#fff;font:600 28px system-ui;color:#222;padding:48px">Q3 revenue
     <div style="position:absolute;left:80px;right:60px;bottom:80px;top:150px;display:flex;align-items:flex-end;gap:60px;border-bottom:3px solid #bbb">
     <div style="flex:1;height:55%;background:#6366f1;border-radius:8px 8px 0 0"></div>
@@ -193,6 +198,14 @@ function cardClasses(): string[] {
   return [...new Set(source.match(/[A-Za-z0-9_:./[\]()%-]+/g) ?? [])];
 }
 
+/**
+ * What the browser's console said failed to draw on each page. FOUND BY THE END-TO-END TEST: while a
+ * call's arguments streamed, every draw of the card being made threw "is not iterable" and the
+ * transcript logged "[gallery] a component failed to render generate_image". Every page here must
+ * end with nothing in it.
+ */
+const cardFailures = new WeakMap<Page, string[]>();
+
 async function open(
   engine: string,
   theme: Theme,
@@ -202,6 +215,8 @@ async function open(
     motion?: "reduce" | "no-preference";
     /** A stylesheet in the page from the start, so a paint-in is styled from its first frame. */
     css?: string;
+    /** What on the page says it has drawn; the card being made unless said. */
+    ready?: string;
   } = {},
 ) {
   const browser = browsers.get(engine);
@@ -213,6 +228,19 @@ async function open(
     reducedMotion: options.motion ?? "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  // Every card that failed to draw, as the transcript reports it in the browser's console.
+  const failed: string[] = [];
+  cardFailures.set(page, failed);
+  page.on("console", (message) => {
+    if (
+      message.type() === "error" &&
+      /failed to render|not iterable/.test(message.text())
+    )
+      failed.push(message.text());
+  });
+  page.on("pageerror", (error) => {
+    if (/not iterable/.test(String(error))) failed.push(String(error));
+  });
   // How the card being made looks the moment it is put on the page, before anything moves.
   await page.addInitScript(() => {
     const observer = new MutationObserver(() => {
@@ -252,7 +280,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/${options.only ? `?only=${options.only}` : ""}`);
   await page
-    .locator('figure[aria-label="Making the image"]')
+    .locator(options.ready ?? 'figure[aria-label="Making the image"]')
     .waitFor({ timeout: 15_000 });
   if (!options.css) await style(page);
   return page;
@@ -421,6 +449,7 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             expect(fullBox?.width ?? 0).toBeGreaterThan(logo.width * 0.9);
             await page.keyboard.press("Escape");
             await dialog.waitFor({ state: "detached" });
+            expect(cardFailures.get(page)).toEqual([]);
           } finally {
             await page.close();
           }
@@ -479,8 +508,245 @@ describe.skipIf(!asked)("a picture a Bot made, in the conversation", () => {
             "A tall poster for the offsite's evening",
           );
           expect(await card.getAttribute("aria-busy")).toBe("true");
+          expect(cardFailures.get(page)).toEqual([]);
         } finally {
           await page.close();
         }
       }, 60_000);
+
+  for (const engine of engines)
+    test(`a picture being made draws from arguments still arriving, square until its shape is whole, in ${engine}`, async () => {
+      const page = await open(engine, "light", 390, { only: "streaming" });
+      try {
+        const shape = () =>
+          page
+            .locator(`${MAKING} [style*="aspect-ratio"]`)
+            .evaluate((element) => (element as HTMLElement).style.aspectRatio);
+        // Nothing yet, half the prompt, the prompt and "po", then "portr": square all the while.
+        expect(await shape()).toBe("1 / 1");
+        for (let piece = 1; piece <= 3; piece += 1) {
+          await page.evaluate(() =>
+            (window as { nextPiece?: () => void }).nextPiece?.(),
+          );
+          await still(page);
+          expect(await shape()).toBe("1 / 1");
+          expect(await page.locator(MAKING).count()).toBe(1);
+        }
+        // The whole word: the card takes the portrait's shape.
+        await page.evaluate(() =>
+          (window as { nextPiece?: () => void }).nextPiece?.(),
+        );
+        await page.waitForFunction(
+          (selector) =>
+            (
+              document.querySelector(
+                `${selector} [style*="aspect-ratio"]`,
+              ) as HTMLElement | null
+            )?.style.aspectRatio === "2 / 3",
+          MAKING,
+          { timeout: 5_000 },
+        );
+        expect(await page.locator(MAKING).textContent()).toContain(
+          "A tall poster for the offsite's evening",
+        );
+        expect(await page.getByText(/Couldn't show/).count()).toBe(0);
+        expect(cardFailures.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  /*
+   * FOUND BY THE END-TO-END TEST: in a group, a Bot's picture was a sent file's card, small and
+   * letterboxed under "WebP image · 1.6 MB". The real GroupChat, as its API answers it, draws the
+   * reply's picture as the picture card: across the card at its own shape, its size read from the
+   * picture since the server gives none, opening full size.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a Bot's picture in a group is the picture card, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const POSTER = `figure[aria-label="Picture from the Bot: ${PICTURES.poster.name}"]`;
+          const page = await open(engine, theme, width, {
+            only: "group",
+            ready: POSTER,
+          });
+          try {
+            await page.waitForFunction(
+              (selector) => {
+                const element = document.querySelector(
+                  `${selector} img`,
+                ) as HTMLImageElement | null;
+                return (
+                  element?.complete === true &&
+                  element.naturalWidth > 0 &&
+                  getComputedStyle(element).opacity === "1"
+                );
+              },
+              POSTER,
+              { timeout: 10_000 },
+            );
+            await style(page);
+            await still(page);
+            const card = page.locator(POSTER);
+            // Its size, from the picture itself.
+            expect(await card.textContent()).toContain(
+              "PNG image · 1024 × 1536",
+            );
+            // The picture fills the card's width at its own shape: nothing letterboxed beside it.
+            const fit = await card.evaluate((figure) => {
+              const img = figure.querySelector("img") as HTMLImageElement;
+              const box = img.getBoundingClientRect();
+              return {
+                card: figure.getBoundingClientRect().width,
+                img: box.width,
+                ratio: box.height / box.width,
+              };
+            });
+            expect(Math.abs(fit.img - (fit.card - 2))).toBeLessThan(1.5);
+            expect(fit.ratio).toBeCloseTo(1.5, 1);
+            // Inside the Bot's reply, in the same lightbox, with Download.
+            expect(
+              await page
+                .locator(`[data-speaker="general-assistant"] ${POSTER}`)
+                .count(),
+            ).toBe(1);
+            expect(
+              await card
+                .locator(`a[aria-label="Download ${PICTURES.poster.name}"]`)
+                .getAttribute("download"),
+            ).toBe(PICTURES.poster.name);
+            expect(
+              await page
+                .locator('figure[aria-label^="File from the Bot"]')
+                .count(),
+            ).toBe(0);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `group-${engine}-${theme}-${width}.png`),
+              });
+              await page
+                .locator('[data-speaker="general-assistant"]')
+                .screenshot({
+                  path: join(
+                    shots,
+                    `group-reply-${engine}-${theme}-${width}.png`,
+                  ),
+                });
+            }
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+            expect(cardFailures.get(page)).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  /*
+   * FOUND BY THE END-TO-END TEST: with no image model, the card's way to fix it read "Open 127.0.0.1"
+   * and opened OpenBot's own settings in a new tab. It says what to do, and opens the page in place.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`no image model offers to connect one and opens the settings in place, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const NOTE = '[role="note"][aria-label="No image model to use"]';
+          const page = await open(engine, theme, width, {
+            only: "no-model",
+            ready: NOTE,
+          });
+          try {
+            await still(page);
+            const fix = page.locator(NOTE).getByRole("button");
+            expect(await fix.textContent()).toBe("Connect an image model");
+            // Never named by its address.
+            expect(await page.locator(NOTE).textContent()).not.toContain(
+              new URL(page.url()).host,
+            );
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.locator(NOTE).screenshot({
+                path: join(shots, `no-model-${engine}-${theme}-${width}.png`),
+              });
+            }
+            const tabs = page.context().pages().length;
+            await fix.click();
+            await page.waitForFunction(
+              () =>
+                (window as { appPath?: () => string }).appPath?.() ===
+                "/settings/ai-providers",
+              undefined,
+              { timeout: 5_000 },
+            );
+            // In place: no new tab, and the page was not loaded again.
+            expect(page.context().pages().length).toBe(tabs);
+            expect(new URL(page.url()).pathname).toBe("/");
+            expect(cardFailures.get(page)).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
+  /*
+   * FOUND BY THE END-TO-END TEST: a picture the Stock Picture Agent made when the General Assistant
+   * asked sat under the asked Bot's words at the column's edge, outside its block. Its edge is the
+   * words' edge now, inside that Bot's answer.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a picture another Bot made when asked sits inside its answer, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const page = await open(engine, theme, width, {
+            only: "handoff",
+            ready: LOGO,
+          });
+          try {
+            await page.waitForFunction(
+              (selector) => {
+                const element = document.querySelector(
+                  `${selector} img`,
+                ) as HTMLImageElement | null;
+                return element?.complete === true && element.naturalWidth > 0;
+              },
+              LOGO,
+              { timeout: 10_000 },
+            );
+            await style(page);
+            await still(page);
+            const edges = await page.evaluate((selector) => {
+              const card = document.querySelector(selector) as HTMLElement;
+              const words = document.querySelector(
+                '[data-speaker="stock-picture-agent"] [data-slot="message-content"]',
+              ) as HTMLElement;
+              return {
+                card: card.getBoundingClientRect().left,
+                words: words.getBoundingClientRect().left,
+              };
+            }, LOGO);
+            expect(Math.abs(edges.card - edges.words)).toBeLessThan(1);
+            expect(
+              await page
+                .locator(`[data-answer-from="stock-picture-agent"] ${LOGO}`)
+                .count(),
+            ).toBe(1);
+            if (shots) {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `handoff-${engine}-${theme}-${width}.png`),
+              });
+            }
+            expect(
+              await page.evaluate(
+                () => document.documentElement.scrollWidth > innerWidth,
+              ),
+            ).toBe(false);
+            expect(cardFailures.get(page)).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
 });

@@ -29,6 +29,7 @@ const CHANNEL = "group-1";
 const PA = "personal-assistant";
 const BUDGET = "budget-buddy";
 const ATTACHMENT = "bffdecae-4a19-48ea-b363-d1842fa33791";
+const POSTER = "6a1f0c2e-3d4b-4e5f-8a9b-0c1d2e3f4a5b";
 const WORDS = `Created and sent [team-budget.csv](/api/attachments/${ATTACHMENT}) with three made-up budget lines.`;
 
 let reads = 0;
@@ -61,7 +62,10 @@ beforeAll(() => {
     });
     if (bots) return bots;
     // The card asks whether its file is still there, at the conversation's attachment address.
-    if (url.pathname.endsWith(`/attachments/${ATTACHMENT}`))
+    if (
+      url.pathname.endsWith(`/attachments/${ATTACHMENT}`) ||
+      url.pathname.endsWith(`/attachments/${POSTER}`)
+    )
       return new Response(null, { status: 200 });
     if (url.pathname.endsWith("/messages")) reads += 1;
     const read = answerGroupRead(url, init, CHANNEL, {
@@ -106,6 +110,31 @@ beforeAll(() => {
               name: "team-budget.csv",
               mimeType: "text/csv",
               sizeBytes: 84,
+            },
+          ],
+        },
+        {
+          id: "m-2",
+          ownerUserId: "priya",
+          agentId: null,
+          text: "@Budget Buddy please make a picture of a retro teal poster for our offsite.",
+          status: "completed",
+          createdAt: "2026-11-17T21:02:00.000Z",
+        },
+        {
+          id: `m-2:${BUDGET}`,
+          ownerUserId: "priya",
+          agentId: BUDGET,
+          text: "Your retro teal offsite poster is ready.",
+          status: "completed",
+          createdAt: "2026-11-17T21:02:30.000Z",
+          // As the end-to-end run's group stored it: the picture the Bot made, and no size.
+          files: [
+            {
+              id: POSTER,
+              name: "retro-teal-offsite-poster.webp",
+              mimeType: "image/webp",
+              sizeBytes: 1_677_721,
             },
           ],
         },
@@ -172,6 +201,55 @@ test("another person in the group sees the file the Bot sent as its card under t
     cleanup();
     queryClient.clear();
   }
+});
+
+/*
+ * FOUND BY THE END-TO-END TEST. A picture a Bot made in a group came back as a sent file's card: a
+ * "WebP image · 1.6 MB" line under the picture, small and letterboxed, where the same picture in a
+ * conversation with one Bot is the picture card. A picture in a group's reply is that card's
+ * finished state: the picture across the card, opening full size, with Download.
+ */
+test("a picture a Bot made in a group is the picture card, not a file's", async () => {
+  const view = conversation();
+  const card = await view.findByRole("figure", {
+    name: "Picture from the Bot: retro-teal-offsite-poster.webp",
+  });
+  expect(
+    view.container.querySelector(
+      'figure[aria-label="File from the Bot: retro-teal-offsite-poster.webp"]',
+    ),
+  ).toBeNull();
+  const address = attachmentAddress(`/api/attachments/${POSTER}`);
+  const picture = within(card).getByRole("img", {
+    name: "retro-teal-offsite-poster.webp",
+  });
+  expect(picture.getAttribute("src")).toBe(address);
+  // The picture across the card, in the same lightbox a person's own pictures open in.
+  expect(
+    within(card).getByRole("button", {
+      name: "Open retro-teal-offsite-poster.webp",
+    }),
+  ).toBeTruthy();
+  const download = within(card).getByRole("button", {
+    name: "Download retro-teal-offsite-poster.webp",
+  });
+  expect(download.getAttribute("href")).toBe(address);
+  expect(download.getAttribute("download")).toBe(
+    "retro-teal-offsite-poster.webp",
+  );
+  // No size from the server: the file's own until the picture says its size as it loads.
+  expect(card.textContent).toContain("WebP image · 1.6 MB");
+  // Inside the Bot's own reply.
+  const reply = view.container.querySelector(
+    `[data-speaker="${BUDGET}"]`,
+  ) as HTMLElement;
+  expect(reply.contains(card)).toBe(true);
+  // The CSV beside it is still a file's card.
+  expect(
+    view.container.querySelector(
+      'figure[aria-label="File from the Bot: team-budget.csv"]',
+    ),
+  ).not.toBeNull();
 });
 
 test("the file's name in the group Bot's words downloads it from the conversation's address", async () => {

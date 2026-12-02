@@ -23,6 +23,10 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "artifact-events-socket.test.ts": {
+    most: 1,
+    why: "lets the socket's retry clock run, to prove an address that isn't there is not asked again",
+  },
   "chunk-recovery.test.tsx": {
     most: 1,
     why: "proves a page that failed to load stays put and is not loaded again",
@@ -90,6 +94,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "sidebar-current-row.test.tsx": {
     most: 1,
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",
+  },
+  "too-many-follow-ups.test.tsx": {
+    most: 3,
+    why: "photographs a conversation while its history read is still refused, and polls for a notice that must not appear",
   },
 };
 

@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type {
+  ImageModelOption,
   ModelCatalogueConnection,
   ModelChoice,
   ModelChoiceInput,
@@ -75,6 +76,13 @@ export type ModelCatalogue = {
    * connections.
    */
   connections?: CatalogueConnection[];
+  /**
+   * The models Bots can make pictures with now, across the organization's AI connections, newest
+   * first. Empty when none can. Absent from an OpenBot older than pictures, which makes none.
+   */
+  imageModels?: ImageModelOption[];
+  /** The id of the one OpenBot uses when the person names none. Null when there are none. */
+  imageModel?: string | null;
 };
 
 /**

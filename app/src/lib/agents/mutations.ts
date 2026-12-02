@@ -6,6 +6,7 @@ import {
   hideBot,
   issueBotCallbackToken,
   pinBot,
+  removeBotKey,
   revokeBotCallbackToken,
   unhideBot,
   unpinBot,
@@ -180,6 +181,23 @@ export function revokeCallbackTokenMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
+    onSuccess: () => invalidateAgents(queryClient),
+  });
+}
+
+/**
+ * Stop sending a key to the address a Bot runs at (removeBotKey). Setting or replacing one is
+ * `updateAgentMutationOptions` with the update's write-only `auth`; the key is never read back, so
+ * the Bot read again says only that none is set (`hasAuth`).
+ */
+export function removeAgentKeyMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (agentId: string): Promise<AgentProfile> =>
+      (
+        await removeBotKey(organizationId(), agentId, once(), {
+          fallback: FALLBACK,
+        })
+      ).bot,
     onSuccess: () => invalidateAgents(queryClient),
   });
 }

@@ -1,10 +1,10 @@
 import { type AbstractAgent, useAgent } from "@copilotkit/react-core/v2";
 import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
+import { ClientError } from "@/lib/client";
 import { startedRunId } from "@/lib/copilot/quiet-run";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
-import { ClientError } from "@/lib/client";
 import {
   BUSY,
   type Failure,
@@ -48,14 +48,14 @@ export function stoppedReason(reported: unknown): string {
   if (refused) return refused;
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
-  if (RUNNER_DROPPED.test(said.trim())) return TURN_CUT_OFF;
+  if (RUNNER_DROPPED.test(said.trim())) return TURN_INTERRUPTED;
   if (AG_UI_RULE_BROKEN.test(said)) {
     console.warn("A Bot's event stream broke AG-UI's rules.", said);
     return UNREADABLE_REPLY;
   }
   if (CONNECTION_CUT.test(said.trim())) {
     console.warn("A Bot's connection was cut part way through a turn.", said);
-    return TURN_CUT_OFF;
+    return CONNECTION_CUT_OFF;
   }
   return said.trim() || "The Bot stopped without saying why.";
 }
@@ -101,9 +101,33 @@ const AG_UI_RULE_BROKEN = /Cannot send '[A-Z_]+'(?: event)?:/;
 export const UNREADABLE_REPLY =
   "The Bot sent something OpenBot couldn't read, so its turn ended. Ask it to carry on.";
 
-/** Said under a turn cut off part way because OpenBot's backend stopped answering. Its work stands. */
+/**
+ * Said under a turn cut off part way because this browser couldn't reach OpenBot's backend for its
+ * next step. Its work stands.
+ */
 export const TURN_CUT_OFF =
   "The Bot stopped before it finished because OpenBot's backend stopped answering. What it saved is shown here.";
+
+/**
+ * Said under a turn whose run went away under it: the server running it stopped part way, and the
+ * backend ended the run for it ("Runner connection dropped"). Its work stands, and Carry on picks it
+ * up on a server that is running.
+ *
+ * NOT "STOPPED ANSWERING". FOUND ON OPENBOT CLOUD, 2026-12-01: the server carrying a long turn ran
+ * out of memory and was restarted, and the person read that the backend had stopped answering. It
+ * had not: the backend was answering, and ended the run itself. What the person needs to know is
+ * that the Bot did not choose to stop, and that what it did is kept.
+ */
+export const TURN_INTERRUPTED =
+  "The Bot was interrupted before it finished. What it saved is shown here.";
+
+/**
+ * Said under a turn whose Bot lost its connection part way, to its model or to its own endpoint: a
+ * fetch's own words for a cut connection (`CONNECTION_CUT`). The Bot's, not OpenBot's backend's,
+ * which was answering all along. Its work stands.
+ */
+export const CONNECTION_CUT_OFF =
+  "The Bot's connection dropped before it finished. What it saved is shown here.";
 
 /**
  * How the backend's event store ends a run whose server went away under it, word for word. Found
@@ -146,8 +170,10 @@ export function laterRunFailure(reported: unknown): string | null {
         : "";
   if (refusalForPerson(said) || tooManyRuns(reported))
     return stoppedReason(reported);
+  // Thrown here, a cut connection is this browser's own, to OpenBot's backend: not the Bot's.
   if (
     REST_REQUEST_FAILED.test(said.trim()) ||
+    CONNECTION_CUT.test(said.trim()) ||
     /failed to fetch|load failed|networkerror|network connection/i.test(said)
   ) {
     console.warn(
@@ -428,6 +454,22 @@ export function requestNotMade(reported: unknown): boolean {
  */
 export const BOT_ENGINE_UNAVAILABLE = "BOT_ENGINE_UNAVAILABLE";
 
+/**
+ * Why a turn ended, as a conversation keeps it to draw under the turn: its sentence, and the code
+ * the RUN_ERROR that ended it carried, where one says what the person can do about it
+ * (`BOT_KEY_REFUSED`: the Bot's agent refused its key, and the way on is the Bot's Key setting).
+ */
+export type RunFailure = Failure & { readonly code?: string };
+
+/** The code a RUN_ERROR carries, if it carries one. */
+export function runErrorCode(event: unknown): string | undefined {
+  const code =
+    event && typeof event === "object"
+      ? (event as { code?: unknown }).code
+      : undefined;
+  return typeof code === "string" && code ? code : undefined;
+}
+
 /** Whether a RUN_ERROR ended a turn the server keeps as refused (`BOT_ENGINE_UNAVAILABLE`). */
 export function refusedRun(event: unknown): boolean {
   return (
@@ -470,6 +512,8 @@ export function refusedRun(event: unknown): boolean {
 export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   /** The last run's failure, in its own words, or null when it did not fail. */
   failure: () => string | null;
+  /** The code the last run's RUN_ERROR carried, so a reload draws the way on a live turn drew. */
+  failureCode: () => string | undefined;
   /** Whether the last run the join has heard of started and has not ended yet. */
   running: () => boolean;
   /** The id of the last run the join heard start, to ask the server how it ended. */
@@ -477,21 +521,26 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   stop: () => void;
 } {
   let failure: string | null = null;
+  let code: string | undefined;
   let broken = false;
   let running = false;
   let runId: string | null = null;
   const subscription = agent.subscribe({
     onRunStartedEvent: ({ event }) => {
       failure = null;
+      code = undefined;
       running = true;
       runId = startedRunId(event) ?? runId;
     },
     onRunFinishedEvent: () => {
       failure = null;
+      code = undefined;
       running = false;
     },
     onRunErrorEvent: ({ event }) => {
-      failure = refusedRun(event) ? null : stoppedReason(event?.message);
+      const refused = refusedRun(event);
+      failure = refused ? null : stoppedReason(event?.message);
+      code = refused ? undefined : runErrorCode(event);
       running = false;
     },
     onRunFailed: () => {
@@ -501,6 +550,7 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
   });
   return {
     failure: () => (broken ? null : failure),
+    failureCode: () => (broken || failure === null ? undefined : code),
     running: () => !broken && running,
     runId: () => runId,
     stop: () => subscription.unsubscribe(),

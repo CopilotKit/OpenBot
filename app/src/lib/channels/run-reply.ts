@@ -1,5 +1,6 @@
 import type { Message } from "@ag-ui/core";
 import { GALLERY_COMPONENTS } from "@/lib/copilot/gallery-registry";
+import { parseHTMLDocument } from "@/lib/trusted-types";
 
 /**
  * What a turn told the person, as one line for the roster: the conversation's last line, and the
@@ -192,7 +193,7 @@ function titleOf(args: Record<string, unknown>): string | null {
  */
 function headingOf(html: unknown): string | null {
   if (typeof html !== "string" || html.trim() === "") return null;
-  const page = new DOMParser().parseFromString(html, "text/html");
+  const page = parseHTMLDocument(html);
   return (
     oneLine(page.querySelector("h1, h2, h3")?.textContent) ??
     oneLine(page.querySelector("title")?.textContent)

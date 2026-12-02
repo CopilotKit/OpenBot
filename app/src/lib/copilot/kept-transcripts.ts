@@ -37,13 +37,25 @@ export const KEPT_TRANSCRIPT_MAX_CHARACTERS = 50_000_000;
 export const KEPT_TRANSCRIPTS_MAX_CHARACTERS = 100_000_000;
 
 /**
+ * What was kept of a conversation: its messages, and how many of its stored messages could not be
+ * read and so are not among them.
+ *
+ * THE COUNT IS KEPT WITH THE MESSAGES. A conversation opened again reads only what follows its newest
+ * turn (`historyAnchor` in thread-messages.ts), which counts only the unreadable messages in that
+ * part. One before it went uncounted, and the notice that says some messages couldn't be read went
+ * away. Kept here, the read can tell such a conversation and read it whole instead.
+ */
+export type KeptTranscript = {
+  messages: readonly Message[];
+  /** Zero for an ordinary conversation, as in `StoredThread`. */
+  unreadable: number;
+};
+
+/**
  * By thread id, the conversation opened longest ago first (a Map keeps the order of insertion), with
  * the size it was measured at.
  */
-const kept = new Map<
-  string,
-  { messages: readonly Message[]; characters: number }
->();
+const kept = new Map<string, KeptTranscript & { characters: number }>();
 let keptCharacters = 0;
 
 /**
@@ -67,21 +79,25 @@ function letGo(threadId: string): void {
 }
 
 /**
- * Keep what the conversation in `threadId` shows now. An empty transcript, or one too large, is not
- * kept, and forgets what was kept before, so an old picture never outlives a newer one. Nothing is
- * kept when everything has been let go since `openedIn` (see `era`).
+ * Keep what the conversation in `threadId` shows now, and how many of its messages could not be read
+ * (`unreadable`, zero when not given). An empty transcript, or one too large, is not kept, and forgets
+ * what was kept before, so an old picture never outlives a newer one. Nothing is kept when everything
+ * has been let go since `openedIn` (see `era`).
  */
 export function keepTranscript(
   threadId: string,
   messages: readonly Message[],
-  openedIn: number = era,
+  {
+    openedIn = era,
+    unreadable = 0,
+  }: { openedIn?: number; unreadable?: number } = {},
 ): void {
   if (openedIn !== era) return;
   letGo(threadId);
   if (messages.length === 0) return;
   const characters = JSON.stringify(messages).length;
   if (characters > KEPT_TRANSCRIPT_MAX_CHARACTERS) return;
-  kept.set(threadId, { messages: [...messages], characters });
+  kept.set(threadId, { messages: [...messages], unreadable, characters });
   keptCharacters += characters;
   for (const oldest of kept.keys()) {
     if (
@@ -94,12 +110,12 @@ export function keepTranscript(
 }
 
 /** What was kept for `threadId`, or null. Asking counts as opening it, so it is kept longest. */
-export function keptTranscript(threadId: string): readonly Message[] | null {
+export function keptTranscript(threadId: string): KeptTranscript | null {
   const entry = kept.get(threadId);
   if (entry === undefined) return null;
   kept.delete(threadId);
   kept.set(threadId, entry);
-  return entry.messages;
+  return { messages: entry.messages, unreadable: entry.unreadable };
 }
 
 /** Let every kept conversation go, and any still open with them: on signing out. */

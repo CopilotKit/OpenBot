@@ -7,7 +7,7 @@
 //! whether this app is new enough for that OpenBot (`client_version`). Each way that can go wrong
 //! is one `Kind`, so the window can say what to do next.
 
-use super::{host_of, http, transport, Kind};
+use super::{cloud, host_of, http, transport, Kind};
 use crate::client_version;
 use crate::problem::Problem;
 
@@ -17,6 +17,8 @@ pub const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
 const METADATA: &str = "/.well-known/oauth-authorization-server/api/auth";
 /// What keeps a sign-in going after its first hour: a refresh token.
 const OFFLINE_ACCESS: &str = "offline_access";
+/// Every scope OpenBot's own apps can have, in one, for OpenBot's own apps only.
+const OPENBOT: &str = "openbot";
 
 /// How this app signs in to an OpenBot, as that OpenBot publishes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +30,11 @@ pub struct Metadata {
     /// RP-Initiated Logout's `end_session_endpoint`). A hosted OpenBot publishes one; one that
     /// runs on a team's own servers does not.
     pub end_session_endpoint: Option<String>,
-    /// Every scope it lists. The app's screens use the whole API, so all of them are asked for.
+    /// The scopes this app asks for. The app's screens use the whole API. An OpenBot that lists
+    /// `openbot` is asked for it and `offline_access` alone: `openbot` stands for every other
+    /// scope, decided as each request is made, so the address the browser is sent to stays short
+    /// and a sign-in also gets scopes the OpenBot adds later. One that does not, a release from
+    /// before `openbot`, is asked for every scope it lists.
     pub scopes: Vec<String>,
 }
 
@@ -67,6 +73,9 @@ pub fn normalise(typed: &str) -> Result<String, Problem> {
     }
     Ok(match url.port() {
         Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        // OpenBot Cloud's name for browsers (`my.open.bot`, or its staging copy's) is behind an
+        // edge that turns this app's check away: the app connects to its name for programs.
+        None if url.scheme() == "https" => format!("https://{}", cloud::for_programs(host)),
         None => format!("{}://{host}", url.scheme()),
     })
 }
@@ -217,6 +226,11 @@ fn metadata_from(
     if !scopes.iter().any(|scope| scope == OFFLINE_ACCESS) {
         return Err(format!("the metadata lists no {OFFLINE_ACCESS} scope"));
     }
+    let scopes = if scopes.iter().any(|scope| scope == OPENBOT) {
+        vec![OPENBOT.to_owned(), OFFLINE_ACCESS.to_owned()]
+    } else {
+        scopes
+    };
     let supports_s256 = document
         .get("code_challenge_methods_supported")
         .and_then(serde_json::Value::as_array)
@@ -290,6 +304,18 @@ mod tests {
             ),
             ("http://127.0.0.1:4000/", "http://127.0.0.1:4000"),
             ("http://[::1]:4000", "http://[::1]:4000"),
+            // OpenBot Cloud and its staging copy, typed by either name: the name for programs.
+            ("https://api.open.bot", "https://api.open.bot"),
+            ("my.open.bot", "https://api.open.bot"),
+            ("https://My.Open.Bot/settings", "https://api.open.bot"),
+            (
+                "https://api-staging.open.bot/",
+                "https://api-staging.open.bot",
+            ),
+            ("my-staging.open.bot", "https://api-staging.open.bot"),
+            // Another name that starts with my. is its own.
+            ("my.openbot.example.com", "https://my.openbot.example.com"),
+            ("my.open.bot:8443", "https://my.open.bot:8443"),
         ] {
             assert_eq!(normalise(typed).as_deref(), Ok(kept), "{typed}");
         }
@@ -537,6 +563,51 @@ mod tests {
             metadata.revocation_endpoint.as_deref(),
             Some("https://api.openbot.example/api/auth/oauth2/revoke")
         );
+    }
+
+    /// OpenBot Cloud and its staging copy, with the metadata each publishes: the browser signs in on
+    /// the name for people (where the hosted sign-in hands off), and the code, the refresh token and
+    /// sign-out's revocation stay on the name for programs. Staging's two names are siblings exactly
+    /// as production's are, so nothing about it is special to the app.
+    #[test]
+    fn openbot_cloud_and_its_staging_copy_sign_in_in_the_browser_on_the_name_for_people() {
+        for (api, web) in [
+            ("api.open.bot", "my.open.bot"),
+            ("api-staging.open.bot", "my-staging.open.bot"),
+        ] {
+            let address = normalise(web).unwrap();
+            assert_eq!(address, format!("https://{api}"));
+            let mut published = document(
+                &format!("https://{web}/api/auth/oauth2/authorize"),
+                &format!("https://{api}/api/auth/oauth2/token"),
+            );
+            published.insert(
+                "end_session_endpoint".into(),
+                format!("https://{web}/api/auth/hosted/sign-out").into(),
+            );
+            let metadata = metadata_from(&address, &published).unwrap();
+            assert_eq!(
+                metadata.authorization_endpoint,
+                format!("https://{web}/api/auth/oauth2/authorize")
+            );
+            assert_eq!(
+                metadata.token_endpoint,
+                format!("https://{api}/api/auth/oauth2/token")
+            );
+            assert_eq!(
+                metadata.end_session_endpoint,
+                Some(format!("https://{web}/api/auth/hosted/sign-out"))
+            );
+        }
+        // Staging's code never goes to production's name for programs, sibling or not.
+        assert!(metadata_from(
+            "https://api-staging.open.bot",
+            &document(
+                "https://my-staging.open.bot/api/auth/oauth2/authorize",
+                "https://api.open.bot/api/auth/oauth2/token",
+            ),
+        )
+        .is_err());
     }
 
     #[test]

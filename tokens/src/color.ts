@@ -53,3 +53,46 @@ export function oklchToHex(color: string) {
   const rgb = `#${hex(r)}${hex(g)}${hex(b)}`;
   return alpha === 1 ? rgb : `${rgb}${hex(Math.round(alpha * 255))}`;
 }
+
+/** `#rrggbb` or `#rrggbbaa`, back to channels of 0–255. */
+export function hexToRgb(value: string): Rgb {
+  const channel = (at: number) => Number.parseInt(value.slice(at, at + 2), 16);
+  return {
+    r: channel(1),
+    g: channel(3),
+    b: channel(5),
+    alpha: value.length === 9 ? channel(7) / 255 : 1,
+  };
+}
+
+/*
+ * WCAG 2's contrast, for the tests that hold the scheme and the skins to it
+ * (tokens/tests/contrast.test.ts, app/tests/skins-opendots-a11y.test.ts). One copy, so the two
+ * cannot measure differently.
+ */
+
+/** `top` laid over an opaque `under`, as the browser draws a translucent color. */
+export function over(top: Rgb, under: Rgb): Rgb {
+  const mix = (a: number, b: number) => a * top.alpha + b * (1 - top.alpha);
+  return {
+    r: mix(top.r, under.r),
+    g: mix(top.g, under.g),
+    b: mix(top.b, under.b),
+    alpha: 1,
+  };
+}
+
+/** Relative luminance, from channels of 0–255. */
+export function luminance({ r, g, b }: Rgb) {
+  const channel = (v: number) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** The contrast ratio of two opaque colors, 1 to 21. */
+export function contrast(a: Rgb, b: Rgb) {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}

@@ -1,4 +1,11 @@
-@custom-variant dark (&:is(.dark *));
+/*
+ * Dark under the app's `.dark`, and inside anything marked `data-color-scheme="dark"`; never inside
+ * something marked `data-color-scheme="light"`. A themed artifact whose own surface is light (a
+ * cream deck) is drawn light in the dark app, its code and controls included, and the other way
+ * round (components/artifacts/kinds/theme.tsx). One line: the artifacts kit copies it as one.
+ */
+/* biome-ignore format: the artifacts kit reads this rule as one line */
+@custom-variant dark (&:is(.dark *, [data-color-scheme="dark"], [data-color-scheme="dark"] *):not([data-color-scheme="light"], [data-color-scheme="light"] *));
 
 :root {
   color-scheme: light;
@@ -21,12 +28,12 @@
   --muted-foreground: oklch(0.506 0.045 257.4);
   --accent: oklch(0.956 0.009 250.2);
   --accent-foreground: oklch(0.108 0.042 264.7);
-  --destructive: oklch(0.504 0.178 22.9);
+  --destructive: oklch(0.46 0.173 22.6);
   --success: oklch(0.514 0.1 167.2);
-  --warning: oklch(0.555 0.163 49);
+  --warning: oklch(0.521 0.143 47.7);
   --border: oklch(0.108 0.042 264.7 / 20%);
   --input: oklch(0.108 0.042 264.7 / 20%);
-  --ring: oklch(0.644 0.167 276.1);
+  --ring: oklch(0.638 0.167 276.1);
   --chart-1: oklch(0.46 0.2 264);
   --chart-2: oklch(0.66 0.146 66);
   --chart-3: oklch(0.62 0.122 170);
@@ -40,10 +47,13 @@
   --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
   --sidebar-accent-foreground: oklch(0.108 0.042 264.7);
   --sidebar-border: oklch(0.108 0.042 264.7 / 20%);
-  --sidebar-ring: oklch(0.644 0.167 276.1);
+  --sidebar-ring: oklch(0.638 0.167 276.1);
   /* end of tokens/src/scheme.ts */
-  /* Every corner comes from this (docs/app-guidelines.md, "The look"): 8px cards, 6.4px controls. */
-  --radius: 0.5rem;
+  /*
+   * Every corner comes from this (docs/app-guidelines.md, "The look"), the design's radius base:
+   * 10px cards, 8px controls, 14px menus and dialogs.
+   */
+  --radius: 0.625rem;
   /*
    * The pattern behind empty states, in three parts so a customer can change each without touching
    * a component: the tile (an SVG used as a mask, so only its shapes' opacity matters), its colour
