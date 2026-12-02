@@ -464,6 +464,20 @@ export function rulesOf(workflow: Workflow): Rule[] {
   return workflow === "ci" ? [...CI_RULES, SUITE_RULE] : DESKTOP_RULES;
 }
 
+/** Full fixed-list jobs still need the browser files changed outside those lists. No history read. */
+function fullDecision(
+  workflow: Workflow,
+  why: string,
+  deps: Pick<Deps, "read" | "mentions">,
+  currentChanges: () => Change[],
+): Decision {
+  const decision = everything(rulesOf(workflow), why);
+  if (workflow === "ci") {
+    decideSuite(decision, undefined, () => undefined, deps, currentChanges);
+  }
+  return decision;
+}
+
 /**
  * Decides every job of a workflow for one pull request push. `pr` undefined is any other event,
  * which runs everything.
@@ -476,7 +490,12 @@ export function decide(
   const rules = rulesOf(workflow);
   if (!pr) return everything(rules, "Not a pull request: everything runs.");
   if (pr.labels.includes("full-ci")) {
-    return everything(rules, "Labelled full-ci: everything runs.");
+    return fullDecision(
+      workflow,
+      "Labelled full-ci: everything runs.",
+      deps,
+      () => deps.diff(pr.base, pr.checkout ?? pr.head),
+    );
   }
 
   if (releaseShaped(pr)) {
@@ -647,7 +666,7 @@ function decideSuite(
   decision: Decision,
   suiteChanges: Change[] | undefined,
   changesFor: (rule: Rule) => Change[] | undefined,
-  deps: Deps,
+  deps: Pick<Deps, "read" | "mentions">,
   currentChanges?: () => Change[],
 ) {
   const { run, reasons } = decision;
@@ -978,15 +997,26 @@ export function decideMergeGroup(
   group?: MergeGroup,
 ): Decision & { ignoredOnly: boolean } {
   const rules = rulesOf(workflow);
+  const currentChanges = () => {
+    if (group?.base && deps.diff) return deps.diff(group.base, group.head);
+    if (changed)
+      return changed.map((path) => ({
+        path,
+        deleted: deps.read(path) === undefined,
+      }));
+    throw new Error(
+      "Could not determine this merge group's changed browser files.",
+    );
+  };
+  const full = (why: string) => ({
+    ...fullDecision(workflow, why, deps, currentChanges),
+    ignoredOnly: false,
+  });
   // The explicit override applies even when every changed file is a document.
   if (group?.pr?.labels.includes("full-ci")) {
-    return {
-      ...everything(
-        rules,
-        "A merge group of a pull request labelled full-ci: everything runs.",
-      ),
-      ignoredOnly: false,
-    };
+    return full(
+      "A merge group of a pull request labelled full-ci: everything runs.",
+    );
   }
   // A file no job's rule reads: CHANGELOG.md, and the docs. A test that names a doc still runs.
   const unread = (path: string) =>
@@ -1030,10 +1060,6 @@ export function decideMergeGroup(
     }
     return decision;
   }
-  const full = (why: string) => ({
-    ...everything(rulesOf(workflow), why),
-    ignoredOnly: false,
-  });
   if (!changed) {
     return full(
       "A merge group whose files could not be read: everything runs.",
@@ -1103,7 +1129,12 @@ type ApiRun = {
   run_attempt: number;
   head_repository?: { full_name?: string } | null;
 };
-type ApiJob = { name: string; conclusion: string | null; run_attempt?: number };
+type ApiJob = {
+  name: string;
+  conclusion: string | null;
+  run_attempt?: number;
+  id?: number;
+};
 
 /** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
 function jobsOf(repository: string, run: Pick<CiRun, "id">): ApiJob[] {
@@ -1145,6 +1176,11 @@ function liveDeps(
   trustedRepositories: string[],
 ): Deps {
   const trusted = trustedRepositories.map((name) => name.toLowerCase());
+  const browserChecks = new Set(
+    CI_RULES.filter((rule) =>
+      ["app_browser", "app_browser_webkit"].includes(rule.output),
+    ).flatMap((rule) => rule.checks),
+  );
   const records = new Map<string, Map<string, Set<string>>>();
   const recordsAt = (sha: string): Map<string, Set<string>> => {
     const cached = records.get(sha);
@@ -1222,8 +1258,25 @@ function liveDeps(
       if (!tree) continue;
       const names = trees.get(tree) ?? new Set<string>();
       const jobs = jobsOf(repository, run);
+      // A fixed browser list cannot discharge a failed unlisted-file obligation. Failed-only
+      // reruns retain older jobs, so only the latest partial result establishes that coverage.
+      const partial = jobs
+        .filter((job) => job.name === "tests (changed files)")
+        .sort(
+          (a, b) =>
+            (b.run_attempt ?? 0) - (a.run_attempt ?? 0) ||
+            (b.id ?? 0) - (a.id ?? 0),
+        )[0];
+      const browserCovered =
+        workflow !== "ci" ||
+        partial?.conclusion === "success" ||
+        partial?.conclusion === "skipped";
       for (const job of jobs)
-        if (job.conclusion === "success") names.add(job.name);
+        if (
+          job.conclusion === "success" &&
+          (browserCovered || !browserChecks.has(job.name))
+        )
+          names.add(job.name);
       trees.set(tree, names);
     }
     records.set(sha, trees);
@@ -1439,6 +1492,7 @@ if (import.meta.main) {
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   let decision: Decision & { queueRun?: CiRun; ignoredOnly?: boolean };
+  let fallbackChanges: { base: string; head: string } | undefined;
   try {
     const event = (
       process.env.GITHUB_EVENT_PATH
@@ -1455,6 +1509,27 @@ if (import.meta.main) {
       checkout: workflow === "ci" ? process.env.GITHUB_SHA : undefined,
       base: pull.base.sha,
     };
+    if (workflow === "ci" && pr) {
+      fallbackChanges = { base: pr.base, head: pr.checkout ?? pr.head };
+    } else if (
+      workflow === "ci" &&
+      eventName === "merge_group" &&
+      event.merge_group
+    ) {
+      fallbackChanges = {
+        base: event.merge_group.base_sha,
+        head: event.merge_group.head_sha,
+      };
+    }
+    if (
+      workflow === "ci" &&
+      ["pull_request", "merge_group"].includes(eventName) &&
+      (!fallbackChanges?.base || !fallbackChanges.head)
+    ) {
+      throw new Error(
+        "The event does not identify the base and checkout needed to check changed browser files.",
+      );
+    }
     // main's own run of a push. Not the release's call of these checks, which sees the push that
     // published it as its event too: `github.workflow` there is the caller's, Publish release.
     const mainPush =
@@ -1514,11 +1589,27 @@ if (import.meta.main) {
       );
     }
   } catch (error) {
-    // Unable to decide is never a reason to skip: everything runs.
-    decision = everything(
-      rulesOf(workflow),
-      `Could not decide, so everything runs: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    const why = `Could not decide, so everything runs: ${error instanceof Error ? error.message : String(error)}`;
+    if (
+      workflow === "ci" &&
+      ["pull_request", "merge_group"].includes(eventName)
+    ) {
+      // Historical API evidence may fail while the event's local Git diff remains readable.
+      // If that diff fails too, fail changes rather than claim fixed lists cover unknown files.
+      if (!fallbackChanges) throw error;
+      const local = liveDeps(
+        workflow,
+        repository,
+        Number(process.env.GITHUB_RUN_ID ?? 0),
+        [repository],
+      );
+      const { base, head } = fallbackChanges;
+      decision = fullDecision(workflow, why, local, () =>
+        local.diff(base, head),
+      );
+    } else {
+      decision = everything(rulesOf(workflow), why);
+    }
   }
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));

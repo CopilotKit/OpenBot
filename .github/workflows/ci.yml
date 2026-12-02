@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # Adding full-ci must start the full replacement run on the same commit.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
   # The merge queue: main's merge queue builds each pull request on top of main and the pull
@@ -18,7 +20,7 @@ on:
 permissions:
   contents: read
 
-# The newest push on a pull request wins. Every commit on main keeps its own run, for the badge and
+# The newest run on a pull request wins. Every commit on main keeps its own run, for the badge and
 # for the release: publishing a release relies on main's CI having passed on the commit the release
 # PR merged onto (scripts/release-ci-gate.ts). In one group, a push landing while another commit's
 # run was in progress replaced the pending run of the commit before it, and that commit never got a
@@ -34,7 +36,7 @@ permissions:
 # GitHub drops from the group's one pending slot is re-run later by Contributor CI
 # (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
 #
-# Only a pull request's own push cancels. The release's call of these checks runs with the release
+# A pull request's newer push or label starts a replacement run. The release's call runs with the release
 # push's context, a push to main or to a release branch, and is never cancelled by the next one
 # (scripts/workflow-concurrency.test.ts).
 concurrency:
