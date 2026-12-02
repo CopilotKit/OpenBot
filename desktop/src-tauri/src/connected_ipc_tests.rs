@@ -520,7 +520,7 @@ mod connected_ipc {
         let local = Connected::new();
         let local_root = base.join("OpenBot on this computer");
         remember_selected_root(&local.app.state::<Shell>(), &local_root);
-        let status = tauri::async_runtime::block_on(desktop_status(local.handle().clone(), None))
+        let status = tauri::async_runtime::block_on(desktop_status_for(local.handle().clone(), None, false))
             .unwrap();
         assert_eq!(
             serde_json::to_value(&status).unwrap()["root"],
@@ -536,7 +536,7 @@ mod connected_ipc {
         assert!(desktop_connected::is_connected(shell.handle()));
 
         // The page's status: the app's own facts, and nothing of an OpenBot here.
-        let status = tauri::async_runtime::block_on(desktop_status(shell.handle().clone(), None))
+        let status = tauri::async_runtime::block_on(desktop_status_for(shell.handle().clone(), None, false))
             .unwrap();
         let status = serde_json::to_value(&status).unwrap();
         assert_eq!(status["openbotRunning"], false);

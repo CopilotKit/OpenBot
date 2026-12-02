@@ -22,6 +22,12 @@ pub const STATE_SCHEMA_VERSION: u8 = 1;
 const STATE_FILE: &str = "telemetry-state.json";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const FLUSH_BUDGET: Duration = Duration::from_secs(6);
+/// After the sink fails or asks for time (429, 408, 5xx, no answer), the first wait before the
+/// queue is sent again, doubling to `RETRY_CAP`.
+const RETRY_FIRST: Duration = Duration::from_secs(10);
+const RETRY_CAP: Duration = Duration::from_secs(30 * 60);
+/// The longest `Retry-After` honoured: a day. Past it the queue is tried again at the next launch.
+const RETRY_AFTER_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub type Result<T> = std::result::Result<T, TelemetryError>;
 
@@ -103,6 +109,71 @@ pub struct Telemetry {
     client: Client,
     /// What this launch found about the version that ran before it, for `observe_launch` once.
     launch: Mutex<Option<LaunchSeen>>,
+    /// When the queue may be sent again after the sink failed or asked for time.
+    retry: Mutex<Retry>,
+}
+
+/// The wait before the queue is sent again: none until the sink fails or asks for time, then a
+/// backoff that the sink's own `Retry-After` can only lengthen. Ends at the next success.
+#[derive(Debug)]
+struct Retry {
+    not_before: Option<Instant>,
+    backoff: crate::backoff::Backoff,
+}
+
+impl Default for Retry {
+    fn default() -> Self {
+        Self {
+            not_before: None,
+            backoff: crate::backoff::Backoff::new(RETRY_FIRST, RETRY_CAP),
+        }
+    }
+}
+
+/// What the sink's answer to one event means for the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    /// Taken: the event leaves the queue.
+    Sent,
+    /// Refused for what it is (a 4xx other than 408 and 429): sending it again cannot help, so it
+    /// leaves the queue unsent and the events behind it go on.
+    Refused,
+    /// The sink is down, overloaded or asked for time: the queue waits.
+    Later,
+}
+
+fn delivery(status: reqwest::StatusCode) -> Delivery {
+    if status.is_success() {
+        Delivery::Sent
+    } else if status.is_client_error()
+        && status != reqwest::StatusCode::TOO_MANY_REQUESTS
+        && status != reqwest::StatusCode::REQUEST_TIMEOUT
+    {
+        Delivery::Refused
+    } else {
+        Delivery::Later
+    }
+}
+
+/// The wait an answer's `Retry-After` asks for: whole seconds or an HTTP date, at most a day.
+fn retry_after(headers: &reqwest::header::HeaderMap, now: SystemTime) -> Option<Duration> {
+    let value = headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim();
+    let wait = match value.parse::<u64>() {
+        Ok(seconds) => Duration::from_secs(seconds),
+        Err(_) => {
+            let at =
+                time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc2822)
+                    .ok()?;
+            SystemTime::from(at)
+                .duration_since(now)
+                .unwrap_or(Duration::ZERO)
+        }
+    };
+    Some(wait.min(RETRY_AFTER_MOST))
 }
 
 /// The version that last ran, as this launch found it in the saved state.
@@ -193,6 +264,7 @@ impl Telemetry {
                 legacy,
                 update_ended,
             })),
+            retry: Mutex::default(),
         }))
     }
 
@@ -281,6 +353,7 @@ impl Telemetry {
             flush_lock: Mutex::new(()),
             client: client()?,
             launch: Mutex::new(None),
+            retry: Mutex::default(),
         })
     }
 
@@ -534,6 +607,18 @@ impl Telemetry {
             if started.elapsed() >= FLUSH_BUDGET {
                 return Ok(());
             }
+            // The sink failed or asked for time: nothing is sent before the wait is over, however
+            // many events are recorded meanwhile. They stay queued.
+            if let Some(not_before) = self
+                .retry
+                .lock()
+                .map_err(|_| TelemetryError::Poisoned)?
+                .not_before
+            {
+                if Instant::now() < not_before {
+                    return Ok(());
+                }
+            }
             let (install_id, event) = {
                 let guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
                 let Some(state) = guard.as_ref() else {
@@ -557,24 +642,75 @@ impl Telemetry {
                 .header("X-CopilotKit-Telemetry-Id", &install_id)
                 .json(&event.to_sink_payload(&install_id))
                 .send();
-            match response {
-                Ok(response) if response.status().is_success() => {
-                    let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
-                    if let Some(state) = guard.as_mut() {
-                        if let Some(index) = state
-                            .queue
-                            .iter()
-                            .position(|queued| queued.event_id == event.event_id)
-                        {
-                            state.queue.remove(index);
-                            write_state(&self.state_path, state)?;
+            let outcome = match &response {
+                Ok(response) => delivery(response.status()),
+                Err(_) => Delivery::Later,
+            };
+            match outcome {
+                Delivery::Sent | Delivery::Refused => {
+                    if outcome == Delivery::Refused {
+                        if let Ok(response) = &response {
+                            log::warn!(
+                                "[telemetry] the sink refused an event ({}); dropped",
+                                response.status().as_u16()
+                            );
                         }
+                    } else {
+                        *self.retry.lock().map_err(|_| TelemetryError::Poisoned)? =
+                            Retry::default();
                     }
+                    self.forget(&event.event_id)?;
                 }
-                Ok(_) => return Ok(()),
-                Err(error) => return Err(TelemetryError::Http(error)),
+                Delivery::Later => {
+                    let asked = response
+                        .as_ref()
+                        .ok()
+                        .and_then(|response| retry_after(response.headers(), SystemTime::now()));
+                    let mut retry = self.retry.lock().map_err(|_| TelemetryError::Poisoned)?;
+                    let wait = crate::backoff::at_least(asked, retry.backoff.next_wait());
+                    retry.not_before = Some(Instant::now() + wait);
+                    return match response {
+                        Ok(_) => Ok(()),
+                        Err(error) => Err(TelemetryError::Http(error)),
+                    };
+                }
             }
         }
+    }
+
+    /// Takes the event out of the queue, sent or refused.
+    fn forget(&self, event_id: &str) -> Result<()> {
+        let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+        if let Some(state) = guard.as_mut() {
+            if let Some(index) = state
+                .queue
+                .iter()
+                .position(|queued| queued.event_id == event_id)
+            {
+                state.queue.remove(index);
+                write_state(&self.state_path, state)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves the end of the sink's wait `by` earlier, as if that much time had passed.
+    #[cfg(test)]
+    fn pass_time(&self, by: Duration) {
+        let mut retry = self.retry.lock().unwrap();
+        retry.not_before = retry
+            .not_before
+            .map(|at| at.checked_sub(by).unwrap_or_else(Instant::now));
+    }
+
+    /// How long until the queue may be sent again, if it is waiting.
+    #[cfg(test)]
+    fn waiting_for(&self) -> Option<Duration> {
+        self.retry
+            .lock()
+            .unwrap()
+            .not_before
+            .map(|at| at.saturating_duration_since(Instant::now()))
     }
 
     /// The setup step this launch is on, while setup has not yet activated.
@@ -4025,6 +4161,231 @@ mod tests {
             let mut open = failed.clone();
             open[path] = value;
             assert!(serde_json::from_value::<EventData>(open).is_err(), "{path}");
+        }
+    }
+
+    /// A sink on a real socket that answers each request it takes with the next scripted answer
+    /// (the head of an HTTP response, without its body), then 202 once the script runs out, and
+    /// counts what it took.
+    struct ScriptedSink {
+        endpoint: String,
+        taken: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl ScriptedSink {
+        fn start(script: &[&str]) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let endpoint = format!("http://{}/ingest", listener.local_addr().unwrap());
+            let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counted = Arc::clone(&taken);
+            let mut script: std::collections::VecDeque<String> =
+                script.iter().map(|answer| answer.to_string()).collect();
+            thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut stream) = stream else { return };
+                    let mut received = Vec::new();
+                    let mut buffer = [0u8; 8192];
+                    while let Ok(read) = stream.read(&mut buffer) {
+                        received.extend_from_slice(&buffer[..read]);
+                        let text = String::from_utf8_lossy(&received).into_owned();
+                        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                            let length = header(head, "content-length")
+                                .and_then(|length| length.parse::<usize>().ok())
+                                .unwrap_or(0);
+                            if body.len() >= length {
+                                break;
+                            }
+                        }
+                        if read == 0 {
+                            break;
+                        }
+                    }
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let head = script
+                        .pop_front()
+                        .unwrap_or_else(|| "HTTP/1.1 202 Accepted".to_owned());
+                    let _ = stream.write_all(
+                        format!("{head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .as_bytes(),
+                    );
+                }
+            });
+            Self { endpoint, taken }
+        }
+
+        fn taken(&self) -> usize {
+            self.taken.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    fn sending_to(name: &str, sink: &ScriptedSink) -> Arc<Telemetry> {
+        Telemetry::open_with_env(
+            temp_dir(name),
+            context("1.2.3", Engine::None),
+            enabled(sink.endpoint.clone()),
+            EnvOverride::Enabled,
+        )
+        .unwrap()
+    }
+
+    fn harness_chosen() -> EventData {
+        EventData::HarnessChosen {
+            harness: Harness::ByoUrl,
+        }
+    }
+
+    /// One event the sink refuses for what it is (400) was the head of the queue for good: every
+    /// later flush sent it again, and nothing behind it was ever sent.
+    #[test]
+    fn an_event_the_sink_refuses_is_dropped_and_the_queue_behind_it_goes_on() {
+        let _ports = crate::test_support::hold_ports();
+        let sink = ScriptedSink::start(&["HTTP/1.1 400 Bad Request"]);
+        let telemetry = sending_to("refused", &sink);
+        telemetry.record(EventData::Activated).unwrap();
+        telemetry.record(harness_chosen()).unwrap();
+
+        telemetry.flush().unwrap();
+        assert!(telemetry.snapshot().unwrap().queue.is_empty());
+        assert_eq!(
+            sink.taken(),
+            2,
+            "the refused event once, the one behind it once"
+        );
+
+        for _ in 0..50 {
+            telemetry.flush().unwrap();
+        }
+        assert_eq!(sink.taken(), 2, "nothing is sent again");
+        assert_eq!(telemetry.waiting_for(), None);
+    }
+
+    /// A 429 says how long to wait. Every event recorded meanwhile flushed the queue at once, so
+    /// the sink was asked again on every one.
+    #[test]
+    fn a_429_is_not_asked_again_before_its_retry_after_however_many_events_come() {
+        let _ports = crate::test_support::hold_ports();
+        let sink = ScriptedSink::start(&["HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120"]);
+        let telemetry = sending_to("rate-limited", &sink);
+        telemetry.record(EventData::Activated).unwrap();
+        telemetry.flush().unwrap();
+        assert_eq!(sink.taken(), 1);
+
+        for _ in 0..100 {
+            telemetry.record(harness_chosen()).unwrap();
+            telemetry.flush().unwrap();
+        }
+        assert_eq!(sink.taken(), 1, "nothing is sent inside the wait");
+        assert!(
+            !telemetry.snapshot().unwrap().queue.is_empty(),
+            "and nothing is lost"
+        );
+        let waiting = telemetry.waiting_for().expect("the queue waits");
+        assert!(waiting > Duration::from_secs(115) && waiting <= Duration::from_secs(120));
+
+        telemetry.pass_time(Duration::from_secs(121));
+        telemetry.flush().unwrap();
+        assert!(telemetry.snapshot().unwrap().queue.is_empty());
+        assert_eq!(telemetry.waiting_for(), None, "a success ends the wait");
+    }
+
+    /// A sink that answers 503 all day, with an event recorded every minute: the queue is sent
+    /// again after longer and longer waits, up to half an hour, not once a minute.
+    #[test]
+    fn a_failing_sink_is_asked_less_and_less_often_over_a_day() {
+        let _ports = crate::test_support::hold_ports();
+        let unavailable = ["HTTP/1.1 503 Service Unavailable"; 2000];
+        let sink = ScriptedSink::start(&unavailable);
+        let telemetry = sending_to("unavailable", &sink);
+        let mut waits = Vec::new();
+        for _minute in 0..(24 * 60) {
+            telemetry.record(harness_chosen()).unwrap();
+            let before = sink.taken();
+            telemetry.flush().unwrap();
+            if sink.taken() > before {
+                waits.push(telemetry.waiting_for().unwrap());
+            }
+            telemetry.pass_time(Duration::from_secs(60));
+        }
+        assert!(
+            sink.taken() < 110,
+            "{} requests in a simulated day",
+            sink.taken()
+        );
+        assert!(waits[0] <= RETRY_FIRST);
+        assert!(waits
+            .iter()
+            .rev()
+            .take(10)
+            .all(|wait| *wait >= RETRY_CAP / 2 - Duration::from_secs(1)));
+        assert!(!telemetry.snapshot().unwrap().queue.is_empty());
+    }
+
+    /// No sink at all (nothing listening) waits the same way: a flush right after one that could
+    /// not connect does not try again.
+    #[test]
+    fn an_unreachable_sink_is_not_tried_again_at_once() {
+        let _ports = crate::test_support::hold_ports();
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/ingest", closed.local_addr().unwrap());
+        drop(closed);
+        let telemetry = Telemetry::open_with_env(
+            temp_dir("unreachable"),
+            context("1.2.3", Engine::None),
+            enabled(endpoint),
+            EnvOverride::Enabled,
+        )
+        .unwrap();
+        telemetry.record(EventData::Activated).unwrap();
+        assert!(telemetry.flush().is_err());
+        assert!(telemetry.waiting_for().is_some());
+        assert!(
+            telemetry.flush().is_ok(),
+            "inside the wait, nothing is tried"
+        );
+    }
+
+    #[test]
+    fn retry_after_reads_seconds_and_http_dates_and_caps_at_a_day() {
+        use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+        let now = UNIX_EPOCH + Duration::from_secs(784_111_687); // Sun, 06 Nov 1994 08:48:07 GMT
+        let with = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(RETRY_AFTER, HeaderValue::from_str(value).unwrap());
+            retry_after(&headers, now)
+        };
+        assert_eq!(with("120"), Some(Duration::from_secs(120)));
+        assert_eq!(
+            with("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(Duration::from_secs(90))
+        );
+        assert_eq!(with("Sun, 06 Nov 1994 08:00:00 GMT"), Some(Duration::ZERO));
+        assert_eq!(with("9999999"), Some(RETRY_AFTER_MOST));
+        assert_eq!(with("soon"), None);
+        assert_eq!(retry_after(&HeaderMap::new(), now), None);
+    }
+
+    #[test]
+    fn only_a_refusal_for_what_the_event_is_drops_it() {
+        use reqwest::StatusCode;
+        for (status, expected) in [
+            (200, Delivery::Sent),
+            (202, Delivery::Sent),
+            (400, Delivery::Refused),
+            (401, Delivery::Refused),
+            (404, Delivery::Refused),
+            (413, Delivery::Refused),
+            (422, Delivery::Refused),
+            (408, Delivery::Later),
+            (429, Delivery::Later),
+            (500, Delivery::Later),
+            (502, Delivery::Later),
+            (503, Delivery::Later),
+        ] {
+            assert_eq!(
+                delivery(StatusCode::from_u16(status).unwrap()),
+                expected,
+                "{status}"
+            );
         }
     }
 }
