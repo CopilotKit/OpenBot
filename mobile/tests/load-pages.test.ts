@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { nextCursorOf } from "../src/use-load-pages";
+import { nextCursorOf } from "../src/load-pages";
 
 test("Load more is offered while the server hands a new cursor, and never for one already read", () => {
   expect(nextCursorOf({ items: [], nextCursor: "c2" }, [undefined])).toBe("c2");

@@ -27,9 +27,27 @@ export function onRenewalNeedsClick(listener: Listener): () => void {
 }
 
 let underway: Promise<void> | undefined;
-/** Renew with `renew`, unless a renewal is already on its way: then wait for that one. */
-export function renewOnce(renew: () => Promise<void>): Promise<void> {
+/** How many renewals have finished since the app started. */
+let finished = 0;
+
+/** How many renewals have finished: what a request notes as it is sent, for {@link renewOnce}. */
+export function renewals(): number {
+  return finished;
+}
+
+/**
+ * Renew with `renew`, unless a renewal is already on its way: then wait for that one. A request sent before a renewal
+ * that has finished since (`sentAt`, what {@link renewals} said as it was sent) was refused for the proof that renewal
+ * replaced: it is sent again as it is, and the browser isn't opened a second time.
+ */
+export function renewOnce(
+  renew: () => Promise<void>,
+  sentAt?: number,
+): Promise<void> {
+  if (sentAt !== undefined && finished > sentAt && !underway)
+    return Promise.resolve();
   underway ??= renew().finally(() => {
+    finished += 1;
     underway = undefined;
   });
   return underway;

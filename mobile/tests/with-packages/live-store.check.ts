@@ -3,8 +3,8 @@
  * it comes, and what is drawn changes at most once a frame.
  */
 import { expect, test } from "bun:test";
-import type { LiveRuns } from "../src/live-run";
-import { type Frames, liveStore } from "../src/live-store";
+import type { LiveRuns } from "../../src/live-run";
+import { type Frames, liveStore } from "../../src/live-store";
 
 /** Frames run by hand: `next()` runs the frame asked for, as the screen's next frame would. */
 function handFrames() {

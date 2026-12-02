@@ -26,7 +26,12 @@ import {
 import { reportOrganizationChosen } from "../organization-chosen";
 import { reportOrganizationGone } from "../organization-gone";
 import { clientHeaders } from "../release";
-import { renewOnce, reportRenewalNeedsClick, reportRenewed } from "../renewal";
+import {
+  renewals,
+  renewOnce,
+  reportRenewalNeedsClick,
+  reportRenewed,
+} from "../renewal";
 import { reportSessionRefused } from "../session-refused";
 import type { Deployment } from "./generated/model";
 import { getDeployment } from "./generated/organization-settings/organization-settings";
@@ -322,6 +327,8 @@ export async function apiRequest<T>(
     ...init
   } = options;
   if (!url.startsWith("/api/")) throw new Error("Use an OpenBot API path.");
+  // The renewals finished before this is sent: one that finishes after it has already replaced the proof it carries.
+  const renewalsAtSend = renewals();
   const method = (init.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = {};
   new Headers(init.headers).forEach((value, name) => {
@@ -376,7 +383,7 @@ export async function apiRequest<T>(
       const renewHostedSignIn = auth.renewHostedSignIn;
       if (!renewed && apiWrite(url, method) && renewHostedSignIn) {
         const { authorization: _sent, ...again } = headers;
-        await renewOnce(() => renewHostedSignIn(signIn));
+        await renewOnce(() => renewHostedSignIn(signIn), renewalsAtSend);
         const answer = await apiRequest<T>(url, {
           ...init,
           headers: again,
