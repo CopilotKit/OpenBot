@@ -213,11 +213,13 @@ data is already written down, in the skills under `.claude/skills/`:
 ### The look
 
 The web app keeps one look, drawn by the primitives in `app/src/components/ui` and the scheme's
-tokens. A screen draws with them and adds no look of its own. Sizes stay: this look changes how
-things are drawn, not how big they are.
+tokens. A screen draws with them and adds no look of its own. Sizes come from the scales: a
+screen takes the step it needs and never sets one of its own. A size changes only when its scale
+changes, for every screen at once, in a change agreed first.
 
 1. **Colors.** Only the scheme's tokens, as above.
-2. **Type.** Figtree and the type scale in `theme.css`. Controls, rows and navigation are
+2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
+   14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
    `text-sm`; labels, times and counts are `text-xs`. No text size written by hand (`text-[13px]`).
 3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
    (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
