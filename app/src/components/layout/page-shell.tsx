@@ -1,6 +1,6 @@
-import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type * as React from "react";
+import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -32,6 +32,7 @@ export function PageShell({
   children,
   className: given,
   description,
+  learnMore,
   media,
   title,
   width = "prose",
@@ -43,7 +44,10 @@ export function PageShell({
   media?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  /** One short sentence under the title. */
   description?: React.ReactNode;
+  /** The longer explanation, behind "Learn more" after the description. */
+  learnMore?: React.ReactNode;
   title: string;
   width?: ShellWidth;
   backButton?: {
@@ -78,6 +82,7 @@ export function PageShell({
       title={title}
       action={action}
       description={description}
+      learnMore={learnMore}
       media={media}
     />
   );
@@ -162,4 +167,10 @@ export function PageAddButton({
   );
 }
 
-export { PageCard, PageEmpty, PageRows, PageSection } from "./page-parts";
+export {
+  PageCard,
+  PageEmpty,
+  PageIntro,
+  PageRows,
+  PageSection,
+} from "./page-parts";

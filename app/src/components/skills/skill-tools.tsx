@@ -1,7 +1,7 @@
 import { RESEARCH_ROLES } from "@openbot/shared/research";
-import { IconChevronRight, IconPlugOff, IconWorld } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { IconChevronRight, IconPlugOff, IconWorld } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -198,7 +197,6 @@ export function SkillTools({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">{group.media}</ItemMedia>
                 <ItemContent>
                   <ItemTitle>{group.title}</ItemTitle>
                   <ItemDescription>

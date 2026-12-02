@@ -1,8 +1,3 @@
-import {
-  IconCircleMinus,
-  IconCirclePlus,
-  IconHistory,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { useState } from "react";
@@ -30,7 +25,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -45,13 +39,13 @@ import {
   type AppGrantTranslation,
   translateAppGrants,
 } from "@/lib/app-grants/translate";
+import { failureSaid } from "@/lib/load-failure";
 import {
   approvalNamesNobody,
   type SharedUseApproval,
 } from "@/lib/plugins/shared-use";
 import { relativeTime } from "@/lib/relative-time";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /** What came back for one description, kept beside the words it came from. */
 type WrittenGrants = AppGrantTranslation & { text: string };
@@ -125,13 +119,11 @@ export function replayWords(report: AppGrantReplay, appTitle: string): string {
 /** One card of actions, a few at a time: a description can turn on thirty of them. */
 function ActionRows<T extends ChangedAction>({
   actions,
-  icon,
   note,
   verdict,
   verdictClassName,
 }: {
   actions: T[];
-  icon: React.ReactNode;
   note: (action: T) => string;
   verdict: string;
   verdictClassName: string;
@@ -144,9 +136,6 @@ function ActionRows<T extends ChangedAction>({
         {shown.map((action, index) => (
           <React.Fragment key={action.ref}>
             <Item size="sm">
-              <ItemMedia aria-hidden variant="icon">
-                {icon}
-              </ItemMedia>
               <ItemContent className="min-w-0">
                 <ItemTitle className="font-mono text-xs">
                   {action.name}
@@ -346,7 +335,6 @@ export function DescribeGrants({
             {changes.removed.length > 0 ? (
               <ActionRows
                 actions={changes.removed}
-                icon={<IconCircleMinus />}
                 note={kindOf}
                 verdict="Turns off"
                 verdictClassName={TURNS_OFF}
@@ -355,7 +343,6 @@ export function DescribeGrants({
             {changes.added.length > 0 ? (
               <ActionRows
                 actions={changes.added}
-                icon={<IconCirclePlus />}
                 note={kindOf}
                 verdict="Turns on"
                 verdictClassName={TURNS_ON}
@@ -457,7 +444,6 @@ function RecentUse({
           {report.removedUsed.length > 0 ? (
             <ActionRows<ReplayedAction>
               actions={report.removedUsed}
-              icon={<IconHistory />}
               note={(action) =>
                 `Called ${plural(action.calls, "time")}, last ${relativeTime(action.lastCalled)}.`
               }
@@ -468,7 +454,6 @@ function RecentUse({
           {report.refusedGiven.length > 0 ? (
             <ActionRows<ReplayedAction>
               actions={report.refusedGiven}
-              icon={<IconHistory />}
               note={(action) =>
                 `Refused ${plural(action.calls, "time")} because it didn't have it, last ${relativeTime(action.lastCalled)}.`
               }

@@ -1,7 +1,7 @@
-import { IconBrain, IconPlus, IconRobot, IconUser } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useId, useState } from "react";
+import { IconBrain, IconPlus } from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
@@ -25,13 +25,13 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createMemoryMutationOptions,
   deleteMemoryMutationOptions,
@@ -42,7 +42,6 @@ import {
   updateMemoryMutationOptions,
 } from "@/lib/memory";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
 /**
  * A fact the person tells their Bots directly. It reaches every one of them.
@@ -258,9 +257,6 @@ function MemoryRow({
       : memory.provenance;
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {memory.formedBy === "bot" ? <IconRobot /> : <IconUser />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle className="line-clamp-none whitespace-pre-wrap">
           {memory.content}

@@ -1,9 +1,9 @@
-import { IconBuildingBank, IconTrash } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { SignInSection } from "@/components/admin/controls/sign-in-section";
 import { TeamPage } from "@/components/edition/for-a-team";
+import { IconBuildingBank, IconTrash } from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
@@ -27,7 +27,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -192,9 +191,6 @@ function IdentityProvidersPage() {
             {registered.map((provider, index) => (
               <StaggerItem index={index} key={provider.providerId}>
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconBuildingBank />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{provider.providerId}</ItemTitle>
                     <ItemDescription>
@@ -246,9 +242,6 @@ function IdentityProvidersPage() {
             {deploymentWide.map((provider, index) => (
               <StaggerItem index={index} key={provider.providerId}>
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconBuildingBank />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{provider.providerId}</ItemTitle>
                     <ItemDescription>

@@ -11,7 +11,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -67,14 +66,10 @@ export function PagePermissions({ artifactId }: { artifactId: string }) {
         {PAGE_CAPABILITIES.map((capability, index) => {
           const words = CAPABILITY_WORDS[capability];
           const state = permissions.data[capability];
-          const Icon = words.icon;
           return (
             <Fragment key={capability}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <Icon />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{words.name}</ItemTitle>
                   <ItemDescription>
