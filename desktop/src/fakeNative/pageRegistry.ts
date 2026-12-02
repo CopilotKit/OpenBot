@@ -1,11 +1,15 @@
 /*
  * Every Desktop page command the OpenBot app can call when OpenBot Desktop shows it: the commands
- * of desktop_page.rs and the two of the notification plugin. pageRegistry.test.ts keeps this list
- * in step with the Rust source and with the app.
+ * of desktop_page.rs, the two of the notification plugin, and the event plugin's listen and
+ * unlisten, which the app asks to hear the window's own focus and blur
+ * (lib/desktop/window-attention.ts) and does without when the shell refuses them.
+ * pageRegistry.test.ts keeps this list in step with the Rust source and with the app.
  */
 export const PAGE_PLUGIN = "plugin:openbot-desktop";
 
 export const PAGE_COMMANDS = [
+  "plugin:event|listen",
+  "plugin:event|unlisten",
   "plugin:notification|is_permission_granted",
   "plugin:notification|request_permission",
   "plugin:openbot-desktop|ai_connection",
