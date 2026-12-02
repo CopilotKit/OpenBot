@@ -282,6 +282,16 @@ Native's, and builds its own only when neither fits. The development build shows
   stays drawn from what the socket carried until the messages read back hold it in full
   (`mobile/src/live-run.ts`). The step words are a written copy of `shared/tool-name.ts`
   (`bun run mobile:shared`); never edit `mobile/src/shared-copy/`.
+- **A conversation's cards are the web app's.** A step whose answer names an app (a refusal, or
+  `show_app_access`) is the web app's app-access card on a row of its own, with its sentence, its
+  one press and, once the app is ready, the task carried on (`mobile/src/app-access.ts`,
+  `mobile/src/carry-on.ts`); `mobile/tests/app-access-words.test.ts` holds its words to the web
+  app's. A Team Bot's ask is its consent card. An approval is the web app's decision card, each
+  answer with what it does. A refused or broken step says so ("Blocked: …", "…, didn't work"), a
+  turn the server refused stays with why under it (`mobile/src/refused-turns.ts`), and in a group
+  somebody else's message is on the left under their name. A step only an admin's page on the web
+  app can finish says to set it up in OpenBot on a computer. The development build shows each of
+  these under "Conversation cards" at `/gallery`.
 - **Each platform's own chrome.** The chrome around a screen is each platform's, not one look on
   both: a tab's title sits at the start of the bar with its buttons at the end, search among them
   (iOS 26's search button, Android's toolbar search icon). Android's sheets draw their handle and title in the sheet (`SheetTitle`), where iOS's sheet

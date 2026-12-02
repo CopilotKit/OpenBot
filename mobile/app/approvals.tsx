@@ -11,11 +11,12 @@ import {
 } from "../src/api/generated/approvals/approvals";
 import {
   type ApprovalChange,
+  approvalCaption,
   approvalChange,
   approvalChoices,
   approvalDetails,
   approvalTitle,
-  DECISION_LABELS,
+  decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
@@ -188,9 +189,12 @@ export default function ApprovalsScreen() {
         const change = approvalChange(request.action.target);
         const details = change ? [] : approvalDetails(request.action.args);
         const choices = approvalChoices(request.action);
-        // Allow once and Deny side by side; a standing rule, when the server takes one, quieter under them.
-        const main = choices.filter((choice) => choice !== "allow_always");
-        const standing = choices.filter((choice) => choice === "allow_always");
+        // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
+        // when the server takes them, quieter under them.
+        const lasting = (choice: PhoneDecision) =>
+          choice === "allow_always" || choice === "allow_conversation";
+        const main = choices.filter((choice) => !lasting(choice));
+        const standing = choices.filter(lasting);
         const name = botName(request.action.botId);
         return (
           <Item
@@ -201,9 +205,9 @@ export default function ApprovalsScreen() {
             name={name ?? "Bot"}
           >
             <Text variant="label">{approvalTitle(request.action, name)}</Text>
-            {request.action.policy?.reason ? (
+            {approvalCaption(request.action) ? (
               <Text tone="muted" className="text-sm leading-5">
-                {request.action.policy.reason}
+                {approvalCaption(request.action)}
               </Text>
             ) : null}
             {change ? <ChangeRows change={change} /> : null}
@@ -234,7 +238,7 @@ export default function ApprovalsScreen() {
                     void decide(request.id, choice);
                   }}
                 >
-                  {DECISION_LABELS[choice]}
+                  {decisionLabel(request.action, choice)}
                 </Button>
               ))}
             </View>
@@ -248,7 +252,7 @@ export default function ApprovalsScreen() {
                   void decide(request.id, choice);
                 }}
               >
-                {DECISION_LABELS[choice]}
+                {decisionLabel(request.action, choice)}
               </Button>
             ))}
           </Item>

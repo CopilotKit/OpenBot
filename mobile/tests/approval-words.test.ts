@@ -103,7 +103,12 @@ test("a change the organization set to ask every time offers only Allow once and
     ...organizationChange,
     policy: { source: "default", behaviour: "ask" },
   };
-  expect(approvalChoices(open)).toEqual(["allow_once", "allow_always", "deny"]);
+  expect(approvalChoices(open)).toEqual([
+    "allow_once",
+    "allow_conversation",
+    "allow_always",
+    "deny",
+  ]);
 });
 
 test("a change with no rows lists the values that differ", () => {
