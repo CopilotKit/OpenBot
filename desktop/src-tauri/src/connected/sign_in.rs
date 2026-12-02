@@ -1353,12 +1353,13 @@ pub fn end_page_for(ending: Ending) -> String {
 /**
 The styles of the tab's page, inline: it is served by this app from 127.0.0.1 and loads nothing.
 OpenBot's own tokens (written here from `tokens/src/scheme.ts` by `bun run tokens:generate`), in
-the sign-in pages' look: the page's background with a soft, still orb glow behind a card with 20px
-corners and a lavender shadow, the orb at 76px with its glow at the card's top, OpenBot's name at
-the top left, and the card rising in (still when less motion is asked for). The glow stands in for
-Home's animated orb field, which needs a script this page does not run. Light and dark follow the
-system. Figtree when the computer has it, the system's own face otherwise: a font is a file, and
-this page fetches none.
+the web app's look (docs/app-guidelines.md, "The look"): the panel's plain background, a card on it
+with a hairline border, no shadow and the `--radius` corner (`rounded-lg`), the orb at 76px at the
+card's top, OpenBot's name at the top left, type on Tailwind's scale (a 24px heading, 16px text),
+and the card rising in (still when less motion is asked for). Home's orb field is the app's one
+decoration, so nothing glows behind the card or around the orb. Light and dark follow the system.
+Figtree when the computer has it, the system's own face otherwise: a font is a file, and this page
+fetches none.
 */
 const END_PAGE_STYLE: &str = r#"
 :root {
@@ -1370,9 +1371,7 @@ const END_PAGE_STYLE: &str = r#"
   --border: oklch(0.108 0.042 264.7 / 10%);
   --sidebar: oklch(0.948 0.01 251.8);
   /* end of tokens/src/scheme.ts */
-  --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
-  --glow: oklch(0.82 0.08 285 / 55%);
-  --glow-2: oklch(0.86 0.07 340 / 35%);
+  --radius: 0.625rem;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -1385,9 +1384,6 @@ const END_PAGE_STYLE: &str = r#"
     --border: oklch(0.956 0.004 252 / 12%);
     --sidebar: oklch(0.156 0.017 252);
     /* end of tokens/src/scheme.ts */
-    --shadow: 0 1px 2px oklch(0 0 0 / 30%), 0 24px 64px -16px oklch(0 0 0 / 60%);
-    --glow: oklch(0.45 0.12 280 / 28%);
-    --glow-2: oklch(0.45 0.13 340 / 16%);
     color-scheme: dark;
   }
 }
@@ -1400,13 +1396,10 @@ body {
   align-items: center;
   justify-content: center;
   padding: 72px 16px 48px;
-  background:
-    radial-gradient(ellipse 34rem 26rem at 50% 50%, var(--glow), transparent 70%),
-    radial-gradient(ellipse 22rem 16rem at 58% 62%, var(--glow-2), transparent 70%),
-    var(--background);
+  background: var(--background);
   color: var(--foreground);
   font-family: "Figtree Variable", "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 15px;
+  font-size: 1rem;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -1417,10 +1410,11 @@ body {
   left: 24px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 16px;
+  gap: 8px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
 }
 .brand .orb { width: 24px; height: 24px; margin: 0; }
 main {
@@ -1430,8 +1424,7 @@ main {
   padding: 36px 32px 32px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 20px;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius);
   text-align: center;
   animation: rise 700ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
@@ -1456,7 +1449,6 @@ main {
     radial-gradient(circle at 62% 38%, var(--c4), transparent 62%);
   filter: saturate(0.9);
 }
-main .orb { box-shadow: 0 0 28px 4px oklch(70% 0.18 300 / 35%); overflow: visible; }
 .orb::before {
   content: "";
   position: absolute;
@@ -1478,9 +1470,9 @@ main .orb { box-shadow: 0 0 28px 4px oklch(70% 0.18 300 / 35%); overflow: visibl
 }
 h1 {
   margin: 0;
-  font-size: 1.75rem;
-  line-height: 1.2;
-  font-weight: 650;
+  font-size: 1.5rem;
+  line-height: 2rem;
+  font-weight: 600;
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
