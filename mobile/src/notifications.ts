@@ -51,7 +51,8 @@ export async function registerPush() {
   // the old one rather than adding a second phone.
   const device = { token, projectId, platform: Platform.OS };
   const held = await organizationsHeld();
-  const where = held.length > 0 ? held.map((each) => each.id) : [ORGANIZATION_ID];
+  const where =
+    held.length > 0 ? held.map((each) => each.id) : [ORGANIZATION_ID];
   const failures: unknown[] = [];
   for (const organization of where) {
     try {

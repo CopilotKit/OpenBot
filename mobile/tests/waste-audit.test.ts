@@ -21,8 +21,10 @@ describe.each([
       { cwd: MOBILE, env: { ...process.env, FORCE_COLOR: "0" } },
     );
     const report = `${run.stdout.toString()}${run.stderr.toString()}`;
-    expect({ exit: run.exitCode, failures: report.match(/\(fail\).*/g) ?? [] })
-      .toEqual({ exit: 0, failures: [] });
+    expect({
+      exit: run.exitCode,
+      failures: report.match(/\(fail\).*/g) ?? [],
+    }).toEqual({ exit: 0, failures: [] });
     expect(report).toMatch(/ 0 fail/);
   }, 60_000);
 });

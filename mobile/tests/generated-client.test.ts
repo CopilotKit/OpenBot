@@ -1179,8 +1179,12 @@ describe("renewing a hosted OpenBot's sign-in", () => {
     const stop = onRenewalNeedsClick((signIn) => offered.push(signIn));
     try {
       const refused = await Promise.all([
-        getBot(ORGANIZATION_ID, "proof-expired").catch((error: unknown) => error),
-        getBot(ORGANIZATION_ID, "proof-expired").catch((error: unknown) => error),
+        getBot(ORGANIZATION_ID, "proof-expired").catch(
+          (error: unknown) => error,
+        ),
+        getBot(ORGANIZATION_ID, "proof-expired").catch(
+          (error: unknown) => error,
+        ),
       ]);
       expect(refused[0]).toMatchObject({
         status: 401,

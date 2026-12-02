@@ -615,9 +615,7 @@ export function Conversation({
           ).length > 0
         )
           readAgain([...KINDS.conversations, channelId]);
-        store.changeNow(() =>
-          settle(caughtUp(replayed, runId, drawn), held()),
-        );
+        store.changeNow(() => settle(caughtUp(replayed, runId, drawn), held()));
       },
       onIdle() {
         // Nothing is running here: a run still drawn as live ended without its end reaching the phone.
@@ -925,10 +923,9 @@ export function Conversation({
     ({ item }) =>
       item.kind === "day" ? (
         <MessageDay label={item.label} />
-      ) : item.kind === "steps" ? (
-        // Drawn by the list, which knows the calls the steps are named from (Transcript).
-        null
-      ) : item.kind === "approval" ? (
+      ) : item.kind ===
+        "steps" ? // Drawn by the list, which knows the calls the steps are named from (Transcript).
+      null : item.kind === "approval" ? (
         <ApprovalHere
           request={item.request}
           botName={

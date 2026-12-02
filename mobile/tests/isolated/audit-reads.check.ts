@@ -299,8 +299,9 @@ describe("a routine's runs, read a page at a time", () => {
     seen.length = 0;
     await observer.fetchNextPage();
     expect(asked()).toEqual(["/routines/r_ada_1/runs?limit=50&cursor=50"]);
-    expect(observer.getCurrentResult().data?.pages.flatMap((p) => p.items))
-      .toHaveLength(100);
+    expect(
+      observer.getCurrentResult().data?.pages.flatMap((p) => p.items),
+    ).toHaveLength(100);
 
     // The socket says the routine changed (./live-updates.ts: readAgain).
     seen.length = 0;

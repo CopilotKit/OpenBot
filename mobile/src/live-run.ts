@@ -585,8 +585,14 @@ export function asMessages(
   runs: LiveRuns,
   read: readonly ConversationMessage[],
 ): ConversationMessage[] {
-  const { ids, length, said, drawn, failed, stepsRead: stepsHeld } =
-    indexOf(read);
+  const {
+    ids,
+    length,
+    said,
+    drawn,
+    failed,
+    stepsRead: stepsHeld,
+  } = indexOf(read);
   // How many of the runs' steps that are over the read messages already say (see ReadIndex.stepsRead).
   let stepsRead = stepsHeld;
   const out: ConversationMessage[] = [];
