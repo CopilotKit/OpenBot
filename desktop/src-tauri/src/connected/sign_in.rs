@@ -2376,6 +2376,86 @@ mod tests {
         }
     }
 
+    /// The grant a Desktop signed in on 1.2.5 or 1.2.6 holds: every scope OpenBot Cloud listed
+    /// then, 96 of them, and no `openbot`. A refresh never widens a grant, so it holds these for as
+    /// long as it stays signed in.
+    const LEGACY_GRANT: &str = "organizations:read organizations:write bots:read bots:write \
+        team-bots:read team-bots:write audit-events:read people:read people:write \
+        linked-accounts:read linked-accounts:write identity-providers:read \
+        identity-providers:write settings:read settings:write capabilities:read \
+        capabilities:write network-policies:read network-policies:write boundaries:read \
+        boundaries:write model-usage:read computer-actions:read setup-checklist:read \
+        conversations:read conversations:write tasks:read tasks:write reactions:read \
+        computers:read computers:write sign-in-requests:read sign-in-requests:write \
+        saved-logins:read saved-logins:write recorder:read recorder:write credentials:read \
+        credentials:write ai-connection:read ai-connection:write personal-ai-connection:read \
+        personal-ai-connection:write model-catalogue:read model-choices:read model-choices:write \
+        apps:read apps:write connections:read connections:write bot-grants:read bot-grants:write \
+        app-access-requests:read app-access-requests:write components:read components:write \
+        skills:read skills:write routines:read routines:write check-ins:read check-ins:write \
+        goals:read goals:write approvals:read approvals:write approval-rules:read \
+        approval-rules:write shared-use:read shared-use:write host-access:read host-access:write \
+        learning:read learning:write memories:read memories:write bot-agents:read \
+        bot-agents:write exports:read exports:write imports:read imports:write artifacts:read \
+        artifacts:write artifact-comments:read artifact-comments:write artifact-pages:read \
+        artifact-pages:write devices:read devices:write destinations:read destinations:write \
+        deliveries:read notification-settings:read notification-settings:write offline_access";
+
+    /**
+    A Desktop signed in before 1.2.7 holds the 96 scopes it was granted then, and no `openbot`, and
+    is updated: it launches with its saved sign-in at an OpenBot whose metadata now lists `openbot`.
+    That OpenBot reads every token of OpenBot's own apps as `openbot`, whatever it was granted, so
+    the grant is never short there. The sign-in is kept through a refresh every hour, all 96 scopes
+    whole, and is never ended for lacking `openbot`: asking the person to sign in again for that
+    would sign out every such Desktop for nothing.
+
+    It ends only when OpenBot itself says the grant falls short, 403 `insufficient_scope` to a token
+    it takes: then it is forgotten, and the person signs in again.
+    */
+    #[test]
+    fn a_sign_in_from_before_1_2_7_keeps_its_96_scopes_until_openbot_says_they_fall_short() {
+        let granted: Vec<&str> = LEGACY_GRANT.split_whitespace().collect();
+        assert_eq!(granted.len(), 96);
+        assert!(!granted.contains(&"openbot"));
+
+        let openbot = FakeOpenBot::start(Shape::Current);
+        let metadata = openbot.metadata();
+        assert!(metadata.scopes.iter().any(|scope| scope == "openbot"));
+        openbot.grants(LEGACY_GRANT);
+        let store = in_memory();
+        let address = openbot.address();
+        // Signed in on the release before, and launched again on this one.
+        drop(openbot.sign_in(store.clone()));
+        let asked = openbot.token_requests().len();
+        let session = resume(&address, &metadata, store.clone()).expect("resumed");
+
+        // A day of use: each hour's token runs out and is refreshed, and the grant stays whole.
+        for hour in 0..24 {
+            if hour > 0 {
+                session.live.lock().unwrap().expires = SystemTime::now();
+            }
+            let access = session.access().expect("still signed in");
+            assert!(openbot.honours(&access), "{hour}");
+            assert_eq!(session.scope().as_deref(), Some(LEGACY_GRANT), "{hour}");
+        }
+        // A refresh at launch and one each hour after, all granted the same 96.
+        assert_eq!(openbot.token_requests().len(), asked + 24);
+        assert!(store.get(&address).unwrap().is_some());
+        // Asked whether a refused page means the end: OpenBot takes the grant, so it doesn't.
+        session
+            .check_refused()
+            .expect("never ended for lacking openbot");
+        assert!(store.get(&address).unwrap().is_some());
+        assert_eq!(session.scope().as_deref(), Some(LEGACY_GRANT));
+
+        // OpenBot says the grant falls short: only now does the sign-in end, its tokens revoked.
+        openbot.info_wants_more_scope(Some(super::super::fake_openbot::ScopeRefusal::Header));
+        let problem = session.check_refused().expect_err("ended");
+        assert_eq!(kind_of(&problem), Some(Kind::SessionEnded));
+        assert_eq!(store.get(&address).unwrap(), None);
+        assert!(openbot.revoke_ended().contains(&true), "revoked");
+    }
+
     /**
     The Mac sleeps with the app open, for longer than the access token's hour. The monotonic clock
     stopped meanwhile, the wall clock did not, and OpenBot's did not: the token has ended there.
