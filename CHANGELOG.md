@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**Throwaway.**
+
+- A line to prove CI ignores CHANGELOG.md. This pull request is closed without merging.
+
 **Before upgrading.**
 
 - **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
