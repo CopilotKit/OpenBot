@@ -835,7 +835,11 @@ async function open(engine: string, conversation: string): Promise<Page> {
   return page;
 }
 
-/** DIAGNOSTIC: every frame where the scroller's position, height or button changed, and picture loads. */
+/**
+ * What the conversation's view did, kept in the page for a landing that misses the end to print
+ * (`expectAtTheEnd`): every frame its position, its height or the scroll-to-end button changed, each
+ * scroll, each picture that loaded, and any input. A miss on CI is read from that, not guessed at.
+ */
 const TIMELINE = `(() => {
   const tl = []; window.__tl = tl;
   const view = () => document.querySelector("[data-slot=message-scroller-viewport]");
@@ -893,9 +897,10 @@ async function restingPlace(page: Page): Promise<Place> {
 async function expectAtTheEnd(page: Page, step: string) {
   const place = await restingPlace(page);
   await shoot(page, step);
+  // [what, ms, scrollTop, scrollHeight, clientHeight, button active], oldest first.
   if (JSON.stringify(place) !== JSON.stringify(AT_THE_END))
     console.error(
-      `TIMELINE ${step} ${JSON.stringify(place)} ${JSON.stringify(await page.evaluate(() => (window as unknown as { __tl: unknown }).__tl))}`,
+      `The view's timeline, ${step}: ${JSON.stringify(place)} ${JSON.stringify(await page.evaluate(() => (window as unknown as { __tl: unknown }).__tl))}`,
     );
   expect(place).toEqual(AT_THE_END);
 }
@@ -982,6 +987,46 @@ describe.skipIf(!asked)("a long conversation opened again", () => {
       try {
         await settled(page);
         await expectAtTheEnd(page, `loaded-${engine}`);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    /*
+     * Seen in CI, once in about fifty loads in WebKit: the join's replay drew the conversation's rows
+     * again, and for a moment it was laid out over a thousand pixels shorter. The browser pulled the
+     * view up to fit, with nobody scrolling, and the scroller took that for the person scrolling up:
+     * it let go of the end, and as the rows came back below it the view stayed where it was, partway
+     * up, with the scroll-to-end button showing. Here the moment is made on purpose, the same way:
+     * the newest rows laid out away, the layout read (which is when the browser pulls the view up),
+     * and the rows back, all before the scroll is handled.
+     */
+    test(`laid out shorter for a moment with nobody scrolling, as when a replay draws its rows again, stays at the newest message, in ${engine}`, async () => {
+      longThread.phone = false;
+      longThread.lagOnce = false;
+      const page = await open(engine, "long-conversation");
+      try {
+        await settled(page);
+        await expectAtTheEnd(page, `before-shorter-${engine}`);
+        const pulledUp = await page.evaluate(() => {
+          const view = document.querySelector<HTMLElement>(
+            "[data-slot=message-scroller-viewport]",
+          );
+          if (!view) throw new Error("no conversation view");
+          const before = view.scrollTop;
+          const rows = [
+            ...view.querySelectorAll<HTMLElement>("[data-message-id]"),
+          ].slice(-12);
+          for (const row of rows) row.style.display = "none";
+          // Laid out shorter: reading the layout is when the browser pulls the view up to fit.
+          const pulled = before - view.scrollTop;
+          for (const row of rows) row.style.display = "";
+          return pulled;
+        });
+        // The moment really did pull the view up, or this would prove nothing.
+        expect(pulledUp).toBeGreaterThan(600);
+        await still(page);
+        await expectAtTheEnd(page, `after-shorter-${engine}`);
       } finally {
         await page.close();
       }

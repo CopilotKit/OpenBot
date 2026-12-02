@@ -48,7 +48,11 @@ jobs:
             > run.log 2>&1
           echo "exit $?"
           echo "reloads ok: $(grep -c 'RELOADOK' run.log)  reload errors: $(grep -c 'RELOADERR' run.log)"
-          grep -E "RELOADERR|TIMELINE" run.log || true
+          grep -E "RELOADERR|The view's timeline|runs again" run.log || true
+          echo "--- context of each switch failure"
+          grep -n "(fail) switching conversations" run.log | cut -d: -f1 | while read -r n; do
+            sed -n "$((n-45)),${n}p" run.log | grep -vE "^\s+at |conversation\.js:"
+          done
           echo "--- failures in the two files"
           grep -E "\(fail\).*(switching conversations|long conversation opened again|opening a long conversation)" run.log || echo "none"
           echo "--- passes: switch=$(grep -cE '\(pass\) switching conversations' run.log) reopen=$(grep -cE '\(pass\) a long conversation opened again' run.log)"
