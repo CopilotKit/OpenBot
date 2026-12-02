@@ -68,6 +68,7 @@ console.error("BOT runsOnOpenBotModel", BOT.runsOnOpenBotModel);
 /** What the runtime keeps of the thread: every run's events, and the messages said. */
 type Scene = { runs: number; recorded: unknown[]; stored: unknown[] };
 let scene: Scene = { runs: 0, recorded: [], stored: [] };
+let held = Promise.withResolvers<void>();
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -130,6 +131,10 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (/\/agent\/[^/]+\/stop\//.test(path)) return json({ stopped: true });
+  if (path === `${BOT_PATH}/delegation` && process.env.DIAG_HOLD) {
+    await held.promise;
+    return json({ detail: "Not found." }, 404);
+  }
   if (path === `${BOT_PATH}/delegation` && process.env.DIAG_DELEGATION_DELAY) {
     await Bun.sleep(Number(process.env.DIAG_DELEGATION_DELAY));
     return json({ detail: "Not found." }, 404);
@@ -361,7 +366,7 @@ async function type(page: Page, text: string) {
 }
 
 describe.skipIf(!asked)("an interrupted turn's notice", () => {
-  for (const round of [1, 2, 3, 4, 5, 6])
+  for (const round of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     for (const engine of engines)
       for (const theme of ["light", "dark"] as const)
         for (const how of ["Dismiss", "Escape"] as const)
@@ -373,6 +378,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               test(`dismissed with ${how} stays dismissed through a reload, until the next turn, in ${engine}, ${theme}, ${window.width}px${round > 1 ? ` #${round}` : ""}`, async () => {
                 scene = { runs: 0, recorded: [], stored: [] };
                 collected.clear();
+                held = Promise.withResolvers<void>();
                 const began = Date.now();
                 if (round > 1) {
                   // A fresh browser, as the file's first case has.
@@ -393,6 +399,22 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                   reducedMotion: "reduce",
                 });
                 page.on("pageerror", (error) => console.error(error));
+                await page.addInitScript(() => {
+                  const seen: string[] = [];
+                  (window as unknown as { __mounts: string[] }).__mounts = seen;
+                  let last: Element | null = null;
+                  new MutationObserver(() => {
+                    const row = document.querySelector(
+                      '[data-testid="transcript-stopped"]',
+                    );
+                    if (row !== last) {
+                      last = row;
+                      seen.push(
+                        `${Math.round(performance.now())} ${row ? `row in ${row.parentElement?.className.slice(0, 30)} kids=${row.children.length}` : "none"}`,
+                      );
+                    }
+                  }).observe(document, { childList: true, subtree: true });
+                });
                 if (process.env.DIAG_CPU && engine === "chromium") {
                   const cdp = await page.context().newCDPSession(page);
                   await cdp.send("Emulation.setCPUThrottlingRate", {
@@ -414,6 +436,18 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                   );
                   const shownAt = Date.now() - began;
                   await shoot(page, name("1-before"));
+                  if (process.env.DIAG_HOLD) {
+                    held.resolve();
+                    await page.waitForFunction(
+                      () =>
+                        document
+                          .querySelector('[data-testid="transcript-stopped"]')
+                          ?.parentElement?.classList.contains("items-start"),
+                      undefined,
+                      { timeout: 10_000, polling: "raf" },
+                    );
+                    if (process.env.DIAG_HOLD === "still") await still(page);
+                  }
                   const measuredAt = Date.now() - began;
                   // Dismiss sits beside the sentence, inside the notice, at any width.
                   const drawn = await stopped.evaluate((row) => {
@@ -422,6 +456,23 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                     const box = row.getBoundingClientRect();
                     const button = dismiss?.getBoundingClientRect();
                     const sentence = said?.getBoundingClientRect();
+                    (window as unknown as { __drawn: unknown }).__drawn = {
+                      at: Math.round(performance.now()),
+                      box: JSON.stringify(box),
+                      button: JSON.stringify(button),
+                      sentence: JSON.stringify(sentence),
+                      wrapped: row.parentElement?.className,
+                      connected: row.isConnected,
+                      kids: [...row.children].map((k) => [
+                        k.getAttribute("data-slot") ?? k.localName,
+                        getComputedStyle(k).display,
+                        JSON.stringify(k.getBoundingClientRect()),
+                      ]),
+                      rowDisplay: getComputedStyle(row).display,
+                      rowHtml: row.innerHTML.length,
+                      text: row.textContent,
+                      sheets: document.styleSheets.length,
+                    };
                     return {
                       inside:
                         !!button &&
@@ -441,7 +492,33 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                     measuredAt,
                     compileMs,
                     besideSentence: drawn.besideSentence,
+                    wrapped: await page.evaluate(
+                      () =>
+                        (window as unknown as { __drawn: { wrapped?: string } })
+                          .__drawn.wrapped,
+                    ),
+                    drawnAt: await page.evaluate(
+                      () =>
+                        (window as unknown as { __drawn: { at: number } })
+                          .__drawn.at,
+                    ),
+                    mounts: await page.evaluate(
+                      () =>
+                        (window as unknown as { __mounts: string[] }).__mounts,
+                    ),
                   });
+                  if (!drawn.besideSentence)
+                    console.error(
+                      "DRAWN",
+                      JSON.stringify(
+                        await page.evaluate(() => ({
+                          drawn: (window as unknown as { __drawn: unknown })
+                            .__drawn,
+                          mounts: (window as unknown as { __mounts: unknown })
+                            .__mounts,
+                        })),
+                      ),
+                    );
                   if (!drawn.besideSentence || process.env.DIAG_ALWAYS)
                     console.error(
                       "DIAG",
