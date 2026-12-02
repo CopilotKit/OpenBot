@@ -68,11 +68,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   rest of the work once the answer is in. Each firing of a routine keeps a plan of its own, and
   answering a question the Bot asks mid-way carries the same plan on. An app from before this
   release shows the plan's calls as ordinary steps.
-- **A long message folds, and a table's buttons wait for the pointer.** A message of yours longer
-  than about ten lines shows its first eight, with Show more and Show less, so a pasted prompt no
-  longer pushes the answer off the screen. Copy and find still reach all of it. Copy, Download and
-  Full screen above a table in a reply show when you point at the table or tab into it, and always
-  on a touch screen.
 - **A long conversation opens at its newest message.** Opened again, it could show its history
   partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
   the rest: a read of its history a moment behind, or a turn asked from another device while it was
