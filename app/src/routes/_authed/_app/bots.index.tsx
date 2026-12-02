@@ -1,22 +1,17 @@
-import {
-  IconBook,
-  IconBrain,
-  IconChevronRight,
-  IconPlus,
-} from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotRoster } from "@/components/bots/bot-roster";
+import { IconBook, IconBrain, IconChevronRight } from "@/components/icons";
 import { ShellAccountMenu } from "@/components/layout/native-shell-account";
 import { ShellBots } from "@/components/layout/native-shell-panels";
 import {
+  PageAddButton,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -114,16 +109,9 @@ function BotsPage() {
     <PageShell
       action={
         <div className="flex items-center gap-2">
-          <Button
-            render={(props) => (
-              <Link {...props} search={{ new: true }} to="/bots" />
-            )}
-            size="sm"
-            variant="ghost"
-          >
-            <IconPlus />
+          <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
             New Bot
-          </Button>
+          </PageAddButton>
           {/* Only inside the phone app's native shell, which has no sidebar. */}
           <ShellAccountMenu />
         </div>

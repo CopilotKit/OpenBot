@@ -35,6 +35,12 @@ import {
 } from "@/lib/desktop/reachability";
 import { desktopShell } from "@/lib/desktop/shell";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
+import { apiUrl, embedConfig } from "./embed/config";
+import {
+  EMBED_SESSION_PATH,
+  embedRenewalAllowed,
+  renewEmbedSession,
+} from "./embed/session";
 
 /**
  * This app as it names itself to its OpenBot: `web/<release>`, the release it was built from
@@ -176,12 +182,12 @@ function answeredByAPage(response: Response): boolean {
  * seconds are each kept for the troubleshooting logs, and inside OpenBot Desktop handed to its log
  * (`lib/desktop/problems.ts`): its method, its path without the query, and the server's request id.
  */
-async function request(path: string, init: RequestInit): Promise<Response> {
+async function attempt(path: string, init: RequestInit): Promise<Response> {
   // A request that fails, gets no answer, or is slow is kept for the troubleshooting logs.
   const watch = watchRequest(path, init.method);
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(apiUrl(path), {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
@@ -208,6 +214,28 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   if (response.status === 502) await noted;
   if (response.status === 400) await noteRefusal(response);
   return response;
+}
+
+/**
+ * Embedded, a request refused for want of a session (401) renews it from the host's assertion
+ * (`lib/embed/session.ts`) and is sent once more: once, never in a loop, and never for the renewal's
+ * own request. A second 401, or a renewal the host refuses, is the answer as it came. The retry sends
+ * `init` as it was, which is only the same body for a string (JSON); a stream is spent by the first
+ * send. A hosted sign-in's own renewal (`OpenBot-Sign-In`, `lib/auth/renewal.ts`) is left to that,
+ * and nothing renews while a hover's preload reads (`withoutEmbedRenewal`).
+ */
+async function request(path: string, init: RequestInit): Promise<Response> {
+  const response = await attempt(path, init);
+  if (
+    response.status !== 401 ||
+    !embedConfig() ||
+    path === EMBED_SESSION_PATH ||
+    response.headers.has(SIGN_IN_HEADER) ||
+    !embedRenewalAllowed()
+  )
+    return response;
+  if ((await renewEmbedSession()) !== "ok") return response;
+  return attempt(path, init);
 }
 
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */

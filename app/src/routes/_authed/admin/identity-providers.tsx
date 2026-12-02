@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { SignInSection } from "@/components/admin/controls/sign-in-section";
 import { TeamPage } from "@/components/edition/for-a-team";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -153,9 +154,9 @@ function IdentityProvidersPage() {
       action={
         // Offered once the server has said the providers are this organization's to change.
         providers.data?.managedHere ? (
-          <Button onClick={() => setOpen(true)} size="lg">
+          <PageAddButton onClick={() => setOpen(true)}>
             Add a provider
-          </Button>
+          </PageAddButton>
         ) : undefined
       }
       description={words.description}

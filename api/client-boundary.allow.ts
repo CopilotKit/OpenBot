@@ -209,6 +209,24 @@ export const ALLOWED: Allowed[] = [
     why: "Better Auth's client sends sign-in's own requests (sign-in, SSO, sign-out) through the page's fetch",
   },
   {
+    file: "app/src/lib/auth/client.ts",
+    what: "/api/",
+    rule: "transport",
+    why: "points Better Auth's page-origin addresses at the configured API address",
+  },
+  {
+    file: "app/src/lib/embed/session.ts",
+    what: "fetch()",
+    rule: "sign-in-protocol",
+    why: "trades the host app's assertion for a session, on Better Auth's own address",
+  },
+  {
+    file: "app/src/lib/embed/session.ts",
+    what: "/api/auth/embed/session",
+    rule: "sign-in-protocol",
+    why: "where the host app's assertion is traded for a session",
+  },
+  {
     file: "app/src/lib/organizations/queries.ts",
     what: "/api/auth/organization/set-active",
     rule: "sign-in-protocol",
