@@ -29,8 +29,8 @@ export function OrganizationAvatar({
     <span
       aria-hidden="true"
       className={cn(
-        "flex size-5 shrink-0 items-center justify-center bg-muted-foreground/10 font-semibold text-[10px] text-foreground/80 leading-none before:content-[attr(data-initials)]",
-        organization.personal ? "rounded-full" : "rounded-[5px]",
+        "flex size-6 shrink-0 items-center justify-center bg-muted-foreground/10 font-semibold text-foreground/80 text-xs leading-none before:content-[attr(data-initials)]",
+        organization.personal ? "rounded-full" : "rounded-md",
         className,
       )}
       data-initials={initials}

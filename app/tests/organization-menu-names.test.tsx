@@ -353,16 +353,19 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
           .evaluateAll((all) =>
             all.map((one) => ({
               initials: getComputedStyle(one, "::before").content,
-              // Tailwind's rounded-full computes to an enormous radius; the square's is 5px.
-              round: getComputedStyle(one).borderRadius !== "5px",
+              // A circle's corners reach half its width (Tailwind's rounded-full computes to an
+              // enormous radius); a square's stay under it.
+              round:
+                Number.parseFloat(getComputedStyle(one).borderRadius) >=
+                (one as HTMLElement).offsetWidth / 2,
               // Its laid-out width, not its box mid-way through the menu scaling in.
               width: (one as HTMLElement).offsetWidth,
             })),
           );
         expect(avatars).toEqual([
-          { initials: '"A"', round: false, width: 20 },
-          { initials: '"AL"', round: false, width: 20 },
-          { initials: '"SR"', round: true, width: 20 },
+          { initials: '"A"', round: false, width: 24 },
+          { initials: '"AL"', round: false, width: 24 },
+          { initials: '"SR"', round: true, width: 24 },
         ]);
         // The pointer crosses from the organization row onto the choice: the switcher stays open.
         await row(page, ORGANIZATION).click();
@@ -436,8 +439,8 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
               try {
                 const name = `organization-menu-${engine}-${theme}-${window}`;
                 await openSwitcher(page);
+                // The pointer stays on the organization row: leaving the menus would close the switcher.
                 await row(page, LONG_ORGANIZATION).waitFor();
-                await page.mouse.move(window - 10, 10);
                 const clip = {
                   x: 0,
                   y: 0,
