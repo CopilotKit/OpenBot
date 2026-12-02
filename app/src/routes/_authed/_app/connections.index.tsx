@@ -1070,8 +1070,8 @@ function ConnectionMark({
   name: string;
 }) {
   if (mark.kind === "logo") return <PluginLogo logo={mark.logo} name={name} />;
-  // GitHub in its own bundled mark; Slack, with none bundled, keeps its icon.
-  if (mark.kind === "provider" && identityVendorLogo(mark.provider)) {
+  // GitHub and Slack in their own bundled marks, with their icon if a mark ever fails to draw.
+  if (mark.kind === "provider") {
     const Icon = providerIcon(mark.provider);
     return (
       <PluginLogo
@@ -1081,8 +1081,7 @@ function ConnectionMark({
       />
     );
   }
-  const Mark =
-    mark.kind === "provider" ? providerIcon(mark.provider) : markFor(mark.key);
+  const Mark = markFor(mark.key);
   if (!Mark) return <AppInitial name={name} />;
   return <Mark className="size-4" />;
 }
