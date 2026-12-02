@@ -59,6 +59,7 @@ import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { routinesQueryOptions } from "@/lib/routines/queries";
+import { scheduleWords } from "@/lib/routines/words";
 import { orderTasks } from "@/lib/tasks/groups";
 import { taskListQueryOptions } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
@@ -106,17 +107,33 @@ export function ActivityRow({
   agentId,
   item,
   live = false,
+  schedule,
 }: {
   agentId: string;
   item: ActivityItem;
   /** Under way now: a pulsing dot on its icon, the warning colour when it is waiting on the person. */
   live?: boolean;
+  /**
+   * When a lined-up routine or goal runs, in words ("Every weekday at 9:00"). Said in place of its
+   * status and due time: a routine read "due · 2 weeks ago", which said neither when it runs nor
+   * that it runs again.
+   */
+  schedule?: string | null;
 }) {
   const stop = useMutation(stopHandoffMutationOptions(queryClient));
   const cancel = useMutation(cancelFollowUpMutationOptions(queryClient));
   const Icon = ICONS[item.kind];
   const link = linkFor(item, agentId);
   const when = relativeTime(item.at);
+  const upcoming = Date.parse(item.at) > Date.now();
+  const line = schedule
+    ? [KIND_LABEL[item.kind], schedule, upcoming ? `next ${when}` : null]
+    : [
+        KIND_LABEL[item.kind],
+        item.needsYou ? "needs you" : item.status,
+        when || null,
+        item.detail,
+      ];
   const control = item.stoppable ? (
     <Button
       disabled={stop.isPending}
@@ -155,11 +172,7 @@ export function ActivityRow({
         <ItemTitle className="block w-auto truncate" title={item.title}>
           {item.title}
         </ItemTitle>
-        <ItemDescription>
-          {KIND_LABEL[item.kind]} · {item.needsYou ? "needs you" : item.status}
-          {when ? ` · ${when}` : ""}
-          {item.detail ? ` · ${item.detail}` : ""}
-        </ItemDescription>
+        <ItemDescription>{line.filter(Boolean).join(" · ")}</ItemDescription>
       </ItemContent>
     </>
   );
@@ -209,6 +222,30 @@ function useActivityGroups(agentId: string, boardAbove = false) {
       .filter((routine) => routine.goalId)
       .map((routine) => routine.id),
   );
+  /*
+   * When each lined-up routine runs, in words, by the activity's id for it: a routine by its own
+   * schedule, a goal by the schedules of the routines that run it that are on.
+   */
+  const scheduleOf = (item: ActivityItem): string | null => {
+    const all = routines.data?.routines ?? [];
+    const [prefix, id] = [
+      item.id.slice(0, item.id.indexOf(":")),
+      item.id.slice(item.id.indexOf(":") + 1),
+    ];
+    if (item.kind === "routine" && prefix === "routine") {
+      const routine = all.find((candidate) => candidate.id === id);
+      return routine ? scheduleWords(routine) : null;
+    }
+    if (item.kind === "responsibility" && prefix === "responsibility") {
+      const runs = all.filter(
+        (routine) => routine.goalId === id && routine.enabled,
+      );
+      return runs.length
+        ? runs.map((routine) => scheduleWords(routine)).join(", ")
+        : null;
+    }
+    return null;
+  };
   const ownCheckIns = (checkIns.data ?? []).filter(
     (checkIn) => checkIn.botId === agentId && checkIn.enabled,
   );
@@ -232,6 +269,7 @@ function useActivityGroups(agentId: string, boardAbove = false) {
     goalRoutineIds,
     ownCheckIns,
     groups,
+    scheduleOf,
     pending: activity.isPending || taskList.isPending,
   };
 }
@@ -374,6 +412,7 @@ function EntryRow({
   blocked,
   botName,
   entry,
+  scheduleOf,
   settled,
   titleOf,
 }: {
@@ -381,6 +420,8 @@ function EntryRow({
   blocked: string | null;
   botName: string;
   entry: ActivityEntry;
+  /** When a lined-up routine or goal runs, in words, or null. */
+  scheduleOf: (item: ActivityItem) => string | null;
   /** Under Done: a task there asks for nothing. */
   settled: boolean;
   /** What a conversation is called, or null when the list has not reached it. */
@@ -409,7 +450,14 @@ function EntryRow({
         showBot={false}
       />
     );
-  return <ActivityRow agentId={agentId} item={entry.item} live={entry.live} />;
+  return (
+    <ActivityRow
+      agentId={agentId}
+      item={entry.item}
+      live={entry.live}
+      schedule={scheduleOf(entry.item)}
+    />
+  );
 }
 
 /**
@@ -438,6 +486,7 @@ export function BotActivitySections({
     ownCheckIns,
     groups,
     pending,
+    scheduleOf,
   } = useActivityGroups(agentId, boardAbove);
   const bots = useQuery(agentListQueryOptions());
   const blocked = useCheckInsBlocked();
@@ -473,56 +522,74 @@ export function BotActivitySections({
           Tasks, routines and check-ins show up here once this Bot starts them.
         </PageEmpty>
       ) : null}
-      {groups.map((group) => (
-        <PageSection key={group.id} title={group.title}>
-          <PageRows>
-            {group.entries.map((entry, index) => (
-              <Fragment key={entry.key}>
-                {index > 0 ? <Separator /> : null}
-                <EntryRow
-                  agentId={agentId}
-                  blocked={blocked}
-                  botName={
-                    bots.data?.find((bot) => bot.id === agentId)?.name ??
-                    "This Bot"
-                  }
-                  entry={entry}
-                  settled={group.id === "done"}
-                  titleOf={titleOf}
-                />
-              </Fragment>
-            ))}
-            {/* The Bot's routines are changed on one page, its Routines. This row goes there. */}
-            {group.id === "recurring" ? (
-              <>
-                <Separator />
-                <Item
-                  render={
-                    <Link params={{ agentId }} to="/bots/$agentId/routines" />
-                  }
-                  size="sm"
-                >
-                  <ItemMedia variant="icon">
-                    <IconClock />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>Routines</ItemTitle>
-                    <ItemDescription>
-                      {routinesSummary(activity.data, {
-                        goalRoutineIds,
-                        checkIns: ownCheckIns.length,
-                      })}
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <IconChevronRight className="size-4 text-muted-foreground" />
-                  </ItemActions>
-                </Item>
-              </>
-            ) : null}
-          </PageRows>
-        </PageSection>
-      ))}
+      {/*
+       * Every group in one list, each named by a small label above its rows. As a section each, a
+       * group of one row stood 163px from the next; in one list rows sit a row apart.
+       */}
+      {groups.length > 0 ? (
+        <PageRows>
+          {groups.map((group, groupIndex) => (
+            <section
+              aria-labelledby={`activity-${group.id}`}
+              data-activity-group={group.id}
+              key={group.id}
+            >
+              {groupIndex > 0 ? <Separator /> : null}
+              <h2
+                className="px-4 pt-3 font-medium text-muted-foreground text-xs"
+                id={`activity-${group.id}`}
+              >
+                {group.title}
+              </h2>
+              {group.entries.map((entry, index) => (
+                <Fragment key={entry.key}>
+                  {index > 0 ? <Separator /> : null}
+                  <EntryRow
+                    agentId={agentId}
+                    blocked={blocked}
+                    botName={
+                      bots.data?.find((bot) => bot.id === agentId)?.name ??
+                      "This Bot"
+                    }
+                    entry={entry}
+                    scheduleOf={scheduleOf}
+                    settled={group.id === "done"}
+                    titleOf={titleOf}
+                  />
+                </Fragment>
+              ))}
+              {/* The Bot's routines are changed on one page, its Routines. This row goes there. */}
+              {group.id === "recurring" ? (
+                <>
+                  <Separator />
+                  <Item
+                    render={
+                      <Link params={{ agentId }} to="/bots/$agentId/routines" />
+                    }
+                    size="sm"
+                  >
+                    <ItemMedia variant="icon">
+                      <IconClock />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>Routines</ItemTitle>
+                      <ItemDescription>
+                        {routinesSummary(activity.data, {
+                          goalRoutineIds,
+                          checkIns: ownCheckIns.length,
+                        })}
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <IconChevronRight className="size-4 text-muted-foreground" />
+                    </ItemActions>
+                  </Item>
+                </>
+              ) : null}
+            </section>
+          ))}
+        </PageRows>
+      ) : null}
       <BotActionsSection agentId={agentId} />
     </>
   );

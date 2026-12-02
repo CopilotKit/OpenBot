@@ -119,6 +119,7 @@ export function PageSection({
   action,
   children,
   className,
+  count,
   description,
   id,
   title,
@@ -126,6 +127,8 @@ export function PageSection({
   action?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
+  /** How many things the section lists, said beside its title ("Skills 22"). */
+  count?: number;
   description?: React.ReactNode;
   /** For an address that opens the page at this section, as its hash. */
   id?: string;
@@ -139,7 +142,14 @@ export function PageSection({
            * Close to body size and lighter than the page title, so the sections read as parts of
            * the page rather than as a second row of titles competing with it.
            */}
-          <h2 className="font-semibold text-base">{title}</h2>
+          <h2 className="font-semibold text-base">
+            {title}
+            {count === undefined ? null : (
+              <span className="ml-2 font-normal text-muted-foreground tabular-nums">
+                {count}
+              </span>
+            )}
+          </h2>
           {action}
         </div>
       ) : null}

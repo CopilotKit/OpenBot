@@ -556,31 +556,11 @@
 }
 
 /*
- * A Bot's sphere, the one drawing of a Bot at every size, so it reads as the same Bot wherever it
- * is: its palette's lightest stop (c4) lit through c2 to c3 at the rim, with one sweep of c1 across
- * it. `BotOrb` draws it still at avatar sizes, with CSS alone, and live when larger or busy, where
- * the sweep turns. Before, the live orb drew AgentOrb's own mesh instead, in which c3, a violet in
- * most palettes, lay across the top: the Personal Assistant was green in the sidebar and blue, teal
- * and pink at the top of its page and its conversation (bot-orb-one-color.test.tsx).
- */
-.bot-orb-still {
-  background:
-    radial-gradient(circle at 30% 24%, hsl(0 0% 100% / 0.28), transparent 34%),
-    conic-gradient(
-      from 200deg at 70% 30%,
-      var(--c1),
-      transparent 30% 65%,
-      var(--c1)
-    ),
-    radial-gradient(
-      circle at 38% 34%,
-      var(--c4) 0%,
-      var(--c2) 42%,
-      var(--c3) 100%
-    );
-}
-/*
- * The live orb's disc: the same sphere as its ground, on the light page's `--background` in both
+ * The live orb's sphere, for the orbs that are not one Bot: OpenBot for Business's
+ * (`business-orb.tsx`) and onboarding's (`demo-orb.tsx`). A Bot is drawn as its mark (`BotOrb`).
+ * Its palette's lightest stop (c4) lit through c2 to c3 at the rim, with one sweep of c1 across it.
+ *
+ * The disc is the same sphere as its ground, on the light page's `--background` in both
  * themes, so it reads the same on either page (the mesh is clear in places, and on the dark page its
  * own `--background` made a dark hole in the bottom of the sphere, with the halo's pattern showing
  * through). The scheme's light value, written here rather than as a token of its own. The

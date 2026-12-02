@@ -32,7 +32,8 @@ export const ORB_PALETTES: readonly OrbColors[] = [
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 
-function seedHash(seed: string): number {
+/** A seed's 32-bit FNV-1a hash, which spreads similar ids apart. A Bot's mark is picked with it too. */
+export function seedHash(seed: string): number {
   let hash = FNV_OFFSET;
   for (let i = 0; i < seed.length; i++) {
     hash ^= seed.charCodeAt(i);

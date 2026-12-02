@@ -5,8 +5,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * A Bot's orb, in its own palette. At avatar sizes a still orb is drawn with CSS alone, because a
- * sidebar of twenty animated orbs is expensive; larger or busy orbs are the live `AgentOrb`.
+ * A Bot's mark: one shape in one chart color, both picked by its seed, drawn the same at every size.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -16,38 +15,48 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-test("the orb is announced by the Bot's name", () => {
+test("the mark is announced by the Bot's name", () => {
   const view = render(<BotOrb name="Expense Review" seed="expense-review" />);
   expect(view.getByRole("img").getAttribute("aria-label")).toBe(
     "Expense Review",
   );
 });
 
-test("a small, idle orb is drawn still", () => {
+test("the mark is the same at every size", () => {
+  const mark = (size: number) => {
+    const view = render(
+      <BotOrb name="Knowledge" seed="knowledge" size={size} />,
+    );
+    const { shape, color, variant } = view.getByRole("img").dataset;
+    view.unmount();
+    return { shape, color, variant };
+  };
+  expect(mark(16)).toEqual(mark(96));
+  expect(mark(16).variant).toBe("mark");
+});
+
+test("the mark takes its color from the scheme's chart tokens", () => {
   const view = render(<BotOrb name="Knowledge" seed="knowledge" size={24} />);
-  expect(view.getByRole("img").dataset.variant).toBe("static");
+  const mark = view.getByRole("img");
+  expect(mark.className).toContain(`bg-chart-${mark.dataset.color}`);
+  expect(mark.getAttribute("style") ?? "").toContain("clip-path");
 });
 
-test("a large orb is the live one", () => {
-  const view = render(<BotOrb name="Knowledge" seed="knowledge" size={96} />);
-  expect(view.getByRole("img").dataset.variant).toBe("live");
-});
-
-test("a working orb is live at any size", () => {
+test("a working mark pulses, and holds still when less motion is asked for", () => {
   const view = render(
     <BotOrb name="Knowledge" seed="knowledge" size={24} state="working" />,
   );
-  expect(view.getByRole("img").dataset.variant).toBe("live");
+  const mark = view.getByRole("img");
+  expect(mark.className).toContain("animate-pulse");
+  expect(mark.className).toContain("motion-reduce:animate-none");
 });
 
-test("two Bots with different seeds get different colors", () => {
-  const style = (seed: string) => {
+test("two Bots with different seeds get different marks", () => {
+  const mark = (seed: string) => {
     const view = render(<BotOrb name={seed} seed={seed} size={24} />);
-    const orb = view.getByRole("img");
-    const value = orb.getAttribute("style") ?? "";
+    const { shape, color } = view.getByRole("img").dataset;
     view.unmount();
-    return value;
+    return `${shape} ${color}`;
   };
-  // These two seeds land on different palettes.
-  expect(style("knowledge")).not.toBe(style("risk-analyst"));
+  expect(mark("knowledge")).not.toBe(mark("risk-analyst"));
 });

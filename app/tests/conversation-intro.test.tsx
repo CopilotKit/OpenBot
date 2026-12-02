@@ -78,11 +78,12 @@ test("the Personal Assistant's stored subtitle shows the new wording, and no Lan
   expect(view.container.textContent).not.toContain("LangGraph");
 });
 
-test("the orb is the large one, named once", () => {
+test("the Bot's mark is the large one, named once", () => {
   const view = draw(<ConversationIntro agent={expenseReview} />);
   const orb = view.getByRole("img");
   expect(orb.getAttribute("aria-label")).toBe("Expense Review");
-  expect(orb.dataset.variant).toBe("live");
+  expect(orb.dataset.variant).toBe("mark");
+  expect(orb.style.height).toBe("96px");
 });
 
 test("a paragraph-long role is held to two lines, with the whole text on hover", () => {

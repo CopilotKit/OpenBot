@@ -36,7 +36,7 @@ export function BusinessOrb({ orb = true }: { orb?: boolean }) {
 
 /*
  * One tile of the field: four staggered rows of four orbs, every Bot palette twice and shuffled so
- * no column repeats a colour, lit the way the still `BotOrb` is (`c4` through `c2` to `c3`). The
+ * no column repeats a colour, lit the way the live orb is (`c4` through `c2` to `c3`). The
  * shifted rows' first orb sits on the tile's edge, so it is drawn at both edges and the repeat
  * completes it. The tile's height is the distance the field moves in one loop
  * (`--business-orb-tile` in styles.css), which is what makes it seamless.

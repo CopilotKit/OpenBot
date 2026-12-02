@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type * as React from "react";
 import { useId, useState } from "react";
 import type { ZodType } from "zod";
 import {
@@ -11,7 +12,12 @@ import {
 } from "@/components/icons";
 import { PageCard, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -43,6 +49,8 @@ export type SetupField = {
   icon: typeof IconId;
   /** Said under the screen's title, where the label alone doesn't say what the field is for. */
   description?: string;
+  /** An example in the empty field, so a person sees the kind of answer it takes. */
+  placeholder?: string;
   multiline?: boolean;
   /** A web address: the URL keyboard, monospace like the row it edits, nothing corrected. */
   address?: boolean;
@@ -57,6 +65,7 @@ export const IDENTITY_FIELDS: readonly SetupField[] = [
     field: "name",
     label: "Name",
     icon: IconId,
+    placeholder: "Expense Review",
     schema: agentFormSchema.shape.name,
   },
   {
@@ -64,6 +73,7 @@ export const IDENTITY_FIELDS: readonly SetupField[] = [
     field: "title",
     label: "Title",
     icon: IconTag,
+    placeholder: "Research, marketing, admin",
     schema: agentFormSchema.shape.title,
   },
   {
@@ -75,6 +85,7 @@ export const IDENTITY_FIELDS: readonly SetupField[] = [
     // told is the row below.
     label: "What it does",
     icon: IconTextCaption,
+    placeholder: "What should this Bot help with?",
     multiline: true,
     schema: agentFormSchema.shape.roleDescription,
   },
@@ -84,6 +95,7 @@ export const IDENTITY_FIELDS: readonly SetupField[] = [
     field: "instructions",
     label: "Instructions",
     icon: IconNotes,
+    placeholder: "What should this Bot always keep in mind?",
     multiline: true,
     schema: agentFormSchema.shape.instructions.unwrap(),
   },
@@ -330,6 +342,152 @@ function FieldForm({
             </p>
           ) : null}
         </Field>
+      </PageCard>
+    </form>
+  );
+}
+
+/**
+ * Who a Bot is, as fields you edit in place, with one Save: Name, Title, What it does, and
+ * Instructions where the Bot carries them. For whoever manages the Bot; anybody else reads the rows.
+ *
+ * Before, each was a row that opened a screen of its own, so renaming a Bot and giving it a title
+ * took two trips. Each field keeps its screen (`BotSetupFieldPage`) for an address that links to it.
+ *
+ * Checked against the same limits the server enforces, every field before anything is sent. What is
+ * wrong shows under its field, and a refused save under the form. Only what changed is sent, in one
+ * update. Enter in a one-line field saves, but not the Enter that confirms a composed character.
+ */
+export function IdentityForm({ agent }: { agent: AgentProfile }) {
+  const fields = identityFieldsOf(agent);
+  const update = useMutation(updateAgentMutationOptions(queryClient));
+  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      fields.map((entry) => [entry.slug, shownValue(agent, entry)]),
+    ),
+  );
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // A refused save is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
+  const [refused, setRefused] = useState<Failure | null>(null);
+  const [saved, setSaved] = useState(false);
+  const baseId = useId();
+  const draftOf = (entry: SetupField) =>
+    drafts[entry.slug] ?? shownValue(agent, entry);
+  const changed = fields.filter(
+    (entry) => draftOf(entry) !== shownValue(agent, entry),
+  );
+  const submit = async () => {
+    setRefused(null);
+    const found: Record<string, string> = {};
+    let patch: Partial<AgentFormValues> = {};
+    for (const entry of changed) {
+      const parsed = entry.schema.safeParse(draftOf(entry));
+      if (!parsed.success) {
+        found[entry.slug] =
+          parsed.error.issues[0]?.message ?? "Check this field and try again.";
+        continue;
+      }
+      patch = { ...patch, ...savedPatch(agent, entry, parsed.data) };
+    }
+    setErrors(found);
+    const first = fields.find((entry) => found[entry.slug]);
+    if (first) {
+      document.getElementById(`${baseId}-${first.slug}`)?.focus();
+      return;
+    }
+    if (changed.length === 0) return;
+    try {
+      await update.mutateAsync({
+        agentId: agent.id,
+        input: profileUpdateInput(agent, patch),
+      });
+      setSaved(true);
+    } catch (failure) {
+      setRefused(failureOf(failure, "Couldn't save. Try again."));
+    }
+  };
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <PageCard
+        className="mt-4"
+        footer={
+          <>
+            {saved && changed.length === 0 ? (
+              <span
+                className="mr-auto self-center text-muted-foreground text-sm"
+                role="status"
+              >
+                Saved.
+              </span>
+            ) : null}
+            <Button
+              disabled={update.isPending || changed.length === 0}
+              type="submit"
+            >
+              {update.isPending ? "Saving…" : "Save"}
+            </Button>
+          </>
+        }
+      >
+        <FieldGroup>
+          {fields.map((entry) => {
+            const id = `${baseId}-${entry.slug}`;
+            const error = errors[entry.slug];
+            const errorId = `${id}-error`;
+            const common = {
+              id,
+              onChange: (
+                event: React.ChangeEvent<
+                  HTMLInputElement | HTMLTextAreaElement
+                >,
+              ) => {
+                const value = event.target.value;
+                setSaved(false);
+                setDrafts((current) => ({ ...current, [entry.slug]: value }));
+              },
+              placeholder: entry.placeholder,
+              value: draftOf(entry),
+              ...(error
+                ? { "aria-invalid": true, "aria-describedby": errorId }
+                : {}),
+            };
+            return (
+              <Field key={entry.slug}>
+                <FieldLabel htmlFor={id}>{entry.label}</FieldLabel>
+                {entry.multiline ? (
+                  // Grows with what it holds up to a bound, then scrolls inside.
+                  <Textarea
+                    className="max-h-80 overflow-y-auto"
+                    rows={3}
+                    {...common}
+                  />
+                ) : (
+                  <Input
+                    // Enter saves, but the Enter that confirms a composed character is not a save.
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return;
+                      event.preventDefault();
+                      if (!isComposing(event)) void submit();
+                    }}
+                    {...common}
+                  />
+                )}
+                {error ? <FieldError id={errorId}>{error}</FieldError> : null}
+              </Field>
+            );
+          })}
+        </FieldGroup>
+        {refused ? (
+          <p className="mt-4 text-destructive text-sm" role="alert">
+            {failureSaid(refused)}
+          </p>
+        ) : null}
       </PageCard>
     </form>
   );

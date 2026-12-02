@@ -123,8 +123,8 @@ function draw(bot: AgentProfile) {
 }
 
 /**
- * Open a row's own screen from Setup (or stay on it, with `row` null), type `value` in place of what
- * its field holds, and press Save.
+ * Open a row's own screen from Setup (or, with `row` null, use the field on Setup itself), type
+ * `value` in place of what its field holds, and press Save.
  */
 async function save(
   view: ReturnType<typeof draw>,
@@ -168,17 +168,12 @@ test(
     const most = `${"Check every receipt. ".repeat(238)}Done.`.slice(0, 5000);
     expect(most).toHaveLength(5000);
 
-    const tooLong = await save(
-      view,
-      /^What it does/,
-      "What it does",
-      `${most}!`,
-    );
+    const tooLong = await save(view, null, "What it does", `${most}!`);
     expect(within(tooLong).getByRole("alert").textContent).toBe(
       "What it does must be 5000 characters or fewer.",
     );
     expect(patches).toEqual([]);
-    // Still on the field's screen, with what was typed: Save again with fewer.
+    // Still in the field, with what was typed: Save again with fewer.
 
     await save(view, null, "What it does", most);
     expect(patches).toHaveLength(1);
@@ -194,17 +189,12 @@ test(
     const view = draw({ ...BOT, instructions: "Help with everyday work." });
     const most = "i".repeat(5000);
 
-    const tooLong = await save(
-      view,
-      /^Instructions/,
-      "Instructions",
-      `${most}i`,
-    );
+    const tooLong = await save(view, null, "Instructions", `${most}i`);
     expect(within(tooLong).getByRole("alert").textContent).toBe(
       "Instructions must be 5000 characters or fewer.",
     );
     expect(patches).toEqual([]);
-    // Still on the field's screen, with what was typed: Save again with fewer.
+    // Still in the field, with what was typed: Save again with fewer.
 
     await save(view, null, "Instructions", most);
     expect(patches).toHaveLength(1);

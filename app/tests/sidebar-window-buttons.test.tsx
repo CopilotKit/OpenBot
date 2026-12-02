@@ -494,7 +494,7 @@ async function covered(page: Page): Promise<string[]> {
     };
     const found: string[] = [];
     for (const element of document.querySelectorAll(
-      "a, button:not([data-slot=sidebar-rail]), [role=button], svg, img, input, textarea, .bot-orb-still",
+      "a, button:not([data-slot=sidebar-rail]), [role=button], svg, img, input, textarea, [data-slot=bot-mark]",
     )) {
       if (!seen(element) || !hits(element.getBoundingClientRect(), element))
         continue;
@@ -832,7 +832,7 @@ async function corner(page: Page) {
       return { x: Math.round(box.left), y: Math.round(box.top) };
     };
     return {
-      orb: at('[data-slot="strip"] .bot-orb-still'),
+      orb: at('[data-slot="strip"] [data-slot=bot-mark]'),
       firstSection: at('[data-slot="strip"] nav > *'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
       back: at('[data-slot="sidebar-header"] a'),

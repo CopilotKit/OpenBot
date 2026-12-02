@@ -14,8 +14,8 @@ import { deploymentKeys } from "../src/lib/deployment/queries";
 import { ORB_PALETTES, orbPalette } from "../src/lib/orb-palette";
 
 /**
- * A Bot's orb is one color wherever it is drawn: in the sidebar, at the top of its own page and at
- * the top of a conversation with it.
+ * A Bot's mark (once its orb) is one color wherever it is drawn: in the sidebar, at the top of its
+ * own page and at the top of a conversation with it.
  *
  * Seen on Windows with the Personal Assistant: its orb was green in the sidebar, the Bots list and
  * the command menu, and blue, teal and pink at the top of its page and of its conversation. Both
@@ -25,8 +25,8 @@ import { ORB_PALETTES, orbPalette } from "../src/lib/orb-palette";
  *
  * Rendered in a real Chromium, because the color a person sees is the browser's to draw. The
  * markup is the real sidebar row, page header and conversation intro, and the stylesheet is
- * Tailwind's build of the app's own stylesheet for their classes. Each orb's color is the mean of
- * the pixels inside its disc, compared in OKLab, where a distance reads as a difference a person
+ * Tailwind's build of the app's own stylesheet for their classes. Each mark's color is the mean of
+ * the pixels at its middle, compared in OKLab, where a distance reads as a difference a person
  * sees.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/bot-orb-one-color.test.tsx
@@ -175,8 +175,8 @@ async function open(theme: Theme): Promise<Page> {
 }
 
 /**
- * The color a person sees in a Bot's orb on this surface: the mean of the pixels inside the middle
- * three quarters of its disc, in OKLab. The disc's rim and the glow around it are left out.
+ * The color a person sees in a Bot's mark on this surface: the mean of the pixels in the middle fifth
+ * of its box, which every shape covers, in OKLab. What shows between a star's points is left out.
  */
 async function colorOf(tab: Page, bot: Bot, surface: Surface): Promise<Lab> {
   const orb = tab.locator(
@@ -203,7 +203,7 @@ async function colorOf(tab: Page, bot: Bot, surface: Surface): Promise<Lab> {
       const c = channel / 255;
       return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
     };
-    const radius = (Math.min(width, height) / 2) * 0.75;
+    const radius = (Math.min(width, height) / 2) * 0.2;
     let r = 0;
     let g = 0;
     let b = 0;
