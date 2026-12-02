@@ -18,6 +18,7 @@ import {
   reconnectDelayMs,
   useChannelEvents,
 } from "@/lib/channels/use-channel-events";
+import { type Hint, onHint } from "@/lib/live/hinted";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -217,6 +218,72 @@ test("after a deploy, the tabs it dropped reconnect and read their conversations
   await waitFor(() => expect(listReads).toBe(readsBefore + TABS), {
     timeout: RECOVERY_READ_SPREAD_MS + 1_000,
   });
+}, 10_000);
+
+/**
+ * The reads fed by the server's change hints (`lib/live/apply-hints.ts`) are read again after a
+ * reconnect or a resync too, since a hint sent while the socket was down was never heard. They join
+ * the spread-out read rather than going out the moment the socket opens, which every tab dropped by a
+ * deploy would do together; the first opening, which follows the page's own reads, reads none.
+ */
+test("a reconnect or a resync reads every hint-fed list again but a Bot's grants, within the spread, never at the moment it opens", async () => {
+  ServerSocket.opened = [];
+  const heard: Hint[] = [];
+  const stop = onHint((hint) => heard.push(hint));
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  render(
+    <RouterProvider
+      router={createRouter({
+        routeTree: createRootRoute({
+          component: () => (
+            <QueryClientProvider client={client}>
+              <Tab />
+            </QueryClientProvider>
+          ),
+        }),
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+      })}
+    />,
+  );
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(1));
+  const first = ServerSocket.opened[0] as ServerSocket;
+  act(() => first.onopen?.(new Event("open")));
+  await act(settleReactWork);
+  expect(heard).toHaveLength(0);
+
+  const missed = (hint: Hint | undefined) => {
+    expect(hint?.changed).toContain("memory");
+    expect(hint?.changed).toContain("approvals");
+    expect(hint?.changed).not.toContain("grants");
+  };
+
+  // The socket drops and comes back: nothing at the moment it opens, the hint-fed reads soon after.
+  act(() => first.onclose?.(new CloseEvent("close", { code: 1006 })));
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2), {
+    timeout: 2_000,
+  });
+  const second = ServerSocket.opened[1] as ServerSocket;
+  act(() => second.onopen?.(new Event("open")));
+  expect(heard).toHaveLength(0);
+  await waitFor(() => expect(heard).toHaveLength(1), {
+    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+  });
+  missed(heard[0]);
+
+  // The server's resync: the same, within the spread.
+  act(() =>
+    second.onmessage?.(
+      new MessageEvent("message", { data: JSON.stringify({ resync: true }) }),
+    ),
+  );
+  expect(heard).toHaveLength(1);
+  await waitFor(() => expect(heard).toHaveLength(2), {
+    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+  });
+  missed(heard[1]);
+  stop();
 }, 10_000);
 
 test("the wait before reconnecting grows with each try, up to thirty seconds, and is drawn anywhere below that", () => {

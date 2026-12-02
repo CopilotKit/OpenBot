@@ -695,15 +695,8 @@ export function useChannelEvents() {
     let wasOpen = false;
     let stopped = false;
 
-    /**
-     * Read the lists again, as nothing patched while it was not heard can be trusted. After a
-     * reconnect or a resync (`missedHints`), hints sent meanwhile were never heard either: every
-     * hint-fed read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again.
-     * Not on the first opening, which follows the page's own first reads.
-     */
-    const readAgain = (missedHints: boolean) => {
-      readTimer = undefined;
-      if (missedHints) applyEveryHint(queryClient);
+    /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
+    const readLists = () => {
       // An artifact open on screen reads its comments and viewers again, as the roster does.
       resyncArtifacts();
       void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
@@ -711,16 +704,23 @@ export function useChannelEvents() {
       void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
     };
     /**
-     * The same read, after a random moment (`recoveryReadDelayMs`): what every open tab does at
-     * once, after a deploy or a resync, is spread out rather than sent together, hint-fed reads
-     * among them. One wait at a time.
+     * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
+     * read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again, with
+     * the lists. Not on the first opening, which follows the page's own first reads.
+     */
+    const readAgain = () => {
+      readTimer = undefined;
+      applyEveryHint(queryClient);
+      readLists();
+    };
+    /**
+     * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
+     * after a deploy or a resync, is spread out rather than sent together, hint-fed reads among
+     * them. One wait at a time.
      */
     const readAgainSoon = () => {
       if (readTimer !== undefined) return;
-      readTimer = window.setTimeout(
-        () => readAgain(true),
-        recoveryReadDelayMs(),
-      );
+      readTimer = window.setTimeout(readAgain, recoveryReadDelayMs());
     };
 
     const connect = () => {
@@ -739,7 +739,7 @@ export function useChannelEvents() {
          * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
          */
         if (wasOpen) readAgainSoon();
-        else readAgain(false);
+        else readLists();
         wasOpen = true;
       };
 
