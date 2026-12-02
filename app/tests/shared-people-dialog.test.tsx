@@ -7,7 +7,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -30,6 +30,19 @@ const MARCUS = {
 };
 let me = PRIYA;
 let offered = true;
+type VisibleBot = {
+  id: string;
+  name: string;
+  avatarSeed: string;
+  mine?: boolean;
+  endpoint?: string | null;
+};
+const VISIBLE: VisibleBot[] = [
+  { id: "ada", name: "Ada", avatarSeed: "ada" },
+  { id: "grace", name: "Grace", avatarSeed: "grace" },
+];
+let visible = VISIBLE;
+const writes: [string, string][] = [];
 let group: GroupFixture;
 let originalFetch: typeof fetch;
 
@@ -41,6 +54,13 @@ beforeAll(() => {
     init?: RequestInit,
   ) => {
     const url = new URL(String(input), "http://localhost");
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (method !== "GET") {
+      writes.push([method, url.pathname]);
+      if (url.pathname.endsWith("/bots"))
+        return Response.json({ botId: "grace" }, { status: 201 });
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname.endsWith("/deployment"))
       return Response.json({
         edition: "team",
@@ -53,12 +73,7 @@ beforeAll(() => {
       return meResponse({
         user: { id: me.userId, role: "user", email: me.email },
       });
-    const bots = answerBotsList(url, init, {
-      visible: [
-        { id: "ada", name: "Ada", avatarSeed: "ada" },
-        { id: "grace", name: "Grace", avatarSeed: "grace" },
-      ],
-    });
+    const bots = answerBotsList(url, init, { visible });
     if (bots) return bots;
     const read = answerGroupRead(url, init, CHANNEL, group);
     if (read) return read;
@@ -70,6 +85,8 @@ afterEach(() => {
   queryClient.clear();
   me = PRIYA;
   offered = true;
+  visible = VISIBLE;
+  writes.length = 0;
 });
 afterAll(async () => {
   await settleReactWork();
@@ -114,7 +131,7 @@ test("the person who started it can take a Bot out, but not the last one", async
   expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
 });
 
-test("adding a Bot says everyone here can ask it", async () => {
+test("adding a Bot says everyone here can ask it before it is added", async () => {
   group = withBots(["ada"]);
   const view = await openDialog(true);
   fireEvent.click(await view.findByRole("button", { name: "Add Grace" }));
@@ -123,6 +140,45 @@ test("adding a Bot says everyone here can ask it", async () => {
       "Everyone in this conversation will be able to ask Grace here.",
     ),
   ).not.toBeNull();
+  expect(writes).toEqual([]);
+  fireEvent.click(view.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(
+      writes.some(
+        ([method, path]) => method === "POST" && path.endsWith("/bots"),
+      ),
+    ).toBe(true),
+  );
+});
+
+test("a Bot connected from outside OpenBot says so before it is added", async () => {
+  visible = [
+    VISIBLE[0] as VisibleBot,
+    {
+      ...(VISIBLE[1] as VisibleBot),
+      endpoint: "https://grace.example.test/ag-ui",
+    },
+  ];
+  group = withBots(["ada"]);
+  const view = await openDialog(true);
+  fireEvent.click(await view.findByRole("button", { name: "Add Grace" }));
+  expect(
+    await view.findByText(/Grace is connected from outside OpenBot/),
+  ).not.toBeNull();
+});
+
+test("a Bot's owner who did not start the conversation can take their Bot out", async () => {
+  me = MARCUS;
+  visible = [
+    VISIBLE[0] as VisibleBot,
+    { ...(VISIBLE[1] as VisibleBot), mine: true },
+  ];
+  group = withBots(["ada", "grace"]);
+  const view = await openDialog(true);
+  expect(
+    await view.findByRole("button", { name: "Remove Grace" }),
+  ).not.toBeNull();
+  expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
 });
 
 test("a group that is not shared offers a shared conversation in place of adding a person", async () => {

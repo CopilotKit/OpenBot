@@ -1,6 +1,7 @@
-import { IconUser, IconUsers } from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
+import { IconUser, IconUsers } from "@/components/icons";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +21,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { Link } from "@tanstack/react-router";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -157,7 +157,10 @@ export function GroupPeopleButton({
               <SharedBots
                 addedBot={addedBot}
                 bots={group.data.bots}
-                canRemove={iCreated}
+                canRemove={(botId) =>
+                  // The person who started it, or the Bot's owner (the server's own rule).
+                  iCreated || mine.some((bot) => bot.id === botId && bot.mine)
+                }
                 mine={mine}
                 onAdd={(bot) =>
                   addBot.mutate(bot.id, {
@@ -244,8 +247,8 @@ function SharedBots({
   addedBot,
 }: {
   bots: GroupBot[];
-  mine: { id: string; name: string }[];
-  canRemove: boolean;
+  mine: { id: string; name: string; endpoint?: string | null }[];
+  canRemove: (botId: string) => boolean;
   onAdd: (bot: { id: string; name: string }) => void;
   onRemove: (botId: string) => void;
   pending: boolean;
@@ -253,6 +256,11 @@ function SharedBots({
 }) {
   const inIt = new Set(bots.map((bot) => bot.id));
   const addable = mine.filter((bot) => !inIt.has(bot.id));
+  /*
+   * Adding a Bot shares it with everyone here, so what that means is said first and the Bot is added
+   * only once the person says so.
+   */
+  const [choosing, setChoosing] = useState<(typeof mine)[number] | null>(null);
   return (
     <div className="grid gap-2">
       <div className="overflow-hidden rounded-lg">
@@ -263,7 +271,7 @@ function SharedBots({
               <ItemContent>
                 <ItemTitle>{bot.name}</ItemTitle>
               </ItemContent>
-              {canRemove && bots.length > 1 ? (
+              {canRemove(bot.id) && bots.length > 1 ? (
                 <ItemActions>
                   <Button
                     aria-label={`Remove ${bot.name}`}
@@ -280,14 +288,46 @@ function SharedBots({
           </Fragment>
         ))}
       </div>
-      {addable.length > 0 ? (
+      {choosing ? (
+        <div className="grid gap-2">
+          <p className="text-sm text-muted-foreground">
+            Everyone in this conversation will be able to ask {choosing.name}{" "}
+            here.
+          </p>
+          {choosing.endpoint ? (
+            <p className="text-sm text-muted-foreground">
+              {choosing.name} is connected from outside OpenBot, so what is said
+              to it here is sent there too.
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button
+              onClick={() => setChoosing(null)}
+              size="sm"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                onAdd(choosing);
+                setChoosing(null);
+              }}
+              size="sm"
+            >
+              Add
+            </Button>
+          </div>
+        </div>
+      ) : addable.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {addable.map((bot) => (
             <Button
               aria-label={`Add ${bot.name}`}
               disabled={pending}
               key={bot.id}
-              onClick={() => onAdd(bot)}
+              onClick={() => setChoosing(bot)}
               size="sm"
               variant="outline"
             >
@@ -296,9 +336,9 @@ function SharedBots({
           ))}
         </div>
       ) : null}
-      {addedBot ? (
+      {addedBot && !choosing ? (
         <p className="text-xs text-muted-foreground" role="status">
-          Everyone in this conversation will be able to ask {addedBot} here.
+          {addedBot} was added. Everyone here can ask it now.
         </p>
       ) : null}
     </div>
