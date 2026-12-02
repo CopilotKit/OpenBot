@@ -531,7 +531,11 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ timeout: 15_000 });
-            await page.waitForTimeout(600);
+            // Put away while the server works; on main it stays, and the count below says so.
+            await page
+              .getByTestId("transcript-stopped")
+              .waitFor({ state: "detached", timeout: 5_000 })
+              .catch(() => undefined);
             await shoot(page, name("2-carrying"));
             expect(await page.getByTestId("transcript-stopped").count()).toBe(
               0,
@@ -558,11 +562,24 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
             ];
             scene.going = "carried-on";
             await page.getByText(DONE).waitFor({ timeout: 15_000 });
+            // Once the server is done, the page asks how its last run here ended before it says
+            // anything about the cut-off turn: that answer is what this step waits for.
+            const ended = page.waitForResponse(
+              (response) =>
+                /\/conversations\/[^/]+\/runs\/carried-on$/.test(
+                  new URL(response.url()).pathname,
+                ),
+              { timeout: 15_000 },
+            );
             scene.work = [];
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
-            await page.waitForTimeout(600);
+            await ended;
+            await page
+              .getByTestId("transcript-stopped")
+              .waitFor({ state: "detached", timeout: 5_000 })
+              .catch(() => undefined);
             await shoot(page, name("3-answered"));
             expect(await page.getByTestId("transcript-stopped").count()).toBe(
               0,
@@ -638,7 +655,6 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
               name: `Remove queued message: ${CARRY_ON}`,
             });
             await waiting.waitFor({ timeout: 5_000 }).catch(() => undefined);
-            await page.waitForTimeout(600);
             await shoot(page, name("2-queued"));
             expect(await waiting.count()).toBe(1);
             expect(
@@ -668,6 +684,7 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
             scene.approvals += 1;
             await page.getByText(CARRIED_ON).waitFor({ timeout: 15_000 });
             await waiting.waitFor({ state: "detached", timeout: 15_000 });
+            // Proves it went once: a second send of the queued words would have arrived by now.
             await page.waitForTimeout(1_000);
             await shoot(page, name("3-carried-on"));
             expect(scene.runs).toHaveLength(1);
