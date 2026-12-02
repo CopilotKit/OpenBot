@@ -55,8 +55,10 @@ jobs:
   # of only the release files runs the checks publishing re-runs on it. main's run of a commit the
   # merge queue merged skips the checks the queue's run already passed on that same commit, and runs
   # only `component dockerfile` and any job whose cache key the push changed, which write the caches
-  # pull requests read. A push to main the queue did not pass, a merge group, the release's own call
-  # of these checks and a pull request labelled `full-ci` run everything. CHANGELOG.md is never a
+  # pull requests read. A merge group is decided like a pull request, from main's history and the
+  # queued pull request's: a job runs unless nothing it reads changed since it passed on one of them.
+  # A push to main the queue did not pass, the release's own call of these checks and a pull request
+  # labelled `full-ci` (in its own runs and in the queue) run everything. CHANGELOG.md is never a
   # reason to run anything: the release writes it, so a pull request leaves its change out of every
   # decision, and a merge group that changes nothing else runs nothing.
   changes:
@@ -80,6 +82,7 @@ jobs:
       langgraph_ts: ${{ steps.decide.outputs.langgraph_ts }}
       python_harness: ${{ steps.decide.outputs.python_harness }}
       build: ${{ steps.decide.outputs.build }}
+      components: ${{ steps.decide.outputs.components }}
       suite: ${{ steps.decide.outputs.suite }}
       partial: ${{ steps.decide.outputs.partial }}
       tests: ${{ steps.decide.outputs.tests }}
@@ -89,14 +92,14 @@ jobs:
       queue_run: ${{ steps.decide.outputs.queue_run }}
       ignored_only: ${{ steps.decide.outputs.ignored_only }}
     steps:
-      # A pull request's history, without file contents (a diff of names needs only the trees); any
-      # other event needs none.
+      # A pull request's or a merge group's history, without file contents (a diff of names needs only
+      # the trees); any other event needs none.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+          fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
+          filter: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'blob:none' || '' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
@@ -452,12 +455,53 @@ jobs:
       # test script's pretest does).
       - run: bun run generate:app-config
       - run: |
+          # One file per line, sorted: pull requests that each add a file then merge cleanly.
+          files=(
+            app/tests/a2ui-frame.test.tsx
+            app/tests/account-row-layout.test.tsx
+            app/tests/admin-people-remove-layout.test.tsx
+            app/tests/admin-providers-connection.test.tsx
+            app/tests/ai-connection-dialog.test.tsx
+            app/tests/audit-computer-limit-layout.test.tsx
+            app/tests/bot-orb-one-color.test.tsx
+            app/tests/bot-screen-record-layout.test.tsx
+            app/tests/checkbox-contrast.test.tsx
+            app/tests/compact-avatar-layout.test.tsx
+            app/tests/composer-dictation-notice-layout.test.tsx
+            app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/connect-your-ai.test.tsx
+            app/tests/consent-handoff.test.tsx
+            app/tests/conversation-intro-halo.test.tsx
+            app/tests/conversation-refusal-layout.test.tsx
+            app/tests/desktop-window-theme.test.tsx
+            app/tests/generated-image-browser.test.tsx
+            app/tests/large-picture-tile.test.tsx
+            app/tests/maths-rendering.test.tsx
+            app/tests/model-picker-phone-layout.test.tsx
+            app/tests/needs-you-board-layout.test.tsx
+            app/tests/onboarding-orb-room.test.tsx
+            app/tests/onboarding-window-buttons.test.tsx
+            app/tests/opendots-rail-badge.test.tsx
+            app/tests/organization-menu-names.test.tsx
+            app/tests/skins-window-buttons.test.tsx
+            app/tests/task-report-chip.test.tsx
+            app/tests/team-grants-screens-layout.test.tsx
+            app/tests/team-models-screens-layout.test.tsx
+            app/tests/teams-screens-layout.test.tsx
+            app/tests/theme-follows-system.test.tsx
+            app/tests/tool-line-reduced-motion.test.tsx
+            app/tests/transcript-rail-clearance.test.tsx
+            app/tests/transcript-room.test.tsx
+            app/tests/update-banner-layout.test.tsx
+            extension/tests/idle-worker.browser.test.ts
+            extension/tests/recording-mark.browser.test.ts
+          )
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/conversation-intro-halo.test.tsx app/tests/transcript-room.test.tsx app/tests/skins-window-buttons.test.tsx app/tests/opendots-rail-badge.test.tsx app/tests/account-version-layout.test.tsx app/tests/organization-menu-names.test.tsx app/tests/bot-orb-one-color.test.tsx app/tests/compact-avatar-layout.test.tsx app/tests/theme-follows-system.test.tsx app/tests/desktop-window-theme.test.tsx app/tests/bot-screen-record-layout.test.tsx app/tests/teams-screens-layout.test.tsx app/tests/team-grants-screens-layout.test.tsx app/tests/team-models-screens-layout.test.tsx app/tests/conversation-refusal-layout.test.tsx app/tests/model-picker-phone-layout.test.tsx app/tests/needs-you-board-layout.test.tsx app/tests/checkbox-contrast.test.tsx app/tests/maths-rendering.test.tsx app/tests/task-report-chip.test.tsx app/tests/consent-handoff.test.tsx app/tests/large-picture-tile.test.tsx app/tests/audit-computer-limit-layout.test.tsx app/tests/ai-connection-dialog.test.tsx app/tests/connect-your-ai.test.tsx app/tests/admin-providers-connection.test.tsx app/tests/admin-people-remove-layout.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/generated-image-browser.test.tsx extension/tests/idle-worker.browser.test.ts extension/tests/recording-mark.browser.test.ts
+            bun test --parallel "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -528,9 +572,18 @@ jobs:
   # And that what is already drawn does not move: Home's heading and box when the page finishes
   # loading, and the app's frame drawn while the sign-in checks run when the page behind it
   # arrives.
+  # And a conversation with one very long turn (thirty meetings of a megabyte read in parts, then
+  # thirty DMs: 13,000 events, 40 MB) opened in a new tab and reloaded, its answer on screen soon,
+  # its renderer's memory bounded and the page holding its folded lines rather than the whole
+  # turn; and an ordinary conversation's folded line, steps and results opening as before.
   # And an interrupted turn's notice, dismissed with its button or Escape, staying dismissed
-  # through a reload until the next turn, wide and on a phone. In the image, as above: WebKit's
-  # system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
+  # through a reload until the next turn, wide and on a phone.
+  # And a Bot waiting on one question: the message box says "Type your answer…" and a screen reader
+  # calls it that, the answer sent from it closes the question, and the box goes back to "Ask
+  # anything", wide and on a phone, light and dark.
+  # And Audit's "Try a change" handing its action to What would happen by an all-digit handle: the
+  # link, the page, a reload, and the bare address an older tab kept. In the image, as above:
+  # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
   # per core: each file opens Chromium and WebKit, and sixteen workers' 32 browsers on 16 cores
@@ -574,12 +627,83 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - run: |
+          # One file per line, sorted: pull requests that each add a file then merge cleanly.
+          files=(
+            app/tests/add-custom-mcp-card-layout.test.tsx
+            app/tests/admin-notion-one-press-layout.test.tsx
+            app/tests/app-frame-skeleton-still.test.tsx
+            app/tests/approval-answered-layout.test.tsx
+            app/tests/approval-left-carry-on-browser.test.tsx
+            app/tests/artifact-sign-in-refusal-browser.test.tsx
+            app/tests/bot-long-instructions-layout.test.tsx
+            app/tests/bot-screen-sharp.test.tsx
+            app/tests/bots-panel-start-conversation.test.tsx
+            app/tests/browse-apps-pages.test.tsx
+            app/tests/chunk-recovery.test.tsx
+            app/tests/composer-dictation-language.test.tsx
+            app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/composer-touch-return.test.tsx
+            app/tests/computer-panel-phone-layout.test.tsx
+            app/tests/computer-starting-browser.test.tsx
+            app/tests/conversation-kept-browser.test.tsx
+            app/tests/conversation-reopen-end.test.tsx
+            app/tests/conversation-reply-toolbar-layout.test.tsx
+            app/tests/conversation-switch.test.tsx
+            app/tests/delete-account-layout.test.tsx
+            app/tests/desktop-window-sign-in.test.tsx
+            app/tests/finished-run-no-stopped-notice-browser.test.tsx
+            app/tests/first-message-thinking.test.tsx
+            app/tests/group-conversation-gutter.test.tsx
+            app/tests/hand-back-row-layout.test.tsx
+            app/tests/home-holds-still.test.tsx
+            app/tests/home-no-answer.test.tsx
+            app/tests/long-turn-reopen.test.tsx
+            app/tests/member-rows-long-names.test.tsx
+            app/tests/move-to-cloud-settings.test.tsx
+            app/tests/moved-apps-reconnect.test.tsx
+            app/tests/moved-elsewhere.test.tsx
+            app/tests/new-conversation-picked-model.test.tsx
+            app/tests/one-press-connect-layout.test.tsx
+            app/tests/organization-held-actions.test.tsx
+            app/tests/organization-held-recovery.test.tsx
+            app/tests/organization-held-reload.test.tsx
+            app/tests/organization-members-remove.test.tsx
+            app/tests/organization-moving.test.tsx
+            app/tests/organization-removed.test.tsx
+            app/tests/organization-unavailable-admin-pages.test.tsx
+            app/tests/organization-unavailable-chat.test.tsx
+            app/tests/organization-unavailable-pages.test.tsx
+            app/tests/people-lists.test.tsx
+            app/tests/question-answer-prompt-browser.test.tsx
+            app/tests/rejoin-fresh-token-browser.test.tsx
+            app/tests/renderer-crash.test.ts
+            app/tests/renewal-keeps-typing-browser.test.tsx
+            app/tests/roster-working.test.tsx
+            app/tests/section-strip-routines.test.tsx
+            app/tests/service-terms.test.tsx
+            app/tests/settings-tool-cards-admin-layout.test.tsx
+            app/tests/settings-tool-cards-core.test.tsx
+            app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/sidebar-zoom-drag.test.tsx
+            app/tests/sign-in-reconnect-layout.test.tsx
+            app/tests/sign-in-returns-there.test.tsx
+            app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/stay-signed-in-browser.test.tsx
+            app/tests/step-rows-layout.test.tsx
+            app/tests/stopped-command-layout.test.tsx
+            app/tests/stopped-turn-dismiss-browser.test.tsx
+            app/tests/table-export-browser.test.tsx
+            app/tests/team-connections-directory-layout.test.tsx
+            app/tests/too-many-follow-ups.test.tsx
+            app/tests/web-push-browser.test.tsx
+            app/tests/what-if-handle-browser.test.tsx
+          )
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium,webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" app/tests/chunk-recovery.test.tsx app/tests/composer-dictation-language.test.tsx app/tests/sidebar-zoom-drag.test.tsx app/tests/service-terms.test.tsx app/tests/move-to-cloud-settings.test.tsx app/tests/moved-elsewhere.test.tsx app/tests/home-no-answer.test.tsx app/tests/section-strip-routines.test.tsx app/tests/organization-members-remove.test.tsx app/tests/settings-tool-cards-admin-layout.test.tsx app/tests/settings-tool-cards-personal.test.tsx app/tests/add-custom-mcp-card-layout.test.tsx app/tests/settings-tool-cards-core.test.tsx app/tests/one-press-connect-layout.test.tsx app/tests/sign-in-reconnect-layout.test.tsx app/tests/admin-notion-one-press-layout.test.tsx app/tests/team-connections-directory-layout.test.tsx app/tests/conversation-switch.test.tsx app/tests/conversation-kept-browser.test.tsx app/tests/member-rows-long-names.test.tsx app/tests/people-lists.test.tsx app/tests/organization-moving.test.tsx app/tests/organization-removed.test.tsx app/tests/organization-held-reload.test.tsx app/tests/organization-unavailable-pages.test.tsx app/tests/organization-held-actions.test.tsx app/tests/organization-unavailable-admin-pages.test.tsx app/tests/organization-held-recovery.test.tsx app/tests/bot-screen-sharp.test.tsx app/tests/bots-panel-start-conversation.test.tsx app/tests/table-export-browser.test.tsx app/tests/organization-unavailable-chat.test.tsx app/tests/too-many-follow-ups.test.tsx app/tests/moved-apps-reconnect.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/conversation-reply-toolbar-layout.test.tsx app/tests/roster-working.test.tsx app/tests/delete-account-layout.test.tsx app/tests/composer-touch-return.test.tsx app/tests/bot-long-instructions-layout.test.tsx app/tests/web-push-browser.test.tsx app/tests/computer-panel-phone-layout.test.tsx app/tests/computer-starting-browser.test.tsx app/tests/browse-apps-pages.test.tsx app/tests/hand-back-row-layout.test.tsx app/tests/first-message-thinking.test.tsx app/tests/group-conversation-gutter.test.tsx app/tests/new-conversation-picked-model.test.tsx app/tests/renderer-crash.test.ts app/tests/home-holds-still.test.tsx app/tests/app-frame-skeleton-still.test.tsx app/tests/step-rows-layout.test.tsx app/tests/sign-in-returns-there.test.tsx app/tests/sign-in-with-apple-layout.test.tsx app/tests/stopped-command-layout.test.tsx app/tests/conversation-reopen-end.test.tsx app/tests/artifact-sign-in-refusal-browser.test.tsx app/tests/stopped-turn-dismiss-browser.test.tsx app/tests/rejoin-fresh-token-browser.test.tsx app/tests/finished-run-no-stopped-notice-browser.test.tsx
+            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" "${files[@]}"
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above.
       - run: |
@@ -995,8 +1119,11 @@ jobs:
   # it resolves on arm64 too is answered at release time, on an arm64 runner.
   #
   # Minutes rather than seconds, so on a pull request these run only when an admin adds the
-  # `full-ci` label, the point at which the PR is actually a merge candidate. On main and through
-  # the release's workflow_call they always run. `verify` treats a skipped job as passing.
+  # `full-ci` label, the point at which the PR is actually a merge candidate. A merge group runs them
+  # when it changes what they read (the `components` rule in scripts/ci-changes.ts: the agents'
+  # directories, shared/, the Dockerfiles and this list). On main and through the release's
+  # workflow_call they always run, so main keeps the build cache warm. `verify` treats a skipped job
+  # as passing.
   #
   # A Dockerfile the release does not publish is one a machine would build from source, so the
   # list and the tree have to agree. Checked here rather than trusted, because the failure is
@@ -1011,10 +1138,11 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
-    # Not in a merge group that changes only CHANGELOG.md: its images are the ones main built.
+    # Not in a merge group that changes nothing they read: its images are the ones main built.
     needs: changes
     if: >-
-      (github.event_name != 'pull_request' && needs.changes.outputs.ignored_only != 'true') ||
+      (github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      (github.event_name == 'merge_group' && needs.changes.outputs.components == 'true') ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
     outputs:
       components: ${{ steps.list.outputs.components }}

@@ -1,16 +1,14 @@
 import { expect, test } from "bun:test";
 import type { QueryClient } from "@tanstack/react-query";
+import { readsFor } from "../src/lib/live/apply-hints";
+import { HINT_FALLBACK_MS, noteKindsSent } from "../src/lib/live/hinted";
 import {
   responsibilitiesQueryOptions,
   responsibilityActionMutationOptions,
   responsibilityKeys,
   updateResponsibilityMutationOptions,
 } from "../src/lib/responsibilities";
-import {
-  ROUTINES_REFETCH_MS,
-  routineKeys,
-  routinesQueryOptions,
-} from "../src/lib/routines/queries";
+import { routineKeys, routinesQueryOptions } from "../src/lib/routines/queries";
 
 function invalidationRecorder() {
   const invalidated: unknown[] = [];
@@ -72,15 +70,27 @@ test("editing a goal does not refresh routines", async () => {
 
 /*
  * A run that completes its goal finishes after the response, and the server then switches the goal's
- * schedules off. Nothing invalidates routines at that moment, so they are polled, at the goals' own
- * interval: a goal's row and its dialog are built from both reads, and a completed goal showed its
- * schedule still on, or a goal a Bot gave a schedule said "When you ask", until the page was opened
- * again. `routines-list-follows-changes.test.tsx` drives it through the list.
+ * schedules off. Nothing here invalidates routines at that moment: the server says so (its `routines`
+ * and `activity` hints), and both reads are read again on the same hints, or, from a server that sends
+ * none, at the same slow interval. A goal's row and its dialog are built from both reads, and a
+ * completed goal showed its schedule still on until the page was opened again.
+ * `routines-list-follows-changes.test.tsx` drives it through the list.
  */
-test("routines are read again at the goals' interval", () => {
-  expect(ROUTINES_REFETCH_MS).toBeGreaterThan(0);
-  expect(routinesQueryOptions().refetchInterval).toBe(ROUTINES_REFETCH_MS);
-  expect(responsibilitiesQueryOptions().refetchInterval).toBe(
-    ROUTINES_REFETCH_MS,
+test("routines and goals are read again on the same hints", () => {
+  for (const kind of ["routines", "activity"] as const) {
+    const routines = readsFor(kind).map((reads) => reads.queryKey);
+    expect(routines).toContainEqual(responsibilityKeys.all);
+  }
+  expect(readsFor("routines").map((reads) => reads.queryKey)).toContainEqual(
+    routineKeys.all,
   );
+  const interval = (options: { refetchInterval?: unknown }) =>
+    (options.refetchInterval as () => number | false)();
+  noteKindsSent([]);
+  expect(interval(routinesQueryOptions())).toBe(HINT_FALLBACK_MS);
+  expect(interval(responsibilitiesQueryOptions())).toBe(HINT_FALLBACK_MS);
+  noteKindsSent(["routines", "activity"]);
+  expect(interval(routinesQueryOptions())).toBe(false);
+  expect(interval(responsibilitiesQueryOptions())).toBe(false);
+  noteKindsSent([]);
 });

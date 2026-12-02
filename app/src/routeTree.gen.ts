@@ -70,6 +70,7 @@ import { Route as AuthedSettingsPasswordsRouteImport } from './routes/_authed/se
 import { Route as AuthedSettingsProvidersRouteImport } from './routes/_authed/settings/providers'
 import { Route as AuthedSettingsSetupRouteImport } from './routes/_authed/settings/setup'
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
+import { Route as AuthedSettingsTeamsRouteImport } from './routes/_authed/settings/teams'
 import { Route as AuthedSettingsThisComputerRouteImport } from './routes/_authed/settings/this-computer'
 import { Route as AuthedSettingsVaultRouteImport } from './routes/_authed/settings/vault'
 import { Route as AuthedSignInRequestIdRouteImport } from './routes/_authed/sign-in/$requestId'
@@ -123,6 +124,8 @@ import { Route as AuthedSettingsConnectedAccountsKeyRouteImport } from './routes
 import { Route as AuthedSettingsCredentialsNewRouteImport } from './routes/_authed/settings/credentials_.new'
 import { Route as AuthedSettingsProvidersProviderRouteImport } from './routes/_authed/settings/providers_.$provider'
 import { Route as AuthedSettingsProvidersNewRouteImport } from './routes/_authed/settings/providers_.new'
+import { Route as AuthedSettingsTeamsTeamIdRouteImport } from './routes/_authed/settings/teams_.$teamId'
+import { Route as AuthedSettingsTeamsNewRouteImport } from './routes/_authed/settings/teams_.new'
 import { Route as AuthedAppBotsAgentIdIndexRouteImport } from './routes/_authed/_app/bots.$agentId.index'
 import { Route as AuthedAppBotsAgentIdAccessRouteImport } from './routes/_authed/_app/bots.$agentId.access'
 import { Route as AuthedAppBotsAgentIdActivityRouteImport } from './routes/_authed/_app/bots.$agentId.activity'
@@ -463,6 +466,11 @@ const AuthedSettingsSkillsRoute = AuthedSettingsSkillsRouteImport.update({
   path: '/skills',
   getParentRoute: () => AuthedSettingsRouteRoute,
 } as any)
+const AuthedSettingsTeamsRoute = AuthedSettingsTeamsRouteImport.update({
+  id: '/teams',
+  path: '/teams',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsThisComputerRoute =
   AuthedSettingsThisComputerRouteImport.update({
     id: '/this-computer',
@@ -756,6 +764,17 @@ const AuthedSettingsProvidersNewRoute =
     path: '/providers/new',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsTeamsTeamIdRoute =
+  AuthedSettingsTeamsTeamIdRouteImport.update({
+    id: '/teams_/$teamId',
+    path: '/teams/$teamId',
+    getParentRoute: () => AuthedSettingsRouteRoute,
+  } as any)
+const AuthedSettingsTeamsNewRoute = AuthedSettingsTeamsNewRouteImport.update({
+  id: '/teams_/new',
+  path: '/teams/new',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedAppBotsAgentIdIndexRoute =
   AuthedAppBotsAgentIdIndexRouteImport.update({
     id: '/bots/$agentId/',
@@ -1000,6 +1019,7 @@ export interface FileRoutesByFullPath {
   '/settings/providers': typeof AuthedSettingsProvidersRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/settings/teams': typeof AuthedSettingsTeamsRoute
   '/settings/this-computer': typeof AuthedSettingsThisComputerRoute
   '/settings/vault': typeof AuthedSettingsVaultRoute
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
@@ -1046,6 +1066,8 @@ export interface FileRoutesByFullPath {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
+  '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
+  '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
   '/agents/': typeof AuthedAppAgentsIndexRoute
   '/bots/': typeof AuthedAppBotsIndexRoute
   '/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
@@ -1143,6 +1165,7 @@ export interface FileRoutesByTo {
   '/settings/providers': typeof AuthedSettingsProvidersRoute
   '/settings/setup': typeof AuthedSettingsSetupRoute
   '/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/settings/teams': typeof AuthedSettingsTeamsRoute
   '/settings/this-computer': typeof AuthedSettingsThisComputerRoute
   '/settings/vault': typeof AuthedSettingsVaultRoute
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
@@ -1188,6 +1211,8 @@ export interface FileRoutesByTo {
   '/settings/credentials/new': typeof AuthedSettingsCredentialsNewRoute
   '/settings/providers/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/settings/providers/new': typeof AuthedSettingsProvidersNewRoute
+  '/settings/teams/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
+  '/settings/teams/new': typeof AuthedSettingsTeamsNewRoute
   '/agents': typeof AuthedAppAgentsIndexRoute
   '/bots': typeof AuthedAppBotsIndexRoute
   '/capabilities': typeof AuthedAppCapabilitiesIndexRoute
@@ -1289,6 +1314,7 @@ export interface FileRoutesById {
   '/_authed/settings/providers': typeof AuthedSettingsProvidersRoute
   '/_authed/settings/setup': typeof AuthedSettingsSetupRoute
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
+  '/_authed/settings/teams': typeof AuthedSettingsTeamsRoute
   '/_authed/settings/this-computer': typeof AuthedSettingsThisComputerRoute
   '/_authed/settings/vault': typeof AuthedSettingsVaultRoute
   '/_authed/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
@@ -1336,6 +1362,8 @@ export interface FileRoutesById {
   '/_authed/settings/credentials_/new': typeof AuthedSettingsCredentialsNewRoute
   '/_authed/settings/providers_/$provider': typeof AuthedSettingsProvidersProviderRoute
   '/_authed/settings/providers_/new': typeof AuthedSettingsProvidersNewRoute
+  '/_authed/settings/teams_/$teamId': typeof AuthedSettingsTeamsTeamIdRoute
+  '/_authed/settings/teams_/new': typeof AuthedSettingsTeamsNewRoute
   '/_authed/_app/agents/': typeof AuthedAppAgentsIndexRoute
   '/_authed/_app/bots/': typeof AuthedAppBotsIndexRoute
   '/_authed/_app/capabilities/': typeof AuthedAppCapabilitiesIndexRoute
@@ -1436,6 +1464,7 @@ export interface FileRouteTypes {
     | '/settings/providers'
     | '/settings/setup'
     | '/settings/skills'
+    | '/settings/teams'
     | '/settings/this-computer'
     | '/settings/vault'
     | '/sign-in/$requestId'
@@ -1482,6 +1511,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
+    | '/settings/teams/$teamId'
+    | '/settings/teams/new'
     | '/agents/'
     | '/bots/'
     | '/capabilities/'
@@ -1579,6 +1610,7 @@ export interface FileRouteTypes {
     | '/settings/providers'
     | '/settings/setup'
     | '/settings/skills'
+    | '/settings/teams'
     | '/settings/this-computer'
     | '/settings/vault'
     | '/sign-in/$requestId'
@@ -1624,6 +1656,8 @@ export interface FileRouteTypes {
     | '/settings/credentials/new'
     | '/settings/providers/$provider'
     | '/settings/providers/new'
+    | '/settings/teams/$teamId'
+    | '/settings/teams/new'
     | '/agents'
     | '/bots'
     | '/capabilities'
@@ -1724,6 +1758,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/providers'
     | '/_authed/settings/setup'
     | '/_authed/settings/skills'
+    | '/_authed/settings/teams'
     | '/_authed/settings/this-computer'
     | '/_authed/settings/vault'
     | '/_authed/sign-in/$requestId'
@@ -1771,6 +1806,8 @@ export interface FileRouteTypes {
     | '/_authed/settings/credentials_/new'
     | '/_authed/settings/providers_/$provider'
     | '/_authed/settings/providers_/new'
+    | '/_authed/settings/teams_/$teamId'
+    | '/_authed/settings/teams_/new'
     | '/_authed/_app/agents/'
     | '/_authed/_app/bots/'
     | '/_authed/_app/capabilities/'
@@ -2252,6 +2289,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsSkillsRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/teams': {
+      id: '/_authed/settings/teams'
+      path: '/teams'
+      fullPath: '/settings/teams'
+      preLoaderRoute: typeof AuthedSettingsTeamsRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/settings/this-computer': {
       id: '/_authed/settings/this-computer'
       path: '/this-computer'
@@ -2623,6 +2667,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsProvidersNewRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
+    '/_authed/settings/teams_/$teamId': {
+      id: '/_authed/settings/teams_/$teamId'
+      path: '/teams/$teamId'
+      fullPath: '/settings/teams/$teamId'
+      preLoaderRoute: typeof AuthedSettingsTeamsTeamIdRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/teams_/new': {
+      id: '/_authed/settings/teams_/new'
+      path: '/teams/new'
+      fullPath: '/settings/teams/new'
+      preLoaderRoute: typeof AuthedSettingsTeamsNewRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
     '/_authed/_app/bots/$agentId/': {
       id: '/_authed/_app/bots/$agentId/'
       path: '/bots/$agentId'
@@ -2974,6 +3032,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsProvidersRoute: typeof AuthedSettingsProvidersRoute
   AuthedSettingsSetupRoute: typeof AuthedSettingsSetupRoute
   AuthedSettingsSkillsRoute: typeof AuthedSettingsSkillsRoute
+  AuthedSettingsTeamsRoute: typeof AuthedSettingsTeamsRoute
   AuthedSettingsThisComputerRoute: typeof AuthedSettingsThisComputerRoute
   AuthedSettingsVaultRoute: typeof AuthedSettingsVaultRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
@@ -2982,6 +3041,8 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsCredentialsNewRoute: typeof AuthedSettingsCredentialsNewRoute
   AuthedSettingsProvidersProviderRoute: typeof AuthedSettingsProvidersProviderRoute
   AuthedSettingsProvidersNewRoute: typeof AuthedSettingsProvidersNewRoute
+  AuthedSettingsTeamsTeamIdRoute: typeof AuthedSettingsTeamsTeamIdRoute
+  AuthedSettingsTeamsNewRoute: typeof AuthedSettingsTeamsNewRoute
   AuthedSettingsComponentsGalleryIndexRoute: typeof AuthedSettingsComponentsGalleryIndexRoute
   AuthedSettingsConnectedAccountsIndexRoute: typeof AuthedSettingsConnectedAccountsIndexRoute
   AuthedSettingsProvidersProviderChangeRoute: typeof AuthedSettingsProvidersProviderChangeRoute
@@ -3002,6 +3063,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsProvidersRoute: AuthedSettingsProvidersRoute,
   AuthedSettingsSetupRoute: AuthedSettingsSetupRoute,
   AuthedSettingsSkillsRoute: AuthedSettingsSkillsRoute,
+  AuthedSettingsTeamsRoute: AuthedSettingsTeamsRoute,
   AuthedSettingsThisComputerRoute: AuthedSettingsThisComputerRoute,
   AuthedSettingsVaultRoute: AuthedSettingsVaultRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
@@ -3012,6 +3074,8 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsCredentialsNewRoute: AuthedSettingsCredentialsNewRoute,
   AuthedSettingsProvidersProviderRoute: AuthedSettingsProvidersProviderRoute,
   AuthedSettingsProvidersNewRoute: AuthedSettingsProvidersNewRoute,
+  AuthedSettingsTeamsTeamIdRoute: AuthedSettingsTeamsTeamIdRoute,
+  AuthedSettingsTeamsNewRoute: AuthedSettingsTeamsNewRoute,
   AuthedSettingsComponentsGalleryIndexRoute:
     AuthedSettingsComponentsGalleryIndexRoute,
   AuthedSettingsConnectedAccountsIndexRoute:

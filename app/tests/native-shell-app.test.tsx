@@ -309,12 +309,28 @@ describe("the frame", () => {
     expect(
       within(document.body).getByRole("menuitem", { name: "Sign out" }),
     ).toBeTruthy();
-    // The web view doesn't take a download yet, so nothing in the menu offers one.
+    // The web view doesn't take a download yet, so nothing in the menu offers one. The row lives
+    // under Help, so Help is opened: closed, it would be missing for anybody.
+    await userEvent
+      .setup({ document: view.container.ownerDocument })
+      .click(within(document.body).getByRole("menuitem", { name: "Help" }));
+    const help = await waitFor(() => {
+      const content = document.body.querySelector(
+        '[data-slot="dropdown-menu-sub-content"]',
+      );
+      if (!content) throw new Error("Help has not opened");
+      return content as HTMLElement;
+    });
     expect(
-      within(document.body).queryByRole("menuitem", {
+      within(help).queryByRole("menuitem", {
         name: "Get troubleshooting logs",
       }),
     ).toBeNull();
+    // With no row above it, the version's divider would divide nothing: Help does not draw one
+    // that comes first.
+    expect(help.className).toContain(
+      "[&>[data-slot=dropdown-menu-separator]:first-child]:hidden",
+    );
   });
 
   test("in the shell, the account button and its menu's rows are a thumb's size", async () => {
@@ -333,6 +349,12 @@ describe("the frame", () => {
       name: "Settings",
     });
     expect(settings.className).toContain("py-3");
+    // Help, and Sign out after it, as well.
+    for (const name of ["Help", "Sign out"]) {
+      expect(
+        within(document.body).getByRole("menuitem", { name }).className,
+      ).toContain("py-3");
+    }
   });
 
   test("in a browser, the sidebar is there as before", async () => {

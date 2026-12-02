@@ -4,7 +4,7 @@ import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { CodingTools } from "@/lib/copilot/coding-tools";
@@ -12,6 +12,7 @@ import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { recorded } from "./coding-tools.fixture";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -143,12 +144,18 @@ const PRINTED_RESULT = JSON.stringify({
   stderr: "",
 });
 
-/** The fold around a card, found by the card's own name. */
+/**
+ * The fold around a card, found by the card's own name, in the turn's "Worked for" line opened as a
+ * person opens it (a finished turn's rows are drawn once it is). The card's own fold is left as it is.
+ */
 async function foldOf(
   view: ReturnType<typeof render>,
   card: string,
 ): Promise<HTMLDetailsElement> {
-  const region = await view.findByRole("region", { name: card });
+  const region = await waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByRole("region", { name: card });
+  });
   const fold = region.closest("details");
   if (!fold) throw new Error(`"${card}" is drawn open in the conversation.`);
   return fold;

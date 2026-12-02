@@ -19,6 +19,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { getNotificationSettings } from "@/lib/api/generated/notification-settings/notification-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { hinted } from "@/lib/live/hinted";
 
 /** How loudly one Bot may reach the signed-in person. Badges on the web always show. */
 export type BotNotify = BotNotifyModel;
@@ -96,8 +97,11 @@ async function everyAttention(): Promise<AttentionBody> {
 const attentionQuery = {
   queryKey: botLifecycleKeys.attention,
   queryFn: (): Promise<AttentionBody> => everyAttention(),
-  // Questions, approvals and pings arrive from headless work nobody is watching, so this polls.
-  refetchInterval: 15_000,
+  /*
+   * Questions, approvals and pings arrive from headless work nobody is watching. The server says so
+   * (`approvals`, `needsYou`, `bots`), and this is read again then, not every fifteen seconds.
+   */
+  ...hinted(["approvals", "needsYou", "bots"]),
 };
 
 export function botAttentionQueryOptions() {
@@ -140,7 +144,8 @@ export function botActivityQueryOptions(agentId: string) {
       getBotActivity(organizationId(), agentId, {
         fallback: "Could not load this Bot's activity",
       }),
-    refetchInterval: 10_000,
+    // Read again when the server says what the Bot is doing for the person changed (`activity`).
+    ...hinted("activity"),
   });
 }
 

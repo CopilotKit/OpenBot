@@ -29,7 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   type ActionKind,
   type ActionKindPolicy,
-  approvalInboxOptions,
+  approvalSettingsOptions,
   createTeamApprovalRuleMutationOptions,
   revokeTeamApprovalRuleMutationOptions,
   teamApprovalSettingsMutationOptions,
@@ -81,7 +81,7 @@ const ACTION_KIND_LABELS: Record<ActionKindPolicy, string> = {
  * Settings → Approvals.
  */
 export function TeamApprovalSettings() {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalSettingsOptions());
   const guidance = useQuery(reviewerGuidanceQueryOptions());
   const team = useMutation(teamApprovalSettingsMutationOptions(queryClient));
   const addTeamRule = useMutation(

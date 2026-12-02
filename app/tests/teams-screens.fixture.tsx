@@ -112,9 +112,9 @@ const router = createRouter({
       admin("/admin/teams/$teamId", AdminTeamDetail),
     ]),
     appRoute.addChildren([
-      app("/teams", TeamsPage),
-      app("/teams/new", NewTeamPage),
-      app("/teams/$teamId", TeamDetail),
+      app("/settings/teams", TeamsPage),
+      app("/settings/teams/new", NewTeamPage),
+      app("/settings/teams/$teamId", TeamDetail),
       app("/skills", () => <SkillsSettingsPage creating={false} />),
     ]),
     // A Bot's page is in the app's frame, whose sidebar is not this test's business.

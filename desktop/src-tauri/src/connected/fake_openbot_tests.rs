@@ -219,6 +219,9 @@ struct State {
     homes: Vec<Option<String>>,
     /// Whether the home page, signed in, signs the person out (`sign_out_at_home`).
     sign_out_at_home: bool,
+    /// The scope a token answer says it granted, when a test set one (`grants`); otherwise
+    /// `GRANTED_SCOPE`.
+    granted: Option<String>,
 }
 
 /// The window's session cookie, as Better Auth names it on an http address (a `__Secure-` name
@@ -573,6 +576,12 @@ impl FakeOpenBot {
     /// from before that window, where any use again ends the family.
     pub fn reuse_window(&self, window: Duration) {
         self.state.lock().unwrap().reuse_window = window;
+    }
+
+    /// From now on every token answer, a sign-in's and each refresh's, says it granted `scope`, as
+    /// OpenBot answers a sign-in made with an older scope list: a refresh keeps what was granted.
+    pub fn grants(&self, scope: &str) {
+        self.state.lock().unwrap().granted = Some(scope.to_owned());
     }
 
     /// The rotated refresh tokens that were used again within the window and answered with the
@@ -1384,7 +1393,7 @@ fn token_answer(
         "refresh_token": refresh,
         "token_type": "Bearer",
         "expires_in": 3600,
-        "scope": GRANTED_SCOPE,
+        "scope": state.granted.as_deref().unwrap_or(GRANTED_SCOPE),
     });
     if let Some(used) = rotating {
         state.rotated.insert(used, (Instant::now(), given.clone()));

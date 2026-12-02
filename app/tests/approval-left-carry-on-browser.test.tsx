@@ -5,7 +5,7 @@ import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
-import type { ApprovalInboxData } from "@/lib/approvals";
+import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -119,7 +119,7 @@ const inbox = {
   rules: [],
   teamRules: [],
   questions: [],
-} as unknown as ApprovalInboxData;
+} as unknown as ApprovalQueueData & Partial<ApprovalSettingsData>;
 
 /** What the runtime keeps of the thread, and every run asked for here. */
 type Scene = { runs: unknown[]; recorded: unknown[]; stored: unknown[] };

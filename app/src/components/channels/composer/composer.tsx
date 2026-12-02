@@ -335,6 +335,11 @@ export type ComposerProps = {
   draftKey?: string;
   /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
   placeholder?: string;
+  /**
+   * What a screen reader calls the box. "Message" unless a screen asks something else of it, and
+   * then the same words the empty box shows, so hearing it and seeing it say one thing.
+   */
+  label?: string;
   /** False leaves the microphone out, for a box whose words are not a message (Routines). */
   dictates?: boolean;
   /**
@@ -426,6 +431,7 @@ const LAPSED_REASON =
 
 export function Composer({
   placeholder: emptyPlaceholder = "Ask anything",
+  label = "Message",
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
@@ -2045,7 +2051,7 @@ export function Composer({
              */}
             <div className="min-w-0" data-slot="composer-input">
               <PromptArea
-                aria-label="Message"
+                aria-label={label}
                 className={inputClassName}
                 disabled={disabled}
                 maxHeight={COMPACT_MAX_HEIGHT_PX}
@@ -2145,7 +2151,7 @@ export function Composer({
               />
               <div data-slot="composer-input">
                 <PromptArea
-                  aria-label="Message"
+                  aria-label={label}
                   autoGrow
                   className={inputClassName}
                   disabled={disabled}
