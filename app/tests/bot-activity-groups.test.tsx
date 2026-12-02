@@ -542,3 +542,31 @@ test("a finished task's Open sits on the right with the row's other actions, not
   expect(open.closest("[data-slot=item-actions]")).not.toBeNull();
   expect(open.closest("[data-slot=item-content]")).toBeNull();
 });
+
+test("a follow-up says when it is due, or that it was, in one phrase", async () => {
+  const view = draw(
+    {
+      scheduled: [
+        item({
+          id: "wake:soon",
+          kind: "follow_up",
+          title: "Check the invoice",
+          status: "due",
+          at: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+          cancellable: true,
+        }),
+        item({
+          id: "wake:late",
+          kind: "follow_up",
+          title: "Chase the receipt",
+          status: "due",
+          at: new Date(Date.now() - 14 * 86_400_000).toISOString(),
+          cancellable: true,
+        }),
+      ],
+    },
+    [],
+  );
+  expect(await view.findByText("Follow-up · due in 3 hours")).toBeTruthy();
+  expect(view.getByText("Follow-up · was due 2 weeks ago")).toBeTruthy();
+});
