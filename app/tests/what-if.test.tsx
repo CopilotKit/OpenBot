@@ -14,6 +14,8 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
+import { parseSearchText } from "@/lib/search-text";
+import { HANDOVER_KEY, handoverDeps } from "@/lib/what-if/handover";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";
 import { AUDIT_PATH, auditPageBody } from "./audit-api";
 import { settleReactWork } from "./settle-react-work";
@@ -115,6 +117,8 @@ function renderWhatIf(entry = "/admin/what-if") {
       authed.addChildren([admin.addChildren([page, ...pages])]),
     ]),
     history: createMemoryHistory({ initialEntries: [entry] }),
+    // The app's own reading of the address (router.tsx), so a value reads as it does in the browser.
+    parseSearch: parseSearchText,
   });
   return render(
     <QueryClientProvider client={client()}>
@@ -286,7 +290,7 @@ test("Try a change hands a long action to the what-if page by a short handle, no
   const href =
     dialog.querySelector('a[href^="/admin/what-if"]')?.getAttribute("href") ??
     "";
-  expect(href).toMatch(/^\/admin\/what-if\?from=[0-9a-f]{12}$/);
+  expect(href).toMatch(/^\/admin\/what-if\?from=w[0-9a-f]{12}$/);
   expect(href).not.toContain("action=");
   cleanup();
 
@@ -300,6 +304,76 @@ test("Try a change hands a long action to the what-if page by a short handle, no
   expect(checked.find((call) => call.path.endsWith("/check"))?.body).toEqual({
     action,
   });
+});
+
+/*
+ * A handle is random hex, and about one in 280 is all digits. The router reads every search value as
+ * JSON, so `?from=331770463824` arrived as a number: the link came out JSON-quoted
+ * (`from=%22331770463824%22`), and the bare address, as an older link or a pasted one writes it,
+ * failed the page's search check and showed "Something went wrong!" instead of the action. A handle
+ * now starts with a letter, so it is never JSON, and the page reads `from` as the text it was.
+ */
+test("an all-digit handle still hands the action to the what-if page, bare in the address too", async () => {
+  const random = handoverDeps.random;
+  handoverDeps.random = () => "331770463824";
+  try {
+    serve({
+      [AUDIT_PATH]: auditPageBody([answers.event]),
+      [`/api/v2/organizations/default/what-if/explanations/${answers.event.id}`]:
+        answers.explained,
+    });
+    const audit = createRouter({
+      routeTree: createRootRoute({ component: () => <AuditPage ask /> }),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    const view = render(
+      <QueryClientProvider client={client()}>
+        <RouterProvider router={audit} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup({ document });
+    await user.click(await view.findByRole("button", { name: "Why?" }));
+    const dialog = await view.findByRole("dialog");
+    await within(dialog).findByText("Try a change");
+    const href =
+      dialog.querySelector('a[href^="/admin/what-if"]')?.getAttribute("href") ??
+      "";
+    expect(href).toBe("/admin/what-if?from=w331770463824");
+    cleanup();
+
+    const checked = serve({
+      "/api/v2/organizations/default/what-if/vocabulary": answers.vocabulary,
+      "/api/v2/organizations/default/what-if/check": answers.checked,
+    });
+    const page = renderWhatIf(href);
+    await user.click(await page.findByRole("button", { name: "Check" }));
+    await page.findByText("What happens");
+    expect(checked.find((call) => call.path.endsWith("/check"))?.body).toEqual({
+      action: answers.explained.action,
+    });
+    cleanup();
+
+    // A handle written bare and all digits, as a tab from before kept it, still finds its action.
+    sessionStorage.setItem(
+      HANDOVER_KEY,
+      JSON.stringify({
+        handle: "331770463824",
+        action: JSON.stringify(answers.explained.action),
+      }),
+    );
+    const bare = serve({
+      "/api/v2/organizations/default/what-if/vocabulary": answers.vocabulary,
+      "/api/v2/organizations/default/what-if/check": answers.checked,
+    });
+    const old = renderWhatIf("/admin/what-if?from=331770463824");
+    await user.click(await old.findByRole("button", { name: "Check" }));
+    await old.findByText("What happens");
+    expect(bare.find((call) => call.path.endsWith("/check"))?.body).toEqual({
+      action: answers.explained.action,
+    });
+  } finally {
+    handoverDeps.random = random;
+  }
 });
 
 test("a what-if link from before the hand-over, with the action in the address, still starts from it", async () => {

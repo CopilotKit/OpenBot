@@ -2,6 +2,7 @@ import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
 import {
   type Query,
   type QueryClient,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -13,7 +14,14 @@ import {
 } from "@/lib/artifacts/activity";
 import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
 import { CAPABILITIES } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
+import {
+  applyEveryHint,
+  applyHint,
+  parseDataChanged,
+  retimeReads,
+} from "@/lib/live/apply-hints";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -666,6 +674,18 @@ export function useChannelEvents() {
   const queryClient = useQueryClient();
   const router = useRouter();
 
+  /*
+   * Which kinds of change this server sends as hints (`lib/live/hinted.ts`): read here, where the
+   * hints are heard, so it is known on every page that hears them.
+   */
+  const sent = useQuery(deploymentCapabilitiesQueryOptions(), queryClient).data
+    ?.dataChanged;
+  const sentKey = sent?.join(" ");
+  // Known now: the reads already polling for a kind the server sends stop, at once.
+  useEffect(() => {
+    if (sentKey !== undefined) retimeReads(queryClient);
+  }, [sentKey, queryClient]);
+
   useEffect(() => {
     let socket: WebSocket | undefined;
     let retryTimer: number | undefined;
@@ -684,9 +704,8 @@ export function useChannelEvents() {
       attempts += 1;
     };
 
-    /** Read the lists again, as nothing patched while it was not heard can be trusted. */
-    const readAgain = () => {
-      readTimer = undefined;
+    /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
+    const readLists = () => {
       // An artifact open on screen reads its comments and viewers again, as the roster does.
       resyncArtifacts();
       void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
@@ -694,8 +713,19 @@ export function useChannelEvents() {
       void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
     };
     /**
-     * The same read, after a random moment (`recoveryReadDelayMs`): what every open tab does at
-     * once, after a deploy or a resync, is spread out rather than sent together. One wait at a time.
+     * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
+     * read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again, with
+     * the lists. Not on the first opening, which follows the page's own first reads.
+     */
+    const readAgain = () => {
+      readTimer = undefined;
+      applyEveryHint(queryClient);
+      readLists();
+    };
+    /**
+     * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
+     * after a deploy or a resync, is spread out rather than sent together, hint-fed reads among
+     * them. One wait at a time.
      */
     const readAgainSoon = () => {
       if (readTimer !== undefined) return;
@@ -721,7 +751,7 @@ export function useChannelEvents() {
          * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
          */
         if (wasOpen) readAgainSoon();
-        else readAgain();
+        else readLists();
         wasOpen = true;
       };
 
@@ -735,12 +765,22 @@ export function useChannelEvents() {
           deliverArtifactActivity(artifact);
           return;
         }
+        /*
+         * Something the person sees outside their conversations changed (lib/live/apply-hints.ts):
+         * the reads of that kind are read again. It names no conversation.
+         */
+        const hint = parseDataChanged(message.data, currentOrganizationId());
+        if (hint) {
+          applyHint(queryClient, hint);
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
+          // The server may have missed telling what changed, hints among it.
           readAgainSoon();
           return;
         }

@@ -1,7 +1,7 @@
-import { IconBrandGithub, IconChevronRight } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -30,9 +30,9 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import { IDENTITY_SUMMARIES, isBrokeredGithub } from "@/lib/connections/rows";
 import { linkedAccountsQueryOptions } from "@/lib/identity/queries";
-import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import {
   connectionsQueryOptions,
   personalConnections,
@@ -149,9 +149,6 @@ function GithubTools() {
           render={<Link params={{ key: app.id }} to="/connections/$key" />}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconBrandGithub />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>GitHub tools</ItemTitle>
             <ItemDescription>

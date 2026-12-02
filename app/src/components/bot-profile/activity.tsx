@@ -1,3 +1,6 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconArrowsExchange,
   type IconBell,
@@ -11,9 +14,6 @@ import {
   IconListDetails,
   IconTargetArrow,
 } from "@/components/icons";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -308,7 +308,6 @@ export function BotActivityRow({ agentId }: { agentId: string }) {
         error={activity.error}
         groups={groups}
         title="Activity"
-        withIcon
       />
     </>
   );
@@ -320,7 +319,6 @@ function AllActivityItem({
   error,
   groups,
   title,
-  withIcon = false,
 }: {
   activity: BotActivity | undefined;
   agentId: string;
@@ -329,18 +327,12 @@ function AllActivityItem({
   /** What the Activity page lists, which the summary counts. */
   groups: readonly ActivityGroup[];
   title: string;
-  withIcon?: boolean;
 }) {
   return (
     <Item
       render={<Link params={{ agentId }} to="/bots/$agentId/activity" />}
       size="sm"
     >
-      {withIcon ? (
-        <ItemMedia variant="icon">
-          <IconHistory />
-        </ItemMedia>
-      ) : null}
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
         <ItemDescription>

@@ -1,18 +1,14 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Fragment, useId, useState } from "react";
 import {
   IconChevronRight,
   IconCircleCheck,
   IconFlag,
-  IconHistory,
-  IconMessage,
   IconPlayerPause,
-  IconPlayerPlay,
   IconProgress,
   IconTarget,
-  IconWebhook,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageCard,
@@ -27,6 +23,7 @@ import {
   RoutineDetailMissing,
   useDeletedHere,
 } from "@/components/routines/routine-detail-missing";
+import { MoreRuns } from "@/components/routines/routine-runs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -50,7 +47,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -321,9 +317,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconPlayerPlay />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Run now</ItemTitle>
                   <ItemDescription>
@@ -349,9 +342,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconCircleCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Complete</ItemTitle>
                   <ItemDescription>
@@ -371,9 +361,6 @@ export function GoalPage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconMessage />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Open conversation</ItemTitle>
             </ItemContent>
@@ -493,13 +480,10 @@ export function GoalPage({
       {standing.length ? (
         <PageSection title="Where it stands">
           <PageRows>
-            {standing.map(({ key, label, icon: Icon, text }, index) => (
+            {standing.map(({ key, label, text }, index) => (
               <Fragment key={key}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <Icon />
-                  </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>{label}</ItemTitle>
                     <RunMarkdown>{text}</RunMarkdown>
@@ -527,9 +511,6 @@ export function GoalPage({
               >
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconWebhook />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{describeEvent(subscription)}</ItemTitle>
                     {/* The exact identifier under the words: this is where a person checks it. */}
@@ -625,8 +606,9 @@ function runStatusClass(status: string) {
 }
 
 /**
- * The runs, newest first, polled while the page is open so the one Run now started appears and
- * moves through its states without a reload.
+ * The runs, newest first: the newest page, read again when the server says a run started or ended,
+ * so the one Run now started appears and moves through its states without a reload. Older runs on
+ * Show more.
  */
 function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
   const runs = useGoalRuns(goalId);
@@ -655,9 +637,6 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
             <Fragment key={run.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconHistory />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle className={runStatusClass(run.status)}>
                     {RUN_LABEL[run.status]}
@@ -698,6 +677,7 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>
       )}
+      <MoreRuns runs={runs} />
     </PageSection>
   );
 }

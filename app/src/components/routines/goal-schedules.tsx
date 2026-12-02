@@ -1,6 +1,6 @@
-import { IconClock, IconHistory, IconTrash } from "@/components/icons";
 import { useMutation } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { IconHistory, IconTrash } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,7 +9,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -72,9 +71,6 @@ export function GoalSchedules({
           <Fragment key={routine.id}>
             {index > 0 ? <Separator /> : null}
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconClock />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{routine.schedule}</ItemTitle>
                 <ItemDescription>

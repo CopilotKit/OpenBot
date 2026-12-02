@@ -1,7 +1,5 @@
-import { IconPlugConnected } from "@/components/icons";
 import { Link, useLocation } from "@tanstack/react-router";
 import { PageRows } from "@/components/layout/page-shell";
-import { RowMark } from "@/components/layout/row-mark";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -24,9 +22,6 @@ export function MovedAppsNotice() {
   return (
     <PageRows>
       <Item data-moved-apps-notice="" size="sm">
-        <RowMark>
-          <IconPlugConnected className="size-4" />
-        </RowMark>
         <ItemContent className="min-w-0">
           <ItemTitle>{stillToReconnect(remaining.length)}</ItemTitle>
           <ItemDescription>

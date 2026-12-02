@@ -1,8 +1,8 @@
 import type { Message } from "@ag-ui/core";
-import { IconX } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Questionnaire,
@@ -19,15 +19,15 @@ import {
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import {
-  type ApprovalInboxData,
-  approvalInboxOptions,
+  type ApprovalQueueData,
+  approvalQueueOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { ANSWER_PREFIX } from "@/lib/question-answer";
 import { queryClient } from "@/query-client";
 
-export type WaitingQuestion = ApprovalInboxData["questions"][number];
+export type WaitingQuestion = ApprovalQueueData["questions"][number];
 
 /**
  * What the message box says while a question waits above it, and what a screen reader calls it:
@@ -47,13 +47,13 @@ export function useConversationQuestion(
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   return conversationQuestion(inbox.data, channelId, threadId);
 }
 
 /** The newest open question asked in this conversation, from an inbox read. */
 export function conversationQuestion(
-  inbox: ApprovalInboxData | undefined,
+  inbox: ApprovalQueueData | undefined,
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {

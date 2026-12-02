@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
@@ -61,9 +62,27 @@ const BOT = {
   visibility: "private" as const,
 };
 
-/** What the runtime keeps of the thread: every run's events, and the messages said. */
-type Scene = { runs: number; recorded: unknown[]; stored: unknown[] };
-let scene: Scene = { runs: 0, recorded: [], stored: [] };
+/**
+ * What the runtime keeps of the thread: every run's events, and the messages said. And when the
+ * server answers the Bot's delegation, which says whether the conversation picks a model and so
+ * what is drawn under the notice: at once, unless a test holds it back.
+ */
+type Scene = {
+  runs: number;
+  recorded: unknown[];
+  stored: unknown[];
+  delegation: Promise<void>;
+};
+const fresh = (): Scene => ({
+  runs: 0,
+  recorded: [],
+  stored: [],
+  delegation: Promise.resolve(),
+});
+let scene: Scene = fresh();
+
+/** The Bot's delegation, as the API answers it: the Bot does the work itself. */
+const DELEGATION = { ...getGetBotDelegationResponseMock(), botId: BOT_ID };
 
 const json = (body: unknown, status = 200) =>
   Response.json(body, {
@@ -126,6 +145,15 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (/\/agent\/[^/]+\/stop\//.test(path)) return json({ stopped: true });
+  /*
+   * Unanswered, this read was retried and failed a second or so after the page opened, and the
+   * notice was drawn again then, under the turn, at a moment of its own: sometimes as the test
+   * measured it.
+   */
+  if (path === `${BOT_PATH}/delegation`) {
+    await scene.delegation;
+    return json(DELEGATION);
+  }
   if (path === BOT_PATH) return json({ bot: BOT });
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [BOT], nextCursor: null });
@@ -342,6 +370,45 @@ async function type(page: Page, text: string) {
   await page.getByRole("button", { name: "Send message" }).click();
 }
 
+/**
+ * Where Dismiss is drawn in the notice on the page now: inside it, beside its sentence, and nothing
+ * pushed sideways.
+ *
+ * Found and read in one step, in the page. The notice is a new element each time it is drawn again:
+ * when the Bot's delegation arrives, it moves into the column that holds what goes under it. A
+ * locator's `evaluate` finds the element first and measures it in a second step, so a move landing
+ * in between measured the element it replaced, gone from the page, where every box is zero: Dismiss
+ * "inside" a notice of no size and never beside the sentence. That is how this check failed in CI
+ * on a notice drawn correctly.
+ */
+function dismissDrawn(page: Page) {
+  return page.evaluate(() => {
+    const row = document.querySelector('[data-testid="transcript-stopped"]');
+    const box = row?.getBoundingClientRect();
+    const button = row
+      ?.querySelector('[aria-label="Dismiss"]')
+      ?.getBoundingClientRect();
+    const sentence = row
+      ?.querySelector('[role="alert"]')
+      ?.getBoundingClientRect();
+    return {
+      inside:
+        !!box &&
+        !!button &&
+        button.left >= box.left &&
+        button.right <= box.right,
+      besideSentence:
+        !!button &&
+        !!sentence &&
+        button.top < sentence.bottom &&
+        button.bottom > sentence.top,
+      sideways: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+}
+
+const DRAWN = { inside: true, besideSentence: true, sideways: false };
+
 describe.skipIf(!asked)("an interrupted turn's notice", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -351,7 +418,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
           { width: 390, height: 844 },
         ])
           test(`dismissed with ${how} stays dismissed through a reload, until the next turn, in ${engine}, ${theme}, ${window.width}px`, async () => {
-            scene = { runs: 0, recorded: [], stored: [] };
+            scene = fresh();
             const browser = browsers.get(engine);
             if (!browser) throw new Error(`no ${engine}`);
             const page = await browser.newPage({
@@ -375,30 +442,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               );
               await shoot(page, name("1-before"));
               // Dismiss sits beside the sentence, inside the notice, at any width.
-              const drawn = await stopped.evaluate((row) => {
-                const dismiss = row.querySelector('[aria-label="Dismiss"]');
-                const said = row.querySelector('[role="alert"]');
-                const box = row.getBoundingClientRect();
-                const button = dismiss?.getBoundingClientRect();
-                const sentence = said?.getBoundingClientRect();
-                return {
-                  inside:
-                    !!button &&
-                    button.left >= box.left &&
-                    button.right <= box.right,
-                  besideSentence:
-                    !!button &&
-                    !!sentence &&
-                    button.top < sentence.bottom &&
-                    button.bottom > sentence.top,
-                  sideways: document.documentElement.scrollWidth > innerWidth,
-                };
-              });
-              expect(drawn).toEqual({
-                inside: true,
-                besideSentence: true,
-                sideways: false,
-              });
+              expect(await dismissDrawn(page)).toEqual(DRAWN);
 
               if (how === "Dismiss")
                 await stopped.getByRole("button", { name: "Dismiss" }).click();
@@ -440,4 +484,54 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               await page.close();
             }
           }, 120_000);
+
+  /*
+   * FOUND IN CI, 2026-12-02: the check above failed in the merge queue, in Chromium at 1280px, on a
+   * notice drawn correctly. The Bot's delegation read went unanswered here, so the app retried it
+   * and it failed a second or so after the page opened. The notice then moved into the column that
+   * holds what goes under it, as a new element, at about the moment the test measured it, and the
+   * measurement read the element that move had replaced. Here the delegation is held back until the
+   * notice is on screen and still, then answered, and Dismiss is measured again and again as the
+   * notice moves: before the move, as it lands, and after it.
+   */
+  for (const engine of engines)
+    test(`Dismiss stays beside the sentence while the notice moves into place under the turn, in ${engine}`, async () => {
+      const delegation = Promise.withResolvers<void>();
+      scene = { ...fresh(), delegation: delegation.promise };
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+        colorScheme: "light",
+        reducedMotion: "reduce",
+      });
+      page.on("pageerror", (error) => console.error(error));
+      try {
+        await page.goto(
+          `${origin}/channel/${CONVERSATION}?quietMs=400&theme=light`,
+        );
+        await type(page, ASKED);
+        const stopped = page.getByTestId("transcript-stopped");
+        await stopped.waitFor({ timeout: 15_000 });
+        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`);
+        expect(await dismissDrawn(page)).toEqual(DRAWN);
+
+        const before = await stopped.elementHandle();
+        delegation.resolve();
+        const until = Date.now() + 10_000;
+        for (;;) {
+          expect(await dismissDrawn(page)).toEqual(DRAWN);
+          if (!(await before?.evaluate((row) => row.isConnected))) break;
+          if (Date.now() > until)
+            throw new Error(
+              "The notice was never drawn again once the Bot's delegation arrived, so its move was not measured.",
+            );
+        }
+
+        await shoot(page, `stopped-turn-dismiss-moving-2-moved-${engine}`);
+        expect(await dismissDrawn(page)).toEqual(DRAWN);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 });

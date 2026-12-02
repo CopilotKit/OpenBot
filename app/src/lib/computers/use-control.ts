@@ -6,6 +6,7 @@ import {
   watchWindowAttention,
   windowAttention,
 } from "@/lib/desktop/window-attention";
+import { type Hint, hintsSent, onHint } from "@/lib/live/hinted";
 import { queryClient } from "@/query-client";
 import {
   BOT_GONE,
@@ -64,6 +65,20 @@ function createControlStore(computerId: string): ControlStore {
     clearTimeout(timer);
     timer = undefined;
     if (!listeners.size || gone) return;
+    /*
+     * READ AGAIN ON THE SERVER'S WORD. Who has the wheel, a request for a person, a hand-over finishing
+     * and the computer starting or sleeping are all announced (the `computers` hint, `lib/live`), so the
+     * wheel is read when one about this computer arrives (`onComputerHint`). It was read every second on
+     * every open conversation of a Bot with a computer, whether or not anybody looked at it: 60 requests
+     * a minute. From such a server only a read that did not come back, or a hand-over under way, is
+     * asked again on the pace below; a server that sends no such hint has it read on the pace, as before.
+     */
+    if (
+      hintsSent("computers") &&
+      failures === 0 &&
+      !snapshot.control?.transitioning
+    )
+      return;
     const wait = nextReadIn(
       attention,
       snapshot.control?.transitioning ? 0 : unchanged,
@@ -208,6 +223,13 @@ function createControlStore(computerId: string): ControlStore {
     unchanged = 0;
     schedule();
   };
+  // A hint about this computer (or about every computer): read at once, unless nobody can see it.
+  const onComputerHint = (hint: Hint) => {
+    if (!hint.changed.includes("computers")) return;
+    if (hint.botId !== undefined && hint.botId !== computerId) return;
+    if (attention !== "hidden" && !snapshot.busy) void refresh();
+  };
+  let stopHearing: (() => void) | undefined;
   const store: ControlStore = {
     getSnapshot: () => snapshot,
     // Asked for by the person (Retry): as fresh as a change.
@@ -226,6 +248,7 @@ function createControlStore(computerId: string): ControlStore {
           activity: onActivity,
         });
         if (!snapshot.busy) void refresh();
+        stopHearing = onHint(onComputerHint);
       }
       return () => {
         listeners.delete(listener);
@@ -234,6 +257,8 @@ function createControlStore(computerId: string): ControlStore {
         timer = undefined;
         stopWatching?.();
         stopWatching = undefined;
+        stopHearing?.();
+        stopHearing = undefined;
         reading?.abort();
         version++;
         disposeWhenUnused();

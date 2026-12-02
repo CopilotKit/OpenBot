@@ -1,12 +1,7 @@
-import {
-  IconChecklist,
-  IconEyeCheck,
-  IconHandStop,
-  IconTerminal2,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
+import { IconChecklist } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -17,15 +12,14 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
-  approvalInboxOptions,
   approvalPreferencesMutationOptions,
+  approvalSettingsOptions,
   createApprovalRuleMutationOptions,
   revokeApprovalRuleMutationOptions,
   ruleCoversBot,
@@ -38,6 +32,7 @@ import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import {
   ALWAYS_ASKS,
+  ALWAYS_ASKS_SHORT,
   ASK_BEFORE_DESCRIPTION,
   ASK_BEFORE_LABELS,
   ASK_BEFORE_TITLE,
@@ -51,7 +46,7 @@ import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
  * administrators change them in Admin → Approvals. Rules for a single Bot are on that Bot's page.
  */
 export function ApprovalSettings() {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalSettingsOptions());
   const me = useQuery(currentUserQueryOptions()).data;
   // The personal edition has no team for team settings to govern, so no team rules to point at.
   const personal =
@@ -106,12 +101,13 @@ export function ApprovalSettings() {
         </p>
       ) : null}
       <PageSection
-        description={
+        description={ALWAYS_ASKS_SHORT}
+        learnMore={
           /*
            * What asks whatever these settings say (server/src/approvals/policy.ts), in the same words
            * as onboarding's Welcome (ask-first-copy.ts). A Bot's own workspace is left out of what
            * always asks on purpose: deleting a file there is an ordinary change, as the last sentence
-           * says.
+           * says. The full rule stays one press away rather than standing over the switches.
            */
           <>
             {ALWAYS_ASKS} They also ask before every edit or command in a folder
@@ -126,9 +122,6 @@ export function ApprovalSettings() {
         {inbox.data === undefined ? null : (
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconHandStop />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{ASK_BEFORE_TITLE}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
@@ -151,9 +144,6 @@ export function ApprovalSettings() {
               <>
                 <Separator />
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconEyeCheck />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle id="auto-review-title">Auto-review</ItemTitle>
                     <ItemDescription
@@ -183,9 +173,6 @@ export function ApprovalSettings() {
                 </Item>
                 <Separator />
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconTerminal2 />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>Commands on your computer</ItemTitle>
                     <ItemDescription className="line-clamp-none">
@@ -218,9 +205,7 @@ export function ApprovalSettings() {
       <PageSection
         description={
           <>
-            The strictest matching rule wins. An "ask" rule beats an "allow"
-            rule.{personal ? " " : " Organization rules are locked. "}Rules for
-            one Bot are on{" "}
+            Rules for one Bot are on{" "}
             <Link className="underline underline-offset-4" to="/bots">
               that Bot's page
             </Link>
@@ -228,6 +213,12 @@ export function ApprovalSettings() {
             {rulesOff
               ? " An admin has turned off personal rules. Yours are kept but don't apply."
               : ""}
+          </>
+        }
+        learnMore={
+          <>
+            The strictest matching rule wins. An "ask" rule beats an "allow"
+            rule.{personal ? "" : " Organization rules are locked."}
           </>
         }
         title="Rules for every Bot"
@@ -275,7 +266,7 @@ export function ApprovalSettings() {
       </PageSection>
       {agents.data !== undefined && otherBots.length > 0 ? (
         <PageSection
-          description="These don't match a Bot you can open. They still apply to any Bot they match. Remove the ones you don't want."
+          description="These match no Bot you can open, but they still apply to any Bot they match."
           title="Rules for other Bots"
         >
           <PageRows>

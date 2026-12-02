@@ -9,7 +9,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
-import { approvalInboxOptions } from "@/lib/approvals";
+import { approvalQueueOptions } from "@/lib/approvals";
 import { queryClient } from "@/query-client";
 import {
   approvalInboxResponse,
@@ -184,7 +184,7 @@ test("somebody who wasn't asked sees no answer in the conversation", async () =>
     expect(asked).toContain(conversationApprovalsPath(OLD_THREAD)),
   );
   await act(() =>
-    queryClient.refetchQueries({ queryKey: approvalInboxOptions().queryKey }),
+    queryClient.refetchQueries({ queryKey: approvalQueueOptions().queryKey }),
   );
   for (const said of ["Allowed once:", "Always allowed:", "Denied:"])
     expect(view.queryByText(said)).toBeNull();
