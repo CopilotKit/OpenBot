@@ -216,6 +216,7 @@ export function SkillPage({
         ) : undefined
       }
       backButton={back}
+      className="[&_[data-slot=page-section-title]]:text-lg [&_[data-slot=page-section-title]]:font-semibold"
       description={skillByline(skill, me?.id, paths.edition)}
       title={skill.title}
     >
@@ -233,7 +234,7 @@ export function SkillPage({
 
       {/* Their own skill on their own Bots: what a person may grant in the team edition. */}
       {!manages && yours ? (
-        <PageSection>
+        <PageSection className="border-t pt-4" title="Bots">
           <SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />
         </PageSection>
       ) : null}
@@ -241,6 +242,7 @@ export function SkillPage({
       {manages ? (
         <>
           <PageSection
+            className="border-t pt-4"
             description={
               <>
                 Bots with their switch on offer {skill.title} when someone types{" "}
@@ -314,7 +316,7 @@ export function SkillPage({
           </PageSection>
 
           {/* A row that opens the confirmation, as deleting a Bot is on its own page. */}
-          <PageSection title="Manage">
+          <PageSection className="border-t pt-4" title="Manage">
             <PageRows>
               {/* Teams are the team edition's: with one person there is nobody to grant a skill to. */}
               {paths.edition === "team" ? (

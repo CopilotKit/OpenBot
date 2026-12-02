@@ -1,7 +1,7 @@
 import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { useQuery } from "@tanstack/react-query";
-import { PageCard } from "@/components/layout/page-shell";
 import { toolTitle } from "@/components/skills/skill-tools";
+import { Card, CardTitle } from "@/components/ui/card";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import type { Skill } from "@/lib/skills/queries";
 
@@ -120,18 +120,22 @@ function SkillToolList({ refs }: { refs: string[] }) {
 export function SkillOverview({ skill }: { skill: Skill }) {
   return (
     <div className="@container">
-      <div className="flex flex-col gap-6 @2xl:flex-row-reverse @2xl:items-start">
-        <PageCard className="@2xl:w-48 @2xl:shrink-0">
-          <h2 className="font-medium text-sm">Tools it needs</h2>
+      <Card className="flex flex-col @2xl:flex-row-reverse">
+        <section className="min-w-0 border-b p-4 @2xl:w-52 @2xl:shrink-0 @2xl:border-b-0 @2xl:border-l">
+          <CardTitle className="text-lg font-semibold">
+            <h2>Tools it needs</h2>
+          </CardTitle>
           <SkillToolList refs={skill.tools} />
-        </PageCard>
-        <section className="min-w-0 flex-1">
-          <h2 className="font-medium text-sm">Instructions</h2>
+        </section>
+        <section className="min-w-0 flex-1 p-4">
+          <CardTitle className="text-lg font-semibold">
+            <h2>Instructions</h2>
+          </CardTitle>
           <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">
             {skill.instructions}
           </p>
         </section>
-      </div>
+      </Card>
     </div>
   );
 }
