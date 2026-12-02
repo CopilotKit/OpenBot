@@ -756,7 +756,7 @@ function RouteComponent() {
             title="No apps yet"
           >
             {openTeam
-              ? "Apps show up here once they're added. Add one with Add custom MCP."
+              ? "Apps show up here once they're added."
               : edition === "team"
                 ? "Apps show up here once an admin turns them on."
                 : edition === "personal"
