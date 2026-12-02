@@ -3,18 +3,12 @@ import type {
   RecordingsPage,
 } from "@openbot/shared/recorder-api";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { BROWSER_CLOSED_POLL_MS, BROWSER_POLL_MS } from "@/lib/browser/queries";
 import {
   listRecorderConnections,
   listRecordings,
 } from "@/lib/api/generated/recorder/recorder";
 import { organizationId } from "@/lib/api/request";
-import {
-  askConnectWait,
-  type ConnectWait,
-  findRecorderHere,
-  type RecorderHere,
-} from "./bridge";
+import { askConnectWait, type ConnectWait } from "./bridge";
 
 export const recorderKeys = {
   all: ["recorder"] as const,
@@ -74,50 +68,6 @@ export const recorderConnectionsQueryOptions = (options?: {
       : options?.listed
         ? CONNECTIONS_POLL_MS
         : false,
-  });
-
-/** How often the Browser button asks while a connect waits for the person to confirm it in the Recorder's own tab. */
-const AWAITING_POLL_MS = 2000;
-
-/**
- * How often the Browser button asks the Recorder in this browser, from its last answer: every second while it records,
- * so the red dot and the elapsed time follow it at once, and rarely otherwise, so an idle Recorder's service worker is
- * not kept awake for nothing. Where it is not here at all, only when the person comes back to OpenBot's tab
- * (`refetchOnWindowFocus`), which is when they will have added it from its store page.
- */
-function hereInterval(
-  here: RecorderHere | undefined,
-  awaiting: boolean,
-): number | false {
-  if (here?.kind === "connected")
-    return here.state.phase === "idle"
-      ? BROWSER_CLOSED_POLL_MS
-      : BROWSER_POLL_MS;
-  if (here?.kind === "unconnected")
-    return awaiting ? AWAITING_POLL_MS : BROWSER_CLOSED_POLL_MS;
-  return false;
-}
-
-/**
- * The Recorder in the browser OpenBot is open in (`findRecorderHere`), asked of the browser itself over
- * `externally_connectable`, among `ids`, the Recorder ids this OpenBot trusts. A query rather than a plain function
- * because it is read on a schedule and re-read after Record, Stop and Connect, as the server's state is; it never
- * throws, because every answer, the Recorder's absence included, is something the button shows.
- *
- * `awaiting` asks every 2 s while a connect waits for the person to confirm it in the Recorder's own tab.
- */
-export const recorderHereQueryOptions = (
-  ids: readonly string[],
-  options?: { awaiting?: boolean },
-) =>
-  queryOptions({
-    queryKey: recorderKeys.here(),
-    queryFn: (): Promise<RecorderHere> => findRecorderHere(ids),
-    refetchInterval: (query) =>
-      hereInterval(query.state.data, options?.awaiting ?? false),
-    // Unlike the app's server reads (query-client.ts), asked again whenever the person comes back to the tab: it costs
-    // no request, and it is how the button finds a Recorder they have just added, connected, or pressed Record in.
-    refetchOnWindowFocus: true,
   });
 
 /** How often a page waiting on the Recorder's Connect page asks where its connect has got to. */
