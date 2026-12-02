@@ -1169,6 +1169,33 @@ describe("the rules name the jobs the workflows run", () => {
     }
   });
 
+  test("ci.yml: each real-browser list names one file per line, sorted", () => {
+    // The lists were one long line each, so every pull request that added a browser test changed
+    // that one line, and on a busy night every such pull request conflicted with every other. One
+    // file per line in order puts two additions on different lines, and git merges them.
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
+    for (const job of ["app-browser", "app-browser-webkit"]) {
+      const run = (parsed.jobs[job]?.steps ?? [])
+        .map((step) => step.run ?? "")
+        .find((step) => /\bbun test --parallel\b/.test(step));
+      const list = run?.match(/^files=\(\n([\s\S]*?)\n\)$/m)?.[1] ?? "";
+      const files = list.split("\n").map((line) => line.trim());
+      expect({ job, files: files.length > 1 }).toEqual({ job, files: true });
+      expect({
+        job,
+        lines: files.filter((file) => !/^\S+\.test\.tsx?$/.test(file)),
+      }).toEqual({ job, lines: [] });
+      expect({ job, files }).toEqual({ job, files: files.toSorted() });
+      expect({
+        job,
+        outside: (run ?? "").replace(list, "").match(/\S+\.test\.tsx?\b/g),
+      }).toEqual({ job, outside: null });
+      expect(run).toContain(` "\${files[@]}"`);
+    }
+  });
+
   test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {
     // A real-browser test skips itself unless OPENBOT_APP_BROWSER=1, which only the real-browser
     // jobs set, and those jobs name their files one by one. A file nobody named never ran in CI:
