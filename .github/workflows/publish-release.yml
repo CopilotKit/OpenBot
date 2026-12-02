@@ -325,9 +325,11 @@ jobs:
     uses: $/.github/workflows/ci.yml
     permissions:
       contents: read
-      # CI's `changes` job asks for it, and a called job cannot have more than its caller grants. On
-      # this push event it reads nothing and runs every check.
-      actions: read
+      # CI's jobs ask for it, and a called job cannot have more than its caller grants: one that asked
+      # for more would stop this call from starting. They use it on a pull request only, to cancel
+      # their run at its first failure (.github/actions/stop-on-failure). On this push event `changes`
+      # reads nothing and runs every check, and nothing is cancelled.
+      actions: write
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this

@@ -44,7 +44,9 @@ jobs:
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
-      actions: read
+      # To read which jobs passed on earlier commits, and to cancel this run at its first failure
+      # (.github/actions/stop-on-failure).
+      actions: write
     outputs:
       core: ${{ steps.decide.outputs.core }}
       app: ${{ steps.decide.outputs.app }}
@@ -63,7 +65,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/ci-changes.ts desktop
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -75,6 +77,10 @@ jobs:
     # Clippy over the whole crate is CPU-bound: the 16-core larger runner, except for forks.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 30 # usually about a minute from the Rust cache; a cold clippy takes longer
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,7 +110,7 @@ jobs:
         working-directory: desktop/src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: desktop/src-tauri
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -119,6 +125,10 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 30 # usually about 6 minutes
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -187,7 +197,7 @@ jobs:
         if: matrix.suite == 'engines'
         run: cargo test --locked --lib host_access::live -- --ignored --test-threads=1
         working-directory: desktop/src-tauri
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 

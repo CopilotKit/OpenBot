@@ -65,8 +65,9 @@ jobs:
     timeout-minutes: 5 # usually under half a minute
     permissions:
       contents: read
-      # To read which jobs passed on the commits this one sits on.
-      actions: read
+      # To read which jobs passed on the commits this one sits on, and to cancel this run at its
+      # first failure (.github/actions/stop-on-failure).
+      actions: write
     outputs:
       static: ${{ steps.decide.outputs.static }}
       api: ${{ steps.decide.outputs.api }}
@@ -103,7 +104,7 @@ jobs:
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts ci
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -114,6 +115,10 @@ jobs:
     if: needs.changes.outputs.static == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 10 # usually about a minute
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,7 +139,7 @@ jobs:
       # everything the app of the published launcherApi gives it. See scripts/check-launcher-inputs.ts.
       - name: Every recorded Desktop launch still starts this release's server
         run: bun scripts/check-launcher-inputs.ts
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -171,6 +176,10 @@ jobs:
     if: needs.changes.outputs.api == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 10 # usually about a minute
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     env:
       # Pinned with its checksum, from https://github.com/oasdiff/oasdiff/releases. The spec never
       # leaves the runner: the binary runs here, rather than the action, which uploads by default.
@@ -323,7 +332,7 @@ jobs:
           fi
           git show FETCH_HEAD:api/asyncapi.yaml > "$RUNNER_TEMP/base-asyncapi.yaml"
           bun run api:live:diff "$RUNNER_TEMP/base-asyncapi.yaml" api/asyncapi.yaml
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -333,6 +342,10 @@ jobs:
     if: needs.changes.outputs.mobile == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 10 # usually under a minute
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -346,7 +359,7 @@ jobs:
       # existing desktop/server installation contract. CI installs its own reviewed lockfile.
       - run: npm ci --prefix mobile --ignore-scripts
       - run: npm run --prefix mobile typecheck
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -376,6 +389,10 @@ jobs:
     if: needs.changes.outputs.app_browser == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 20 # usually about 4 minutes
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
     steps:
@@ -430,7 +447,7 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel app/tests/tool-line-reduced-motion.test.tsx app/tests/onboarding-window-buttons.test.tsx app/tests/onboarding-orb-room.test.tsx app/tests/transcript-rail-clearance.test.tsx app/tests/a2ui-frame.test.tsx app/tests/update-banner-layout.test.tsx app/tests/composer-dictation-notice-layout.test.tsx app/tests/conversation-intro-halo.test.tsx app/tests/transcript-room.test.tsx app/tests/skins-window-buttons.test.tsx app/tests/opendots-rail-badge.test.tsx app/tests/account-version-layout.test.tsx app/tests/organization-menu-names.test.tsx app/tests/bot-orb-one-color.test.tsx app/tests/compact-avatar-layout.test.tsx app/tests/theme-follows-system.test.tsx app/tests/desktop-window-theme.test.tsx app/tests/bot-screen-record-layout.test.tsx app/tests/teams-screens-layout.test.tsx app/tests/team-grants-screens-layout.test.tsx app/tests/team-models-screens-layout.test.tsx app/tests/conversation-refusal-layout.test.tsx app/tests/model-picker-phone-layout.test.tsx app/tests/needs-you-board-layout.test.tsx app/tests/checkbox-contrast.test.tsx app/tests/maths-rendering.test.tsx app/tests/task-report-chip.test.tsx app/tests/consent-handoff.test.tsx app/tests/large-picture-tile.test.tsx app/tests/audit-computer-limit-layout.test.tsx app/tests/ai-connection-dialog.test.tsx app/tests/connect-your-ai.test.tsx app/tests/admin-providers-connection.test.tsx app/tests/admin-people-remove-layout.test.tsx app/tests/composer-keeps-draft-browser.test.tsx app/tests/generated-image-browser.test.tsx
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -524,6 +541,10 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     # Usually about 8 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
@@ -553,7 +574,7 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test app/tests/connect-your-ai.test.tsx -t "copies with one press"
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -567,6 +588,10 @@ jobs:
     if: needs.changes.outputs.app_browser == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 25 # usually about 6 minutes
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
     steps:
@@ -595,7 +620,7 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
             "$PLAYWRIGHT_IMAGE" \
             bun test src/setupLayout.browser.test.ts -t "the key field and the tab row"
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -614,10 +639,14 @@ jobs:
     if: needs.changes.outputs.suite == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 15 # usually about 4 minutes
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     strategy:
       # Every shard runs to the end, so one red run names every failing test, not just the first
       # shard's. On a pull request the first failure anywhere stops the whole run instead
-      # (ci-stop.yml).
+      # (.github/actions/stop-on-failure).
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5]
@@ -651,7 +680,7 @@ jobs:
           path: ${{ env.TEST_COUNT_DIR }}
           if-no-files-found: error
           retention-days: 1
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -665,6 +694,10 @@ jobs:
     # A standard runner: it adds up the shards' counts in seconds.
     runs-on: ubuntu-latest
     timeout-minutes: 5 # usually seconds
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     # Also when a shard failed, so this reports the failure rather than being skipped, which a
     # required check would read as a pass. Not when the suite was not needed: then no shard ran.
     if: always() && needs.changes.outputs.suite == 'true'
@@ -693,7 +726,7 @@ jobs:
           path: ${{ runner.temp }}/test-timings.json
           if-no-files-found: ignore
           retention-days: 14
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -708,6 +741,10 @@ jobs:
     if: needs.changes.outputs.partial == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 25 # installs the browsers it needs, then runs a few files
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -734,7 +771,7 @@ jobs:
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
           DESKTOP_BROWSER_TESTS: ${{ needs.changes.outputs.desktop_browser_tests }}
         run: bun scripts/ci-run-tests.ts
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -744,6 +781,10 @@ jobs:
     if: needs.changes.outputs.startup == 'true'
     runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'openbot-windows-16core') || matrix.os }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -762,7 +803,7 @@ jobs:
           no-cache: ${{ runner.os == 'Windows' }}
       - run: bun install --frozen-lockfile
       - run: bun test app/tests/build-cache.test.ts
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -774,6 +815,10 @@ jobs:
     if: needs.changes.outputs.langgraph_ts == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 10 # usually under a minute
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -787,7 +832,7 @@ jobs:
         working-directory: agent-langgraph-ts
       - run: npm test
         working-directory: agent-langgraph-ts
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -804,6 +849,10 @@ jobs:
     if: needs.changes.outputs.python_harness == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 15 # usually under 3 minutes for the slowest harness
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -839,7 +888,7 @@ jobs:
           . .venv/bin/activate
           python -m pip install --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
           python -m pytest "$HARNESS/tests" -q
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -850,6 +899,10 @@ jobs:
     if: needs.changes.outputs.python_harness == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 10 # usually under a minute
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -881,7 +934,7 @@ jobs:
           unset PICKED_HARNESS_IMAGE
           "$compose" -f docker-compose.yml -f desktop/src-tauri/telemetry.compose.yml --env-file /dev/null config --format json >/dev/null
           PICKED_HARNESS_IMAGE=openbot-agent-langgraph-agui:test "$compose" --env-file /dev/null --profile harness config --format json >/dev/null
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -891,6 +944,10 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
     timeout-minutes: 10 # usually under a minute
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -900,7 +957,7 @@ jobs:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
       - run: bun run build
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -924,6 +981,10 @@ jobs:
     name: component list
     runs-on: ubuntu-latest
     timeout-minutes: 5 # usually seconds
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     if: >-
       github.event_name != 'pull_request' ||
       contains(github.event.pull_request.labels.*.name, 'full-ci')
@@ -947,7 +1008,7 @@ jobs:
           fi
       - id: list
         run: echo "components=$(jq -c . .github/published-images.json)" >> "$GITHUB_OUTPUT"
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -964,9 +1025,13 @@ jobs:
     needs: component-list
     runs-on: ubuntu-latest
     timeout-minutes: 30 # seconds from main's cache; a cold build of the largest image takes longer
+    permissions:
+      contents: read
+      # To cancel this run at its first failure (.github/actions/stop-on-failure).
+      actions: write
     strategy:
       # Every image is built to the end, so one red run names every Dockerfile that broke. On a pull
-      # request the first failure anywhere stops the whole run instead (ci-stop.yml).
+      # request the first failure anywhere stops the whole run instead (.github/actions/stop-on-failure).
       fail-fast: false
       matrix:
         image: ${{ fromJSON(needs.component-list.outputs.components) }}
@@ -988,7 +1053,7 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}-amd64
           cache-to: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && format('type=gha,mode=max,ignore-error=true,scope={0}-amd64', matrix.image) || '' }}
           provenance: false
-      # On a failure, stops the run's other jobs at once (.github/workflows/ci-stop.yml).
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
@@ -1005,12 +1070,21 @@ jobs:
     timeout-minutes: 5 # usually seconds
     if: always()
     needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles]
+    permissions:
+      contents: read
+      # To name the jobs that failed. A job that stopped its run at its first failure is recorded
+      # as cancelled (.github/actions/stop-on-failure), so the results above do not say which.
+      actions: read
     steps:
       - name: Require every check
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHANGES: ${{ needs.changes.result }}
           QUEUE_RUN: ${{ needs.changes.outputs.queue_run }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           echo "$RESULTS"
@@ -1025,6 +1099,13 @@ jobs:
           for result in $RESULTS; do
             case "$result" in
               success|skipped) ;;
-              *) echo "::error::A required check reported $result"; exit 1 ;;
+              *)
+                if ! failed=$(gh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+                  --jq '.jobs[] | select(any(.steps[]?; .conclusion == "failure")) | .name'); then
+                  echo "::warning::Could not read this run's jobs to name the ones that failed."
+                elif [ -n "$failed" ]; then
+                  echo "::error::Failed: $(echo "$failed" | paste -sd ',' - | sed 's/,/, /g'). Their logs show the step that failed."
+                fi
+                echo "::error::A required check reported $result"; exit 1 ;;
             esac
           done
