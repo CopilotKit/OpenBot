@@ -168,7 +168,9 @@ icons a screen draws with. What it leaves to this page:
   edge of a control that has no other cue, such as a checkbox or a radio, and for the focus ring. A
   line (`border`, `input`) is about 1.25:1 against a card in light and 1.38:1 in dark, so such an
   edge, and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A color that
-  fails as text is not rescued with a second token for "the same color, as text".
+  fails as text is not rescued with a second token for "the same color, as text": the words go in
+  `foreground` and the color goes on a mark, as a `success` or `warning` badge carries its color
+  on a dot.
 - **Motion stops when less motion is asked for.** An animation in code can stand still. Don't
   swap in a picture of one frame.
 

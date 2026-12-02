@@ -154,6 +154,49 @@ describe("the primitives keep the look", () => {
     ).toEqual([]);
   });
 
+  /*
+   * A badge is shadcn's, a pill in shadcn's one size (components/ui/badge.tsx). Success and
+   * warning are a dot and a tint with `foreground` words: as words they fail on some surfaces
+   * (tokens/tests/contrast.test.ts). A chip is the same badge rendered as a link or a button.
+   */
+  test("a badge is a pill in one size", () => {
+    const all = classes(source("badge.tsx"));
+    expect(all).toContain("rounded-full");
+    expect(all).toContain("h-5");
+    expect(all).toContain("text-xs");
+    expect(all.filter((name) => /^(h|text)-(\d|sm|base)/.test(name))).toEqual([
+      "h-5",
+    ]);
+  });
+
+  test("a success or warning badge is a dot and a tint, with foreground words", () => {
+    const all = classes(source("badge.tsx"));
+    for (const tone of ["success", "warning"]) {
+      expect(all).toContain(`bg-${tone}/10`);
+      expect(all).toContain(`before:bg-${tone}`);
+      expect(all).not.toContain(`text-${tone}`);
+    }
+    expect(all).toContain("text-foreground");
+    // An error badge keeps its colored words, as the button's destructive does.
+    expect(all).toContain("text-destructive");
+  });
+
+  test("a badge changes under the pointer only as a chip, with the solid focus ring", () => {
+    const all = classes(source("badge.tsx"));
+    expect(
+      all.filter(
+        (name) =>
+          name.includes("hover:") && !name.startsWith("[a,button]:hover:"),
+      ),
+    ).toEqual([]);
+    expect(all).toContain("focus-visible:border-ring");
+    expect(all).toContain("focus-visible:ring-3");
+    expect(all).toContain("focus-visible:ring-ring");
+    expect(
+      all.filter((name) => /(^|:)ring-(ring|destructive)\/\d+$/.test(name)),
+    ).toEqual([]);
+  });
+
   test("the page's panel is flat, with the card's corner", () => {
     const inset = classes(source("sidebar.tsx")).filter((name) =>
       name.includes("peer-data-[variant=inset]:"),
