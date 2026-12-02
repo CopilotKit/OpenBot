@@ -622,16 +622,33 @@ async function shoot(page: Page, name: string) {
  * commands" (#2432). Which one depends on the turn, and the steps are inside either way.
  */
 async function openTo(page: Page, said: string) {
-  // The lines around the step, never the step's own line, which the test opens itself.
-  const closed = page.locator("details:not([open])", {
-    has: page.locator("details", { has: page.getByText(said) }),
-  });
   await page
     .getByText(said)
     .first()
     .waitFor({ state: "attached", timeout: 15_000 });
-  for (let tries = 0; tries < 4 && (await closed.count()) > 0; tries += 1)
-    await closed.first().locator(":scope > summary").click();
+  // The closed lines around the first place `said` is drawn, outermost first, never the line whose
+  // own summary it is in (the step's own, which the test opens itself), marked to be clicked.
+  const count = await page.evaluate((said) => {
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    let found: Element | null = null;
+    while (!found && walker.nextNode())
+      if (walker.currentNode.textContent?.includes(said))
+        found = walker.currentNode.parentElement;
+    const own = found?.closest("summary")?.parentElement ?? null;
+    const around: HTMLDetailsElement[] = [];
+    for (let at = found?.parentElement ?? null; at; at = at.parentElement)
+      if (at instanceof HTMLDetailsElement && at !== own && !at.open)
+        around.unshift(at);
+    around.forEach((line, index) => {
+      line.dataset.openFirst = String(index);
+    });
+    return around.length;
+  }, said);
+  for (let index = 0; index < count; index += 1)
+    await page.locator(`details[data-open-first="${index}"] > summary`).click();
 }
 
 describe.skipIf(!asked)("a run whose end never reached this browser", () => {
@@ -703,10 +720,15 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
             expect(
               await page.getByRole("button", { name: "Carry on" }).count(),
             ).toBe(0);
-            // The command the phone never ran reads as not run, never as blocked.
-            expect(await page.getByText("Didn't run a command").count()).toBe(
-              1,
-            );
+            // The command the phone never ran reads as not run, never as blocked: as one row of a run
+            // of steps it is named by what was tried, "Run a command", never "Ran", with "Didn't
+            // work" beside it (`commandStepWords`, terminal-block.tsx).
+            expect(
+              await page
+                .locator("summary", { hasText: /^Run a command(?!, not done)/ })
+                .filter({ hasText: "Didn't work" })
+                .count(),
+            ).toBe(1);
             expect(await page.getByText(/Blocked/).count()).toBe(0);
             expect(
               await page.evaluate(
