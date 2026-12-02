@@ -265,8 +265,9 @@ jobs:
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
     runs-on: ubuntu-latest
-    # The decision waits up to 40 minutes for main's CI on the parent while it is still running.
-    timeout-minutes: 50
+    # The decision waits up to 10 minutes for main's CI on the parent while it is still running
+    # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
+    timeout-minutes: 20
     permissions:
       contents: read
       # To read main's CI runs.

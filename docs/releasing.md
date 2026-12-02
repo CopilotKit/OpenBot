@@ -1150,7 +1150,7 @@ release commit:
   `backend-images.env` and the `openbot-desktop` version line in
   `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, which may change nothing else. Only a run of `ci.yml` for a push to this repository's `main`, at
   exactly that commit, counts; a pull request's run tests a merge of the PR, not the commit, and
-  skips the component dockerfile checks unless it was labelled `full-ci`. A run still in progress is waited for, up to 40 minutes. In
+  skips the component dockerfile checks unless it was labelled `full-ci`. A run still in progress is waited for, up to 10 minutes; past that the full checks run. In
   their place the job re-runs the checks that read the files the release did change: formatting and
   lint, the desktop version against `package.json`, and every test that names
   `CHANGELOG.md` or `release-policy.json`.
