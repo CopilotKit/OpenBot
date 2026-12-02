@@ -102,10 +102,13 @@ jobs:
           bun-version: 1.4.3
 
       - id: prepare
-        name: Write the version and promote the notes
+        name: Write the version and the notes
         env:
           BUMP: ${{ inputs.bump }}
           KIND: ${{ inputs.kind }}
+          # The notes are read from the descriptions of the pull requests this release ships,
+          # through the API (scripts/release-collect-notes.ts).
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           current=$(bun -e 'console.log(require("./package.json").version)')
@@ -187,9 +190,14 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-          # Writes the version, the OpenBot image tag, the Cargo files and the changelog, and
-          # refuses a changelog with nothing under Unreleased. It appends version, base and the path
-          # of a file holding the notes to $GITHUB_OUTPUT for the steps below.
+          # Writes the version, the OpenBot image tag, the Cargo files and the changelog. The
+          # changelog is written here and nowhere else: its section is the notes under `## Changelog`
+          # in the description of every pull request merged since the previous stable release, with
+          # whatever still sits under Unreleased (scripts/release-prepare.ts). It refuses a release
+          # with a pull request whose note is missing or unreadable, naming it (edit that pull
+          # request's description and run this again), one with no notes at all, and one whose
+          # changelog would not list a deprecation the API spec makes. It appends version, base and
+          # the path of a file holding the notes to $GITHUB_OUTPUT for the steps below.
           bun scripts/release-prepare.ts "$BUMP" "$KIND"
 
       # The notes can be longer than the 65,536 characters GitHub allows in a PR body. The action
@@ -197,7 +205,7 @@ jobs:
       # comes first, so the cut only drops the end of the notes. The whole section is still in the
       # CHANGELOG.md diff of the PR, and the published release reads it from there, not from here.
       # The notes come through a file: an environment variable over 128 KB makes the shell fail with
-      # "Argument list too long", and the Unreleased section can grow past that. The notes have no
+      # "Argument list too long", and a release's notes can grow past that. The notes have no
       # trailing newline, so the bare echo after cat ends their last line.
       - name: Write the PR body
         env:
@@ -226,7 +234,7 @@ jobs:
               echo "changes only the release files, main's passing CI on the commit it merges onto."
               echo "There is nothing to check about CI here."
               echo
-              # A prerelease does not promote the changelog, so these are what is under Unreleased.
+              # A prerelease writes its notes under Unreleased, and is published from there.
               echo '```'
               echo
               cat "$NOTES_FILE"

@@ -21,7 +21,12 @@ import {
   RUN_ENDING_RETRY_MS,
   UNANSWERED_RETRY_MS,
 } from "@/lib/copilot/quiet-run";
-import { TURN_CUT_OFF, UNREADABLE_REPLY } from "@/lib/copilot/stopped-turn";
+import {
+  CONNECTION_CUT_OFF,
+  TURN_CUT_OFF,
+  TURN_INTERRUPTED,
+  UNREADABLE_REPLY,
+} from "@/lib/copilot/stopped-turn";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
@@ -790,17 +795,57 @@ test.each(["a reload", "coming back from another conversation"])(
  * Found with the server killed and started again in the middle of a long turn: the backend ends that
  * run "Runner connection dropped", and the conversation opened again said only that.
  */
-test("a conversation whose server dropped its run says the turn was cut off after a reload, with Carry on", async () => {
+test("a conversation whose server dropped its run says the Bot was interrupted, live and after a reload, with Carry on", async () => {
   plans = [{ kind: "fails", message: "Runner connection dropped" }];
   const live = open();
   await send(live, "Write the plan as six files");
-  await live.findByTestId("transcript-stopped");
+  const shown = await live.findByTestId("transcript-stopped");
+  // FOUND ON OPENBOT CLOUD, 2026-12-01: said to be the backend that stopped answering.
+  expect(within(shown).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+  within(shown).getByRole("button", { name: "Carry on" });
   live.unmount();
   const back = open();
   await settled(back, "Write the plan as six files");
   const restored = await back.findByTestId("transcript-stopped");
-  expect(within(restored).getByRole("alert").textContent).toBe(TURN_CUT_OFF);
+  expect(within(restored).getByRole("alert").textContent).toBe(
+    TURN_INTERRUPTED,
+  );
   within(restored).getByRole("button", { name: "Carry on" });
+});
+
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-01: a person whose turn was interrupted halfway through a week of
+ * meetings pressed Carry on and asked whether it would pick up in the right place, with what it had
+ * already read. It does: the next run is sent the work the interrupted one saved.
+ */
+test("Carry on after an interrupted turn sends the Bot what the turn already did, and the turn finishes", async () => {
+  plans = [
+    {
+      kind: "worksThenFails",
+      text: "Reading the first meeting.",
+      message: "Runner connection dropped",
+    },
+    { kind: "answers", text: "All five meetings are summarised." },
+  ];
+  const live = open();
+  await send(live, "Summarise last week's customer meetings");
+  const stopped = await live.findByTestId("transcript-stopped");
+  expect(within(stopped).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
+  // What it saved stays on screen.
+  await live.findByText("Reading the first meeting.");
+
+  const user = userEvent.setup({ document: live.container.ownerDocument });
+  await user.click(within(stopped).getByRole("button", { name: "Carry on" }));
+  await live.findByText("All five meetings are summarised.");
+  expect(live.queryByTestId("transcript-stopped")).toBeNull();
+
+  const resumed = runInputs.at(-1);
+  const sent = JSON.stringify(resumed?.messages ?? []);
+  // The person's ask, the Bot's words, and the result it had already read, in front of it again.
+  expect(sent).toContain("Summarise last week's customer meetings");
+  expect(sent).toContain("Reading the first meeting.");
+  expect(sent).toContain('{\\"deals\\":2}');
+  expect(resumed?.messages.at(-1)).toMatchObject({ role: "user" });
 });
 
 /*
@@ -1020,7 +1065,10 @@ test("a turn whose connection is cut never shows the raw words: it says the Bot 
   const live = open();
   await send(live, "Compare the home page and the pricing page");
   const stopped = await live.findByTestId("transcript-stopped");
-  expect(within(stopped).getByRole("alert").textContent).toBe(TURN_CUT_OFF);
+  // The Bot's connection, not OpenBot's backend, which was answering all along.
+  expect(within(stopped).getByRole("alert").textContent).toBe(
+    CONNECTION_CUT_OFF,
+  );
   expect(live.queryByText(/ECONNRESET|socket connection/)).toBeNull();
   await waitFor(() =>
     expect(live.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),

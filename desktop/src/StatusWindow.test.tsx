@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -17,17 +25,18 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 
 /** What the native side says to this window, by name, as `listen` hears it. */
-const listeners = new Map<string, Set<() => void>>();
+type Heard = (event: { payload: unknown }) => void;
+const listeners = new Map<string, Set<Heard>>();
 mock.module("@tauri-apps/api/event", () => ({
-  listen: async (name: string, listener: () => void) => {
+  listen: async (name: string, listener: Heard) => {
     const heard = listeners.get(name) ?? new Set();
     heard.add(listener);
     listeners.set(name, heard);
     return () => heard.delete(listener);
   },
 }));
-function said(name: string) {
-  for (const listener of listeners.get(name) ?? []) listener();
+function said(name: string, payload: unknown = null) {
+  for (const listener of listeners.get(name) ?? []) listener({ payload });
 }
 
 const { diagnostics, formatBytes, StatusWindow, totalMemory } = await import(
@@ -241,6 +250,112 @@ test("once a start finishes elsewhere, the services row follows without Refresh"
       view.getByRole("region", { name: "OpenBot's services" }),
     ).queryByRole("button", { name: "Start" }),
   ).toBeNull();
+});
+
+/** Every read of the status this window asked for, each of which starts the engine's `stats`. */
+const statusReads = () =>
+  invokeCalls.filter((call) => call.command === "desktop_status");
+
+/** What the window does over `ms` of the fake clock, a few seconds at a time. */
+async function passes(ms: number) {
+  for (let left = ms; left > 0; left -= 5_000) {
+    await act(async () => {
+      jest.advanceTimersByTime(Math.min(5_000, left));
+    });
+  }
+}
+
+/** Lets the reads already asked for answer. */
+async function settled() {
+  for (let turn = 0; turn < 5; turn++) await act(async () => {});
+}
+
+/**
+ * The window started 10 to 20 engine processes every 5 seconds, and on Windows kept on while it
+ * was closed to the tray: the webview never said it was hidden. It reads every 30 seconds while it
+ * shows, memory and all, nothing at all while the native side says it is closed or minimized, and
+ * once, at once, when it is shown again.
+ */
+test("the window reads every 30 seconds while it shows, never while it is hidden, and at once when shown", async () => {
+  invokeHandler = answers();
+  jest.useFakeTimers();
+  try {
+    render(<StatusWindow />);
+    await settled();
+    expect(statusReads()).toHaveLength(1);
+
+    // Ten minutes open: one read every 30 seconds.
+    await passes(10 * 60_000);
+    expect(statusReads()).toHaveLength(1 + 20);
+
+    // Closed to the tray. The page itself is still told it is visible, as on Windows.
+    await act(async () => said("status:shown", false));
+    const hidden = statusReads().length;
+    const cliCalls = () =>
+      invokeCalls.filter((call) => call.command === "run_local_eval").length;
+    const cliBefore = cliCalls();
+    await passes(10 * 60_000);
+    // A start finishing elsewhere while it is hidden is read when it is shown, not now.
+    await act(async () => said("status:refresh"));
+    await passes(60_000);
+    expect(statusReads()).toHaveLength(hidden);
+    expect(cliCalls()).toBe(cliBefore);
+
+    // Shown again from the tray: everything is read at once, then every 30 seconds.
+    await act(async () => said("status:shown", true));
+    await settled();
+    expect(statusReads()).toHaveLength(hidden + 1);
+    expect(cliCalls()).toBe(cliBefore + 1);
+    await passes(30_000);
+    expect(statusReads()).toHaveLength(hidden + 2);
+    // Every read measures memory: the window shows it.
+    expect(
+      statusReads().every(
+        (call) => (call.args as { memory?: boolean })?.memory === true,
+      ),
+    ).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+/**
+ * On a Mac the webview says itself when the window is minimized or hidden (Page Visibility), and
+ * that stops the reads too; shown again, the window reads at once, and only once when the native
+ * side says so as well.
+ */
+test("a page the webview says is hidden reads nothing, and one read when it shows again", async () => {
+  invokeHandler = answers();
+  let visibility: DocumentVisibilityState = "visible";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibility,
+  });
+  const turn = async (to: DocumentVisibilityState) => {
+    visibility = to;
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  };
+  jest.useFakeTimers();
+  try {
+    render(<StatusWindow />);
+    await settled();
+    expect(statusReads()).toHaveLength(1);
+    await turn("hidden");
+    await passes(5 * 60_000);
+    expect(statusReads()).toHaveLength(1);
+    // Restored: the webview and the native side both say so.
+    await turn("visible");
+    await act(async () => said("status:shown", true));
+    await settled();
+    expect(statusReads()).toHaveLength(2);
+    await passes(30_000);
+    expect(statusReads()).toHaveLength(3);
+  } finally {
+    jest.useRealTimers();
+    visibility = "visible";
+  }
 });
 
 /**
