@@ -13,6 +13,7 @@ import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as ConnectingRouteImport } from './routes/connecting'
 import { Route as DesktopReturnRouteImport } from './routes/desktop-return'
+import { Route as EmbedRefusedRouteImport } from './routes/embed-refused'
 import { Route as SignRouteImport } from './routes/sign'
 import { Route as AuthedAppRouteImport } from './routes/_authed/_app'
 import { Route as AuthedAdminRouteRouteImport } from './routes/_authed/admin/route'
@@ -169,6 +170,11 @@ const ConnectingRoute = ConnectingRouteImport.update({
 const DesktopReturnRoute = DesktopReturnRouteImport.update({
   id: '/desktop-return',
   path: '/desktop-return',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EmbedRefusedRoute = EmbedRefusedRouteImport.update({
+  id: '/embed-refused',
+  path: '/embed-refused',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignRoute = SignRouteImport.update({
@@ -930,6 +936,7 @@ export interface FileRoutesByFullPath {
   '/accept-invite': typeof AcceptInviteRoute
   '/connecting': typeof ConnectingRoute
   '/desktop-return': typeof DesktopReturnRoute
+  '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
   '/admin': typeof AuthedAdminRouteRouteWithChildren
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
@@ -1071,6 +1078,7 @@ export interface FileRoutesByTo {
   '/accept-invite': typeof AcceptInviteRoute
   '/connecting': typeof ConnectingRoute
   '/desktop-return': typeof DesktopReturnRoute
+  '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
@@ -1211,6 +1219,7 @@ export interface FileRoutesById {
   '/accept-invite': typeof AcceptInviteRoute
   '/connecting': typeof ConnectingRoute
   '/desktop-return': typeof DesktopReturnRoute
+  '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
   '/_authed/admin': typeof AuthedAdminRouteRouteWithChildren
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
@@ -1357,6 +1366,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/connecting'
     | '/desktop-return'
+    | '/embed-refused'
     | '/sign'
     | '/admin'
     | '/settings'
@@ -1498,6 +1508,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/connecting'
     | '/desktop-return'
+    | '/embed-refused'
     | '/sign'
     | '/onboarding'
     | '/terms'
@@ -1637,6 +1648,7 @@ export interface FileRouteTypes {
     | '/accept-invite'
     | '/connecting'
     | '/desktop-return'
+    | '/embed-refused'
     | '/sign'
     | '/_authed/admin'
     | '/_authed/settings'
@@ -1782,6 +1794,7 @@ export interface RootRouteChildren {
   AcceptInviteRoute: typeof AcceptInviteRoute
   ConnectingRoute: typeof ConnectingRoute
   DesktopReturnRoute: typeof DesktopReturnRoute
+  EmbedRefusedRoute: typeof EmbedRefusedRoute
   SignRoute: typeof SignRoute
 }
 
@@ -1813,6 +1826,13 @@ declare module '@tanstack/react-router' {
       path: '/desktop-return'
       fullPath: '/desktop-return'
       preLoaderRoute: typeof DesktopReturnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/embed-refused': {
+      id: '/embed-refused'
+      path: '/embed-refused'
+      fullPath: '/embed-refused'
+      preLoaderRoute: typeof EmbedRefusedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign': {
@@ -3125,6 +3145,7 @@ const rootRouteChildren: RootRouteChildren = {
   AcceptInviteRoute: AcceptInviteRoute,
   ConnectingRoute: ConnectingRoute,
   DesktopReturnRoute: DesktopReturnRoute,
+  EmbedRefusedRoute: EmbedRefusedRoute,
   SignRoute: SignRoute,
 }
 export const routeTree = rootRouteImport

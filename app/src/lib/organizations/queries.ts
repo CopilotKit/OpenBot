@@ -27,6 +27,7 @@ import {
   tellDesktopTheOrganization,
 } from "@/lib/desktop/organization";
 import { editionOf } from "@/lib/edition-guard";
+import { embedConfig } from "@/lib/embed/config";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -350,8 +351,27 @@ export function offersOrganizations(
 }
 
 /**
+ * The organizations a person may choose from here. Embedded, only the one they work in: an embedded
+ * sign-in is pinned to the organization the host app's assertion names, and OpenBot refuses any
+ * other, so nothing offers to switch to one.
+ */
+export function organizationsOnOffer(
+  mine: OwnOrganizations,
+  embedded: boolean,
+): OwnOrganizations {
+  if (!embedded) return mine;
+  return {
+    ...mine,
+    organizations: mine.organizations.filter(
+      (one) => one.id === mine.currentId,
+    ),
+  };
+}
+
+/**
  * The person's organizations for the account menu and the organization screens, or undefined when
  * OpenBot lists none. The personal edition has one person and one organization, so it never asks.
+ * Embedded, the one they work in alone (`organizationsOnOffer`).
  */
 export function useOrganizationChoices(): OwnOrganizations | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
@@ -360,7 +380,7 @@ export function useOrganizationChoices(): OwnOrganizations | undefined {
     enabled: capabilities.data?.edition === "team",
   });
   return capabilities.data?.edition === "team" && offersOrganizations(mine.data)
-    ? mine.data
+    ? organizationsOnOffer(mine.data, embedConfig() !== undefined)
     : undefined;
 }
 
@@ -634,11 +654,13 @@ export function receivedInvitationQueryOptions(invitationId: string) {
 
 /**
  * How many invitations are waiting for the person's answer, for the account menu. Zero where
- * OpenBot lists no organizations, which never asks. Null when they could not be read: how many is
+ * OpenBot lists no organizations, and embedded, which never ask. Null when they could not be read: how many is
  * not known, which is not none, and the invitations page says why.
  */
 export function useWaitingInvitationCount(): number | null {
-  const offered = useOrganizationChoices() !== undefined;
+  // Embedded, an invitation leads to another organization, which the sign-in is not let into.
+  const offered =
+    useOrganizationChoices() !== undefined && embedConfig() === undefined;
   const invitations = useQuery({
     ...receivedInvitationsQueryOptions(),
     enabled: offered,
