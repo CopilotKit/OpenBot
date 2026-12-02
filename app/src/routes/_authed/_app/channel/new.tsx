@@ -548,6 +548,8 @@ function NewConversation({ composition }: { composition: string }) {
          * for a group: its messages carry words only, so its composer offers no `+`.
          */
         holdsFilesUntilSent={!group}
+        // A shared conversation's first message may name several of its Bots, as every later one can.
+        severalAgents={shared}
         // This new conversation's unsent message, kept with it as its Bots are (`composition`).
         draftKey={draftKey}
         attachmentLimits={attachmentLimits}
