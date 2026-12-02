@@ -9,9 +9,15 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 ## Unreleased
 
 - **Onboarding in its new look.** The steps sit in one window, the words on the left and the
-  picture on the right. Welcome and OpenBot for Business play short videos of what OpenBot does,
-  drawn inverted in dark; with reduced motion each holds its first frame. The videos add about
-  6.5 MB to the app, loaded only during onboarding.
+  picture on the right. Welcome and OpenBot for Business show what OpenBot does in short
+  animations drawn in code, in the theme's colors in light and in dark; with reduced motion each
+  stands still on one moment. Nothing is added to the download but a few kilobytes of code.
+- **Bot orbs in the designers' colors, drawn in code.** A Bot's orb is drawn as the designers drew
+  their eight: its colors as a soft mesh on a sphere, with silk folds turned a few degrees for each
+  Bot, so two Bots of one color still differ. Every Bot keeps the palette it had, now in the
+  designers' shades, so some look different: the General Assistant's lilac is pinker. An idle orb
+  stands still at every size; a working Bot's breathes, and nothing moves with less motion asked
+  for. It is SVG, so nothing is added to the download but a few kilobytes of code.
 
 **Before upgrading.**
 

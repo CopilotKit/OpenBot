@@ -32,7 +32,8 @@ export const ORB_PALETTES: readonly OrbColors[] = [
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 
-function seedHash(seed: string): number {
+/** A seed's 32-bit FNV-1a hash. */
+export function seedHash(seed: string): number {
   let hash = FNV_OFFSET;
   for (let i = 0; i < seed.length; i++) {
     hash ^= seed.charCodeAt(i);
@@ -48,20 +49,22 @@ function paletteIndex(hash: number): number {
 const STARTER_PALETTE_INDICES = ["general-assistant", "personal-assistant"]
   .map(seedHash)
   .map(paletteIndex);
-const OTHER_PALETTES = ORB_PALETTES.filter(
-  (_, index) => !STARTER_PALETTE_INDICES.includes(index),
+const OTHER_PALETTE_INDICES = ORB_PALETTES.map((_, index) => index).filter(
+  (index) => !STARTER_PALETTE_INDICES.includes(index),
 );
 const GENERATED_BOT_SEED =
   /^agent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * A Bot's palette, from its seed (`avatarSeed`, the Bot's id unless set). Never from its name, so
- * renaming a Bot keeps its color. A 32-bit FNV-1a hash spreads similar ids across the eight.
+ * Which of the eight a Bot's seed (`avatarSeed`, the Bot's id unless set) picks. Never its name,
+ * so renaming a Bot keeps its color. A 32-bit FNV-1a hash spreads similar ids across the eight.
+ * The orb (`orbLook` in lib/orb-look.ts) and `orbPalette` both pick by it, so a Bot is one color
+ * wherever either draws it.
  */
-export function orbPalette(seed: string): OrbColors {
+export function orbIndex(seed: string): number {
   // No seed has no identity to keep, so it gets the first palette rather than whatever the hash of
   // nothing happens to land on.
-  if (!seed) return ORB_PALETTES[0];
+  if (!seed) return 0;
   const hash = seedHash(seed);
   const index = paletteIndex(hash);
   if (
@@ -70,7 +73,12 @@ export function orbPalette(seed: string): OrbColors {
   ) {
     // The first choice collided with a starter. Use the rest of the hash to pick another palette.
     const remainder = Math.floor(hash / ORB_PALETTES.length);
-    return OTHER_PALETTES[remainder % OTHER_PALETTES.length];
+    return OTHER_PALETTE_INDICES[remainder % OTHER_PALETTE_INDICES.length];
   }
-  return ORB_PALETTES[index];
+  return index;
+}
+
+/** A Bot's palette, from its seed: the one `orbIndex` picks. */
+export function orbPalette(seed: string): OrbColors {
+  return ORB_PALETTES[orbIndex(seed)];
 }

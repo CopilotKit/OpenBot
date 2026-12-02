@@ -1,11 +1,11 @@
+import { createContext, type ReactNode, useContext, useState } from "react";
+import AgentOrb from "@/components/agents/orb/agent-orb";
+import { BrandName } from "@/components/edition/brand-name";
 import {
   IconCheck,
   IconChevronDown,
   IconChevronLeft,
 } from "@/components/icons";
-import { createContext, type ReactNode, useContext, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
-import { BrandName } from "@/components/edition/brand-name";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Popover,
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/popover";
 import { appConfig } from "@/lib/generated/application-config";
 import { cn } from "@/lib/utils";
+import { Spots } from "./demos/reel-parts";
 
 /**
  * The frame every onboarding step sits in: one DOM, laid out two ways by CSS.
@@ -177,11 +178,13 @@ export function OnboardingFrame({
       {demo ? (
         <div
           className={cn(
-            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-3 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:rounded-xl lg:border-l lg:border-border lg:bg-background lg:bg-[image:radial-gradient(45%_40%_at_12%_88%,color-mix(in_oklab,var(--sidebar-accent)_45%,transparent),transparent),radial-gradient(40%_35%_at_88%_8%,var(--muted),transparent)] lg:p-20",
+            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-3 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:rounded-xl lg:border-l lg:border-border lg:bg-background lg:p-20",
             demoFirst ? "row-start-2 mb-6" : "row-start-3 mt-8",
           )}
           data-onboarding-demo=""
         >
+          {/* The designers' soft spots behind every step's picture, under it in the pane's own layer. */}
+          <Spots className="-z-10 hidden lg:block" />
           <div className="mx-auto w-full max-w-xl lg:flex lg:h-full lg:max-w-none lg:flex-col lg:items-center lg:justify-center">
             {demo}
           </div>

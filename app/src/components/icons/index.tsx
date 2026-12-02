@@ -14,6 +14,7 @@
  */
 import {
   AiBrain01Icon,
+  AiGenerativeIcon,
   AiImageIcon,
   Alert02Icon,
   AlertDiamondIcon,
@@ -80,6 +81,7 @@ import {
   DatabaseLockedIcon,
   Delete02Icon,
   Doc01Icon,
+  DocumentValidationIcon,
   Download01Icon,
   Eraser01Icon,
   File01Icon,
@@ -164,6 +166,7 @@ import {
   PlusSignIcon,
   Ppt01Icon,
   PresentationBarChart01Icon,
+  ProfileIcon,
   Progress01Icon,
   Pulse01Icon,
   PuzzleIcon,
@@ -299,6 +302,7 @@ export const IconAdjustmentsHorizontal = defineIcon(
   "adjustments-horizontal",
   SlidersHorizontalIcon,
 );
+export const IconAiGenerative = defineIcon("ai-generative", AiGenerativeIcon);
 export const IconAlertOctagon = defineIcon("alert-octagon", AlertDiamondIcon);
 export const IconAlertTriangle = defineIcon("alert-triangle", Alert02Icon);
 export const IconAlertTriangleFilled = defineIcon(
@@ -434,6 +438,10 @@ export const IconDeviceMobileMessage = defineIcon(
   MessageNotification01Icon,
 );
 export const IconDevices = defineIcon("devices", ComputerPhoneSyncIcon);
+export const IconDocumentValidation = defineIcon(
+  "document-validation",
+  DocumentValidationIcon,
+);
 export const IconDots = defineIcon("dots", MoreHorizontalIcon);
 export const IconDownload = defineIcon("download", Download01Icon);
 export const IconEraser = defineIcon("eraser", Eraser01Icon);
@@ -483,6 +491,7 @@ export const IconListDetails = defineIcon(
   "list-details",
   LeftToRightListBulletIcon,
 );
+export const IconListSquare = defineIcon("list-square", ProfileIcon);
 export const IconListNumbers = defineIcon(
   "list-numbers",
   LeftToRightListNumberIcon,
