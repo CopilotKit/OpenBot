@@ -55,17 +55,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   API key, with the scope and organization it has on the artifact's REST operations. A credential
   that isn't good there opens what nobody signed in opens, as before.
 
-**Skills.**
-
-- **A skill opens on its own screen, read first.** Every skill someone wrote opens at
-  `/skills/<command>`, in both editions and in Admin. The screen shows who wrote it, its one-liner,
-  the tools it needs and its instructions. Edit opens the form on the same screen. A workspace skill
-  opens the same way, with no Edit. The side panel no longer edits skills, and its old addresses
-  open the new screen.
-- **Skills lists come first.** Your skills and Workspace skills are above the setting for who
-  else's Bots use your skills.
-- **The personal edition's Vault counts your saved logins** in the heading over the list.
-
 **Smaller addresses.**
 
 - **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the
