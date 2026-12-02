@@ -8,13 +8,21 @@ import {
   rememberHandoff,
   wasHandoffAnswered,
 } from "@/lib/computers/handoff";
+import { nextReadIn, STEADY_READS } from "@/lib/computers/poll-pace";
 import {
   findPendingTool,
   type HandoffAgent,
   resumeHandoffTask,
 } from "@/lib/copilot/handoff-resume";
 import { useNoBotComputers } from "@/lib/deployment/queries";
+import {
+  watchWindowAttention,
+  windowAttention,
+} from "@/lib/desktop/window-attention";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+
+/** The pace of the check while something is moving. See `nextReadIn` for when it slows. */
+const CHECK_EVERY_MS = 1000;
 
 /** SDK reconnect replays human-in-the-loop tools only; ordinary frontend handlers need this action. */
 export function HandoffResumeNotice({
@@ -42,18 +50,38 @@ export function HandoffResumeNotice({
   useEffect(() => {
     if (!ready) return;
     let live = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let checking = false;
+    /*
+     * The Bot is not one this person can use any more (deleted, or shared with a team they were
+     * taken out of while this conversation was open): the read answers "not found", and would
+     * again every second for as long as the conversation stays open. It is the last read this
+     * conversation makes; opening it again asks once more.
+     */
+    let gone = false;
+    /** Checks in a row that found what the one before did, which slows the next (`nextReadIn`). */
+    let unchanged = 0;
+    let lastFound: string | undefined;
+    let attention = windowAttention();
+    /*
+     * The next check, at the pace `nextReadIn` gives: none while the window is out of sight, rarely
+     * while OpenBot Desktop is behind another app, and less often while nothing changes.
+     */
+    const plan = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!live || gone) return;
+      const wait = nextReadIn(attention, unchanged, CHECK_EVERY_MS);
+      if (wait !== null) timer = setTimeout(() => void check(), wait);
+    };
     const check = async () => {
+      checking = true;
       let stored = pendingHandoff(botId);
-      /*
-       * The Bot is not one this person can use any more (deleted, or shared with a team they were
-       * taken out of while this conversation was open): the read answers "not found", and would
-       * again every second for as long as the conversation stays open. It is the last read this
-       * conversation makes; opening it again asks once more.
-       */
-      let gone = false;
+      /** What the read answered, `null` when it did not come back; not read when nothing was asked. */
+      let answered: unknown;
       if (!stored && !noComputers) {
         const answer = await readControlOrGone(botId).catch(() => null);
+        answered = answer;
         gone = answer === BOT_GONE;
         const state = answer === BOT_GONE ? null : answer;
         const request = state?.request;
@@ -92,12 +120,40 @@ export function HandoffResumeNotice({
           ? stored
           : null,
       );
-      if (!gone) timer = setTimeout(() => void check(), 1000);
+      // A read that did not come back is not a conversation standing still.
+      const found = JSON.stringify({ answered, stored });
+      unchanged = answered !== null && found === lastFound ? unchanged + 1 : 0;
+      lastFound = found;
+      checking = false;
+      plan();
     };
+    const stopWatching = watchWindowAttention({
+      // Back in front, or shown again: checked at once, at full pace from then on.
+      attention: (next) => {
+        const before = attention;
+        attention = next;
+        if (next === "hidden" || (next === "unfocused" && before === "shown")) {
+          if (!checking) plan();
+          return;
+        }
+        unchanged = 0;
+        if (!checking && !gone) {
+          clearTimeout(timer);
+          void check();
+        }
+      },
+      // Anything the person presses: a check put off because nothing moved comes round within a second.
+      activity: () => {
+        if (unchanged < STEADY_READS) return;
+        unchanged = 0;
+        if (!checking) plan();
+      },
+    });
     void check();
     return () => {
       live = false;
       clearTimeout(timer);
+      stopWatching();
       controller.current?.abort("detached");
     };
   }, [botId, agent, ready, noComputers]);
