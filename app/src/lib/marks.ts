@@ -1,5 +1,6 @@
 /**
  * The vendored brand marks, inlined at build time as data URIs.
+ * (Throwaway line: proves a code change beside CHANGELOG.md still runs everything.)
  *
  * The same files the desktop setup window draws, read from `shared/marks/` so there is one copy of
  * each vendor's artwork rather than two to keep in step. See `shared/marks/README.md` before
