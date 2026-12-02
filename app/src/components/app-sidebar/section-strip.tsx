@@ -211,7 +211,6 @@ function StripAccount() {
               className={accountMenuItemClassName}
               disabled={signOut.pending}
               onClick={signOut.run}
-              variant="destructive"
             >
               <IconLogout />
               Sign out
