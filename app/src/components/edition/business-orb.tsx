@@ -1,11 +1,11 @@
 import { useId } from "react";
 import { BotOrbArt } from "@/components/agents/bot-orb";
-import { ORB_MESH, ORB_NAMES, type OrbLook } from "@/lib/orb-look";
+import type { OrbLook } from "@/lib/orb-look";
+import { ORB_PALETTES } from "@/lib/orb-palette";
 
 /** A palette's orb as the designers drew it, its folds untilted. */
-const PALETTE_LOOKS: readonly OrbLook[] = ORB_NAMES.map((name) => ({
-  name,
-  ...ORB_MESH[name],
+const PALETTE_LOOKS: readonly OrbLook[] = ORB_PALETTES.map((palette) => ({
+  ...palette,
   tilt: 0,
 }));
 

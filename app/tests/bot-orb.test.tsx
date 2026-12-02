@@ -6,8 +6,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * A Bot's orb, in its own palette: one SVG drawing at every size. It stands still at rest and while
- * it waits, and is live (it breathes and its folds drift, in CSS) only while its Bot works, so a
- * sidebar of twenty idle Bots moves nothing.
+ * it waits, and is live (it breathes, in CSS) only while its Bot works, so a sidebar of twenty
+ * idle Bots moves nothing.
  */
 
 beforeAll(() => GlobalRegistrator.register());

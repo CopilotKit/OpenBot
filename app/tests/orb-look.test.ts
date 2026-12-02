@@ -1,16 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ORB_MESH,
-  ORB_NAMES,
-  ORB_TILT,
-  orbLook,
-  TILE_FIELDS,
-} from "../src/lib/orb-look";
+import { ORB_TILT, orbLook } from "../src/lib/orb-look";
 import { ORB_PALETTES, orbPalette } from "../src/lib/orb-palette";
 
 /*
- * A Bot's orb and tile are drawn from its seed, in the palette `orbPalette` picks, so a Bot keeps
- * the color it had before the orb was drawn in code, and renaming it keeps it too.
+ * A Bot's orb is drawn from its seed, in the palette `orbPalette` picks: the one list of the eight
+ * that Home's field draws from too, so a palette is the same wherever it is drawn.
  */
 
 /** A hundred seeds like the app's: the starters, slugs and generated ids. */
@@ -28,19 +22,28 @@ const SEEDS = [
 ];
 
 describe("orbLook", () => {
-  test("there is one orb and one tile for each of the eight palettes, in their order", () => {
-    expect(ORB_NAMES).toHaveLength(ORB_PALETTES.length);
-    for (const name of ORB_NAMES) {
-      expect(ORB_MESH[name].mesh).toHaveLength(9);
-      expect(TILE_FIELDS[name].length).toBeGreaterThan(0);
+  test("each of the eight has its nine colors and a deeper shade, under its own name", () => {
+    expect(ORB_PALETTES.map((palette) => palette.name)).toEqual([
+      "mint",
+      "violet",
+      "periwinkle",
+      "sky",
+      "orange",
+      "red",
+      "lilac",
+      "teal",
+    ]);
+    for (const palette of ORB_PALETTES) {
+      expect(palette.mesh).toHaveLength(9);
+      expect(palette.deep).toHaveLength(3);
     }
   });
 
-  test("a Bot's orb is in the palette `orbPalette` gives it", () => {
-    for (const seed of SEEDS)
-      expect(ORB_PALETTES[ORB_NAMES.indexOf(orbLook(seed).name)]).toBe(
-        orbPalette(seed),
-      );
+  test("a Bot's orb is drawn in the palette `orbPalette` gives it", () => {
+    for (const seed of SEEDS) {
+      const { tilt, ...palette } = orbLook(seed);
+      expect(palette).toEqual(orbPalette(seed));
+    }
   });
 
   test("the starters keep the designers' colors: the Personal Assistant mint, the General Assistant lilac", () => {
