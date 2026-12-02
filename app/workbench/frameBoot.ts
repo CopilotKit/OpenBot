@@ -41,13 +41,11 @@ function message(value: unknown): string {
   return String(value);
 }
 
-function runPageScript(script: { name: string; code: string }): void {
+function runPageScript(script: { name: string; run: () => void }): void {
   try {
-    // Desktop puts these scripts into the page as text, so the frame runs them as text too. An
-    // indirect eval runs them in the global scope, as Desktop does.
-    // biome-ignore lint/complexity/noCommaOperator: the indirect eval needs `(0, eval)`.
-    // biome-ignore lint/security/noGlobalEval: the scripts come from the Desktop's Rust source.
-    (0, eval)(script.code);
+    // Desktop puts these scripts into the page as text. The page's Trusted Types refuse an eval of
+    // text, so the virtual module compiles each into a function (`desktopPagesModule`).
+    script.run();
   } catch (error) {
     console.error(
       `Workbench: the desktop page script ${script.name} failed.`,

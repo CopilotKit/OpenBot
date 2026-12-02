@@ -1,6 +1,6 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type * as React from "react";
-import { IconChevronLeft } from "@/components/icons";
+import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -129,6 +129,37 @@ export function PageShell({
         {children}
       </PageColumn>
     </>
+  );
+}
+
+/**
+ * A list page's main add action, for `PageShell`'s `action`: one filled button with a plus and a
+ * short label ("New Bot", "Add fact"). Drawn here, once, so every list page draws it the same way:
+ * the default variant and the page-action size (the layout skill, Procedure 4). It is a link to the
+ * screen where the thing is made, or, given `onClick`, opens what the page opens itself.
+ *
+ * One per page. The same add in an empty state is an outlined `Button size="sm"`, so the page still
+ * has one filled button. It lives here, not in `page-parts.tsx`, because a link needs the router and
+ * that file imports none.
+ */
+export function PageAddButton({
+  children,
+  link,
+  onClick,
+}: { children: React.ReactNode } & (
+  | { link: LinkProps; onClick?: never }
+  | { onClick: () => void; link?: never }
+)) {
+  return link ? (
+    <Button render={(props) => <Link {...link} {...props} />} size="lg">
+      <IconPlus />
+      {children}
+    </Button>
+  ) : (
+    <Button onClick={onClick} size="lg">
+      <IconPlus />
+      {children}
+    </Button>
   );
 }
 

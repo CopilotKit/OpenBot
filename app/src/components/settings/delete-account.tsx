@@ -281,6 +281,7 @@ export function DeleteAccountDialog({
   const { reset } = request;
   const signOutNow = useMutation(signOutMutationOptions(queryClient));
   const signOut = useSignOut();
+  const navigate = useNavigate();
   // Signed in again at their provider without signing out, and back here (reauthenticate.ts); where
   // there is no provider to send them to, signed out to sign in again.
   const signInAgain = useMutation({
@@ -325,7 +326,7 @@ export function DeleteAccountDialog({
           const out = await signOutNow
             .mutateAsync()
             .catch(() => ({ leaving: false }));
-          if (!out.leaving) accountDeletionDeps.openSignIn();
+          if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
         },
         onError: (error) => {
           // An organization stops it: the section behind lists it now, with what to do.
@@ -336,7 +337,7 @@ export function DeleteAccountDialog({
             onOpenChange(false);
           // The sign-in ended with the request, as it does once the account is gone: to sign-in.
           if (error instanceof ClientError && error.status === 401)
-            accountDeletionDeps.openSignIn();
+            accountDeletionDeps.openSignIn(navigate);
         },
       },
     );

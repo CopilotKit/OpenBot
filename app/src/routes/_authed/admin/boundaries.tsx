@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { IconChevronRight, IconPlus, IconShieldX } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -46,14 +47,9 @@ function BoundariesPage() {
   const policy = savePolicy.data ?? stored.data ?? null;
 
   const addRule = (
-    <Button
-      render={(props) => <Link {...props} to="/admin/boundaries/new" />}
-      size="sm"
-      variant="ghost"
-    >
-      <IconPlus />
+    <PageAddButton link={{ to: "/admin/boundaries/new" }}>
       Add rule
-    </Button>
+    </PageAddButton>
   );
 
   if (!policy) {

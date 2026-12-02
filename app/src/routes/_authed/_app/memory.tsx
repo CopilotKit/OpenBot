@@ -31,12 +31,13 @@ export const Route = createFileRoute("/_authed/_app/memory")({
 function MemoryPage() {
   return (
     <PageShell
+      action={<RememberFact />}
       className="@container"
       description="Your Bots remember facts about you and use them in every conversation."
       learnMore="Facts you add, or ask a Bot to remember, reach all your Bots. A fact a Bot notices by itself stays with that Bot, and you can confirm or forget it here."
       title="Memory"
     >
-      <MemoryList action={<RememberFact />} />
+      <MemoryList />
     </PageShell>
   );
 }

@@ -236,30 +236,30 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
 });
 
 /*
- * Found in review: switching panels unmounted the one left, so going back lost what was typed in its
- * search and where it was scrolled, and the Bots panel took its top three again on every visit.
+ * Found in review: switching panels unmounted the one left, so going back lost where it was
+ * scrolled, and the Bots panel took its top three again on every visit.
  */
 test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
   const { view, user } = renderApp("/");
-  const search = await view.findByRole("textbox", {
-    name: "Search conversations",
+  const heading = await view.findByRole("heading", {
+    level: 2,
+    name: "Conversations",
   });
-  await user.type(search, "Lisbon");
+  const panel = heading.closest('[data-slot="section-panel"]');
+  expect(panel).not.toBeNull();
   await user.click(view.getByRole("button", { name: "Bots" }));
   await view.findByRole("heading", { level: 2, name: "Bots" });
   expect(
     view.queryByRole("heading", { level: 2, name: "Conversations" }),
   ).toBeNull();
   await user.click(view.getByRole("button", { name: "Chats" }));
-  await view.findByRole("heading", { level: 2, name: "Conversations" });
+  const back = await view.findByRole("heading", {
+    level: 2,
+    name: "Conversations",
+  });
   expect(view.queryByRole("heading", { level: 2, name: "Bots" })).toBeNull();
-  expect(
-    (
-      view.getByRole("textbox", {
-        name: "Search conversations",
-      }) as HTMLInputElement
-    ).value,
-  ).toBe("Lisbon");
+  // The same panel, kept mounted out of sight: not a new one drawn from scratch.
+  expect(back.closest('[data-slot="section-panel"]')).toBe(panel);
 });
 
 test("a panel the person closed stays closed, in storage too, after a page with no panel", async () => {

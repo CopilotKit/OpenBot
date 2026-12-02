@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { IconExternalLink, IconKey, IconPlus } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -102,15 +103,22 @@ export function ApiKeysPage() {
   const [creating, setCreating] = useState(false);
   const [made, setMade] = useState<NewApiKey | null>(null);
   const ready = list.data?.state === "ready";
-  const createButton = (size: "sm" | "lg", variant: "default" | "outline") => (
-    <Button onClick={() => setCreating(true)} size={size} variant={variant}>
+  // The empty state's; the page's own is `PageAddButton`, so the page has one filled button.
+  const createButton = () => (
+    <Button onClick={() => setCreating(true)} size="sm" variant="outline">
       <IconPlus />
       Create key
     </Button>
   );
   return (
     <PageShell
-      action={ready ? createButton("lg", "default") : undefined}
+      action={
+        ready ? (
+          <PageAddButton onClick={() => setCreating(true)}>
+            Create key
+          </PageAddButton>
+        ) : undefined
+      }
       description="Create a key so a script or another program can use OpenBot as you."
       title="API keys"
     >
@@ -135,7 +143,7 @@ export function ApiKeysPage() {
           <BrowserOnly />
         ) : list.data.apiKeys.length === 0 ? (
           <PageEmpty
-            action={createButton("sm", "outline")}
+            action={createButton()}
             icon={IconKey}
             title="No API keys yet"
           >

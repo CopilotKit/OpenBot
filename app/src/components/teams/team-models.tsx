@@ -285,12 +285,12 @@ function TeamModelsDialog({
                         <ItemTitle>{model.label}</ItemTitle>
                         {/* By its name, as the Allowed models dialog lists it: the id is nobody's to read. */}
                         {model.withdrawn ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             The organization no longer allows it, so nobody runs
                             it. Saving takes it off.
                           </ItemDescription>
                         ) : model.efforts?.length ? (
-                          <ItemDescription className="text-xs">
+                          <ItemDescription>
                             Thinking:{" "}
                             {model.efforts.map(effortLabel).join(", ")}
                           </ItemDescription>

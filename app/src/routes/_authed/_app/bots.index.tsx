@@ -3,13 +3,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotRoster } from "@/components/bots/bot-roster";
-import { IconChevronRight, IconPlus } from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import {
+  PageAddButton,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -72,16 +72,9 @@ function BotsPage() {
   return (
     <PageShell
       action={
-        <Button
-          render={(props) => (
-            <Link {...props} search={{ new: true }} to="/bots" />
-          )}
-          size="sm"
-          variant="ghost"
-        >
-          <IconPlus />
+        <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
           New Bot
-        </Button>
+        </PageAddButton>
       }
       description={
         personal || alone

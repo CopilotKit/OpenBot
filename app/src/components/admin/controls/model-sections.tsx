@@ -781,7 +781,7 @@ export function AllowedModelsDialog({
                      * listing doesn't have is titled by its full name, which is all it has.
                      */}
                     {modelFacts(model.name === defaultName, model.model) ? (
-                      <ItemDescription className="text-xs">
+                      <ItemDescription>
                         {modelFacts(model.name === defaultName, model.model)}
                       </ItemDescription>
                     ) : null}

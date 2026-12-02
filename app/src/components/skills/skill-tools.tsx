@@ -69,7 +69,7 @@ type ToolGroup = {
 };
 
 /** `create_routine` → "Create routine". The raw name stays on the row's tooltip. */
-function toolTitle(name: string): string {
+export function toolTitle(name: string): string {
   const words = name.replace(/[_-]+/g, " ").trim();
   return words ? words[0]?.toUpperCase() + words.slice(1) : name;
 }

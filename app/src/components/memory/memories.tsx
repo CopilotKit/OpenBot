@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { IconBrain, IconPlus } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -48,30 +49,36 @@ import { queryClient } from "@/query-client";
  * The page's one primary verb, so it is a button for `PageShell`'s `action` that opens a dialog,
  * rather than a form standing above the list somebody came to read.
  */
-export function RememberFact() {
+export function RememberFact({
+  variant = "page",
+}: {
+  /** `page` for `PageShell`'s `action`; a skin that draws its own header passes `ghost`. */
+  variant?: "page" | "ghost";
+} = {}) {
   const [open, setOpen] = useState(false);
   const [content, setContent] = useState("");
   const formId = useId();
   const remember = useMutation(createMemoryMutationOptions(queryClient));
+  // Opening starts clean: no draft or failure left from an earlier attempt.
+  const start = () => {
+    setContent("");
+    remember.reset();
+    setOpen(true);
+  };
   return (
     <>
-      <Button
-        onClick={() => {
-          // Opening starts clean: no draft or failure left from an earlier attempt.
-          setContent("");
-          remember.reset();
-          setOpen(true);
-        }}
-        size="sm"
-        variant="ghost"
-      >
-        <IconPlus />
-        Remember a fact
-      </Button>
+      {variant === "page" ? (
+        <PageAddButton onClick={start}>Add fact</PageAddButton>
+      ) : (
+        <Button onClick={start} size="sm" variant="ghost">
+          <IconPlus />
+          Add fact
+        </Button>
+      )}
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remember a fact</DialogTitle>
+            <DialogTitle>Add fact</DialogTitle>
             <DialogDescription>All your Bots will know it.</DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
@@ -146,11 +153,8 @@ export function MemoryList({
   const botName = (id: string | null) =>
     agents.data?.find((agent) => agent.id === id)?.name ?? "your Bot";
   return (
-    <PageSection
-      action={action}
-      description={description}
-      title="Your memories"
-    >
+    // One section, so no title: the page title already names it.
+    <PageSection action={action} description={description}>
       {memories.isPending ? null : memories.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {failureSaid(memories.error)}
@@ -174,11 +178,32 @@ export function MemoryList({
           })}
         </PageRows>
       ) : (
-        <PageEmpty icon={IconBrain} title="No memories yet">
-          Add one with Remember a fact.
-        </PageEmpty>
+        <PageEmpty icon={IconBrain} title="No memories yet" />
       )}
     </PageSection>
+  );
+}
+
+/**
+ * The day a fact was read, in the person's locale: "Nov 13", with the year when it is not this
+ * year. Null for a date that doesn't parse, so the line leaves it out.
+ */
+function dayOf(iso: string, now: Date = new Date()): string | null {
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return null;
+  return when.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+/** "Needs review", as a label: the fact waits on the person, so it is drawn in `warning`. */
+function NeedsReview() {
+  return (
+    <span className="ml-1.5 inline-flex items-center rounded-md bg-warning/10 px-1.5 py-0.5 font-medium text-warning text-xs">
+      Needs review
+    </span>
   );
 }
 
@@ -212,10 +237,17 @@ function MemoryRow({
     : !memory.enabled
       ? "Turned off"
       : memory.formedBy === "bot"
-        ? `Formed by ${botName}${memory.reviewState === "unreviewed" ? " · needs review" : ""}`
+        ? `Formed by ${botName}`
         : memory.reviewState === "unreviewed"
-          ? "Imported · needs review"
+          ? "Imported"
           : "Reviewed";
+  // A label of its own, not words at the end of the line: it waits on the person.
+  const needsReview =
+    !heldByIntelligence &&
+    memory.enabled &&
+    memory.reviewState === "unreviewed";
+  const formedByBot = memory.formedBy === "bot";
+  const readDay = memory.observedAt ? dayOf(memory.observedAt) : null;
   const imported = memory.formedBy === "import";
   // The record an imported memory came from. The source it was read in by is said on the line below.
   const sourceName = source?.title ?? memory.sourceApp;
@@ -230,7 +262,28 @@ function MemoryRow({
           {memory.content}
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {provenance} · {status}
+          {/*
+           * A Bot's memory says where it read the fact in words: the app, linked to the record,
+           * and the day. The server's provenance for it is the raw address and timestamp, so it
+           * is not shown.
+           */}
+          {formedByBot ? (
+            <>
+              From{" "}
+              {memory.sourceLink ? (
+                <a href={memory.sourceLink} target="_blank" rel="noreferrer">
+                  {memory.sourceApp ?? "the record"}
+                </a>
+              ) : (
+                (memory.sourceApp ?? "a conversation")
+              )}
+              {readDay ? ` · ${readDay}` : ""}
+            </>
+          ) : (
+            provenance
+          )}{" "}
+          · {status}
+          {needsReview ? <NeedsReview /> : null}
         </ItemDescription>
         {imported && (
           <ItemDescription className="line-clamp-none">
@@ -254,22 +307,6 @@ function MemoryRow({
                 >
                   Turn off or remove this source
                 </Link>
-              </>
-            )}
-          </ItemDescription>
-        )}
-        {memory.formedBy === "bot" && (
-          <ItemDescription className="line-clamp-none">
-            From {memory.sourceApp ?? "a conversation"}
-            {memory.observedAt
-              ? `, read ${new Date(memory.observedAt).toLocaleString()}`
-              : ""}
-            {memory.sourceLink && (
-              <>
-                {" · "}
-                <a href={memory.sourceLink} target="_blank" rel="noreferrer">
-                  Open record
-                </a>
               </>
             )}
           </ItemDescription>
