@@ -313,22 +313,55 @@ export function GroupChat({
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.
           {...(question ? ANSWER_PROMPT : {})}
+          severalAgents={shared}
           onSubmit={async (draft) => {
             if (!draft.text) return;
-            if (question && (!draft.agentId || draft.agentId === askerId)) {
+            if (
+              question &&
+              answersQuestion(shared, { asker: askerId }, draft)
+            ) {
               await answerTo(draft.text, question);
               return;
             }
-            await send.mutateAsync({
-              id: newId(),
-              text: draft.text,
-              agentId: draft.agentId,
-            });
+            await send.mutateAsync(sendInputOf(shared, newId(), draft));
           }}
         />
       </ComposerColumn>
     </div>
   );
+}
+
+/**
+ * What a message sends. In a shared conversation every Bot the person named with a chip, in the
+ * order written, and none for a message with no chip, whatever its text says; in a group, the one
+ * Bot named, as always.
+ */
+export function sendInputOf(
+  shared: boolean,
+  id: string,
+  draft: { text: string; agentId: string | null; agentIds?: string[] },
+): { id: string; text: string; agentId: string | null; agentIds?: string[] } {
+  if (!shared) return { id, text: draft.text, agentId: draft.agentId };
+  return {
+    id,
+    text: draft.text,
+    agentId: null,
+    ...(draft.agentIds?.length ? { agentIds: draft.agentIds } : {}),
+  };
+}
+
+/**
+ * Whether what was typed answers the Bot's open question. In a group, a message that names no other
+ * Bot does. In a shared conversation never: with several people talking the next line is often not
+ * the answer, so a question is answered on its card.
+ */
+export function answersQuestion(
+  shared: boolean,
+  question: { asker: string | undefined } | undefined,
+  draft: { agentId: string | null },
+): boolean {
+  if (shared || !question) return false;
+  return !draft.agentId || draft.agentId === question.asker;
 }
 
 /**

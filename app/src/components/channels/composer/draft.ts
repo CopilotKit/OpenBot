@@ -32,6 +32,8 @@ export type ComposerDraft = {
    */
   agentId: string | null;
   /** Commands that survive into the sent message, in the order they were typed. */
+  /** Every Bot named with a chip, in the order written, each once (a shared conversation's ask). */
+  agentIds?: string[];
   commandIds: string[];
   isEmpty: boolean;
   attachments: Attachment[];
@@ -53,6 +55,7 @@ export function toDraft(
       ),
     ).trim(),
     agentId: agentChips.at(-1)?.value ?? null,
+    agentIds: [...new Set(agentChips.map((chip) => chip.value))],
     commandIds: commandChips.map((chip) => chip.value),
     isEmpty: isSegmentsEmpty(segments),
     attachments,
@@ -76,9 +79,12 @@ export function canSendDraft(draft: ComposerDraft): boolean {
 }
 
 /** Collapse multiple agent mentions to the most recent one while preserving identity on no-op. */
-export function enforceSingleAgent(segments: Segment[]): Segment[] {
+export function enforceSingleAgent(
+  segments: Segment[],
+  options: { several?: boolean } = {},
+): Segment[] {
   const agentChipCount = getChipsByTrigger(segments, AGENT_TRIGGER).length;
-  if (agentChipCount <= 1) {
+  if (options.several || agentChipCount <= 1) {
     return segments;
   }
 

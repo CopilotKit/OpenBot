@@ -180,6 +180,8 @@ export type ComposerProps = {
    * `text-lg`) goes through here, where tailwind-merge lets it beat the built-in `text-sm`.
    */
   editorClassName?: string;
+  /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
+  severalAgents?: boolean;
   compact?: boolean;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /**
@@ -439,6 +441,7 @@ export function Composer({
   className,
   editorClassName,
   compact = false,
+  severalAgents = false,
   voiceCall,
   modelPicker,
   agents = [],
@@ -1500,7 +1503,7 @@ export function Composer({
       // recognizer's later words would otherwise write over what was just typed.
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
-        enforceSingleAgent(next),
+        enforceSingleAgent(next, { several: severalAgents }),
         commands,
       );
       setValue(segments);
@@ -1510,7 +1513,7 @@ export function Composer({
         action();
       }
     },
-    [commands, dictation.live.session],
+    [commands, dictation.live.session, severalAgents],
   );
 
   /**
