@@ -1,13 +1,27 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { GithubSources } from "@/components/settings/github-sources";
+import {
+  AddGithubRepositoryPage,
+  GithubSources,
+} from "@/components/settings/github-sources";
 import { GITHUB_EVENT_SOURCES_PATH, pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
-/** Settings → Connected accounts: the repositories whose events can start a responsibility. */
+/**
+ * GitHub's page under Apps: the repositories whose events can start a responsibility, and the
+ * screen of its own a repository is added on.
+ */
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -60,15 +74,33 @@ function serving() {
   }) as unknown as typeof fetch;
 }
 
-function draw() {
+/** GitHub's page and its Add a repository screen, at their addresses, opened on `start`. */
+function draw(start = "/connections/github") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const root = createRootRoute({ component: Outlet });
+  const githubPage = createRoute({
+    getParentRoute: () => root,
+    path: "/connections/$key",
+    component: GithubSources,
+  });
+  const addPage = createRoute({
+    getParentRoute: () => root,
+    path: "/connections/$key/repositories/new",
+    component: AddGithubRepositoryPage,
+  });
+  const history = createMemoryHistory({ initialEntries: [start] });
+  const router = createRouter({
+    routeTree: root.addChildren([githubPage, addPage]),
+    history,
+  });
+  const view = render(
     <QueryClientProvider client={client}>
-      <GithubSources />
+      <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  return Object.assign(view, { history });
 }
 
 test("a connected repository copies the webhook address the server answers, to paste into GitHub", async () => {
@@ -146,14 +178,27 @@ test("a webhook address that can't be copied is shown, to copy by hand", async (
   }
 });
 
-test("connecting a repository sends it with its secret", async () => {
+test("Add a repository opens a screen of its own, which sends the repository with its secret and goes back", async () => {
   serving();
   const view = draw();
   const user = userEvent.setup({ document });
   await view.findByText("acme/app");
   await user.click(view.getByRole("button", { name: "Add a repository" }));
+  await waitFor(() =>
+    expect(view.history.location.pathname).toBe(
+      "/connections/github/repositories/new",
+    ),
+  );
+  // A screen, not a dialog: a heading of its own and a way back to GitHub's page.
+  expect(view.queryByRole("dialog")).toBeNull();
+  expect(
+    await view.findByRole("heading", { name: "Add a repository" }),
+  ).toBeTruthy();
+  expect(
+    view.getByRole("button", { name: "GitHub" }).getAttribute("href"),
+  ).toBe("/connections/github");
   await user.type(
-    await view.findByRole("textbox", { name: "Repository" }),
+    view.getByRole("textbox", { name: "Repository" }),
     "acme/web",
   );
   await user.type(view.getByLabelText("Webhook secret"), "s3cret");
@@ -164,4 +209,20 @@ test("connecting a repository sends it with its secret", async () => {
       body: { repository: "acme/web", secret: "s3cret" },
     }),
   );
+  // Added, it goes back to GitHub's page and its list.
+  await waitFor(() =>
+    expect(view.history.location.pathname).toBe("/connections/github"),
+  );
+  expect(await view.findByText("acme/app")).toBeTruthy();
+});
+
+test("Cancel on Add a repository goes back to GitHub's page without sending anything", async () => {
+  serving();
+  const view = draw("/connections/github/repositories/new");
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(view.history.location.pathname).toBe("/connections/github"),
+  );
+  expect(writes).toEqual([]);
 });
