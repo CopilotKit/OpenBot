@@ -5,6 +5,7 @@ import {
   type LearningProposalDetail,
 } from "@openbot/shared/learning";
 import { queryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import { olderOpenBot } from "@/lib/account-deletion/queries";
 import {
   getBotLearningStatus,
   getLearnedSkill,
@@ -24,6 +25,7 @@ import {
   listPersonLearningProposals,
   listPublishedSkills,
   listSkillSharingRequests,
+  readRecordingTitles,
 } from "@/lib/api/generated/learning/learning";
 import type {
   LearningOverview as ApiLearningOverview,
@@ -36,10 +38,11 @@ import type {
   PersonLearning,
   PersonLearningReview,
   PublishedSkillSummary,
+  RecordingTitles,
   SkillDelivery,
   SkillSharingRequest,
 } from "@/lib/api/generated/model";
-import { organizationId } from "@/lib/api/request";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { everyPage } from "@/lib/routines/queries";
 import { assembleProposal } from "./proposal-detail";
 
@@ -457,10 +460,32 @@ function personProposal(
             signal,
           },
         ),
-      titles: (ids) =>
-        getRecordingTitles(organizationId(), personId, { ids }, { signal }),
+      titles: (ids) => recordingTitles(personId, ids, signal),
     }),
   );
+}
+
+/**
+ * The titles of these recordings, with their ids in a body (readRecordingTitles) rather than the
+ * address. An OpenBot from before it doesn't serve it, and is asked the old way.
+ */
+export async function recordingTitles(
+  personId: string,
+  ids: string[],
+  signal?: AbortSignal,
+): Promise<RecordingTitles> {
+  try {
+    return await readRecordingTitles(
+      organizationId(),
+      personId,
+      { ids },
+      { "Idempotency-Key": idempotencyKey() },
+      { signal },
+    );
+  } catch (error) {
+    if (!olderOpenBot(error)) throw error;
+    return getRecordingTitles(organizationId(), personId, { ids }, { signal });
+  }
 }
 
 /** One skill proposed from your own recordings, with every file it publishes. */

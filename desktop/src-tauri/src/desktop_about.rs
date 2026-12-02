@@ -11,12 +11,7 @@ OpenBot Cloud asks which account it went into (`move_to_cloud::Api::account`), s
 same email. The menus are built again once it answers (`desktop_connected::learn_account`).
 */
 
-use openbot_desktop_lib::connected::{choice, host_of};
-
-/// OpenBot Cloud's addresses: the one this app signs in to and talks to (`api.open.bot`), and the
-/// one people open in a browser (`my.open.bot`). The setup window's `OPENBOT_CLOUD_URL` and
-/// `OPENBOT_CLOUD_WEB_URL`.
-const OPENBOT_CLOUD_HOSTS: [&str; 2] = ["api.open.bot", "my.open.bot"];
+use openbot_desktop_lib::connected::{choice, cloud, host_of};
 
 /// Where OpenBot runs for this app, as About says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,25 +20,22 @@ pub enum Runs {
     NotSetUp,
     /// OpenBot (Self-Contained): everything on this computer.
     SelfContained,
-    /// Connected to OpenBot Cloud.
+    /// Connected to OpenBot Cloud, by either of its names (`connected::cloud`).
     Cloud,
+    /// Connected to OpenBot Cloud's staging copy, where CopilotKit's own people try every merge.
+    CloudStaging,
     /// Connected to an OpenBot somewhere else, such as a company's own, by its host.
     Elsewhere(String),
-}
-
-/// Whether `address` is OpenBot Cloud.
-pub fn is_openbot_cloud(address: &str) -> bool {
-    reqwest::Url::parse(address)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-        .is_some_and(|host| OPENBOT_CLOUD_HOSTS.contains(&host.as_str()))
 }
 
 /// Where OpenBot runs, from the choice on record and whether it is installed on this computer.
 pub fn runs(chosen: &choice::Choice, installed_here: bool) -> Runs {
     match chosen.connected_to() {
-        Some(address) if is_openbot_cloud(address) => Runs::Cloud,
-        Some(address) => Runs::Elsewhere(host_of(address)),
+        Some(address) => match cloud::of(address) {
+            Some(cloud) if cloud.staging => Runs::CloudStaging,
+            Some(_) => Runs::Cloud,
+            None => Runs::Elsewhere(host_of(address)),
+        },
         None if installed_here => Runs::SelfContained,
         None => Runs::NotSetUp,
     }
@@ -56,6 +48,7 @@ pub fn lines(runs: &Runs, signed_in_as: Option<&str>) -> Vec<String> {
         Runs::NotSetUp => return Vec::new(),
         Runs::SelfContained => return vec!["OpenBot (Self-Contained)".to_owned()],
         Runs::Cloud => "OpenBot Cloud".to_owned(),
+        Runs::CloudStaging => "OpenBot Cloud (staging)".to_owned(),
         Runs::Elsewhere(host) => format!("Connected to the OpenBot at {host}"),
     };
     let mut lines = vec![mode];
@@ -94,6 +87,7 @@ mod tests {
             mode: choice::Mode::Connected,
             address: Some(address.to_owned()),
             organization_id: None,
+            window: None,
         }
     }
 
@@ -115,8 +109,27 @@ mod tests {
         };
         assert_eq!(runs(&back, true), Runs::SelfContained);
         // Only Cloud's own names: a lookalike is somewhere else.
-        assert!(!is_openbot_cloud("https://api.open.bot.example.com"));
-        assert!(!is_openbot_cloud("https://open.bot"));
+        assert_eq!(
+            runs(&connected("https://api.open.bot.example.com"), false),
+            Runs::Elsewhere("api.open.bot.example.com".into())
+        );
+        assert_eq!(
+            runs(&connected("https://open.bot"), false),
+            Runs::Elsewhere("open.bot".into())
+        );
+        // OpenBot Cloud's staging copy, by either name, is said to be staging.
+        assert_eq!(
+            runs(&connected("https://api-staging.open.bot"), false),
+            Runs::CloudStaging
+        );
+        assert_eq!(
+            runs(&connected("https://my-staging.open.bot"), true),
+            Runs::CloudStaging
+        );
+        assert_eq!(
+            lines(&Runs::CloudStaging, Some("sam@copilotkit.ai")),
+            ["OpenBot Cloud (staging)", "Signed in as sam@copilotkit.ai"]
+        );
 
         assert_eq!(
             lines(&Runs::SelfContained, None),

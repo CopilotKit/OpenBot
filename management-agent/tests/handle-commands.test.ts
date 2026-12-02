@@ -18,8 +18,12 @@ async function setup() {
   const maps = new Map<string, Record<string, string>>();
   const patches: unknown[] = [];
   const kube = {
-    get: async (_namespace: string, resource: string, name: string) =>
-      resource === "configmap" && maps.has(name)
+    get: async (
+      _namespace: string,
+      resource: { kind: string },
+      name: string,
+    ) =>
+      resource.kind === "ConfigMap" && maps.has(name)
         ? { data: maps.get(name) }
         : null,
     apply: async (manifest: {

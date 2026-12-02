@@ -33,14 +33,18 @@ on:
       - .github/workflows/desktop-signing.yml
       - .github/workflows/publish-release.yml
       - scripts/release-*
-      - docs/windows-signing.md
+      # Prose nothing here reads (scripts/ci-changes.ts, isDocs).
+      - "!**/*.md"
 
 permissions:
   contents: read
 
+# A pull request's newer push cancels the run of the commit before it: its checks, and its signing,
+# which a new head has to ask for again anyway. Adding a label does not: it may be the label that
+# asks for signing, and the run in progress is the same commit's. Runs by hand never cancel.
 concurrency:
   group: desktop-windows-signing-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:

@@ -2,7 +2,8 @@ import { test as bunTest } from "bun:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 
 /*
- * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE. NOTHING ELSE DOES.
+ * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE, AND SO DOES ONE WHERE
+ * WEBKIT FAILED A NAVIGATION INSIDE ITSELF (`webKitFailedInside`, below). NOTHING ELSE DOES.
  *
  * Under CI's load (the WebKit job runs eight files at once, each with Chromium and WebKit), WebKit
  * on Linux kills its own web process now and then: a segmentation fault in its compositor thread
@@ -67,6 +68,23 @@ export function rendererCrashes(): number {
 /** How many more goes a test gets when the browser's renderer crashed in it: three goes in all. */
 export const CRASH_RETRIES = 2;
 
+/*
+ * WEBKIT FAILING A NAVIGATION INSIDE ITSELF IS THE SAME KIND OF FAULT, AND GETS THE SAME GOES.
+ *
+ * Under the same load, WebKit on Linux now and then fails a reload or a page load with its own
+ * "WebKit encountered an internal error": its network loader's, raised before the page has loaded,
+ * with nothing the page did in it. It hit conversation-switch.test.tsx's reload on CI (#2584, and on
+ * #2669), and did not come back in 192 WebKit reloads of that test under CI's load. It is matched on
+ * WebKit's own words, so any other failure of a navigation (a refused address, a page that never
+ * loads, a timeout) is still the test's.
+ */
+const WEBKIT_INTERNAL_ERROR = "WebKit encountered an internal error";
+
+/** Whether a test failed because WebKit failed a navigation inside itself. */
+export function webKitFailedInside(error: unknown): boolean {
+  return String(error).includes(WEBKIT_INTERNAL_ERROR);
+}
+
 /**
  * Run `body`, and run it again if a page's renderer crashed while it ran, up to `CRASH_RETRIES`
  * times. Any other failure, and a crash on the last go, is the test's.
@@ -82,9 +100,13 @@ export async function survivingRendererCrash(
     } catch (error) {
       // Playwright says the renderer crashed as the calls waiting on its page fail: let it say so.
       await new Promise((done) => setTimeout(done, 100));
-      if (renderersCrashed === before || go === CRASH_RETRIES) throw error;
+      const crashed = renderersCrashed !== before;
+      const failedInside = !crashed && webKitFailedInside(error);
+      if ((!crashed && !failedInside) || go === CRASH_RETRIES) throw error;
       console.warn(
-        `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
+        crashed
+          ? `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`
+          : `WebKit failed a navigation inside itself during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
       );
     }
   }

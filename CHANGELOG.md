@@ -10,6 +10,115 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Before upgrading.**
 
+- **Deprecated.** Each still works, answers with `Deprecation` and `Sunset` headers, and is
+  removed no earlier than its sunset, and only once nothing uses it.
+  - `GET /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId} query actions`: Sunset 2027-12-01.
+    Send the actions in the body of `POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read`
+    (`readBotApp`) instead: fifty actions of 300 characters make an address longer than proxies carry.
+  - `GET /api/v2/organizations/{organizationId}/people/{personId}/recording-titles`: Sunset 2027-12-01.
+    Send the ids in the body of `POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read`
+    (`readRecordingTitles`) instead.
+
+**Apps.**
+
+- Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
+  within reach as you scroll through the directory or your connections.
+
+**OpenBot Desktop.**
+
+- **Desktop's backend log no longer holds your email address.** Signing in wrote the signed-in
+  person's email in plain text into `~/.copilotkit/cli.log`, the log of the tool Desktop sets up
+  the backend with. It now writes the account's ids instead, and every line it writes has email
+  addresses, tokens, keys and the user name in a home folder path taken out. A `cli.log` written
+  before this update keeps what it already holds.
+
+- **Desktop's sign-in address stays short, and a sign-in gets new features without signing in
+  again.** Desktop asked for every permission the server listed, more than ninety, by name in the
+  address it sends the browser to. That address grew past 2,048 characters, which broke sign-in to
+  OpenBot Cloud until 1.2.7, and a sign-in kept only the permissions that existed when it was made. Desktop now asks for one
+  permission, `openbot`, which stands for all of them, decided on each request, including ones
+  added later. An OpenBot that doesn't offer `openbot` is asked for every permission it lists, as
+  before.
+
+**API.**
+
+- **Added: the scope `openbot`, for OpenBot's own apps.** It is every other scope of the `appOAuth`
+  scheme, decided as each request is made, so a sign-in also gets scopes added after it was made.
+  Only OpenBot's own apps (`openbot-desktop-oauth`, `openbot-mobile`, `openbot-cli`) may use it;
+  for any other app it allows nothing. They ask for `openbot` and `offline_access`, and ask a server
+  that does not list `openbot` in its metadata for every scope it lists instead. Apps that ask for
+  the scopes by name keep working.
+- **Changed: a token of OpenBot's own apps is allowed every scope, whatever it was granted.** A
+  Desktop signed in before `openbot` holds the list of scopes there were then, and a refresh can't
+  widen it, so each new scope refused it. Now it reaches every scope, new ones included. A token of
+  any other app is allowed exactly the scopes it was granted.
+- **Fixed: an open artifact hears who may see it in OpenBot Desktop connected to an OpenBot that
+  runs elsewhere.** The artifact's socket (`artifactEvents`) took only the web app's session, an
+  invitation's cookie, or nobody. Desktop's window signs in with an app's access token, so its
+  socket was refused as not found on a private artifact that the same token could read, and Desktop
+  missed every change to who could see it. The socket now also takes an app's access token or an
+  API key, with the scope and organization it has on the artifact's REST operations. A credential
+  that isn't good there opens what nobody signed in opens, as before.
+
+**Smaller addresses.**
+
+- **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the
+  titles of the recordings a learned skill came from, now send their lists in a request body, so a
+  long list never meets a proxy's limit on an address. The web app uses the new operations, and
+  falls back to the old ones on a server from before them.
+
+**Conversations.**
+
+- **Long answers are easier to read.** A Bot's reply, and the Markdown in an interface it draws,
+  are set with shadcn/typeset: more space between paragraphs and above headings, a longer line
+  height, list markers outside the text, and a quote as a plain rule instead of grey italics.
+  Tables, code blocks and formulas are drawn as before.
+- **A document a Bot cites is a link at the size of the sentence.** A Google Doc, Sheet, Slides,
+  Drive file or Notion page was a small bordered pill; it is now underlined like any other link,
+  with a small glyph for its kind in front. Screen readers still hear its kind.
+- **A conversation's text is 15px.** The person's messages and the Bot's replies are set at 15px,
+  down from 16px, and so is the message box on a computer: still a size above the 14px of the app's
+  rows and buttons. On a phone or a tablet the message box stays at 16px, so Safari doesn't zoom the
+  page when it's tapped.
+- **A Bot keeps a plan on a long job, and the person watches it fill in.** On a job of three or more
+  steps, a Bot whose server offers the `update_plan` tool writes a short checklist and ticks it off
+  as it goes. It is drawn as a quiet list under the question while the job runs, and folds with the
+  rest of the work once the answer is in. Each firing of a routine keeps a plan of its own, and
+  answering a question the Bot asks mid-way carries the same plan on. An app from before this
+  release shows the plan's calls as ordinary steps.
+- **A long conversation opened again comes to rest at its newest message.** When it was laid out
+  shorter for a moment as it opened (its rows drawn again as the Bot's last turn was replayed), the
+  browser pulled the view up to fit, and the view took that for the person scrolling up and stopped
+  following. It came to rest partway up the history with the scroll-to-end button showing, seen most
+  in WebKit: OpenBot Desktop on a Mac, and Safari. Now only the person (a wheel, keys, a touch, the
+  scrollbar) stops it following.
+
+## 1.2.7
+
+**Before upgrading.**
+
+- **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
+  and 1.2.6 upgrade to 1.2.7 with their servers rolling one by one, with no downtime. Upgrading from
+  1.2.4 or older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
+- **No downtime, and nothing new is required.** No setting is added or changed.
+
+**Signing in.**
+
+- **OpenBot Desktop signs in to OpenBot Cloud again.** Since 1.2.5, choosing "Continue with OpenBot
+  by CopilotKit" in OpenBot Desktop stopped at once with `[query.returnTo] Too big: expected string
+  to have <=2048 characters`. Desktop asks for every permission the server offers, and the artifact
+  permissions 1.2.5 added took the address it returns to past that limit. A return address that long
+  now stays on the server for up to an hour while the person signs in, and is used once, so the
+  sign-in goes through with any number of permissions. It is checked as a return before it is kept
+  and again when the person comes back, as before. Desktop needs no update. The web app and the phone
+  app were never affected.
+- **A refused hosted sign-in is logged.** It writes `hosted-sign-in-refused`, with the step and the
+  reason but never the value sent, and counts on `/metrics` as `openbot.hosted_sign_in.refusals`.
+
+## 1.2.6
+
+**Before upgrading.**
+
 - **No migrations.** The database stays at `0206_artifacts_collab`, where 1.2.5 left it, so 1.2.5
   upgrades to 1.2.6 with its servers rolling one by one, with no downtime. Upgrading from 1.2.4 or
   older runs 1.2.5's migrations as well: read 1.2.5's Before upgrading first.
@@ -51,23 +160,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 **Conversations.**
 
-- **Long answers are easier to read.** A Bot's reply, and the Markdown in an interface it draws,
-  are set with shadcn/typeset: more space between paragraphs and above headings, a longer line
-  height, list markers outside the text, and a quote as a plain rule instead of grey italics.
-  Tables, code blocks and formulas are drawn as before.
-- **A document a Bot cites is a link at the size of the sentence.** A Google Doc, Sheet, Slides,
-  Drive file or Notion page was a small bordered pill; it is now underlined like any other link,
-  with a small glyph for its kind in front. Screen readers still hear its kind.
-- **A conversation's text is 15px.** The person's messages and the Bot's replies are set at the
-  size the rest of the app's text uses, down from 16px, and so is the message box on a computer. On
-  a phone or a tablet the message box stays at 16px, so Safari doesn't zoom the page when it's
-  tapped.
-- **A Bot keeps a plan on a long job, and the person watches it fill in.** On a job of three or more
-  steps, a Bot whose server offers the `update_plan` tool writes a short checklist and ticks it off
-  as it goes. It is drawn as a quiet list under the question while the job runs, and folds with the
-  rest of the work once the answer is in. Each firing of a routine keeps a plan of its own, and
-  answering a question the Bot asks mid-way carries the same plan on. An app from before this
-  release shows the plan's calls as ordinary steps.
 - **A long conversation opens at its newest message.** Opened again, it could show its history
   partway up, with the scroll-to-end button showing, when its newest turn arrived a moment after
   the rest: a read of its history a moment behind, or a turn asked from another device while it was

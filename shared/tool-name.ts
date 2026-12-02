@@ -34,7 +34,7 @@ import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import { lowerFirst, nameInWords } from "./tool-name-words";
-import { SEARCH_TOOLS } from "./tool-search";
+import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
 
 /**
  * A tool call, named the way the person watching would name it.
@@ -712,6 +712,14 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
+    answersTheModel: true,
+  },
+  // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.
+  [CALL_FOUND_TOOL]: {
+    running: "Using a tool it found",
+    done: "Used a tool it found",
+    attempted: "Use a tool it found",
+    failed: "Couldn't use a tool it found",
     answersTheModel: true,
   },
   [RECALL_EARLIER_RESULTS]: {
