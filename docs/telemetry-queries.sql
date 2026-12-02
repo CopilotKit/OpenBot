@@ -169,12 +169,19 @@ WHERE event IN ('oss.runtime.openbot.nudge_shown',
 GROUP BY nudge, place, moment;
 
 -- G. OpenBot for Business in the web app, OpenBot Desktop's main window included:
--- people opening it and people booking a call in its calendar, per place. Each
--- event_id is one person, action and place, so counts are people. Booked is
--- Calendly's own message from the calendar; the booking itself is Calendly's
--- record, which carries the same place as utm_content. OpenBot Cloud's sign-in
--- screen sends neither. Desktop's setup window counts its own booker
--- (oss.desktop.business_opened and business_booked), which this leaves out.
+-- people opening it and people booking a call in its calendar, per place, by
+-- distinct event_id. An event_id is one person, action and place on one
+-- deployment: opening again, or booking again, from the same place sends the
+-- same id again, and the same person on another deployment has another user_id
+-- pseudonym, so another id. These are people per deployment, added up. The
+-- surface is not in the id: one person opening from the same place in a browser
+-- and in Desktop's window is one id, so business_surface splits events, not
+-- people. Booked is Calendly's own message from the calendar; the booking itself
+-- is Calendly's record, which carries the same place as utm_content. OpenBot
+-- Cloud's sign-in screen sends neither. Desktop's setup window counts its own
+-- booker (oss.desktop.business_opened and business_booked), which this leaves
+-- out; its events name the place `place`, so a funnel across both reads it as
+-- coalesce(properties.business_place, properties.place).
 SELECT properties.business_place AS place,
        count(DISTINCT if(event='oss.runtime.openbot.business_opened',
                          properties.event_id, NULL)) AS people_opened,
