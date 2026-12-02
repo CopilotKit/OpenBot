@@ -34,6 +34,8 @@ type LiveTool = {
   answered: boolean;
   /** What the call answered, for a question the person was asked. */
   result?: string;
+  /** The message the answer came in: the id the conversation's messages read the answer back by. */
+  resultId?: string;
 };
 
 /** A step's id as a message's, so a row keeps its place from the step's start to its end. */
@@ -218,11 +220,13 @@ export function reduce(runs: LiveRuns, event: LiveEvent): LiveRuns {
       return withTool(runs, event, (tool) => ({ ...tool, done: true }));
     case "TOOL_CALL_RESULT": {
       const content = event.content;
+      const resultId = messageOf(event);
       return withTool(runs, event, (tool) => ({
         ...tool,
         done: true,
         answered: true,
         ...(typeof content === "string" ? { result: content } : {}),
+        ...(resultId ? { resultId } : {}),
       }));
     }
     default:
@@ -277,6 +281,15 @@ export function liveStep(
 ): "running" | "over" | null {
   if (message.role !== "tool" || !message.id.startsWith(STEP)) return null;
   return message.status === "running" ? "running" : "over";
+}
+
+/** The tool call one of a live run's steps stands for, by its id; null for any other message. */
+export function liveStepCall(
+  message: Pick<ConversationMessage, "id" | "role">,
+): string | null {
+  return message.role === "tool" && message.id.startsWith(STEP)
+    ? message.id.slice(STEP.length)
+    : null;
 }
 
 /** What the person answered the questions a live run asked, by tool call. */
@@ -354,8 +367,9 @@ export function sentAgain(runs: LiveRuns): LiveRuns {
  *
  * Each step the Bot takes follows the message it is part of, as a `tool` message in the web app's words for it
  * (./shared-copy/tool-name.js): `running` while it is going and said as what it is doing, then over and said as what
- * it did ({@link liveStep}). The read messages hold a step by the server's words for it and nothing else, so as
- * many of the steps that are over are left out as the read messages hold since the person last spoke. After a step that is over, with nothing written yet, the Bot
+ * it did ({@link liveStep}). The read messages hold a step as the tool's answer and nothing else, which
+ * ./run-steps.ts says in the same words as here, so as many of the steps that are over are left out as the read
+ * messages hold since the person last spoke. After a step that is over, with nothing written yet, the Bot
  * is thinking again, which is said as one more step under way ({@link THINKING}), on the same row.
  */
 export function asMessages(

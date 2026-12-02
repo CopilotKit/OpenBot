@@ -106,6 +106,12 @@ import {
 } from "../src/live-run";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
+import {
+  type KnownCalls,
+  knownCalls,
+  NO_CALLS,
+  stepLines,
+} from "../src/run-steps";
 import { connectAiRouteFor } from "../src/setup";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
@@ -126,16 +132,22 @@ type Item =
   | { kind: "day"; key: string; label: string }
   | { kind: "message"; key: string; message: ConversationMessage }
   // `going` is the step of a live run that is still under way, in the present tense: "Searching the web".
-  | { kind: "steps"; key: string; steps: string[]; going?: string }
+  | {
+      kind: "steps";
+      key: string;
+      steps: ConversationMessage[];
+      going?: string;
+    }
   | { kind: "approval"; key: string; request: Approval };
 
 /**
  * A step a Bot took rather than something it said: a tool's own line, or a finished reply that only
- * called tools. A run of them folds into one line, as the web app's transcript folds them. A reply
- * that drew cards is not a step: its cards are drawn.
+ * called tools. A run of them folds into one line, as the web app's transcript folds them, and is
+ * said in its words when it is drawn (`stepLines`). A reply that drew cards is not a step: its cards
+ * are drawn.
  */
-function stepWords(message: ConversationMessage): string[] | null {
-  if (message.role === "tool") return [message.text || "Used a tool."];
+function stepsOf(message: ConversationMessage): ConversationMessage[] | null {
+  if (message.role === "tool") return [message];
   if (drawable(message).length > 0) return null;
   if (
     message.role === "bot" &&
@@ -145,9 +157,7 @@ function stepWords(message: ConversationMessage): string[] | null {
     message.status !== "waiting" &&
     message.status !== "failed"
   )
-    return message.toolCalls && message.toolCalls > 1
-      ? [`Used ${message.toolCalls} tools.`]
-      : ["Used a tool."];
+    return [message];
   return null;
 }
 
@@ -266,6 +276,13 @@ export function Conversation({
   const liveNow = useRef(live);
   liveNow.current = live;
   const watcher = useRef<{ reconnect(): void } | null>(null);
+  /*
+   * Every tool call the socket carried here, the replay's runs that ended included, kept after their runs go: the
+   * messages read back hold a step as the tool's answer with no name, and it is named from these as the web app
+   * names it (../src/run-steps.ts).
+   */
+  const [calls, setCalls] = useState<KnownCalls>(NO_CALLS);
+  useEffect(() => setCalls((held) => knownCalls(held, live)), [live]);
   // The runs Stop was pressed for: they are ending on the server, and the button waits for them.
   const [stopAsked, setStopAsked] = useState<ReadonlySet<string>>(new Set());
   // Read through a ref, so the socket isn't opened again each time the reloads change who they read for.
@@ -278,6 +295,7 @@ export function Conversation({
   useEffect(() => {
     if (!channelId || !person) return;
     setLive([]);
+    setCalls(NO_CALLS);
     setDelivered(null);
     setAwaiting(null);
     setStopAsked(new Set());
@@ -309,7 +327,10 @@ export function Conversation({
           ended();
       },
       onCaughtUp() {
-        setLive(caughtUp(replay ?? liveNow.current));
+        const replayed = replay ?? liveNow.current;
+        // The runs that ended go from what is drawn live, but their steps are still named by what they called.
+        setCalls((held) => knownCalls(held, replayed));
+        setLive(caughtUp(replayed));
         replay = null;
         // Whatever ended while the socket was away is in the messages now.
         void refreshHistory();
@@ -548,7 +569,7 @@ export function Conversation({
           label: dayAndTime(message.createdAt),
         });
       if (!Number.isNaN(at)) previous = at;
-      const steps = stepWords(message);
+      const steps = stepsOf(message);
       // A step of a live run that is still going is said as what the Bot is doing, under the ones that are over.
       const going = liveStep(message) === "running" ? message.text : undefined;
       const last = out[out.length - 1];
@@ -715,6 +736,8 @@ export function Conversation({
                 className="flex-1"
                 inverted
                 data={items}
+                // A run of steps is said in the words of the calls the socket carried, which can come after its messages.
+                extraData={calls}
                 keyExtractor={(item) => item.key}
                 keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
@@ -764,7 +787,7 @@ export function Conversation({
                         label={`${item.going}…`}
                       />
                     ) : (
-                      <StepsLine steps={item.steps} />
+                      <StepsLine steps={stepLines(item.steps, calls)} />
                     )
                   ) : item.kind === "approval" ? (
                     <ApprovalHere

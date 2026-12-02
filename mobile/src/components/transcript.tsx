@@ -2,6 +2,7 @@ import { Button } from "heroui-native/button";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { IconChevronDown, IconChevronRight, IconTool } from "../icons";
+import type { StepLine } from "../run-steps";
 import { Icon } from "./icon";
 import { Text } from "./text";
 
@@ -9,9 +10,14 @@ import { Text } from "./text";
  * What a Bot did between two things it said, folded into one quiet line, as the web app's transcript
  * folds a run of steps: "Took 3 steps", which opens to each one. A single step is its own line. The
  * transcript keeps the Bot's words and the person's in front, and the working out behind a tap.
+ *
+ * Each step is a line in the web app's words (../run-steps.ts): what was done, and what it was done
+ * to after it, muted, cut short at the end of the line. Never what the tool answered.
  */
-export function StepsLine({ steps }: { steps: string[] }) {
+export function StepsLine({ steps }: { steps: StepLine[] }) {
   const [open, setOpen] = useState(false);
+  const [only] = steps;
+  if (!only) return null;
   // As tall as a Bot's working row and set in as far (`MessageWorking`), which this row takes the place of when a
   // run's steps are over: the words change, and nothing on the page moves.
   if (steps.length === 1)
@@ -20,8 +26,15 @@ export function StepsLine({ steps }: { steps: string[] }) {
         <View className="w-5 items-center pt-[3px]">
           <Icon icon={IconTool} size={14} color="accent-muted" />
         </View>
-        <Text tone="muted" className="flex-1 text-sm leading-5">
-          {steps[0]}
+        <Text
+          tone="muted"
+          numberOfLines={1}
+          className="flex-1 text-sm leading-5"
+        >
+          {only.label}
+          {only.detail ? (
+            <Text className="text-muted/70 text-sm leading-5">{`  ${only.detail}`}</Text>
+          ) : null}
         </Text>
       </View>
     );
@@ -54,10 +67,16 @@ export function StepsLine({ steps }: { steps: string[] }) {
             <Text
               // biome-ignore lint/suspicious/noArrayIndexKey: the steps of one run, in their order
               key={index}
-              tone="muted"
+              numberOfLines={1}
               className="text-sm leading-5"
             >
-              {step}
+              {step.label}
+              {step.detail ? (
+                <Text
+                  tone="muted"
+                  className="text-sm leading-5"
+                >{`  ${step.detail}`}</Text>
+              ) : null}
             </Text>
           ))}
         </View>
