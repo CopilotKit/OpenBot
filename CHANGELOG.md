@@ -49,6 +49,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   long list never meets a proxy's limit on an address. The web app uses the new operations, and
   falls back to the old ones on a server from before them.
 
+**Bot pages.**
+
+- **Each Bot has a mark of its own, and its pages say what it is doing.** A Bot is drawn as one bold
+  shape in one of the scheme's chart colors, picked from its id, in place of a soft orb that looked
+  like every other at sidebar size. A Bot's page lists its routines with an on/off switch each,
+  paused ones included. Setup edits the name, title and what the Bot does in place, with one Save.
+  Activity is one list with a small label per group, and a routine says when it runs ("Every
+  weekday at 9:00") in place of "due · 2 weeks ago". The Computer page starts with whether the
+  Bot's computer is asleep or awake, and Skills counts what it lists. No API or database change.
+
 ## 1.2.7
 
 **Before upgrading.**

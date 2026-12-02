@@ -128,12 +128,19 @@ export function ActivityRow({
   const upcoming = Date.parse(item.at) > Date.now();
   const line = schedule
     ? [KIND_LABEL[item.kind], schedule, upcoming ? `next ${when}` : null]
-    : [
-        KIND_LABEL[item.kind],
-        item.needsYou ? "needs you" : item.status,
-        when || null,
-        item.detail,
-      ];
+    : item.status === "due" && when && !item.needsYou
+      ? // A one-off lined up for a time: when it is due, or that it was, in one phrase.
+        [
+          KIND_LABEL[item.kind],
+          upcoming ? `due ${when}` : `was due ${when}`,
+          item.detail,
+        ]
+      : [
+          KIND_LABEL[item.kind],
+          item.needsYou ? "needs you" : item.status,
+          when || null,
+          item.detail,
+        ];
   const control = item.stoppable ? (
     <Button
       disabled={stop.isPending}

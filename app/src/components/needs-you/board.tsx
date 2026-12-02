@@ -37,7 +37,7 @@ const FINDS_SHOWN = 3;
  * (`waitingOnYou`).
  *
  * BOT FIRST. A row used to name its Bot in the faintest line at its foot, and with two Bots nobody
- * could tell who was asking. Each group now opens with the Bot's orb and name, and for finds, what
+ * could tell who was asking. Each group now opens with the Bot's mark and name, and for finds, what
  * its check-ins watch. Given a Bot (its own page), there is one group of each.
  */
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {

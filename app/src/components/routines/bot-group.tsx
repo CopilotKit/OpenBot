@@ -138,7 +138,7 @@ export function GroupRow({ row }: { row: MergedRoutine }) {
 }
 
 /**
- * One Bot's routines on the Routines page: the Bot's orb, name and how many it has, then one line
+ * One Bot's routines on the Routines page: the Bot's mark, name and how many it has, then one line
  * per row. The name opens the Bot's own Routines page, except for "A Bot", a Bot no list knows,
  * which has none.
  */

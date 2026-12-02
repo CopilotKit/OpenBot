@@ -23,7 +23,7 @@ The page has no title row and no New routine button: the box is how a routine is
 the reads fails, the groups that did load stay and a line above them says which part is missing
 ("Couldn't load your goals").
 
-A group is the Bot's orb, its name (a link to that Bot's own Routines page) and how many rows it has.
+A group is the Bot's mark, its name (a link to that Bot's own Routines page) and how many rows it has.
 Bots you have hidden come after the ones you haven't, and a Bot a row names that no list knows is
 drawn as "A Bot", without a link. A Bot that is in both lists for a moment after being hidden or
 unhidden is one group, in the shown position (`routinesByBot`, `app/src/lib/routines/by-bot.ts`).

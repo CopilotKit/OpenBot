@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
  */
 
 /**
- * A comment's author: the person's picture or initials, or for a Bot's reply the Bot's orb, the same
+ * A comment's author: the person's picture or initials, or for a Bot's reply the Bot's mark, the same
  * sphere the sidebar draws it with. A Bot the viewer can't list is seeded by its id.
  */
 export function CommentAuthorAvatar({
