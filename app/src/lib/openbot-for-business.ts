@@ -1,4 +1,5 @@
 import type { AppBusinessPlace } from "@openbot/shared/openbot-for-business";
+import type { BusinessEvent } from "@/lib/api/generated/model";
 import { recordBusinessEvent } from "@/lib/api/generated/product-events/product-events";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
@@ -19,8 +20,12 @@ export {
   bookingCalendarSrc,
 } from "@openbot/shared/openbot-for-business";
 
-/** What a person did with OpenBot for Business: `BusinessEvent.action` in api/openapi/conversations.yaml. */
-export type BusinessAction = "opened" | "booked";
+/**
+ * What a person did with OpenBot for Business: `BusinessEvent.action` in
+ * api/openapi/conversations.yaml, read from the client generated from it, so an action the spec
+ * adds or drops is the app's too.
+ */
+export type BusinessAction = BusinessEvent["action"];
 
 /**
  * Count OpenBot for Business opened from an entry, or a call booked in its calendar, by the place
