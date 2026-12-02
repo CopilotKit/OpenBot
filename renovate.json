@@ -22,7 +22,6 @@
         "tokens/package.json"
       ],
       "matchPackageNames": ["@copilotkit/**", "ai", "@ai-sdk/**"],
-      "matchUpdateTypes": ["minor", "patch"],
       "enabled": true,
       "groupName": "CopilotKit runtime and AI SDK",
       "groupSlug": "copilotkit-and-ai-sdk",
@@ -35,6 +34,12 @@
       "automerge": true,
       "automergeType": "pr",
       "platformAutomerge": true
+    },
+    {
+      "description": "Majors stay a decision for a person. This is its own rule because the one above has to enable the packages before their releases are looked up, and an update type is only known after.",
+      "matchManagers": ["bun"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }
