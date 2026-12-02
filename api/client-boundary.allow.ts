@@ -445,12 +445,6 @@ export const ALLOWED: Allowed[] = [
     why: "whether the OpenBot serves its runtime to an app's sign-in, asked once after signing in",
   },
   {
-    file: "desktop/src-tauri/src/connected/sign_in.rs",
-    what: "/api/auth/signed-out",
-    rule: "sign-in-protocol",
-    why: "where the person's browser lands after Desktop's sign-out ends that browser's session at the OpenBot: OpenBot's own page saying they are signed out",
-  },
-  {
     file: "desktop/src-tauri/src/connected/relay.rs",
     what: /^\/(api\/?|\.well-known\/)$/,
     rule: "transport",
