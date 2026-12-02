@@ -23,8 +23,8 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 - Browse apps opens with popular apps and category shortcuts. Search and Add custom MCP stay
   within reach as you scroll through the directory or your connections.
-- Apps has one Add button, with Browse apps and Custom app (MCP) in its menu. GitHub and Slack
-  show their own logo where the API has one. GitHub's page says that your account is connected,
+- Apps has one Add button, with Browse apps and Custom app (MCP) in its menu. GitHub's tile
+  and page show GitHub's own mark. GitHub's page says that your account is connected,
   copies a repository's webhook address with one button, and removes a repository with Remove.
 - Approvals asks "Ask before: Risky changes or Every change" with a select, beside the other
   selects on the page. An organization's locked rule shows its setting in a select you can't change.

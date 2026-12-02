@@ -1,6 +1,7 @@
 import { appKey } from "@openbot/shared/audit-filters";
 import type * as React from "react";
 import { useState } from "react";
+import githubLogo from "@/assets/brands/github.svg";
 import notionLogo from "@/assets/brands/notion.svg";
 import { IconBrandGoogleDrive, IconPlug } from "@/components/icons";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,17 @@ export function appVendorMark(id: string) {
 
 export function appVendorLogo(id: string): string | undefined {
   return appKey(id) === "notion" ? notionLogo : undefined;
+}
+
+/**
+ * GitHub's mark for its account tile and page, bundled like Notion's, so it is the same in every
+ * organization and loads nothing from outside. Slack has none bundled yet: its tile keeps its own
+ * icon, which a logo address loaded from the directory left blank in WebKit.
+ */
+export function identityVendorLogo(
+  provider: "github" | "slack",
+): string | undefined {
+  return provider === "github" ? githubLogo : undefined;
 }
 
 /**

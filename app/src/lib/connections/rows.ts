@@ -51,29 +51,8 @@ export type ConnectionRow = {
   mark:
     | { kind: "catalogue"; key: string }
     | { kind: "logo"; logo: string | null | undefined }
-    | {
-        kind: "provider";
-        provider: "github" | "slack";
-        /** The vendor's logo, from an app of theirs added from the directory. */
-        logo?: string | null;
-      };
+    | { kind: "provider"; provider: "github" | "slack" };
 };
-
-/**
- * GitHub's or Slack's logo, where an app of that vendor was added from the directory and the API
- * gave it one. The account row then shows the vendor's own mark in color, not a gray outline.
- */
-export function identityLogo(
-  provider: "github" | "slack",
-  servers: readonly Pick<PluginServer, "directoryEntryId" | "logo">[],
-): string | null {
-  return (
-    servers.find(
-      (server) =>
-        directorySlug(server.directoryEntryId) === provider && server.logo,
-    )?.logo ?? null
-  );
-}
 
 /**
  * Whether an app is the directory's GitHub app, whichever service the directory comes from: the app
@@ -136,11 +115,7 @@ export function connectionRows(input: {
             : link.status === "needs_reconnect"
               ? "needs_reconnect"
               : "connected",
-          mark: {
-            kind: "provider",
-            provider,
-            logo: identityLogo(provider, [...input.brokered, ...input.shared]),
-          },
+          mark: { kind: "provider", provider },
         },
       ];
     },

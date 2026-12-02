@@ -23,7 +23,11 @@ import {
 import { RowMark } from "@/components/layout/row-mark";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import { directoryPressMode } from "@/components/plugins/broker-directory";
-import { AppInitial, PluginLogo } from "@/components/plugins/plugin-logo";
+import {
+  AppInitial,
+  identityVendorLogo,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
 import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
   type DirectoryPress,
@@ -1066,13 +1070,13 @@ function ConnectionMark({
   name: string;
 }) {
   if (mark.kind === "logo") return <PluginLogo logo={mark.logo} name={name} />;
-  // GitHub and Slack in color where the API has their logo; their own icon where it has none.
-  if (mark.kind === "provider" && mark.logo) {
+  // GitHub in its own bundled mark; Slack, with none bundled, keeps its icon.
+  if (mark.kind === "provider" && identityVendorLogo(mark.provider)) {
     const Icon = providerIcon(mark.provider);
     return (
       <PluginLogo
         fallback={<Icon className="size-4" />}
-        logo={mark.logo}
+        logo={identityVendorLogo(mark.provider)}
         name={name}
       />
     );
