@@ -4,6 +4,7 @@ import {
   beforeAll,
   beforeEach,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -25,6 +26,8 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getRecordBusinessEventUrl } from "@/lib/api/generated/product-events/product-events";
+import { RecordBusinessEventBody } from "@/lib/api/generated/product-events/product-events.zod";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
@@ -115,6 +118,12 @@ let askFirstChanges: unknown[];
 /** Whether the API's `deployment` answers, and how many times it was asked. */
 let capabilitiesFail: boolean;
 let capabilitiesAsked: number;
+/**
+ * The OpenBot for Business counts sent (`recordBusinessEvent`), by their bodies, and what the API
+ * answers them with: accepted, or a server that broke.
+ */
+let businessEvents: unknown[];
+let businessEventsFail: boolean;
 const defaults = queryClient.getDefaultOptions();
 
 beforeEach(() => {
@@ -139,10 +148,19 @@ beforeEach(() => {
   askFirstChanges = [];
   capabilitiesFail = false;
   capabilitiesAsked = 0;
+  businessEvents = [];
+  businessEventsFail = false;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
       const method = init?.method ?? "GET";
+      // The count's address, from the client generated from the spec.
+      if (path === getRecordBusinessEventUrl("default") && method === "POST") {
+        businessEvents.push(JSON.parse(String(init?.body)));
+        return businessEventsFail
+          ? Response.json({ error: "down" }, { status: 503 })
+          : new Response(null, { status: 204 });
+      }
       if (path === ME_PATH && method === "GET")
         return meResponse({
           user: {
@@ -807,6 +825,82 @@ test("a booking made in the calendar turns Not now into Continue; a message from
 
   fireEvent.click(view.getByRole("button", { name: "Continue" }));
   expect(await heading(view, "What should we call you?")).toBeTruthy();
+});
+
+/** Every count sent, each held to the spec's schema with nothing else in it, and the bookings among them. */
+const bookedCounts = () =>
+  businessEvents
+    .map((body) => RecordBusinessEventBody.strict().parse(body))
+    .filter((body) => body.action === "booked");
+
+/** Long enough for a count the page started to have been sent and answered. */
+const countsSent = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  });
+
+/*
+ * The same Calendly message that turns Not now into Continue counts the call, once, as booked from
+ * onboarding's step: only from Calendly's origin and the calendar's own frame.
+ */
+test("a call booked in onboarding's calendar sends one booked from onboarding; a message from anywhere else sends none", async () => {
+  localEvaluation = true;
+  const view = open("/onboarding?step=selfhost");
+  await heading(view, "OpenBot for Business");
+  await bookDemo(view);
+  const frame = calendar(view);
+  const scheduled = { event: "calendly.event_scheduled", payload: {} };
+  const say = (origin: string, source: MessageEventSource | null) =>
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", { data: scheduled, origin, source }),
+      );
+    });
+
+  say("https://example.com", frame.contentWindow);
+  say("https://calendly.com", window);
+  await countsSent();
+  expect(bookedCounts()).toEqual([]);
+
+  say("https://calendly.com", frame.contentWindow);
+  await waitFor(() =>
+    expect(bookedCounts()).toEqual([
+      { action: "booked", place: "onboarding", surface: "web" },
+    ]),
+  );
+  await countsSent();
+  expect(bookedCounts()).toHaveLength(1);
+});
+
+test("a booking whose count the server can't take still turns Not now into Continue", async () => {
+  localEvaluation = true;
+  businessEventsFail = true;
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const view = open("/onboarding?step=selfhost");
+    await heading(view, "OpenBot for Business");
+    await bookDemo(view);
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { event: "calendly.event_scheduled", payload: {} },
+          origin: "https://calendly.com",
+          source: calendar(view).contentWindow,
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(footerButtons(view)).toEqual(["Back", "Continue"]),
+    );
+    await waitFor(() => expect(bookedCounts()).toHaveLength(1));
+    await waitFor(() =>
+      expect(warned.mock.calls.map((call) => call[0])).toContain(
+        "OpenBot for Business telemetry was not accepted.",
+      ),
+    );
+  } finally {
+    warned.mockRestore();
+  }
 });
 
 test("Not now on Book a demo moves on without opening anything", async () => {
