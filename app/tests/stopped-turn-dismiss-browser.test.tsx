@@ -412,11 +412,19 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               await page.getByText(SAVED).waitFor();
               await shoot(page, name("2-dismissed"));
 
+              /*
+               * The join replays the run's end and says it again before the history is read, so once
+               * that read has answered and the page is still, a notice that was coming has come.
+               */
+              const historyRead = page.waitForResponse((response) =>
+                /\/threads\/[^/]+\/messages$/.test(
+                  new URL(response.url()).pathname,
+                ),
+              );
               await page.reload();
+              await historyRead;
               await composer(page);
               await page.getByText(SAVED).waitFor({ timeout: 15_000 });
-              // The join has replayed the run's end by now, and would have said it again.
-              await page.waitForTimeout(1_000);
               await shoot(page, name("3-reloaded"));
               expect(await stopped.count()).toBe(0);
 
