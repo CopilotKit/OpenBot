@@ -350,153 +350,175 @@ async function type(page: Page, text: string) {
 }
 
 describe.skipIf(!asked)("an interrupted turn's notice", () => {
-  for (const engine of engines)
-    for (const theme of ["light", "dark"] as const)
-      for (const how of ["Dismiss", "Escape"] as const)
-        for (const window of [
-          { width: 1280, height: 800 },
-          { width: 390, height: 844 },
-        ])
-          test(`dismissed with ${how} stays dismissed through a reload, until the next turn, in ${engine}, ${theme}, ${window.width}px`, async () => {
-            scene = { runs: 0, recorded: [], stored: [] };
-            collected.clear();
-            const browser = browsers.get(engine);
-            if (!browser) throw new Error(`no ${engine}`);
-            const page = await browser.newPage({
-              viewport: window,
-              colorScheme: theme,
-              reducedMotion: "reduce",
-            });
-            page.on("pageerror", (error) => console.error(error));
-            const name = (step: string) =>
-              `stopped-turn-dismiss-${how.toLowerCase()}-${step}-${engine}-${theme}-${window.width}`;
-            try {
-              await page.goto(
-                `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
-              );
-              await type(page, ASKED);
+  for (const round of [1, 2, 3, 4, 5, 6])
+    for (const engine of engines)
+      for (const theme of ["light", "dark"] as const)
+        for (const how of ["Dismiss", "Escape"] as const)
+          for (const window of [
+            { width: 1280, height: 800 },
+            { width: 390, height: 844 },
+          ])
+            if (round === 1 || (engine === "chromium" && window.width === 1280))
+              test(`dismissed with ${how} stays dismissed through a reload, until the next turn, in ${engine}, ${theme}, ${window.width}px${round > 1 ? ` #${round}` : ""}`, async () => {
+                scene = { runs: 0, recorded: [], stored: [] };
+                collected.clear();
+                const began = Date.now();
+                const browser = browsers.get(engine);
+                if (!browser) throw new Error(`no ${engine}`);
+                const page = await browser.newPage({
+                  viewport: window,
+                  colorScheme: theme,
+                  reducedMotion: "reduce",
+                });
+                page.on("pageerror", (error) => console.error(error));
+                const name = (step: string) =>
+                  `stopped-turn-dismiss-${how.toLowerCase()}-${step}-${engine}-${theme}-${window.width}`;
+                try {
+                  await page.goto(
+                    `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+                  );
+                  await type(page, ASKED);
 
-              const stopped = page.getByTestId("transcript-stopped");
-              await stopped.waitFor({ timeout: 15_000 });
-              expect(await stopped.getByRole("alert").textContent()).toBe(
-                TURN_INTERRUPTED,
-              );
-              await shoot(page, name("1-before"));
-              // Dismiss sits beside the sentence, inside the notice, at any width.
-              const drawn = await stopped.evaluate((row) => {
-                const dismiss = row.querySelector('[aria-label="Dismiss"]');
-                const said = row.querySelector('[role="alert"]');
-                const box = row.getBoundingClientRect();
-                const button = dismiss?.getBoundingClientRect();
-                const sentence = said?.getBoundingClientRect();
-                return {
-                  inside:
-                    !!button &&
-                    button.left >= box.left &&
-                    button.right <= box.right,
-                  besideSentence:
-                    !!button &&
-                    !!sentence &&
-                    button.top < sentence.bottom &&
-                    button.bottom > sentence.top,
-                  sideways: document.documentElement.scrollWidth > innerWidth,
-                };
-              });
-              if (!drawn.besideSentence || process.env.DIAG_ALWAYS)
-                console.error(
-                  "DIAG",
-                  JSON.stringify(
-                    await stopped.evaluate(
-                      (row, had) => {
-                        const r = (e: Element | null) =>
-                          e ? JSON.stringify(e.getBoundingClientRect()) : null;
-                        const chain: string[] = [];
-                        for (
-                          let e: Element | null = row;
-                          e && chain.length < 12;
-                          e = e.parentElement
-                        )
-                          chain.push(
-                            `${e.localName}.${[...e.classList].join(".")} ${getComputedStyle(e).display} w=${Math.round(e.getBoundingClientRect().width)}`,
-                          );
-                        const now = new Set(
-                          [...document.querySelectorAll("[class]")].flatMap(
-                            (e) => [...e.classList],
-                          ),
-                        );
-                        return {
-                          missing: [...now].filter((c) => !had.includes(c)),
-                          chain,
-                          narrow: matchMedia("(width < 40rem)").matches,
-                          inner: [innerWidth, innerHeight],
-                          since: Math.round(performance.now()),
-                          display: getComputedStyle(row).display,
-                          wrap: getComputedStyle(row).flexWrap,
-                          sheets: [...document.styleSheets].map(
-                            (s) =>
-                              `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, 100)}`,
-                          ),
-                          row: r(row),
-                          parent: r(row.parentElement),
-                          kids: [...row.children].map((k) => [
-                            k.className,
-                            getComputedStyle(k).display,
-                            r(k),
-                          ]),
-                          html: row.outerHTML.slice(0, 3000),
-                          fonts: document.fonts.status,
-                        };
-                      },
-                      [...collected],
+                  const stopped = page.getByTestId("transcript-stopped");
+                  await stopped.waitFor({ timeout: 15_000 });
+                  expect(await stopped.getByRole("alert").textContent()).toBe(
+                    TURN_INTERRUPTED,
+                  );
+                  const shownAt = Date.now() - began;
+                  await shoot(page, name("1-before"));
+                  const measuredAt = Date.now() - began;
+                  // Dismiss sits beside the sentence, inside the notice, at any width.
+                  const drawn = await stopped.evaluate((row) => {
+                    const dismiss = row.querySelector('[aria-label="Dismiss"]');
+                    const said = row.querySelector('[role="alert"]');
+                    const box = row.getBoundingClientRect();
+                    const button = dismiss?.getBoundingClientRect();
+                    const sentence = said?.getBoundingClientRect();
+                    return {
+                      inside:
+                        !!button &&
+                        button.left >= box.left &&
+                        button.right <= box.right,
+                      besideSentence:
+                        !!button &&
+                        !!sentence &&
+                        button.top < sentence.bottom &&
+                        button.bottom > sentence.top,
+                      sideways:
+                        document.documentElement.scrollWidth > innerWidth,
+                    };
+                  });
+                  console.error("TIMING", engine, theme, how, window.width, {
+                    shownAt,
+                    measuredAt,
+                    compileMs,
+                    besideSentence: drawn.besideSentence,
+                  });
+                  if (!drawn.besideSentence || process.env.DIAG_ALWAYS)
+                    console.error(
+                      "DIAG",
+                      { shownAt, measuredAt },
+                      await page.evaluate(() =>
+                        document.body.innerText.slice(0, 1500),
+                      ),
+                      JSON.stringify(
+                        await stopped.evaluate(
+                          (row, had) => {
+                            const r = (e: Element | null) =>
+                              e
+                                ? JSON.stringify(e.getBoundingClientRect())
+                                : null;
+                            const chain: string[] = [];
+                            for (
+                              let e: Element | null = row;
+                              e && chain.length < 12;
+                              e = e.parentElement
+                            )
+                              chain.push(
+                                `${e.localName}.${[...e.classList].join(".")} ${getComputedStyle(e).display} w=${Math.round(e.getBoundingClientRect().width)}`,
+                              );
+                            const now = new Set(
+                              [...document.querySelectorAll("[class]")].flatMap(
+                                (e) => [...e.classList],
+                              ),
+                            );
+                            return {
+                              missing: [...now].filter((c) => !had.includes(c)),
+                              chain,
+                              narrow: matchMedia("(width < 40rem)").matches,
+                              inner: [innerWidth, innerHeight],
+                              since: Math.round(performance.now()),
+                              display: getComputedStyle(row).display,
+                              wrap: getComputedStyle(row).flexWrap,
+                              sheets: [...document.styleSheets].map(
+                                (s) =>
+                                  `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, 100)}`,
+                              ),
+                              row: r(row),
+                              parent: r(row.parentElement),
+                              kids: [...row.children].map((k) => [
+                                k.className,
+                                getComputedStyle(k).display,
+                                r(k),
+                              ]),
+                              html: row.outerHTML.slice(0, 3000),
+                              fonts: document.fonts.status,
+                            };
+                          },
+                          [...collected],
+                        ),
+                      ),
+                      "compileMs",
+                      compileMs,
+                    );
+                  expect(drawn).toEqual({
+                    inside: true,
+                    besideSentence: true,
+                    sideways: false,
+                  });
+
+                  if (how === "Dismiss")
+                    await stopped
+                      .getByRole("button", { name: "Dismiss" })
+                      .click();
+                  else {
+                    // Pressed with nothing in particular focused: the page, after the reply was read.
+                    await page.getByText(SAVED).click();
+                    await page.keyboard.press("Escape");
+                  }
+                  await stopped.waitFor({ state: "detached", timeout: 5_000 });
+                  // What it saved stays on screen.
+                  await page.getByText(SAVED).waitFor();
+                  await shoot(page, name("2-dismissed"));
+
+                  /*
+                   * The join replays the run's end and says it again before the history is read, so once
+                   * that read has answered and the page is still, a notice that was coming has come.
+                   */
+                  const historyRead = page.waitForResponse((response) =>
+                    /\/threads\/[^/]+\/messages$/.test(
+                      new URL(response.url()).pathname,
                     ),
-                  ),
-                  "compileMs",
-                  compileMs,
-                );
-              expect(drawn).toEqual({
-                inside: true,
-                besideSentence: true,
-                sideways: false,
-              });
+                  );
+                  await page.reload();
+                  await historyRead;
+                  await composer(page);
+                  await page.getByText(SAVED).waitFor({ timeout: 15_000 });
+                  await shoot(page, name("3-reloaded"));
+                  expect(await stopped.count()).toBe(0);
 
-              if (how === "Dismiss")
-                await stopped.getByRole("button", { name: "Dismiss" }).click();
-              else {
-                // Pressed with nothing in particular focused: the page, after the reply was read.
-                await page.getByText(SAVED).click();
-                await page.keyboard.press("Escape");
-              }
-              await stopped.waitFor({ state: "detached", timeout: 5_000 });
-              // What it saved stays on screen.
-              await page.getByText(SAVED).waitFor();
-              await shoot(page, name("2-dismissed"));
-
-              /*
-               * The join replays the run's end and says it again before the history is read, so once
-               * that read has answered and the page is still, a notice that was coming has come.
-               */
-              const historyRead = page.waitForResponse((response) =>
-                /\/threads\/[^/]+\/messages$/.test(
-                  new URL(response.url()).pathname,
-                ),
-              );
-              await page.reload();
-              await historyRead;
-              await composer(page);
-              await page.getByText(SAVED).waitFor({ timeout: 15_000 });
-              await shoot(page, name("3-reloaded"));
-              expect(await stopped.count()).toBe(0);
-
-              // The person types to the Bot, and the next turn's notice is said, with Carry on.
-              await type(page, CARRY_ON_TYPED);
-              await stopped.waitFor({ timeout: 15_000 });
-              expect(scene.runs).toBe(2);
-              expect(
-                await stopped.getByRole("button", { name: "Carry on" }).count(),
-              ).toBe(1);
-              await shoot(page, name("4-next-turn"));
-            } finally {
-              await page.close();
-            }
-          }, 120_000);
+                  // The person types to the Bot, and the next turn's notice is said, with Carry on.
+                  await type(page, CARRY_ON_TYPED);
+                  await stopped.waitFor({ timeout: 15_000 });
+                  expect(scene.runs).toBe(2);
+                  expect(
+                    await stopped
+                      .getByRole("button", { name: "Carry on" })
+                      .count(),
+                  ).toBe(1);
+                  await shoot(page, name("4-next-turn"));
+                } finally {
+                  await page.close();
+                }
+              }, 120_000);
 });
