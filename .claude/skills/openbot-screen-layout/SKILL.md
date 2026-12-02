@@ -130,10 +130,14 @@ button.
 3. `ItemActions` holds the control, or the value when the row is read-only.
 4. `ItemHeader` and `ItemFooter` are `basis-full`, so they wrap onto a line of their own inside the
    row. That is where a **set** goes — chips, toggles, anything that would otherwise fight the label
-   for horizontal space. A set does not belong in `ItemActions`.
-5. `ItemDescription` is `line-clamp-2`. Where the text is the point rather than a hint, pass
+   for horizontal space. A set of chips or toggles does not belong in `ItemActions`.
+5. A row's **buttons** go in `ItemActions`, on the right, as on every other row, even when there are
+   several (a task's Open, Stop and Mark done). Give it `className="flex-wrap justify-end"` so they
+   wrap under each other on a narrow window. Never under the row's text on the left: that is where
+   a task's Open sat on a Bot's Activity, the one row whose action was not on the right.
+6. `ItemDescription` is `line-clamp-2`. Where the text is the point rather than a hint, pass
    `className="line-clamp-none"`.
-6. To make the whole row navigate or open something, pass `render`:
+7. To make the whole row navigate or open something, pass `render`:
    `render={<button type="button" onClick={…} />}` or `render={<Link to=… />}`. A real element, so
    the keyboard reaches it and a link can be opened in a new tab.
 
@@ -154,6 +158,14 @@ starts to feel wrong.
    `ItemDescription` plus `<IconChevronRight className="size-4 text-muted-foreground" />` in
    `ItemActions`, and the row is a `Link` to a screen of its own (Screens, Not Dialogs). Editing
    more than one value in place turns a settings screen back into a form.
+   **The one exception: a few short text fields that are edited together.** A Bot's Name, Title,
+   What it does and Instructions are fields on its Setup itself, in one `PageCard` inside a
+   `<form>`, with one Save that sends only what changed (`IdentityForm` in
+   `bot-profile/setup-fields.tsx`). Opening a screen per field made renaming a Bot and giving it a
+   title two trips. Each field keeps its own screen for any link to it. The form is only for
+   whoever can change the fields; anybody else reads them as rows. A field nobody typed in follows
+   a change made elsewhere, so Save never sends an old value back. Anything else larger stays a
+   summary, a chevron and a screen.
 3. **Read-only** — the value in `ItemActions`, no chevron, nothing to click. A chevron on a row that
    goes nowhere is a promise the row cannot keep.
 
@@ -219,7 +231,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 - Adding a row to an existing screen → Procedure 2, then Procedure 3 to pick its kind.
 - The row toggles one thing → Procedure 3, kind 1: a `Switch`, no save.
 - The row edits text, or a set of grants, or more than one value → Procedure 3, kind 2: a summary, a
-  chevron, and a screen of its own.
+  chevron, and a screen of its own. A few short text fields edited together are its one exception.
 - Tempted to open a dialog → only if the request says so (Screens, Not Dialogs); then Procedure 6.
 - Adding a new thing that takes several fields → Procedure 5: its own screen with a back button.
 - The row only states something → Procedure 3, kind 3: a value and no chevron.

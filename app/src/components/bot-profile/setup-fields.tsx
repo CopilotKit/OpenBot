@@ -361,11 +361,30 @@ function FieldForm({
 export function IdentityForm({ agent }: { agent: AgentProfile }) {
   const fields = identityFieldsOf(agent);
   const update = useMutation(updateAgentMutationOptions(queryClient));
-  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      fields.map((entry) => [entry.slug, shownValue(agent, entry)]),
-    ),
+  const shown = Object.fromEntries(
+    fields.map((entry) => [entry.slug, shownValue(agent, entry)]),
   );
+  const [drafts, setDrafts] = useState<Record<string, string>>(shown);
+  /*
+   * What each field held when its draft was last in step with the Bot. When the Bot changes from
+   * elsewhere while the page is open (another tab, the Bot itself, a teammate), a field nobody has
+   * typed in takes the new value, so Save never sends back the old one. A field being edited keeps
+   * what is typed in it.
+   */
+  const [base, setBase] = useState<Record<string, string>>(shown);
+  if (fields.some((entry) => shown[entry.slug] !== base[entry.slug])) {
+    setDrafts((current) =>
+      Object.fromEntries(
+        fields.map((entry) => [
+          entry.slug,
+          current[entry.slug] === base[entry.slug]
+            ? (shown[entry.slug] ?? "")
+            : (current[entry.slug] ?? ""),
+        ]),
+      ),
+    );
+    setBase(shown);
+  }
   const [errors, setErrors] = useState<Record<string, string>>({});
   // A refused save is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
   const [refused, setRefused] = useState<Failure | null>(null);

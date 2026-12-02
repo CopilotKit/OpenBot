@@ -163,6 +163,12 @@ function RoutineItem({
   const error = setRoutine.error ?? setGoal.error ?? setCheckIn.error;
   const name = rowName(row);
   const toggle = (on: boolean) => {
+    // A press that asks for the state it is already in sends nothing. A check-in's write is a
+    // toggle, so sending it again would switch it back.
+    if (on === switchedOn(row)) return;
+    setRoutine.reset();
+    setGoal.reset();
+    setCheckIn.reset();
     switch (row.kind) {
       case "routine":
         setRoutine.mutate({ id: row.routine.id, enabled: on });

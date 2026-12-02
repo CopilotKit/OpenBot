@@ -18,7 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { agentFormSchema } from "@/lib/agents/form";
-import type { AgentProfile } from "@/lib/agents/queries";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import {
   getGetBotMockHandler,
   getUpdateBotMockHandler,
@@ -236,6 +236,41 @@ test(
     expect(patches).toHaveLength(1);
     expect(patches[0]).toMatchObject({ name: "Sales Desk", title: "Sales" });
     expect(await view.findByText("Saved.")).toBeTruthy();
+  },
+  TYPING,
+);
+
+test(
+  "a field nobody typed in follows a change made elsewhere, so Save never sends the old value back",
+  async () => {
+    const view = draw(BOT);
+    const name = await view.findByLabelText("Name");
+    const title = view.getByLabelText("Title") as HTMLInputElement;
+
+    // Someone renames the Bot's title in another tab while this page is open.
+    stored = { ...stored, title: "Accounts payable" };
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: agentKeys.all });
+    });
+    expect(await view.findByDisplayValue("Accounts payable")).toBe(title);
+
+    const user = userEvent.setup({ document: name.ownerDocument, delay: null });
+    await user.clear(name);
+    await user.type(name, "Sales Desk");
+    await act(async () => {
+      fireEvent.click(
+        within(name.closest("form") as HTMLElement).getByRole("button", {
+          name: "Save",
+        }),
+      );
+    });
+    await settleReactWork();
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      name: "Sales Desk",
+      title: "Accounts payable",
+    });
   },
   TYPING,
 );
