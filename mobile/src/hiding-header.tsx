@@ -24,6 +24,17 @@ import { IconArrowLeft, IconChevronLeft } from "./icons";
 /** The bar's own height under the status bar: iOS's navigation bar, and Material's top app bar. */
 export const BAR = Platform.OS === "ios" ? 44 : 64;
 
+/**
+ * The least room over a bar drawn by the app. A phone's status bar leaves far more; iPhone Duo open runs its
+ * status bar down the side instead and leaves none, where a bar's orb would touch the display's edge.
+ */
+const LEAST_TOP = 16;
+
+/** How far down a bar drawn by the app starts: under the status bar, or clear of the edge where there is none. */
+export function useTopRoom() {
+  return Math.max(useSafeAreaInsets().top, LEAST_TOP);
+}
+
 /** How far a drag has to go one way before the bar follows it, so a finger's wobble doesn't flicker it. */
 const TURN = 10;
 
@@ -123,15 +134,18 @@ const BANDS = Array.from({ length: 10 }, (_, index) => ({
  */
 export function HidingHeader({
   shown,
+  back = true,
   children,
 }: {
   shown: ReturnType<typeof useHidingHeader>["shown"];
+  /** Whether the bar has a way back: not in a pane beside a list (iPhone Duo open), which is not a page of its own. */
+  back?: boolean;
   children?: ReactNode;
 }) {
-  const insets = useSafeAreaInsets();
+  const top = useTopRoom();
   const scheme = useColorScheme();
   const background = useCSSVariable("--color-background") as string | undefined;
-  const height = insets.top + BAR + FADE;
+  const height = top + BAR + FADE;
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateY: (shown.value - 1) * BAR }],
   }));
@@ -197,10 +211,10 @@ export function HidingHeader({
       </View>
       <Animated.View
         pointerEvents="box-none"
-        style={[{ marginTop: insets.top, height: BAR }, parts]}
+        style={[{ marginTop: top, height: BAR }, parts]}
         className="flex-row items-center px-4"
       >
-        <BackButton />
+        {back ? <BackButton /> : null}
         <View
           pointerEvents="box-none"
           className="absolute inset-0 items-center justify-center"
@@ -214,7 +228,7 @@ export function HidingHeader({
 
 /** The header's height from the top of the window, for the content to start below. */
 export function useHeaderHeight() {
-  return useSafeAreaInsets().top + BAR;
+  return useTopRoom() + BAR;
 }
 
 /** The way back, as each platform draws it: iOS 26's glass chevron, and Material's arrow. */

@@ -1,7 +1,7 @@
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
 import { useCallback, useMemo, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { Alert, View } from "react-native";
 import { everyPage, ME, ORGANIZATION_ID, type Routine } from "../src/api";
 import {
   deleteBot,
@@ -51,6 +51,7 @@ import {
   Row,
   Rows,
   Screen,
+  ScreenScrollView,
   Section,
   Segmented,
   Text,
@@ -321,7 +322,8 @@ export default function BotScreen() {
             : [],
         )}
       />
-      <ScrollView
+      {/* Clear of the side bars, a column in the middle on a big screen (iPhone Duo open). */}
+      <ScreenScrollView
         className="flex-1"
         contentContainerClassName="gap-6 px-4 pb-12"
         contentInsetAdjustmentBehavior="automatic"
@@ -700,7 +702,7 @@ export default function BotScreen() {
             ) : null}
           </>
         )}
-      </ScrollView>
+      </ScreenScrollView>
     </Screen>
   );
 }

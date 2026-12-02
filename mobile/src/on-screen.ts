@@ -16,6 +16,11 @@ export function showConversation(channelId: string): () => void {
   };
 }
 
+/** The conversation on screen now, if any. */
+export function shownConversation(): string | null {
+  return shown;
+}
+
 /** The conversation a notification is about: the `channelId` the server put in its data. */
 export function conversationOf(data: unknown): string | null {
   if (!data || typeof data !== "object" || !("channelId" in data)) return null;
