@@ -50,7 +50,7 @@ export function GroupPeopleButton({
   shared?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const group = useQuery(groupQueryOptions(channelId));
+  const group = useQuery(groupQueryOptions(channelId, { shared }));
   const offersShared =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.sharedConversations ===
     true;

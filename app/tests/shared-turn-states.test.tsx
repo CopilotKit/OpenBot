@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { GroupChat } from "@/components/channels/group-chat";
+import { groupKeys } from "@/lib/groups";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -191,4 +192,47 @@ test("a person taken out while reading is told the conversation can't be read", 
       expect(view.getByText(/couldn't load this conversation/i)).not.toBeNull(),
     { timeout: 3000 },
   );
+});
+
+test("while a Bot works in a shared conversation, the others can still send", async () => {
+  group = withMessages([botLine({ status: "running", text: "So far" })]);
+  const view = await open({ shared: true });
+  await view.findByRole("button", { name: "Stop" });
+  const composer = view.container.querySelector('[data-slot="composer"]');
+  expect(composer?.getAttribute("aria-busy")).toBe("false");
+});
+
+test("a message that names no Bot is not shown as being answered", async () => {
+  group = withMessages([]);
+  const view = await open({ shared: true });
+  await settleReactWork();
+  expect(view.queryByText("Thinking")).toBeNull();
+});
+
+test("while a Bot waits for an answer, what it waits for is read again until it shows", async () => {
+  group = withMessages([botLine({ status: "waiting", text: "" })]);
+  await open({ shared: true });
+  const waitsPath = conversationPath(CHANNEL, "/waits");
+  await waitFor(() =>
+    expect(requests.some(([, path]) => path === waitsPath)).toBe(true),
+  );
+  /*
+   * The read's own interval, not a second request: TanStack Query loads before this file registers
+   * the test DOM, takes itself to be on a server, and starts no interval at all here.
+   */
+  const waits = queryClient
+    .getQueryCache()
+    .find({ queryKey: groupKeys.waits(CHANNEL) });
+  const every = waits?.observers[0]?.options.refetchInterval;
+  expect(typeof every === "function" && waits ? every(waits) : every).toBe(
+    1_500,
+  );
+});
+
+test("a Stop the server refuses says so", async () => {
+  group = withMessages([botLine({ status: "running", text: "So far" })]);
+  stopAnswer = () => problem(500, "Something went wrong.", "INTERNAL");
+  const view = await open({ shared: true });
+  fireEvent.click(await view.findByRole("button", { name: "Stop" }));
+  expect(await view.findByRole("alert")).not.toBeNull();
 });

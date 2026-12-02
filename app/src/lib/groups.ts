@@ -142,7 +142,10 @@ export const groupKeys = {
  * ({@link streamingReply}), and stops once every Bot has spoken. Otherwise the conversation's own
  * events read it again (`useChannelEvents`).
  */
-export function groupQueryOptions(channelId: string) {
+export function groupQueryOptions(
+  channelId: string,
+  { shared = false }: { shared?: boolean } = {},
+) {
   return queryOptions({
     queryKey: groupKeys.detail(channelId),
     queryFn: async (): Promise<GroupConversation> => {
@@ -174,7 +177,7 @@ export function groupQueryOptions(channelId: string) {
       };
     },
     refetchInterval: (query) =>
-      streamingReply(query.state.data) ? 1_500 : false,
+      streamingReply(query.state.data, Date.now(), shared) ? 1_500 : false,
   });
 }
 
@@ -194,6 +197,7 @@ export const GROUP_STREAM_MS = 10 * 60_000;
 export function streamingReply(
   data: GroupConversation | undefined,
   now = Date.now(),
+  shared = false,
 ): boolean {
   return (
     (data?.messages.some(
@@ -202,7 +206,7 @@ export function streamingReply(
         now - Date.parse(message.createdAt) < GROUP_STREAM_MS,
     ) ??
       false) ||
-    awaitingFirstReply(data, now)
+    awaitingFirstReply(data, now, shared)
   );
 }
 
@@ -210,13 +214,18 @@ export function streamingReply(
  * The last line is still a person's: the server has queued it but no Bot has started yet. Bounded,
  * so a turn the server gave up on before any Bot started does not poll for ever. The transcript
  * draws "Thinking" under that line for as long as this holds (`group-chat.tsx`).
+ *
+ * Never in a shared conversation: a Bot answers there only when named, and its line is queued with
+ * the message, so a person's line that is still the last one is one nobody was asked to answer.
  */
 export function awaitingFirstReply(
   data: GroupConversation | undefined,
   now = Date.now(),
+  shared = false,
 ) {
   const last = data?.messages.at(-1);
   return (
+    !shared &&
     last !== undefined &&
     last.agentId === null &&
     now - Date.parse(last.createdAt) < GROUP_STREAM_MS

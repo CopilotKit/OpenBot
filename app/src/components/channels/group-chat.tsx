@@ -70,7 +70,7 @@ export function GroupChat({
   shared?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const group = useQuery(groupQueryOptions(channelId));
+  const group = useQuery(groupQueryOptions(channelId, { shared }));
   const stop = useMutation(stopTurnMutationOptions(queryClient, channelId));
   const me = useQuery(currentUserQueryOptions()).data;
   const send = useMutation(
@@ -89,6 +89,9 @@ export function GroupChat({
   const working = messages.some(
     (message) => message.status === "running" || message.status === "queued",
   );
+  // A Bot waiting for an answer has asked for something: read what it waits for until it shows.
+  const waitsLive =
+    working || messages.some((message) => message.status === "waiting");
 
   const inbox = useQuery(approvalQueueOptions());
   const question = groupQuestion(inbox.data, channelId);
@@ -265,7 +268,7 @@ export function GroupChat({
            * to a second and a half later: a first message sat alone under the box for that long,
            * and read as broken. Which Bot goes first is the server's to say, so the line names none.
            */}
-          {awaitingFirstReply(group.data) ? (
+          {awaitingFirstReply(group.data, Date.now(), shared) ? (
             <p
               className="tool-line-running text-sm text-muted-foreground"
               role="status"
@@ -287,13 +290,19 @@ export function GroupChat({
             {failureSaid(answer.error)}
           </p>
         ) : null}
+        {/* A reply that had already ended is not a failure: the mutation takes that answer as done. */}
+        {stop.error ? (
+          <p className="pb-2 text-sm text-destructive" role="alert">
+            {failureSaid(stop.error)}
+          </p>
+        ) : null}
         {/* In a shared conversation anyone answers what a Bot waits for, on its card. */}
         {shared ? (
           <div className="mx-5 mb-2">
             <SharedWaits
               bots={bots}
               channelId={channelId}
-              live={working}
+              live={waitsLive}
               people={group.data?.people ?? []}
             />
           </div>
@@ -320,7 +329,10 @@ export function GroupChat({
           commands={[]}
           compact
           disabled={bots.length === 0}
-          pending={send.isPending || answer.isPending || working}
+          // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
+          pending={
+            send.isPending || answer.isPending || (!shared && working)
+          }
           autoFocus
           draftKey={`conversation:${channelId}`}
           // While it waits, what is sent next answers it (below), and the box says so.

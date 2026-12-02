@@ -10,6 +10,7 @@ import {
   createSharedConversationMutationOptions,
   sendGroupMessageMutationOptions,
   stopTurnMutationOptions,
+  streamingReply,
 } from "@/lib/groups";
 import { queryClient } from "@/query-client";
 import { problem } from "./conversations-api";
@@ -122,5 +123,30 @@ describe("reads and writes for a shared conversation", () => {
     await expect(
       run(stopTurnMutationOptions(queryClient, "c1"), "m1:ada"),
     ).rejects.toThrow();
+  });
+});
+
+describe("a person's line nobody was asked to answer", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  const data = {
+    bots: [{ id: "ada", name: "Ada" }],
+    people: [],
+    messages: [
+      {
+        id: "m1",
+        channelId: "c1",
+        ownerUserId: "ana",
+        agentId: null,
+        text: "hello all",
+        status: "completed",
+        createdAt: new Date(now - 1_000).toISOString(),
+      },
+    ],
+  } as unknown as Parameters<typeof streamingReply>[0];
+  test("is read again in a group, where every Bot answers in turn", () => {
+    expect(streamingReply(data, now)).toBe(true);
+  });
+  test("is not read again in a shared conversation, where only a named Bot answers", () => {
+    expect(streamingReply(data, now, true)).toBe(false);
   });
 });
