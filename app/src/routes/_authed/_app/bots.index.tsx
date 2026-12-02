@@ -83,7 +83,6 @@ function BotsPage() {
             <Link {...props} search={{ new: true }} to="/bots" />
           )}
           size="sm"
-          variant="ghost"
         >
           <IconPlus />
           New Bot

@@ -39,7 +39,6 @@ export function CredentialsPage() {
         <Button
           render={(props) => <Link {...props} {...paths.newCredential()} />}
           size="sm"
-          variant="ghost"
         >
           <IconPlus />
           Add {noun}

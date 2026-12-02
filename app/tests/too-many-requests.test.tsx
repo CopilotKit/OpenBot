@@ -229,7 +229,7 @@ test("Remember a fact refused 429 says the server's sentence, calmly, and isn't 
   serve(`POST ${MEMORY.memories}`, () => tooMany(3));
   const view = draw(<RememberFact />);
   const person = userEvent.setup({ document });
-  await person.click(view.getByRole("button", { name: "Remember a fact" }));
+  await person.click(view.getByRole("button", { name: "Add fact" }));
   await person.type(
     await view.findByRole("textbox", {
       name: "Something you want your Bots to know",

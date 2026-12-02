@@ -49,7 +49,12 @@ import { failureSaid } from "@/lib/load-failure";
  * The page's one primary verb, so it is a button for `PageShell`'s `action` that opens a dialog,
  * rather than a form standing above the list somebody came to read.
  */
-export function RememberFact() {
+export function RememberFact({
+  variant = "default",
+}: {
+  /** Filled as the page's one add action (`PageShell`'s `action`); a skin's section passes `ghost`. */
+  variant?: "default" | "ghost";
+} = {}) {
   const [open, setOpen] = useState(false);
   const [content, setContent] = useState("");
   const formId = useId();
@@ -64,10 +69,10 @@ export function RememberFact() {
           setOpen(true);
         }}
         size="sm"
-        variant="ghost"
+        variant={variant}
       >
         <IconPlus />
-        Remember a fact
+        Add fact
       </Button>
       <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent>

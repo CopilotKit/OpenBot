@@ -5,10 +5,9 @@ import {
   IconChevronRight,
   IconCircleCheck,
   IconPlug,
-  IconPlus,
 } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, linkOptions } from "@tanstack/react-router";
 import * as React from "react";
 import {
   PageEmpty,
@@ -16,13 +15,13 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { AddAppButton } from "@/components/connections/add-app-button";
 import { RowMark } from "@/components/layout/row-mark";
 import {
   AccessRequestsSection,
   usePendingRequestCounts,
 } from "@/components/plugins/access-requests";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -141,7 +140,7 @@ export function PluginsListPage({
   const paths = useManagePaths();
   const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
   const role = useQuery(currentUserQueryOptions()).data?.role;
-  // Offered to exactly the people Connections offers its Add custom MCP to.
+  // Offered to exactly the people Connections offers its custom MCP server to.
   const mayAddServer = mayAddApps(edition === "personal", role);
   const plugins = useQuery(appsQueryOptions());
   const catalogue = useQuery(catalogueQueryOptions());
@@ -183,20 +182,17 @@ export function PluginsListPage({
   return (
     <PageShell
       /*
-       * The page's one verb, as on Connections: an MCP server OpenBot doesn't list, added by its
-       * address. The same form, opened from here, so an admin finds it where apps are set up.
+       * The page's one verb, as on Connections: Add app, for the directory and for an MCP server
+       * OpenBot doesn't list, added by its address. The same form, opened from here, so an admin
+       * finds it where apps are set up.
        */
       action={
-        mayAddServer ? (
-          <Button
-            render={(props) => <Link {...props} to="/admin/plugins/new" />}
-            size="sm"
-            variant="outline"
-          >
-            <IconPlus />
-            Add custom MCP
-          </Button>
-        ) : undefined
+        <AddAppButton
+          browse={moreApps.linked ? paths.brokerDirectory(provider) : undefined}
+          customServer={
+            mayAddServer ? linkOptions({ to: "/admin/plugins/new" }) : undefined
+          }
+        />
       }
       description="Connect services for your company, then choose which Bots can use each service’s tools."
       title="Apps"

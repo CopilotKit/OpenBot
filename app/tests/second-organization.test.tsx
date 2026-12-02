@@ -184,7 +184,7 @@ test("Harbor's admin registers Harbor's own identity providers, which sign in Ha
     "Configure your company’s SAML or OpenID Connect provider for this organization’s members. Email domains determine which provider people use to sign in.",
   );
   expect(
-    view.getAllByRole("button", { name: "Add a provider" }).length,
+    view.getAllByRole("button", { name: "Add provider" }).length,
   ).toBeGreaterThan(0);
   expect(view.queryByText("Set up for all of OpenBot")).toBeNull();
   expect(document.body.textContent).not.toMatch(
@@ -287,7 +287,7 @@ test("an admin of `default` who doesn't run OpenBot reads that its identity prov
   );
   expect(view.queryByRole("alert")).toBeNull();
   expect(view.queryByText(/Couldn't load identity providers/)).toBeNull();
-  expect(view.queryByRole("button", { name: "Add a provider" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Add provider" })).toBeNull();
   expect(view.queryByRole("switch", { name: "Require SSO" })).toBeNull();
   // Nothing of the deployment's own settings is drawn to somebody who can't act on them.
   expect(document.body.textContent).not.toMatch(
@@ -304,7 +304,7 @@ test("an admin of `default` still registers providers there", async () => {
   const view = identityProviders();
   await view.findByText("No identity providers yet");
   expect(
-    view.getAllByRole("button", { name: "Add a provider" }).length,
+    view.getAllByRole("button", { name: "Add provider" }).length,
   ).toBeGreaterThan(0);
   expect(view.queryByText("Set up for all of OpenBot")).toBeNull();
 });

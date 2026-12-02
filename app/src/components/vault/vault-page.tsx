@@ -19,6 +19,19 @@ export function VaultPage() {
   const personal = paths.edition === "personal";
   return (
     <PageShell
+      action={
+        // The one add action, for keys: logins are saved while signing a Bot in, not from here.
+        // Its own screen, `vault_.new.tsx`, which says why the form is not on this page.
+        personal ? (
+          <Button
+            render={(props) => <Link {...props} {...paths.newCredential()} />}
+            size="sm"
+          >
+            <IconPlus />
+            Add key
+          </Button>
+        ) : undefined
+      }
       description={
         personal
           ? "Your saved logins and keys are kept here. Bots never see them."
@@ -44,17 +57,6 @@ export function VaultPage() {
       )}
       {personal ? (
         <PageSection
-          action={
-            // Its own screen, `vault_.new.tsx`, which says why the form is not on this page.
-            <Button
-              render={(props) => <Link {...props} {...paths.newCredential()} />}
-              size="sm"
-              variant="ghost"
-            >
-              <IconPlus />
-              Add key
-            </Button>
-          }
           description="API keys and tokens your apps and models use. A saved key can't be viewed again."
           title="Keys"
         >

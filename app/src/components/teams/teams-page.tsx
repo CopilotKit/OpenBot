@@ -49,7 +49,7 @@ function Teams({ paths }: { paths: TeamPaths }) {
   const teams = list.data?.pages.flatMap((page) => page.teams) ?? [];
   const canCreate = list.data?.pages[0]?.canCreate === true;
 
-  const newTeam = (variant: "ghost" | "outline") => (
+  const newTeam = (variant: "default" | "outline") => (
     <Button
       render={(props) => <Link {...props} {...paths.newTeam()} />}
       size="sm"
@@ -62,7 +62,7 @@ function Teams({ paths }: { paths: TeamPaths }) {
 
   return (
     <PageShell
-      action={canCreate ? newTeam("ghost") : undefined}
+      action={canCreate ? newTeam("default") : undefined}
       description={TEAMS_DESCRIPTION}
       title="Teams"
     >

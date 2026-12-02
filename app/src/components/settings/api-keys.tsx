@@ -103,15 +103,15 @@ export function ApiKeysPage() {
   const [creating, setCreating] = useState(false);
   const [made, setMade] = useState<NewApiKey | null>(null);
   const ready = list.data?.state === "ready";
-  const createButton = (size: "sm" | "lg", variant: "default" | "outline") => (
-    <Button onClick={() => setCreating(true)} size={size} variant={variant}>
+  const createButton = (variant: "default" | "outline") => (
+    <Button onClick={() => setCreating(true)} size="sm" variant={variant}>
       <IconPlus />
       Create key
     </Button>
   );
   return (
     <PageShell
-      action={ready ? createButton("lg", "default") : undefined}
+      action={ready ? createButton("default") : undefined}
       description="Create a key so a script or another program can use OpenBot as you."
       title="API keys"
     >
@@ -136,7 +136,7 @@ export function ApiKeysPage() {
           <BrowserOnly />
         ) : list.data.apiKeys.length === 0 ? (
           <PageEmpty
-            action={createButton("sm", "outline")}
+            action={createButton("outline")}
             icon={IconKey}
             title="No API keys yet"
           >

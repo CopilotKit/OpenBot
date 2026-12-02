@@ -55,7 +55,6 @@ function BoundariesPage() {
     <Button
       render={(props) => <Link {...props} to="/admin/boundaries/new" />}
       size="sm"
-      variant="ghost"
     >
       <IconPlus />
       Add rule

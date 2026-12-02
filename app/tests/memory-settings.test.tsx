@@ -106,7 +106,7 @@ test("remembering a fact saves it", async () => {
   const view = draw(<RememberFact />);
   const user = userEvent.setup({ document });
   // The form lives in a dialog behind the page's action, not on the page.
-  fireEvent.click(view.getByRole("button", { name: "Remember a fact" }));
+  fireEvent.click(view.getByRole("button", { name: "Add fact" }));
   await user.type(
     await view.findByRole("textbox", {
       name: "Something you want your Bots to know",
@@ -153,7 +153,7 @@ test("reopening Remember a fact after a failure starts clean", async () => {
   refuseWrite = "Memory is full.";
   const view = draw(<RememberFact />);
   const user = userEvent.setup({ document });
-  await user.click(view.getByRole("button", { name: "Remember a fact" }));
+  await user.click(view.getByRole("button", { name: "Add fact" }));
   await user.type(
     await view.findByRole("textbox", {
       name: "Something you want your Bots to know",
@@ -164,7 +164,7 @@ test("reopening Remember a fact after a failure starts clean", async () => {
   expect((await view.findByRole("alert")).textContent).toBe("Memory is full.");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
-  await user.click(view.getByRole("button", { name: "Remember a fact" }));
+  await user.click(view.getByRole("button", { name: "Add fact" }));
   const field = (await view.findByRole("textbox", {
     name: "Something you want your Bots to know",
   })) as HTMLTextAreaElement;

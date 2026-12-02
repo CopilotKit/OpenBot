@@ -1,4 +1,4 @@
-import { IconBuildingBank, IconTrash } from "@/components/icons";
+import { IconBuildingBank, IconPlus, IconTrash } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useId, useState } from "react";
@@ -153,8 +153,9 @@ function IdentityProvidersPage() {
       action={
         // Offered once the server has said the providers are this organization's to change.
         providers.data?.managedHere ? (
-          <Button onClick={() => setOpen(true)} size="lg">
-            Add a provider
+          <Button onClick={() => setOpen(true)} size="sm">
+            <IconPlus />
+            Add provider
           </Button>
         ) : undefined
       }
@@ -178,7 +179,8 @@ function IdentityProvidersPage() {
           <PageEmpty
             action={
               <Button onClick={() => setOpen(true)} size="sm" variant="outline">
-                Add a provider
+                <IconPlus />
+                Add provider
               </Button>
             }
             icon={IconBuildingBank}

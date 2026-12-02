@@ -49,6 +49,16 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
   API key, with the scope and organization it has on the artifact's REST operations. A credential
   that isn't good there opens what nobody signed in opens, as before.
 
+**List pages.**
+
+- **One filled add button, top right, on every list page.** Bots, Skills, Memory, Vault, Teams, a
+  Bot's Routines, API keys and Admin's lists each drew their add button their own way: plain,
+  outlined, large, or in a section lower down. Each is now one filled button beside the page title,
+  with a plus and a short label.
+- **Apps: Add app.** The button is named for what most people do. It opens a menu with Browse apps
+  and Add custom MCP. Somebody who can't add a custom server gets a link to Browse apps.
+- **Memory: Add fact** replaces Remember a fact, and Identity providers says Add provider.
+
 **Smaller addresses.**
 
 - **Lists travel in a body, not the address.** Reading an app for the actions a Bot needs, and the

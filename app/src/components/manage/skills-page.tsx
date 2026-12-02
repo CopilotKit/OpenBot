@@ -47,11 +47,11 @@ export function SkillsPage() {
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
 
   const skills = skillList.data ?? [];
-  const newSkill = (size: "lg" | "sm") => (
+  const newSkill = (variant: "default" | "outline") => (
     <Button
       render={(props) => <Link {...props} {...paths.newSkill()} />}
-      size={size}
-      variant={size === "lg" ? "default" : "outline"}
+      size="sm"
+      variant={variant}
     >
       <IconPlus />
       New skill
@@ -60,7 +60,7 @@ export function SkillsPage() {
 
   return (
     <PageShell
-      action={newSkill("lg")}
+      action={newSkill("default")}
       description="Write instructions a Bot follows when someone picks a skill from the / menu. A skill only uses what a Bot can already do, and you choose which Bots offer it."
       title="Skills"
     >
@@ -76,7 +76,7 @@ export function SkillsPage() {
           </p>
         ) : skills.length === 0 ? (
           <PageEmpty
-            action={newSkill("sm")}
+            action={newSkill("outline")}
             icon={IconFileText}
             title="No skills yet"
           >
