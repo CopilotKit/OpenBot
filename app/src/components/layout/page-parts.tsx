@@ -244,6 +244,12 @@ export function PageRows({
          */
         "-mx-2 mt-2",
         "[&_[data-slot=item]]:rounded-md [&_[data-slot=item]]:px-2 [&_[data-slot=item]]:min-h-12",
+        /*
+         * A row's words keep at least 128px. Without a tile and a card's padding a row has more room,
+         * so on a phone its actions could just fit beside a long name and leave it a sliver: with a
+         * floor on the words, the actions wrap onto a line of their own instead.
+         */
+        "[&_[data-slot=item-content]]:min-w-32",
         "[&_[data-slot=separator][data-orientation=horizontal]]:mx-2 [&_[data-slot=separator][data-orientation=horizontal]]:w-auto",
         // A list right under another reads as one, with a divider where the two meet.
         "[[data-slot=page-rows]+&]:mt-0 [[data-slot=page-rows]+&]:before:mx-2 [[data-slot=page-rows]+&]:before:block [[data-slot=page-rows]+&]:before:h-px [[data-slot=page-rows]+&]:before:bg-border",
