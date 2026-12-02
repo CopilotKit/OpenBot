@@ -153,12 +153,15 @@ describe("a builder's marks", () => {
     expect(
       missingFromChangelog(table, CHANGELOG).map((element) => element.key),
     ).toContain(`PATCH ${ROUTINE}`);
+    // Each element listed with its own sunset: the builder's marks and the spec's own deprecations,
+    // whose dates CHANGELOG.md is not held to here (see "the spec's own deprecations").
     const listed = [
       CHANGELOG,
-      ...keys(table).map((key) =>
-        key.includes("query view")
-          ? `  - \`${key}\`: no longer read. Sunset 2027-12-01.`
-          : `  - \`${key}\`: use something else. Sunset 2027-11-17.`,
+      ...table.operations.flatMap((operation) =>
+        operation.elements.map(
+          (element) =>
+            `  - \`${element.key}\`: use something else. Sunset ${element.sunset}.`,
+        ),
       ),
     ].join("\n");
     expect(missingFromChangelog(table, listed)).toEqual([]);
