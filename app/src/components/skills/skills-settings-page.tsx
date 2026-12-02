@@ -257,7 +257,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
             New skill
           </PageAddButton>
         }
-        className="@container"
+        className="@container [&_[data-slot=page-section-title]]:text-lg [&_[data-slot=page-section-title]]:font-semibold"
         description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
         learnMore="Skills are how your Bots do a task your way."
         title="Skills"
