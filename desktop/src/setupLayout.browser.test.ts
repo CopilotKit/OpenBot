@@ -3819,8 +3819,16 @@ describe.skipIf(!asked)("an OpenBot this app is too old for", () => {
     {
       name: "existing-session-ended",
       at: "#connect-session-ended",
-      said: "Your sign-in to openbot.example.com has ended.",
+      said: "The OpenBot at openbot.example.com ended your sign-in.",
       way: { role: "button", name: "Sign in again" },
+    },
+    // A launch offline with a saved sign-in: still opening, saying why, and reconnecting by
+    // itself, with the way to the first screen in view.
+    {
+      name: "connected-offline-reconnecting",
+      at: "#connect-offline",
+      said: "You're offline, or openbot.example.com isn't answering.",
+      way: { role: "button", name: "Stop reconnecting" },
     },
   ];
   for (const state of states) {
@@ -4127,10 +4135,21 @@ describe.skipIf(!asked)(
           await open(page, "?started#status");
           await page.getByRole("region", { name: "App" }).waitFor();
           await page.waitForTimeout(400);
-          // The main window's Start brings everything up; the window's own reading sees the parts.
+          // The main window's Start brings everything up, and the shell tells this window so
+          // (`status_changed`). The window reads every 30 s now, so it is the shell's word that
+          // brings the parts in, not a timer: waiting on the timer took the locator's whole 30 s
+          // and failed on a slow run.
           await page.evaluate(() => {
-            (globalThis as unknown as { __fake: { up: boolean } }).__fake.up =
-              true;
+            const fake = (
+              globalThis as unknown as {
+                __fake: {
+                  up: boolean;
+                  emit: (name: string, payload: unknown) => void;
+                };
+              }
+            ).__fake;
+            fake.up = true;
+            fake.emit("status:refresh", null);
           });
           await page
             .locator('section[aria-label="App"] .status-state', {

@@ -9,9 +9,11 @@ conversation as its prompt: all of it, or as much as fits `REPLAY_BUDGET_TOKENS`
 person's first and latest messages (see `conversation_content`).
 
 Client-tool continuations do not take this path: the adapter resolves their PostToolUse hook in the
-same SDK query that emitted the tool use. The exceptions are answered by a fresh query from here: a
-model-endpoint step sent other tools than that query holds, and a result whose query is no longer
-running (it outlived the query's bound, or the process restarted); see `OpenBotClaudeAgentAdapter.run`.
+same SDK query that emitted the tool use, adding to it any tool the step brings that it does not
+hold (`OpenBotClaudeAgentAdapter._hold_step`). The exceptions are answered by a fresh query from
+here: a result whose query is no longer running (it outlived the query's bound, or the process
+restarted), a step after the person wrote again, and a step whose tools could not be added to the
+running query; see `OpenBotClaudeAgentAdapter.run`.
 """
 
 import asyncio
@@ -671,8 +673,8 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
     )
     # A fresh worker receives the current Bot instructions and granted schemas.
     # Tool-boundary HTTP continuations consume this still-running query instead
-    # of creating a second worker or changing its identity, unless the model
-    # endpoint sends them other tools than this query holds (see `adapter.run`).
+    # of creating a second worker or changing its identity; a tool one brings is
+    # added to it (see `adapter._hold_step`).
     options = adapter.build_options(input_data, thread)
     prompt_file = system_prompt_in_file(options)
     worker = SessionWorker(thread, options)

@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
@@ -7,6 +8,7 @@ import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
+import { ConnectionBanner } from "../components/layout/connection-banner";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
@@ -18,9 +20,11 @@ import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
 import {
   connectedThroughDesktop,
-  signOutThroughDesktop,
+  signInRefusedThroughDesktop,
 } from "../lib/auth/mutations";
 import {
+  type AuthenticatedUser,
+  authKeys,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
@@ -28,7 +32,18 @@ import {
 import { signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
+import { embedConfig } from "../lib/embed/config";
+import {
+  EMBED_REFUSED_DEFAULT_MESSAGE,
+  type EmbedRefusal,
+  embeddedSignedOut,
+  renewEmbedSession,
+  SIGNED_OUT,
+  withoutEmbedRenewal,
+} from "../lib/embed/session";
 import { CopilotProvider } from "../lib/copilot/provider";
+import { whenConnectionBack } from "../lib/desktop/connection-lost";
+import { noteUnreachable } from "../lib/desktop/reachability";
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
@@ -37,143 +52,57 @@ import {
   invitationIn,
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
+import { organizationKeys } from "../lib/organizations/queries";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
+/** The session renewal the guard runs for an embedded page with no session. Replaced in tests. */
+export const authedGuardDeps = { renew: renewEmbedSession };
+
+/** What a hover on a link says when it finds no session: it never renews, so there is no API refusal to repeat. */
+const EMBED_NO_SESSION = {
+  code: "EMBED_NO_SESSION",
+  message: EMBED_REFUSED_DEFAULT_MESSAGE,
+};
+
+/** The refusal page, with where the person was headed so "Try again" can take them there. */
+function refused(refusal: EmbedRefusal, href: string) {
+  return redirect({
+    to: "/embed-refused",
+    // Only the code: the page says what it says for that code, never a sentence from the address.
+    search: { code: refusal.code, next: href },
+  });
+}
+
+type GuardArgs = {
+  context: { queryClient: QueryClient };
+  location: { pathname: string; href: string };
+  preload: boolean;
+};
+
 export const Route = createFileRoute("/_authed")({
   /*
    * Convention for every route: a `beforeLoad` or `loader` called with `preload: true` only reads. A hover
    * runs it too, and must not change what the person did not choose, so the writes below wait for the visit.
+   * Embedded, that includes renewing the session: no request renews while a hover's reads run.
    */
-  beforeLoad: async ({ context, location, preload }) => {
-    const user = await signedInUser(context.queryClient);
-    if (!user) {
-      // A hover on a link must not leave the invitation behind or sign Desktop out; only the visit does.
-      if (!preload) {
-        // Nobody is signed in any more, so the next visit must not draw the app's frame before the sign-in screen.
-        forgetSignedIn();
-        // An invitation's link is kept while they sign in, and home hands them on to it.
-        rememberInvitationLink(location.pathname);
-        /*
-         * Inside an OpenBot Desktop connected to an OpenBot that runs somewhere else, the desktop app
-         * holds the sign-in and this page has none to renew: the web sign-in screen would sign in a
-         * window that cannot keep it. The desktop app ends what is left of the sign-in and shows its
-         * own setup, where the person signs in again. If it cannot, the sign-in screen is still there.
-         */
-        if (await connectedThroughDesktop(context.queryClient)) {
-          await signOutThroughDesktop().catch(() => undefined);
-        }
-      }
-      /*
-       * The page they opened goes with them (`?next=`, path and query), and sign-in brings them
-       * back to it: a link from OpenBot Desktop's Settings, an email or a shared conversation lands
-       * where it points, not on home. An invitation's link is the exception, as it has its own way
-       * back above; carrying both would hand them on to it twice. A page too long to carry (home's
-       * `?ask=`, the what-if page's action) goes as its path, its query kept in this tab until
-       * sign-in brings them back (`fittedReturnPath`); a hover keeps nothing.
-       */
-      const next = invitationIn(location.pathname)
-        ? undefined
-        : signInReturnPath(
-            preload ? location.href : fittedReturnPath(location.href),
-          );
-      throw redirect({ to: "/sign", search: next ? { next } : {} });
-    }
-    /*
-     * The questions the gates below decide on go out together, so the wait is the slowest one and
-     * not the sum of them. They are decided in the order they always were: an unfinished deletion,
-     * terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
-     * never reads, because it returned or redirected, must not become an unhandled rejection, so each
-     * keeps a handler on a side reference; a failure is still thrown where its gate awaits it.
-     */
-    const unfinished = deletionUnfinished(context.queryClient);
-    const terms = serviceTermsRequired(context.queryClient);
-    const ai =
-      location.pathname !== "/onboarding" && !needsOnboarding(user)
-        ? aiConnectionRequired(context.queryClient)
-        : null;
-    const toolNames = learnShortenedToolNames(context.queryClient);
-    terms.catch(() => undefined);
-    ai?.catch(() => undefined);
-    toolNames.catch(() => undefined);
-    /*
-     * An account still being deleted (a deletion that stopped partway), before everything else: the
-     * app is only the page that says so and offers to finish it (`BeingDeletedGate`). A server that
-     * refuses every other request for it is found out the same way, by the first refusal
-     * (lib/error-reporting.tsx). Asked alongside the others, its refusals of them are answered by
-     * the handlers above.
-     */
-    if (await unfinished) {
-      // Showing the page is the visit's to do, not a hover's. The page is drawn without the frame, so
-      // a flag left from an earlier visit would draw the frame first on every load.
-      if (!preload) {
-        forgetSignedIn();
-        showBeingDeleted();
-      }
-      return;
-    }
-    /*
-     * Terms to agree to (OpenBot Cloud), before onboarding and everything else: from anywhere to
-     * the terms screen, which remembers where they were headed. The terms screen itself is let
-     * through here, past the gates after this one, until they agree.
-     */
-    if (await terms) {
-      if (location.pathname === "/terms") return;
-      if (!preload) forgetSignedIn();
-      throw redirect({ to: "/terms", search: { next: location.href } });
-    }
-    /*
-     * Somebody who has not finished onboarding goes there and nowhere else. Here rather than in
-     * `_app`, so admin and settings are behind the same gate; checked against the destination so
-     * the onboarding route itself stays reachable.
-     *
-     * This gate and the next keep where the person was headed (`?next=`), an invitation's link
-     * included, and onboarding's last button takes them there: an app's Reconnect after the move to
-     * OpenBot Cloud runs Connect your AI and then opens that app, never home
-     * (lib/onboarding/destination.ts).
-     */
-    const next = onboardingDestination(location.href);
-    if (needsOnboarding(user) && location.pathname !== "/onboarding") {
-      if (!preload) forgetSignedIn();
-      throw redirect({ to: "/onboarding", search: next ? { next } : {} });
-    }
-    /*
-     * Where OpenBot provides no AI (OpenBot Cloud), somebody whose runs have none, neither their own
-     * nor their organization's, connects their own before anything else: from anywhere, and
-     * somebody who finished onboarding before that step existed too. The onboarding route admits
-     * them while it holds. Its question was only asked for somebody who needs no onboarding.
-     */
-    if (ai && (await ai)) {
-      // These pages are drawn without the frame, so a flag left from an earlier visit would draw it, then redirect, on every load.
-      if (!preload) forgetSignedIn();
-      throw redirect({
-        to: "/onboarding",
-        search: next ? { step: "ai", next } : { step: "ai" },
-      });
-    }
-    // Before any conversation is drawn, so a long-named action's step never shows its cut name.
-    await toolNames;
-    /*
-     * Only somebody who got past every check into the app is remembered, so the next visit may draw the frame while
-     * they run. Onboarding and the terms are let through while the gates still hold, and are drawn without the
-     * frame: somebody partway through either would see the frame on their next visit, then be sent back there.
-     */
-    if (
-      !preload &&
-      location.pathname !== "/onboarding" &&
-      location.pathname !== "/terms"
-    )
-      rememberSignedIn();
-  },
+  beforeLoad: (args) =>
+    args.preload && embedConfig()
+      ? withoutEmbedRenewal(() => guard(args))
+      : guard(args),
   /*
    * Somebody who was signed in sees the app's frame from the main script's arrival, not a blank page, while the
    * checks above run. It draws nothing for a visitor who never signed in (the skeleton reads the flag itself).
    * While a page that stood in for the app ("Back in a moment", no organization) loads it again, that page is drawn
    * instead, so it never gives way to the empty frame or a blank page (lib/load-again.ts).
    */
-  pendingComponent: () => standingInWhileLoadingAgain() ?? <AppFrameSkeleton />,
+  pendingComponent: () =>
+    standingInWhileLoadingAgain() ?? (
+      // The connection line while the checks wait for OpenBot: in the frame where the app draws it, else alone.
+      <AppFrameSkeleton line={<ConnectionBanner />} />
+    ),
   pendingMs: 0,
   pendingMinMs: 0,
   /*
@@ -200,6 +129,207 @@ export const Route = createFileRoute("/_authed")({
     </BeingDeletedGate>
   ),
 });
+
+async function guard({ context, location, preload }: GuardArgs) {
+  /*
+   * Embedded, a person who signed out here is refused before anybody is read: a session a renewal
+   * started as they signed out may have outlived the attempt to end it (lib/embed/session.ts), and
+   * reading the person with it would show them the app again.
+   */
+  if (embedConfig() && embeddedSignedOut())
+    throw refused(SIGNED_OUT, location.href);
+  /*
+   * Nobody signed in only when OpenBot says so, in its own words (lib/auth/signed-out.ts): a network
+   * that dropped waits for OpenBot under the connection line ({@link whoIsSignedIn}). Embedded, it is
+   * asked without renewing: each request in this read would renew on its own refusal (lib/client.ts),
+   * and the host's assertion is good for one use. The visit renews once, below.
+   */
+  let user = embedConfig()
+    ? await withoutEmbedRenewal(() =>
+        whoIsSignedIn(context.queryClient, preload),
+      )
+    : await whoIsSignedIn(context.queryClient, preload);
+  /*
+   * Embedded, the person is signed in to the app that hosts OpenBot, so the web sign-in screen is
+   * never theirs: the host's assertion is traded for a session, and a refusal is shown on its own
+   * page. A hover only reads, so it does not renew and is sent there with a generic reason.
+   */
+  if (!user && embedConfig()) {
+    if (preload) throw refused(EMBED_NO_SESSION, location.href);
+    forgetSignedIn();
+    const renewed = await authedGuardDeps.renew();
+    if (renewed !== "ok") throw refused(renewed, location.href);
+    // Only the answers read as nobody are dropped, so the person is asked for again under the new session.
+    await Promise.all([
+      context.queryClient.resetQueries({ queryKey: organizationKeys.mine() }),
+      context.queryClient.resetQueries({ queryKey: authKeys.currentUser() }),
+    ]);
+    // Asked again without renewing: this visit has had its one renewal.
+    user = await withoutEmbedRenewal(() => signedInUser(context.queryClient));
+    if (!user) throw refused(EMBED_NO_SESSION, location.href);
+  }
+  if (!user) {
+    // A hover on a link must not leave the invitation behind; only the visit does.
+    if (!preload) {
+      // Nobody is signed in any more, so the next visit must not draw the app's frame before the sign-in screen.
+      forgetSignedIn();
+      // An invitation's link is kept while they sign in, and home hands them on to it.
+      rememberInvitationLink(location.pathname);
+    }
+    /*
+     * The page they opened goes with them (`?next=`, path and query), and sign-in brings them
+     * back to it: a link from OpenBot Desktop's Settings, an email or a shared conversation lands
+     * where it points, not on home. An invitation's link is the exception, as it has its own way
+     * back above; carrying both would hand them on to it twice. A page too long to carry (home's
+     * `?ask=`, the what-if page's action) goes as its path, its query kept in this tab until
+     * sign-in brings them back (`fittedReturnPath`); a hover keeps nothing.
+     */
+    const next = invitationIn(location.pathname)
+      ? undefined
+      : signInReturnPath(
+          preload ? location.href : fittedReturnPath(location.href),
+        );
+    throw redirect({ to: "/sign", search: next ? { next } : {} });
+  }
+  /*
+   * The questions the gates below decide on go out together, so the wait is the slowest one and
+   * not the sum of them. They are decided in the order they always were: an unfinished deletion,
+   * terms, onboarding, the AI connection, then the shortened tool names. A question an earlier gate
+   * never reads, because it returned or redirected, must not become an unhandled rejection, so each
+   * keeps a handler on a side reference; a failure is still thrown where its gate awaits it.
+   */
+  const unfinished = deletionUnfinished(context.queryClient);
+  const terms = serviceTermsRequired(context.queryClient);
+  const ai =
+    location.pathname !== "/onboarding" && !needsOnboarding(user)
+      ? aiConnectionRequired(context.queryClient)
+      : null;
+  const toolNames = learnShortenedToolNames(context.queryClient);
+  terms.catch(() => undefined);
+  ai?.catch(() => undefined);
+  toolNames.catch(() => undefined);
+  /*
+   * An account still being deleted (a deletion that stopped partway), before everything else: the
+   * app is only the page that says so and offers to finish it (`BeingDeletedGate`). A server that
+   * refuses every other request for it is found out the same way, by the first refusal
+   * (lib/error-reporting.tsx). Asked alongside the others, its refusals of them are answered by
+   * the handlers above.
+   */
+  if (await unfinished) {
+    // Showing the page is the visit's to do, not a hover's. The page is drawn without the frame, so
+    // a flag left from an earlier visit would draw the frame first on every load.
+    if (!preload) {
+      forgetSignedIn();
+      showBeingDeleted();
+    }
+    return;
+  }
+  /*
+   * Terms to agree to (OpenBot Cloud), before onboarding and everything else: from anywhere to
+   * the terms screen, which remembers where they were headed. The terms screen itself is let
+   * through here, past the gates after this one, until they agree.
+   */
+  if (await terms) {
+    if (location.pathname === "/terms") return;
+    if (!preload) forgetSignedIn();
+    throw redirect({ to: "/terms", search: { next: location.href } });
+  }
+  /*
+   * Somebody who has not finished onboarding goes there and nowhere else. Here rather than in
+   * `_app`, so admin and settings are behind the same gate; checked against the destination so
+   * the onboarding route itself stays reachable.
+   *
+   * This gate and the next keep where the person was headed (`?next=`), an invitation's link
+   * included, and onboarding's last button takes them there: an app's Reconnect after the move to
+   * OpenBot Cloud runs Connect your AI and then opens that app, never home
+   * (lib/onboarding/destination.ts).
+   */
+  const next = onboardingDestination(location.href);
+  if (needsOnboarding(user) && location.pathname !== "/onboarding") {
+    if (!preload) forgetSignedIn();
+    throw redirect({ to: "/onboarding", search: next ? { next } : {} });
+  }
+  /*
+   * Where OpenBot provides no AI (OpenBot Cloud), somebody whose runs have none, neither their own
+   * nor their organization's, connects their own before anything else: from anywhere, and
+   * somebody who finished onboarding before that step existed too. The onboarding route admits
+   * them while it holds. Its question was only asked for somebody who needs no onboarding.
+   */
+  if (ai && (await ai)) {
+    // These pages are drawn without the frame, so a flag left from an earlier visit would draw it, then redirect, on every load.
+    if (!preload) forgetSignedIn();
+    throw redirect({
+      to: "/onboarding",
+      search: next ? { step: "ai", next } : { step: "ai" },
+    });
+  }
+  // Before any conversation is drawn, so a long-named action's step never shows its cut name.
+  await toolNames;
+  /*
+   * Only somebody who got past every check into the app is remembered, so the next visit may draw the frame while
+   * they run. Onboarding and the terms are let through while the gates still hold, and are drawn without the
+   * frame: somebody partway through either would see the frame on their next visit, then be sent back there.
+   */
+  if (
+    !preload &&
+    location.pathname !== "/onboarding" &&
+    location.pathname !== "/terms"
+  )
+    rememberSignedIn();
+}
+
+/** The longest the gate waits before asking again after OpenBot Desktop said the sign-in still stands. */
+const LONGEST_ASK_AGAIN_MS = 30_000;
+
+/** Forgets the answers to who is signed in, so the next question asks OpenBot again. */
+function forgetWhoIsSignedIn(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: authKeys.currentUser() });
+  queryClient.removeQueries({ queryKey: organizationKeys.mine() });
+}
+
+/**
+ * The signed-in person, or null when OpenBot says nobody is.
+ *
+ * Inside an OpenBot Desktop connected to an OpenBot that runs somewhere else, the desktop app holds
+ * the sign-in and this page has none to renew: the web sign-in screen would sign in a window that
+ * cannot keep it. So OpenBot refusing it is told to the desktop app (`sign_in_refused`), which
+ * renews the sign-in. When OpenBot refuses that too, Desktop ends the sign-in itself, says why and
+ * shows its own setup, where the person signs in again; if it can't, the sign-in screen is still
+ * here. When Desktop can't reach OpenBot to renew it, the sign-in is kept: the connection line shows,
+ * and who is signed in is asked again once OpenBot answers. When the renewed sign-in was accepted,
+ * it is asked again at once, and then after a growing wait, never in a tight loop.
+ *
+ * A hover (`preload`) only reads, and never asks the desktop app anything.
+ */
+async function whoIsSignedIn(
+  queryClient: QueryClient,
+  preload: boolean,
+): Promise<AuthenticatedUser | null> {
+  /*
+   * Asked first, so the relay's own answer for an OpenBot it couldn't reach is known as the
+   * connection lost from the first request, not only once the desktop app has said where it is.
+   */
+  const connected = await connectedThroughDesktop(queryClient);
+  let stillSignedIn = 0;
+  for (;;) {
+    const user = await signedInUser(queryClient);
+    if (user || preload || !connected) return user;
+    const answer = await signInRefusedThroughDesktop();
+    if (answer === "ended") return null;
+    if (answer === "unreachable") {
+      noteUnreachable();
+      await whenConnectionBack();
+    } else {
+      const wait = Math.min(
+        stillSignedIn === 0 ? 0 : 1000 * 2 ** (stillSignedIn - 1),
+        LONGEST_ASK_AGAIN_MS,
+      );
+      stillSignedIn += 1;
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    forgetWhoIsSignedIn(queryClient);
+  }
+}
 
 function AuthedApp() {
   return (

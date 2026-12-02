@@ -575,23 +575,56 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
         upgrading,
         idempotent,
     };
+    // What can be sent again after a refused token: nothing, or a body held whole.
+    let again = match &body {
+        Outgoing::Empty => Some(Outgoing::Empty),
+        Outgoing::Whole(whole) => Some(Outgoing::Whole(whole.clone())),
+        Outgoing::Streamed(_) => None,
+    };
     let mut answered = match forward.send(&shared, access.as_deref(), body).await {
         Ok(answered) => answered,
         Err(error) => return unreachable(&shared, error),
     };
     // A 401 to a request that carried no sign-in is somebody else's refusal, and is handed back.
-    if let (Some(access), true) = (access, answered.status() == StatusCode::UNAUTHORIZED) {
-        // The token was refused. A new one, and the request once more when it had no body to
-        // send again; a request with a body is answered as it was, and the next one is signed in.
+    // So is one that is not the token's (`for_the_token`).
+    let mut for_the_token = false;
+    if access.is_some() && answered.status() == StatusCode::UNAUTHORIZED {
+        let body;
+        (answered, body) = match held(answered).await {
+            Ok(held) => held,
+            Err(error) => return unreachable(&shared, error),
+        };
+        for_the_token = refused_for_the_token(answered.headers(), &body);
+    }
+    if let (Some(access), true) = (access, for_the_token) {
+        // The token was refused. A new one, and the request once more when it had no body or
+        // holds its body whole (a write with an Idempotency-Key, sent again with the same key); a
+        // body that streamed is answered as it was, and the next request is signed in.
         match token(&shared, Some(access.clone())).await {
-            Ok(newer) if no_body && newer != access => {
-                answered = match forward.send(&shared, Some(&newer), Outgoing::Empty).await {
+            Ok(newer) if again.is_some() && newer != access => {
+                let again = again.unwrap_or(Outgoing::Empty);
+                answered = match forward.send(&shared, Some(&newer), again).await {
                     Ok(answered) => answered,
                     Err(error) => return unreachable(&shared, error),
                 };
             }
             Ok(_) => {}
             Err(answer) => return *answer,
+        }
+    }
+    // A good token that lacks a scope OpenBot now needs: a refresh can't add one, so the sign-in
+    // ends and the person signs in again. The page gets the 403 as it came.
+    if signed_in && answered.status() == StatusCode::FORBIDDEN {
+        let body;
+        (answered, body) = match held(answered).await {
+            Ok(held) => held,
+            Err(error) => return unreachable(&shared, error),
+        };
+        if super::sign_in::says_insufficient_scope(answered.headers(), &body) {
+            let session = shared.session.clone();
+            let what = format!("{} {}", forward.method, forward.destination.path());
+            let _ = tokio::task::spawn_blocking(move || session.lacks_scope(&what)).await;
+            end_session(&shared);
         }
     }
 
@@ -648,6 +681,47 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                 "OpenBot's answer could not be passed on.",
             )
         })
+}
+
+/// The code a hosted OpenBot answers when an admin's proof from OpenBot by CopilotKit has run out:
+/// the session is fine, and the page renews the proof itself (`app/src/lib/auth/renewal.ts`).
+const RENEWAL_REQUIRED: &str = "HOSTED_SIGN_IN_RENEWAL_REQUIRED";
+/// The header that names where that renewal goes.
+const RENEWAL_HEADER: &str = "openbot-sign-in";
+
+/**
+Whether OpenBot's 401 is the token's: `WWW-Authenticate: Bearer error="invalid_token"`, or no
+challenge at all, as an OpenBot from before it said which. Never the hosted proof needing renewal
+(`OpenBot-Sign-In`, or its code in the body), which is the page's to handle while the sign-in is
+fine, and never a 401 with some other challenge.
+*/
+fn refused_for_the_token(headers: &HeaderMap, body: &[u8]) -> bool {
+    let renewal = headers.contains_key(RENEWAL_HEADER)
+        || serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|body| body.get("code")?.as_str().map(str::to_owned))
+            .is_some_and(|code| code == RENEWAL_REQUIRED);
+    if renewal {
+        return false;
+    }
+    if !headers.contains_key(header::WWW_AUTHENTICATE) {
+        return true;
+    }
+    super::sign_in::challenges(headers).any(|error| error == "invalid_token")
+}
+
+/// OpenBot's answer with its body read whole, to look into a refusal (they are small) before it is
+/// passed on: the answer as it came, and its body.
+async fn held(answered: reqwest::Response) -> reqwest::Result<(reqwest::Response, Bytes)> {
+    let status = answered.status();
+    let version = answered.version();
+    let headers = answered.headers().clone();
+    let body = answered.bytes().await?;
+    let mut again = hyper::Response::new(body.clone());
+    *again.status_mut() = status;
+    *again.version_mut() = version;
+    *again.headers_mut() = headers;
+    Ok((reqwest::Response::from(again), body))
 }
 
 /// The body of the page's request, as it is passed on.
@@ -1390,6 +1464,195 @@ mod tests {
         window.echo(window.get(ECHO));
         assert_eq!(refreshes(), 1);
         assert!(rig.ended.lock().unwrap().is_empty());
+    }
+
+    /**
+    Which 401s are the token's: OpenBot says so with `WWW-Authenticate: Bearer
+    error="invalid_token"`, and an older OpenBot says nothing at all. Only those lead to a refresh
+    and the request once more. A 401 that is the hosted sign-in's proof needing renewal
+    (`OpenBot-Sign-In`, or the code `HOSTED_SIGN_IN_RENEWAL_REQUIRED`) is the page's to handle and
+    the sign-in is fine, and a 401 with some other challenge is not the token's: both go back to
+    the page as they came, with no refresh.
+
+    Before: every 401 to a signed request used a refresh token and sent the request again, the
+    hosted renewal's included.
+    */
+    #[test]
+    fn only_a_401_for_the_token_leads_to_a_refresh() {
+        let refreshes = |rig: &Rig| {
+            rig.openbot
+                .token_requests()
+                .iter()
+                .filter(|request| request["grant_type"] == "refresh_token")
+                .count()
+        };
+        let renewal = serde_json::json!({
+            "status": 401,
+            "code": "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
+            "detail": "Sign in again to keep going.",
+        });
+        let plain = serde_json::json!({ "error": "unauthorized" });
+        let invalid_token: &[(&str, &str)] =
+            &[("www-authenticate", "Bearer error=\"invalid_token\"")];
+        let sign_in_header: &[(&str, &str)] = &[("openbot-sign-in", "/api/auth/hosted/start")];
+        let other_challenge: &[(&str, &str)] = &[("www-authenticate", "Basic realm=\"proxy\"")];
+        let expired_both_ways: &[(&str, &str)] = &[
+            ("www-authenticate", "Bearer error=\"invalid_token\""),
+            ("openbot-sign-in", "/api/auth/hosted/start"),
+        ];
+        for (what, headers, body, refreshed) in [
+            ("invalid_token", invalid_token, plain.clone(), true),
+            (
+                "no challenge at all (an older OpenBot)",
+                &[][..],
+                plain.clone(),
+                true,
+            ),
+            ("OpenBot-Sign-In", sign_in_header, renewal.clone(), false),
+            ("the renewal code alone", &[][..], renewal.clone(), false),
+            (
+                "the renewal beside invalid_token",
+                expired_both_ways,
+                renewal.clone(),
+                false,
+            ),
+            ("another challenge", other_challenge, plain.clone(), false),
+        ] {
+            let rig = rig();
+            let window = rig.window();
+            rig.openbot.echo_refuses(Some((401, headers, body.clone())));
+            let answered = window.get(ECHO).send().unwrap();
+            assert_eq!(answered.status(), 401, "{what}");
+            let headers_back = answered.headers().clone();
+            let body_back: serde_json::Value = answered.json().unwrap();
+            assert_eq!(body_back, body, "{what}: the body as it came");
+            for (name, value) in headers {
+                assert_eq!(headers_back[*name], *value, "{what}: {name}");
+            }
+            assert_eq!(refreshes(&rig), usize::from(refreshed), "{what}");
+            assert_eq!(
+                rig.openbot.seen_at(ECHO).len(),
+                if refreshed { 2 } else { 1 },
+                "{what}"
+            );
+            assert!(rig.ended.lock().unwrap().is_empty(), "{what}");
+            assert!(
+                rig.store.get(&rig.openbot.address()).unwrap().is_some(),
+                "{what}"
+            );
+        }
+    }
+
+    /**
+    The same for a write that is safe to send twice: one with an Idempotency-Key whose body the
+    relay holds whole. Refused for a token that ran out, it goes again once with the new token,
+    the same body and the same key, and the page sees only the answer. A write without the key,
+    or one whose body streams, is still answered as it was.
+
+    Before: such a write failed on the stale token's 401, and the page showed the person an error
+    for something that would have worked.
+    */
+    #[test]
+    fn a_write_held_whole_goes_again_once_with_the_new_token_after_a_401() {
+        let rig = rig();
+        let window = rig.window();
+        let first = rig.session.access().unwrap();
+        rig.openbot.expire_access_tokens();
+
+        let sent = window.echo(
+            window
+                .request(reqwest::Method::POST, ECHO)
+                .header("content-type", "application/json")
+                .header("idempotency-key", "key-1")
+                .body(r#"{"name":"Ada"}"#),
+        );
+
+        let second = rig.session.access().unwrap();
+        assert_ne!(second, first);
+        assert_eq!(sent["headers"]["authorization"], format!("Bearer {second}"));
+        assert_eq!(sent["headers"]["idempotency-key"], "key-1");
+        assert_eq!(sent["body"], r#"{"name":"Ada"}"#);
+        let tries = rig.openbot.seen_at(ECHO);
+        assert_eq!(tries.len(), 2, "refused once, then answered");
+        assert_eq!(
+            tries[0].header("authorization"),
+            Some(format!("Bearer {first}").as_str())
+        );
+
+        // Without the key it may not be sent twice: the 401 goes back, and the next is signed in.
+        rig.openbot.expire_access_tokens();
+        let answered = window
+            .request(reqwest::Method::POST, ECHO)
+            .header("content-type", "application/json")
+            .body(r#"{"name":"Ada"}"#)
+            .send()
+            .unwrap();
+        assert_eq!(answered.status(), 401);
+        assert_eq!(rig.openbot.seen_at(ECHO).len(), 3, "sent once");
+        assert!(rig.ended.lock().unwrap().is_empty());
+    }
+
+    /**
+    OpenBot answers a page's request 403 `insufficient_scope`: the token is good, and lacks a scope
+    OpenBot now needs, which a refresh can't add. The sign-in kept the scopes OpenBot granted. The
+    page gets the 403 as it came, and the sign-in ends as one OpenBot refused does: the tokens are
+    revoked, the saved sign-in forgotten, and the shell told once, so the person signs in again.
+    Said in the `WWW-Authenticate` header or only in the JSON body, the same.
+
+    Before: the 403 went back to the page and nothing changed, so every request kept failing.
+    */
+    #[test]
+    fn a_request_refused_for_its_scope_ends_the_sign_in_so_the_person_signs_in_again() {
+        use super::super::fake_openbot::ScopeRefusal;
+        for how in [ScopeRefusal::Header, ScopeRefusal::Body] {
+            let rig = rig();
+            assert_eq!(
+                rig.session.scope().as_deref(),
+                Some(super::super::fake_openbot::GRANTED_SCOPE),
+                "the granted scopes are kept"
+            );
+            let window = rig.window();
+            assert_eq!(window.get(ECHO).send().unwrap().status(), 200);
+
+            rig.openbot.echo_wants_more_scope(Some(how));
+            let answered = window.get(ECHO).send().unwrap();
+            assert_eq!(answered.status(), 403, "{how:?}");
+            let body: serde_json::Value = answered.json().unwrap();
+            assert_eq!(body["error"], "insufficient_scope", "{how:?}");
+
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while rig.ended.lock().unwrap().is_empty() {
+                assert!(
+                    Instant::now() < deadline,
+                    "{how:?}: the shell was never told"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(*rig.ended.lock().unwrap(), [Ended::SessionEnded], "{how:?}");
+            assert_eq!(
+                rig.store.get(&rig.openbot.address()).unwrap(),
+                None,
+                "{how:?}"
+            );
+            assert_eq!(rig.openbot.live_tokens(), 0, "{how:?}: revoked");
+            let problem = rig.session.access().expect_err("ended");
+            assert_eq!(kind_of(&problem), Some(Kind::SessionEnded), "{how:?}");
+        }
+    }
+
+    /// Any other 403 is the person not being allowed something: handed back, and the sign-in kept.
+    #[test]
+    fn another_403_is_handed_back_and_keeps_the_sign_in() {
+        let rig = rig();
+        let window = rig.window();
+        let answered = window
+            .get("/api/v2/organizations/x/people/me/sign-in-requests/not-yours")
+            .send()
+            .unwrap();
+        assert_eq!(answered.status(), 403);
+        assert!(rig.ended.lock().unwrap().is_empty());
+        assert!(rig.store.get(&rig.openbot.address()).unwrap().is_some());
+        assert_eq!(window.get(ECHO).send().unwrap().status(), 200);
     }
 
     /// Signed out elsewhere, or removed. The refresh is refused: the shell is told once that the

@@ -21,15 +21,26 @@ import {
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
 import {
-  pendingWrite,
+  keepPendingWrite,
   renewalRequired,
   renewHostedSignIn,
   SIGN_IN_HEADER,
 } from "@/lib/auth/renewal";
 import { noteRefusal } from "@/lib/client-version/refusal";
 import { watchRequest } from "@/lib/desktop/problems";
-import { noteAnswer, noteNoAnswer } from "@/lib/desktop/reachability";
+import {
+  noteAnswer,
+  noteNoAnswer,
+  noteUnreachable,
+} from "@/lib/desktop/reachability";
+import { desktopShell } from "@/lib/desktop/shell";
 import { PLAN_REQUIRED, showCardNeeded } from "@/lib/plan/card-needed";
+import { apiUrl, embedConfig } from "./embed/config";
+import {
+  EMBED_SESSION_PATH,
+  embedRenewalAllowed,
+  renewEmbedSession,
+} from "./embed/session";
 
 /**
  * This app as it names itself to its OpenBot: `web/<release>`, the release it was built from
@@ -139,8 +150,26 @@ export class NoAnswerError extends TypeError {
 }
 
 /**
+ * Whether an API request was answered with a web page. OpenBot's API never answers HTML, so this is
+ * something between the browser and OpenBot answering in its place: a captive portal's sign-in page
+ * (often a 200, or a redirect followed to one), or a proxy's or gateway's error page. That is no
+ * answer from OpenBot, and certainly never a sign-in refused. Every request here is the API's.
+ */
+function answeredByAPage(response: Response): boolean {
+  /*
+   * In a browser. Inside OpenBot Desktop the desktop app's relay carries every request and says
+   * itself when OpenBot did not answer (`reachability.ts`); a page passed on from beyond it is that
+   * address's own gateway answering, and the line is not shown for it.
+   */
+  if (desktopShell() !== null) return false;
+  const type = response.headers.get("content-type") ?? "";
+  return /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(type);
+}
+
+/**
  * The one `fetch`. Each outcome is reported to `lib/desktop/reachability.ts`, which is how the app
- * knows the OpenBot it is connected to stopped answering, and answers again.
+ * knows the OpenBot it talks to stopped answering, and answers again. A web page answering an API
+ * request in OpenBot's place (`answeredByAPage`) shows the line, as a lost network does.
  *
  * A 502 is read before it is handed back, so a read failing on the relay's own answer fails with
  * the connection already known to be lost, and waits for OpenBot (`connection-lost.ts`).
@@ -153,12 +182,12 @@ export class NoAnswerError extends TypeError {
  * seconds are each kept for the troubleshooting logs, and inside OpenBot Desktop handed to its log
  * (`lib/desktop/problems.ts`): its method, its path without the query, and the server's request id.
  */
-async function request(path: string, init: RequestInit): Promise<Response> {
+async function attempt(path: string, init: RequestInit): Promise<Response> {
   // A request that fails, gets no answer, or is slow is kept for the troubleshooting logs.
   const watch = watchRequest(path, init.method);
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(apiUrl(path), {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
@@ -172,26 +201,61 @@ async function request(path: string, init: RequestInit): Promise<Response> {
     throw error;
   }
   watch.answered(response);
+  /*
+   * A web page in OpenBot's place is no answer from OpenBot: the line shows and reads wait for it.
+   * The request still fails as it always did, in the caller's words, and never as a sign-out: it
+   * carries no answer of OpenBot's (`lib/auth/signed-out.ts`).
+   */
+  if (answeredByAPage(response)) {
+    noteUnreachable();
+    return response;
+  }
   const noted = noteAnswer(response);
   if (response.status === 502) await noted;
   if (response.status === 400) await noteRefusal(response);
   return response;
 }
 
+/**
+ * Embedded, a request refused for want of a session (401) renews it from the host's assertion
+ * (`lib/embed/session.ts`) and is sent once more: once, never in a loop, and never for the renewal's
+ * own request. A second 401, or a renewal the host refuses, is the answer as it came. The retry sends
+ * `init` as it was, which is only the same body for a string (JSON); a stream is spent by the first
+ * send. A hosted sign-in's own renewal (`OpenBot-Sign-In`, `lib/auth/renewal.ts`) is left to that,
+ * and nothing renews while a hover's preload reads (`withoutEmbedRenewal`).
+ */
+async function request(path: string, init: RequestInit): Promise<Response> {
+  const response = await attempt(path, init);
+  if (
+    response.status !== 401 ||
+    !embedConfig() ||
+    path === EMBED_SESSION_PATH ||
+    response.headers.has(SIGN_IN_HEADER) ||
+    !embedRenewalAllowed()
+  )
+    return response;
+  if ((await renewEmbedSession()) !== "ok") return response;
+  return attempt(path, init);
+}
+
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
-async function send(path: string, options: ClientOptions): Promise<Response> {
+function initOf(options: ClientOptions): RequestInit {
   const headers = {
     ...options.headers,
     ...(options.body === undefined
       ? {}
       : { "content-type": "application/json" }),
   };
-  return request(path, {
+  return {
     method: options.method,
     headers: Object.keys(headers).length === 0 ? undefined : headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     ...(options.signal ? { signal: options.signal } : {}),
-  });
+  };
+}
+
+async function send(path: string, options: ClientOptions): Promise<Response> {
+  return request(path, initOf(options));
 }
 
 /**
@@ -229,12 +293,18 @@ export class ClientError extends Error {
   readonly said: string | undefined;
   /** How long the server asked to be left before it is asked again (`Retry-After`), when it said. */
   readonly retryAfterMs: number | undefined;
+  /**
+   * How the server said to authenticate (`WWW-Authenticate`), when it said: a bearer refusal names
+   * its `error` there, such as `insufficient_scope` (RFC 6750).
+   */
+  readonly authenticate: string | undefined;
   constructor(
     message: string,
     status: number,
     code?: string,
     body?: Record<string, unknown>,
     retryAfterMs?: number,
+    authenticate?: string,
   ) {
     super(message);
     this.name = "ClientError";
@@ -248,6 +318,7 @@ export class ClientError extends Error {
           ? body.detail
           : undefined;
     this.retryAfterMs = retryAfterMs;
+    this.authenticate = authenticate;
   }
 }
 
@@ -296,6 +367,7 @@ async function refusal(
       ? (body as Record<string, unknown>)
       : undefined,
     retryAfterOf(response),
+    response.headers.get("WWW-Authenticate") ?? undefined,
   );
   /*
    * A run refused for want of a plan, from whichever screen asked for it: the one dialog that says
@@ -309,7 +381,7 @@ async function refusal(
   if (renewalRequired(error))
     renewHostedSignIn(
       response.headers.get(SIGN_IN_HEADER),
-      sent ? pendingWrite(sent.path, sent.init) : null,
+      sent ? await keepPendingWrite(sent.path, sent.init) : null,
     );
   return error;
 }
@@ -358,7 +430,11 @@ export async function client<T>(
 
   const response = await send(path, options);
 
-  if (!response.ok) throw await refusal(response, options.fallback);
+  if (!response.ok)
+    throw await refusal(response, options.fallback, {
+      path,
+      init: initOf(options),
+    });
 
   if (key === undefined) return response;
 

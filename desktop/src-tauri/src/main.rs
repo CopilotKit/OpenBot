@@ -13144,8 +13144,18 @@ fn watch_connections<R: tauri::Runtime>(
                     }
                     poll_failed = true;
                     let since = *unanswered_since.get_or_insert_with(std::time::Instant::now);
-                    if setup_shown || since.elapsed() < SERVER_GONE_AFTER {
+                    if setup_shown {
                         continue;
+                    }
+                    if let Some(left) = SERVER_GONE_AFTER.checked_sub(since.elapsed()) {
+                        // Asked again as the silence reaches `SERVER_GONE_AFTER`, not a backoff
+                        // later: on Windows an ask to a port nobody listens on takes about 2 s to
+                        // fail, and with the backoff on top the window went to setup only after
+                        // about 19 s.
+                        if !left.is_zero() {
+                            next_ask_after = next_ask_after.min(left);
+                            continue;
+                        }
                     }
                     match show_setup_when_stopped(&app, &root, generation) {
                         Ok(Unanswered::Stopped) => setup_shown = true,

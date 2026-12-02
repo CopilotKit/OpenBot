@@ -1,9 +1,14 @@
-import { IconChevronLeft } from "@/components/icons";
+import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
-import { PageColumn, PageHeader, type ShellWidth } from "./page-parts";
+import {
+  PageColumn,
+  PageHeader,
+  type ShellWidth,
+  WIDE_COLUMN,
+} from "./page-parts";
 import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
 
 /**
@@ -25,14 +30,17 @@ import { SidebarToggle, useSidebarToggleVisible } from "./sidebar-toggle";
 export function PageShell({
   action,
   children,
-  className,
+  className: given,
   description,
+  media,
   title,
   width = "prose",
   backButton,
 }: {
   /** Sits on the title's baseline. For the page's one primary verb, if it has one. */
   action?: React.ReactNode;
+  /** A mark beside the title, for a page about one app: its logo tile. */
+  media?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   description?: React.ReactNode;
@@ -45,6 +53,8 @@ export function PageShell({
     disabled?: boolean;
   };
 }) {
+  // `wide` is the prose column made wider: its class comes after the column's own, and wins.
+  const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
   /*
    * The bar carries the toggle and the Back link, and is drawn when it has at least one of them.
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
@@ -64,7 +74,12 @@ export function PageShell({
   const bar = showToggle || !!backButton;
 
   const header = (
-    <PageHeader title={title} action={action} description={description} />
+    <PageHeader
+      title={title}
+      action={action}
+      description={description}
+      media={media}
+    />
   );
 
   const barRow = bar ? (
@@ -113,6 +128,37 @@ export function PageShell({
         {children}
       </PageColumn>
     </>
+  );
+}
+
+/**
+ * A list page's main add action, for `PageShell`'s `action`: one filled button with a plus and a
+ * short label ("New Bot", "Add fact"). Drawn here, once, so every list page draws it the same way:
+ * the default variant and the page-action size (the layout skill, Procedure 4). It is a link to the
+ * screen where the thing is made, or, given `onClick`, opens what the page opens itself.
+ *
+ * One per page. The same add in an empty state is an outlined `Button size="sm"`, so the page still
+ * has one filled button. It lives here, not in `page-parts.tsx`, because a link needs the router and
+ * that file imports none.
+ */
+export function PageAddButton({
+  children,
+  link,
+  onClick,
+}: { children: React.ReactNode } & (
+  | { link: LinkProps; onClick?: never }
+  | { onClick: () => void; link?: never }
+)) {
+  return link ? (
+    <Button render={(props) => <Link {...link} {...props} />} size="lg">
+      <IconPlus />
+      {children}
+    </Button>
+  ) : (
+    <Button onClick={onClick} size="lg">
+      <IconPlus />
+      {children}
+    </Button>
   );
 }
 

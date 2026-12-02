@@ -1,9 +1,12 @@
-import { IconPlus } from "@/components/icons";
-import { Link } from "@tanstack/react-router";
-import { PageSection, PageShell } from "@/components/layout/page-shell";
+import { useQuery } from "@tanstack/react-query";
+import {
+  PageAddButton,
+  PageSection,
+  PageShell,
+} from "@/components/layout/page-shell";
 import { CredentialsList } from "@/components/manage/credentials-page";
-import { Button } from "@/components/ui/button";
 import { useManagePaths } from "@/lib/manage-paths";
+import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { SavedLogins } from "./saved-logins";
 
 /**
@@ -17,8 +20,17 @@ import { SavedLogins } from "./saved-logins";
 export function VaultPage() {
   const paths = useManagePaths();
   const personal = paths.edition === "personal";
+  // The same read the list makes, so the heading counts what the rows show.
+  const count = useQuery(savedLoginsQueryOptions()).data?.logins.length ?? 0;
+  const loginsTitle = count > 0 ? `Saved logins (${count})` : "Saved logins";
   return (
     <PageShell
+      // Keys only: a login is saved while signing a Bot in. Its own screen, `vault_.new.tsx`.
+      action={
+        personal ? (
+          <PageAddButton link={paths.newCredential()}>Add key</PageAddButton>
+        ) : undefined
+      }
       description={
         personal
           ? "Your saved logins and keys are kept here. Bots never see them."
@@ -28,12 +40,12 @@ export function VaultPage() {
     >
       {/*
        * The team edition's Vault is its logins alone, one section, so it carries no heading: the
-       * page title already names it.
+       * page title already names it. The personal edition's has keys too, so each part is named.
        */}
       {personal ? (
         <PageSection
           description="Website logins you saved when signing a Bot in. You approve each use."
-          title="Logins"
+          title={loginsTitle}
         >
           <SavedLogins />
         </PageSection>
@@ -44,17 +56,6 @@ export function VaultPage() {
       )}
       {personal ? (
         <PageSection
-          action={
-            // Its own screen, `vault_.new.tsx`, which says why the form is not on this page.
-            <Button
-              render={(props) => <Link {...props} {...paths.newCredential()} />}
-              size="sm"
-              variant="ghost"
-            >
-              <IconPlus />
-              Add key
-            </Button>
-          }
           description="API keys and tokens your apps and models use. A saved key can't be viewed again."
           title="Keys"
         >
