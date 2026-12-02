@@ -1169,6 +1169,75 @@ describe("the rules name the jobs the workflows run", () => {
     }
   });
 
+  test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {
+    // A real-browser test skips itself unless OPENBOT_APP_BROWSER=1, which only the real-browser
+    // jobs set, and those jobs name their files one by one. A file nobody named never ran in CI:
+    // approval-answered-layout.test.tsx failed all 8 of its cases on main for days (a later change
+    // folded the answer it looks for into its turn's work line) and nothing went red. A new file has
+    // to be named in a job; the files below were never named when this rule came in, and come off
+    // this list as each is made to pass and named. A name left here once its file is named, or
+    // gone, fails too, so the list only shrinks.
+    const NOT_YET_IN_CI = [
+      "app/tests/access-requests-layout.test.tsx",
+      "app/tests/admin-path-layout.test.tsx",
+      "app/tests/admin-request-notify-layout.test.tsx",
+      "app/tests/another-account-layout.test.tsx",
+      "app/tests/artifact-bridge-browser.test.ts",
+      "app/tests/artifact-collab-browser.test.tsx",
+      "app/tests/artifact-error-notice-layout.test.tsx",
+      "app/tests/artifact-events-socket.test.ts",
+      "app/tests/artifact-kinds-browser.test.tsx",
+      "app/tests/artifact-print-browser.test.ts",
+      "app/tests/artifact-sharing-screens-layout.test.tsx",
+      "app/tests/artifact-tool-cards-browser.test.tsx",
+      "app/tests/artifacts-kit.test.ts",
+      "app/tests/artifacts-screens.test.tsx",
+      "app/tests/board-row-layout.test.tsx",
+      "app/tests/bot-file-links-browser.test.tsx",
+      "app/tests/browse-steps-layout.test.tsx",
+      "app/tests/command-card-layout.test.tsx",
+      "app/tests/connected-bot-mistakes-layout.test.tsx",
+      "app/tests/conversation-access-ended.test.tsx",
+      "app/tests/name-the-admins-layout.test.tsx",
+      "app/tests/offline-conversation-layout.test.tsx",
+      "app/tests/plan-notices-layout.test.tsx",
+      "app/tests/queue-send-now-layout.test.tsx",
+      "app/tests/routine-run-now-layout.test.tsx",
+      "app/tests/run-ended-unheard-layout.test.tsx",
+      "app/tests/select-scrolls-layout.test.tsx",
+      "app/tests/sidebar-current-row.test.tsx",
+      "app/tests/sidebar-window-buttons.test.tsx",
+      "app/tests/strip-version-layout.test.tsx",
+      "app/tests/trusted-types-build.test.ts",
+      "app/tests/trusted-types.test.ts",
+      "app/tests/work-folded-layout.test.tsx",
+      "app/tests/workspace-snapshots-layout.test.tsx",
+    ];
+    const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    const browserTests = ["app/tests", "extension/tests"].flatMap((dir) =>
+      readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" })
+        .filter((file) => /\.test\.tsx?$/.test(file))
+        .map((file) => `${dir}/${file}`)
+        .filter((file) =>
+          readFileSync(join(ROOT, file), "utf8").includes(
+            "OPENBOT_APP_BROWSER",
+          ),
+        ),
+    );
+    const named = (file: string) =>
+      new RegExp(`(^|\\s)${file.replaceAll(".", "\\.")}(\\s|$)`, "m").test(ci);
+    expect(
+      browserTests.filter(
+        (file) => !named(file) && !NOT_YET_IN_CI.includes(file),
+      ),
+    ).toEqual([]);
+    expect(
+      NOT_YET_IN_CI.filter(
+        (file) => !browserTests.includes(file) || named(file),
+      ),
+    ).toEqual([]);
+  });
+
   test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {
     // On a fork's standard runner, eight workers timed tests out and crashed WebKit's renderer on
     // every outside pull request that touched the app. There it runs two at a time with more time
