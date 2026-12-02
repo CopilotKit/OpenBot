@@ -509,7 +509,7 @@ function useAllInView(
  * and the conversation is sent back to the model on the next turn, so the Bot would then read its
  * own obituary as something it had written.
  */
-// TEMPORARY: makes the pull request run the WebKit list (2). Removed before merging.
+// TEMPORARY: makes the pull request run the WebKit list (3). Removed before merging.
 /** Where Escape means something else: a field being typed in, or a menu or dialog it closes. */
 const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';

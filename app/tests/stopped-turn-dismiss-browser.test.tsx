@@ -59,7 +59,11 @@ const BOT = {
   canManage: true,
   systemOwned: false,
   visibility: "private" as const,
+  ...(process.env.DIAG_OPENBOT_MODEL
+    ? { runsOnOpenBotModel: process.env.DIAG_OPENBOT_MODEL === "1" }
+    : {}),
 };
+console.error("BOT runsOnOpenBotModel", BOT.runsOnOpenBotModel);
 
 /** What the runtime keeps of the thread: every run's events, and the messages said. */
 type Scene = { runs: number; recorded: unknown[]; stored: unknown[] };
@@ -126,7 +130,14 @@ async function answer(request: Request): Promise<Response | undefined> {
   if (path.startsWith(`${ORGANIZATION}/people/me/approval-modes/`))
     return json({ asksEveryStep: false });
   if (/\/agent\/[^/]+\/stop\//.test(path)) return json({ stopped: true });
-  if (path === BOT_PATH) return json({ bot: BOT });
+  if (path === `${BOT_PATH}/delegation` && process.env.DIAG_DELEGATION_DELAY) {
+    await Bun.sleep(Number(process.env.DIAG_DELEGATION_DELAY));
+    return json({ detail: "Not found." }, 404);
+  }
+  if (path === BOT_PATH) {
+    await Bun.sleep(Number(process.env.DIAG_BOT_DELAY ?? 0));
+    return json({ bot: BOT });
+  }
   if (path === `${ORGANIZATION}/bots`)
     return json({ bots: [BOT], nextCursor: null });
   if (path === `${BOT_PATH}/grants`) return json(botGrantsBody());
@@ -363,6 +374,17 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                 scene = { runs: 0, recorded: [], stored: [] };
                 collected.clear();
                 const began = Date.now();
+                if (round > 1) {
+                  // A fresh browser, as the file's first case has.
+                  await browsers.get(engine)?.close();
+                  const playwright = await import("playwright-core");
+                  browsers.set(
+                    engine,
+                    await playwright[engine].launch(
+                      engine === "chromium" ? { channel: "chromium" } : {},
+                    ),
+                  );
+                }
                 const browser = browsers.get(engine);
                 if (!browser) throw new Error(`no ${engine}`);
                 const page = await browser.newPage({
@@ -371,6 +393,12 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                   reducedMotion: "reduce",
                 });
                 page.on("pageerror", (error) => console.error(error));
+                if (process.env.DIAG_CPU && engine === "chromium") {
+                  const cdp = await page.context().newCDPSession(page);
+                  await cdp.send("Emulation.setCPUThrottlingRate", {
+                    rate: Number(process.env.DIAG_CPU),
+                  });
+                }
                 const name = (step: string) =>
                   `stopped-turn-dismiss-${how.toLowerCase()}-${step}-${engine}-${theme}-${window.width}`;
                 try {
@@ -418,6 +446,14 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                     console.error(
                       "DIAG",
                       { shownAt, measuredAt },
+                      "ROWPNG",
+                      (
+                        await page.screenshot({
+                          type: "jpeg",
+                          quality: 40,
+                        })
+                      ).toString("base64"),
+                      "ENDPNG",
                       await page.evaluate(() =>
                         document.body.innerText.slice(0, 1500),
                       ),
@@ -452,7 +488,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                               wrap: getComputedStyle(row).flexWrap,
                               sheets: [...document.styleSheets].map(
                                 (s) =>
-                                  `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, 100)}`,
+                                  `${s.ownerNode?.nodeName} ${s.href ?? ""} rules=${s.cssRules.length} ${(s.ownerNode?.textContent ?? "").slice(0, s.cssRules.length < 50 ? 5000 : 100)}`,
                               ),
                               row: r(row),
                               parent: r(row.parentElement),
