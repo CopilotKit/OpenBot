@@ -21,8 +21,11 @@ function go(name: string): number {
 /** Open a page and crash its renderer, as Chromium does on `chrome://crash`. */
 async function crashRenderer() {
   const page = await browser.newPage();
+  const crashed = page.waitForEvent("crash");
+  // The navigation can end before the renderer dies, or fail as it does: the crash is what is waited for.
   await page.goto("chrome://crash").catch(() => undefined);
-  // The crash is said by now; whatever the test asks of the page next fails as the real ones did.
+  await crashed;
+  // Whatever the test asks of the page next fails as the real ones did.
   await page.evaluate(() => document.title);
 }
 
