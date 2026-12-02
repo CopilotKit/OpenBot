@@ -1,6 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { renewalsAsked, takePendingWrite } from "./renewal";
-import { type ReplayOutcome, replayPendingWrite } from "./renewal-replay";
+import {
+  type ReplayOutcome,
+  readEverythingAgain,
+  replayPendingWrite,
+} from "./renewal-replay";
 
 /**
  * Asking again after a hosted sign-in renewal OpenBot Desktop's window sent to the person's browser
@@ -31,7 +35,7 @@ export function askAgainAfterRenewal(
     const write = takePendingWrite();
     let outcome: ReplayOutcome | null = null;
     if (write) outcome = await replayPendingWrite(write, queryClient);
-    else await queryClient.invalidateQueries();
+    else await readEverythingAgain(queryClient);
     if (renewalsAsked() !== before) return { renewed: false };
     return { renewed: true, outcome };
   })().finally(() => {
