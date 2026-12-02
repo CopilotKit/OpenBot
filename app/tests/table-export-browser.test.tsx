@@ -16,6 +16,11 @@ import { test } from "./renderer-crash";
  * the browser saves has them, and that nothing a person sees changed: the table, its download and
  * copy menus, and its fullscreen view, pixel for pixel against Streamdown's.
  *
+ * One difference is on purpose: Copy, Download and Full screen wait for the pointer (or focus) on
+ * the table where the device can hover, where Streamdown always shows them. So the table is compared
+ * with the pointer on it, and a test of its own holds that the buttons are hidden at rest and shown
+ * on hover or focus.
+ *
  * And a table with one cell that wraps to many lines reads from the top of its row: the short cells
  * beside it start on its first line, in a reply, a card's text and a generated interface, on a phone
  * and wide, and full screen. Seen on 2026-11-26 on a phone: Streamdown sets a cell in the middle of
@@ -195,10 +200,20 @@ function settle(page: Page) {
   });
 }
 
-/** The table's states a person sees, each reached from the table at rest. */
-const STATES = ["rest", "download-menu", "copy-menu", "fullscreen"] as const;
+/**
+ * The table's states a person sees, each reached from the table at rest. "pointed" is the table with
+ * the pointer on it: at rest ours hides its buttons, which Streamdown never does.
+ */
+const STATES = ["pointed", "download-menu", "copy-menu", "fullscreen"] as const;
+
+/** The pointer on the table's first cell, which shows its buttons. */
+async function pointAtTable(page: Page) {
+  await page.locator('[data-streamdown="table"] td').first().hover();
+  await settle(page);
+}
 
 async function show(page: Page, state: (typeof STATES)[number]) {
+  if (state === "pointed") return pointAtTable(page);
   if (state === "download-menu")
     await page.getByTitle("Download table").first().click();
   if (state === "copy-menu")
@@ -333,6 +348,43 @@ describe.skipIf(!asked)("a table of links a Bot writes", () => {
               "Plain,no link here",
             ].join("\n"),
           );
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      test(`${engine}, ${theme}: Copy, Download and Full screen are hidden at rest and show on hover or focus`, async () => {
+        const page = await open(engine, theme, "ours");
+        const actions = page.locator('[data-slot="markdown-table-actions"]');
+        const opacity = () =>
+          actions.evaluate((element) => getComputedStyle(element).opacity);
+        try {
+          await page.mouse.move(0, 0);
+          await settle(page);
+          expect(await opacity()).toBe("0");
+          // Faded, not removed: each is still a button with its name, in the tab order.
+          for (const title of [
+            "Copy table",
+            "Download table",
+            "View fullscreen",
+          ])
+            expect(await page.getByTitle(title).first().isEnabled()).toBe(true);
+          await pointAtTable(page);
+          expect(await opacity()).toBe("1");
+          // Focus in the table shows them without the pointer.
+          await page.mouse.move(0, 0);
+          await page.getByTitle("Copy table").first().focus();
+          await settle(page);
+          expect(await opacity()).toBe("1");
+          // An open menu keeps them shown with the pointer away, focus or not: Safari focuses no
+          // button on a click, and the menu faded with its button.
+          await page.getByTitle("Download table").first().click();
+          await page.evaluate(() =>
+            (document.activeElement as HTMLElement | null)?.blur(),
+          );
+          await page.mouse.move(0, 0);
+          await settle(page);
+          expect(await opacity()).toBe("1");
         } finally {
           await page.close();
         }

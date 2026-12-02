@@ -246,10 +246,14 @@ const CELLS_AT_TOP = "[&_td]:align-top";
  * is in it, as a reply's own Copy shows on hover, so a reply with three tables isn't nine icons at
  * rest. Where there is no hover (a touch screen), they always show. They fade rather than leave, so
  * their row keeps its room and the table doesn't move when they appear, and they stay in the tab
- * order: focus on one shows them all. An open menu keeps focus inside, so it keeps them shown.
+ * order: focus on one shows them all.
+ *
+ * An open Copy or Download menu keeps them shown (`has-[[data-slot=markdown-table-menu]]`), with the
+ * pointer anywhere. Focus alone doesn't: Safari doesn't focus a button on a click, so there the menu
+ * faded away with its buttons as soon as the pointer left the table.
  */
 const ACTIONS_ON_HOVER =
-  "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/table:opacity-100";
+  "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/table:opacity-100 has-[[data-slot=markdown-table-menu]]:opacity-100";
 
 function Icon({ d, ...props }: SVGProps<SVGSVGElement> & { d: string }) {
   return (
@@ -318,7 +322,7 @@ function CopyMenu() {
         <Icon d={copied ? ICONS.check : ICONS.copy} height={14} width={14} />
       </button>
       {open ? (
-        <div className={MENU}>
+        <div className={MENU} data-slot="markdown-table-menu">
           <button
             className={MENU_ITEM}
             onClick={() => void copy("markdown")}
@@ -377,7 +381,7 @@ function DownloadMenu() {
         <Icon d={ICONS.download} />
       </button>
       {open ? (
-        <div className={MENU}>
+        <div className={MENU} data-slot="markdown-table-menu">
           <button
             className={MENU_ITEM}
             onClick={() => download("csv")}

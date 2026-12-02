@@ -190,6 +190,12 @@ test("a table's Copy, Download and Full screen show on hover or focus, and at re
     "[@media(hover:hover)]:group-hover/table:opacity-100",
   );
   expect(names).toContain("focus-within:opacity-100");
+  // An open menu keeps them shown wherever the pointer goes.
+  expect(names).toContain("has-[[data-slot=markdown-table-menu]]:opacity-100");
+  fireEvent.click(within(actions as HTMLElement).getByTitle("Download table"));
+  expect(
+    actions.querySelector('[data-slot="markdown-table-menu"]'),
+  ).not.toBeNull();
   // Faded, not removed: their row keeps its room and each stays a button with its name.
   expect(names).not.toContain("hidden");
   for (const title of ["Copy table", "Download table", "View fullscreen"]) {
