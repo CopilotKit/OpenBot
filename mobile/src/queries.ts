@@ -44,6 +44,9 @@ export const KINDS = {
   conversations: ["conversations"],
 } as const;
 
+/** getRoutine's answer for a routine that isn't there, or isn't the person's. */
+const ROUTINE_NOT_FOUND = "ROUTINE_NOT_FOUND";
+
 /** How long the Bots' list is shown as it is when a screen opens on it: the socket says when it changes. */
 const BOTS_FRESH_MS = 10 * 60_000;
 
@@ -173,8 +176,9 @@ export const queries = {
       ).filter((routine) => routine.botId === botId),
   }),
   /**
-   * One routine, or null when there is none. An OpenBot older than getRoutine answers not found for the address, so it
-   * is looked for in the list there.
+   * One routine, or null when there is none. An OpenBot older than getRoutine answers its address as one that takes
+   * only PATCH and DELETE (405), or as an address it doesn't know (404 with no routine's code), so it is looked for in
+   * the list there.
    */
   routine: (routineId: string) => ({
     queryKey: [...KINDS.routines, "one", routineId],
@@ -182,7 +186,9 @@ export const queries = {
       try {
         return (await getRoutine(ORGANIZATION_ID, routineId)).routine;
       } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+        if (!(error instanceof ApiError)) throw error;
+        if (error.code === ROUTINE_NOT_FOUND) return null;
+        if (error.status !== 405 && error.status !== 404) throw error;
         const all = await everyPage(
           (page) => listRoutines(ORGANIZATION_ID, page),
           (page) => page.routines,

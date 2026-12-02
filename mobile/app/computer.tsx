@@ -28,6 +28,7 @@ import {
 } from "../src/api/generated/computers/computers";
 import type { ComputerHumanInput } from "../src/api/generated/model";
 import { authClient, serverUrl } from "../src/auth";
+import { frameUri, screenshotAsk } from "../src/screenshot-ask";
 import { cn, Notice, ScrollScreen, Text } from "../src/components";
 import { KINDS } from "../src/queries";
 import { queryClient } from "../src/query-client";
@@ -43,24 +44,6 @@ const screenSocketPath = (botId: string) =>
 
 /** How long to wait before opening the screen again after it dropped, growing to the last. */
 const SCREEN_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
-
-/** The fallback picture's quality: sharp enough to read, a fraction of a PNG's size. */
-const SCREENSHOT_QUALITY = 70;
-/** The widest fallback picture asked for, however wide the phone. */
-const SCREENSHOT_MAX_WIDTH = 1920;
-
-/**
- * What the fallback picture is asked as: a JPEG no wider than the phone draws it, in the phone's own pixels. An OpenBot
- * that doesn't know these answers the full PNG, as before, and says no `mediaType`.
- */
-const screenshotAsk = () => ({
-  format: "jpeg" as const,
-  quality: SCREENSHOT_QUALITY,
-  maxWidth: Math.min(
-    SCREENSHOT_MAX_WIDTH,
-    Math.max(64, Math.round(Dimensions.get("window").width * PixelRatio.get())),
-  ),
-});
 
 /** React Native's WebSocket accepts headers, which is how the access token reaches the upgrade. */
 const NativeSocket = WebSocket as unknown as new (
@@ -103,12 +86,12 @@ function useLiveFrame(botId: string, enabled: boolean, wake: unknown) {
         const value = await getComputerScreenshot(
           ORGANIZATION_ID,
           botId,
-          screenshotAsk(),
+          screenshotAsk(Dimensions.get("window").width, PixelRatio.get()),
         );
         if (closed || streaming || !("base64" in value)) return;
         // The size is the screen's own, which taps are scaled back to, even when the picture is narrower.
         setFrame({
-          uri: `data:${value.mediaType ?? "image/png"};base64,${value.base64}`,
+          uri: frameUri(value),
           width: value.width,
           height: value.height,
         });

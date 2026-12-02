@@ -115,13 +115,8 @@ import {
   stopOffer,
 } from "../src/live-run";
 import { type LiveStore, liveStore, useLive } from "../src/live-store";
-import {
-  joined,
-  moved,
-  newestSettled,
-  type Seam,
-  withNewer,
-} from "../src/message-pages";
+import { joined, moved, type Seam } from "../src/message-pages";
+import { readNewestPage } from "../src/newest-messages";
 import { conversationOf, showConversation } from "../src/on-screen";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { KINDS, queries } from "../src/queries";
@@ -420,13 +415,8 @@ export function Conversation({
   // Two or more Bots is a group: one transcript for all of them, read and written without naming one Bot.
   const isGroup = (conversation?.botIds.length ?? 0) > 1;
   const person = session?.user.id;
-  /*
-   * The newest page: read whole the first time, then brought up to date as the socket says it moved, a run's
-   * end among it, never on a timer. Brought up to date, only what was said since the newest message that stands as it
-   * will stay is asked for (../src/message-pages.ts), not the whole page again. An OpenBot that doesn't know `after`
-   * answers the newest page, which is taken as before; one that refuses it (the message went), or more said than one
-   * answer holds, reads the newest page whole. The older pages still carry on from where the whole read ended.
-   */
+  // The newest page: read whole the first time, then brought up to date as the socket says it moved, a run's end among
+  // it, never on a timer, asking only for what was said since (../src/newest-messages.ts).
   const historyKey = [
     "conversations",
     channelId ?? "",
@@ -438,36 +428,10 @@ export function Conversation({
       queryKey: historyKey,
       queryFn: async () => {
         const readAt = nextInOrder();
-        const asked = {
-          ...(isGroup ? {} : { botId: agentId }),
-          limit: NEWEST_PAGE,
-        };
-        const held = queryClient.getQueryData<NewestPage>(historyKey);
-        const after = held ? newestSettled(held.messages) : undefined;
-        if (held && after) {
-          const answer = await listConversationMessages(
-            ORGANIZATION_ID,
-            channelId ?? "",
-            { ...asked, after },
-          ).catch((failure: unknown) => {
-            if (failure instanceof ApiError && failure.status === 400)
-              return null;
-            throw failure;
-          });
-          const merged = answer
-            ? withNewer(held.messages, after, answer)
-            : null;
-          // Nothing new keeps the same list, so nothing drawn from it changes.
-          if (merged?.kind === "newer")
-            return merged.messages === held.messages
-              ? { ...held, readAt }
-              : { ...held, messages: [...merged.messages], readAt };
-          if (answer && merged?.kind === "page") return { ...answer, readAt };
-        }
-        const page = await listConversationMessages(
-          ORGANIZATION_ID,
+        const page = await readNewestPage(
           channelId ?? "",
-          asked,
+          { ...(isGroup ? {} : { botId: agentId }), limit: NEWEST_PAGE },
+          queryClient.getQueryData<NewestPage>(historyKey),
         );
         return { ...page, readAt };
       },
