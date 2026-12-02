@@ -155,7 +155,7 @@ pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 /// The emitter opened in `data_dir`, sending to `endpoint`, knowing whether setup already ended
-/// with a connection, then this launch's first screen (`launched`).
+/// with a connection, then this launch's first screen (`first_screen`, by the same reading).
 fn open_then_launch<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     data_dir: Option<std::path::PathBuf>,

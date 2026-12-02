@@ -152,8 +152,9 @@ fn keep<R: tauri::Runtime>(
     let written = config_dir(app)
         .ok_or_else(|| "the app has no configuration folder".to_owned())
         .and_then(|dir| choice::write(&dir, chosen).map_err(|error| error.to_string()));
-    // Connected is kept only once a connection worked: setup on this computer ended with it,
-    // whether or not the connection was counted (`openbot_connect` `completed`, Move to Cloud).
+    // Connected is first kept once a connection worked, or once the window's own sign-in came
+    // back from the browser: setup on this computer ended with it, whether or not the connection
+    // was counted (`openbot_connect` `completed`, Move to Cloud).
     if written.is_ok() && chosen.mode == choice::Mode::Connected {
         crate::desktop_telemetry::setup_ended(app);
     }
@@ -196,10 +197,12 @@ pub fn shown_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Stri
 
 /**
 Whether setup on this computer already ended with a connection to an OpenBot that runs elsewhere:
-the choice on record is to be connected, which is kept only once a connection has worked
-(`connect_now`, and the move to OpenBot Cloud's `keep_moved_choice`). The first screen shown in
-that state (Sign in again, or the choice asked for again from Settings) is shown again, not a
-setup starting. False with no shell state, as in a test of the telemetry command alone.
+the choice on record is to be connected, which is first kept only once a connection has worked
+(`connect_now`, and the move to OpenBot Cloud's `keep_moved_choice`) or, for the window's own
+sign-in, once the browser sign-in came back, just before the page trades its code
+(`connect_window_now`). The first screen shown in that state (Sign in again, or the choice asked
+for again from Settings) is shown again, not a setup starting. False with no shell state, as in a
+test of the telemetry command alone.
 */
 pub fn setup_ended_with_connection<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     app.try_state::<Shell>().is_some() && chosen(app).mode == choice::Mode::Connected

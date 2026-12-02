@@ -576,8 +576,9 @@ impl Telemetry {
                     .last_step_shown
                     .lock()
                     .map_err(|_| TelemetryError::Poisoned)? = Some(*step);
-                // A screen shown after setup ended, then the same screen starting a setup (This
-                // computer chosen there): the setup starts even though the view is not said twice.
+                // A screen shown after setup ended, then the same screen starting a setup
+                // (defensive: no current window flow puts these two side by side): the setup
+                // starts even though the view is not said twice.
                 let starts = starts_setup && state.last_step != Some(*step);
                 if starts {
                     state.last_step = Some(*step);
