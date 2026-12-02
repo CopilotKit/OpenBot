@@ -9,9 +9,11 @@ import {
   type Deps,
   decide,
   decideMainPush,
+  decideMergeGroup,
   isBunTest,
   isCode,
   isDocs,
+  isIgnored,
   isTestFile,
   type PullRequest,
   PYTHON_HARNESSES,
@@ -24,6 +26,99 @@ const ROOT = join(import.meta.dir, "..");
 
 /** Every check a full CI run passes, by the job names the Actions API reports. */
 const ALL_CI = [...CI_RULES, SUITE_RULE].flatMap((rule) => rule.checks);
+
+/** The tests that name CHANGELOG.md, as `git grep -l CHANGELOG.md -- '*.test.ts'` finds them. */
+const NAME_CHANGELOG = [
+  "scripts/release-candidate-check.test.ts",
+  "scripts/release-ci-gate.test.ts",
+  "scripts/release-prepare.test.ts",
+  "shared/tests/api-deprecations.test.ts",
+];
+
+/**
+ * Release v1.2.7's own pull request (#2648), and #2654, the change whose CHANGELOG.md line collided
+ * with #2646: their files as GitHub lists them.
+ */
+const RELEASE_1_2_7_FILES = [
+  "CHANGELOG.md",
+  "backend-images.env",
+  "desktop/src-tauri/Cargo.lock",
+  "desktop/src-tauri/Cargo.toml",
+  "package.json",
+];
+const PR_2654_FILES = [
+  "CHANGELOG.md",
+  "api/openapi-address-length.test.ts",
+  "api/openapi-bot-grants.test.ts",
+  "api/openapi.yaml",
+  "api/openapi/bot-grants.yaml",
+  "api/openapi/common.yaml",
+  "api/openapi/learning.yaml",
+  "app/src/lib/api/generated/bot-grants/bot-grants.ts",
+  "app/src/lib/api/generated/learning/learning.ts",
+  "app/src/lib/api/generated/model/index.ts",
+  "mobile/src/api/generated/bot-grants/bot-grants.ts",
+  "mobile/src/api/generated/model/index.ts",
+];
+
+/**
+ * Files of this tree that no job, build, lint or test reads: prose, the agents' skills, the
+ * diagrams, the licence and GitHub's own files. Checked by hand against every test, script,
+ * workflow and config, and by `realMentions` below against every test that names a path.
+ */
+const UNREAD_DOCS = [
+  "README.md",
+  "AGENTS.md",
+  "CONTRIBUTING.md",
+  "docs/releasing.md",
+  "docs/windows-signing.md",
+  "docs/api-and-migrations.md",
+  "docs/plugins/composio.md",
+  "docs/assets/architecture-overview-dark.svg",
+  "app/PRODUCT.md",
+  "mobile/AGENTS.md",
+  "desktop/TELEMETRY.md",
+  ".claude/skills/openbot-copy/SKILL.md",
+  ".claude/skills/openbot-screen-layout/SKILL.md",
+  ".github/pull_request_template.md",
+  ".github/CODEOWNERS",
+  "LICENSE",
+];
+
+/** The suite's tests that name any of these paths, found the way ci-changes.ts finds them. */
+function realMentions(paths: string[]): string[] {
+  const out = Bun.spawnSync(
+    [
+      "git",
+      "grep",
+      "-l",
+      "-z",
+      "-F",
+      ...paths.flatMap((path) => ["-e", path]),
+      "--",
+      "*.test.ts",
+      "*.test.tsx",
+    ],
+    { cwd: ROOT },
+  ).stdout.toString();
+  return out.split("\0").filter((file) => file && isBunTest(file));
+}
+
+const readTracked = (path: string) => {
+  try {
+    return readFileSync(join(ROOT, path), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
+/** A test that drives a real browser, as ci-changes.ts tells one. */
+const isBrowserFile = (file: string) =>
+  file.endsWith(".browser.test.ts") ||
+  (readTracked(file)?.includes("OPENBOT_APP_BROWSER") ?? false);
+
+/** This checkout, as the merge group's `changes` job reads it. */
+const REAL = { mentions: realMentions, read: readTracked };
 
 const PR: PullRequest = {
   labels: [],
@@ -111,6 +206,44 @@ describe("what a changed file is", () => {
       expect(isCode(path)).toBe(true);
     }
   });
+
+  test("this tree's docs are docs; its key, queries, fixtures and editor config under docs-like names are code", () => {
+    for (const path of [...UNREAD_DOCS, "docs/agent-frameworks.md"]) {
+      expect({ path, docs: isDocs(path) }).toEqual({ path, docs: true });
+    }
+    for (const path of [
+      "docs/cosign.pub",
+      "docs/telemetry-queries.sql",
+      "scripts/release-note-check.fixtures/pr-2654.md",
+      "scripts/release-notes.fixture-1.2.6.json",
+      "app/tests/fixtures/notes.md",
+      ".editorconfig",
+      ".gitattributes",
+    ]) {
+      expect({ path, docs: isDocs(path) }).toEqual({ path, docs: false });
+    }
+  });
+
+  test("every tracked file the rule calls docs is one of the kinds it lists", () => {
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: ROOT })
+      .stdout.toString()
+      .split("\0")
+      .filter(Boolean);
+    const unexpected = tracked
+      .filter(isDocs)
+      .filter(
+        (path) =>
+          !path.endsWith(".md") &&
+          !path.startsWith(".claude/") &&
+          !/^docs\/.*\.(svg|png|jpe?g|gif|webp)$/.test(path) &&
+          !["LICENSE", ".github/CODEOWNERS"].includes(path),
+      );
+    expect(unexpected).toEqual([]);
+    // And none of them is a fixture a test reads.
+    expect(
+      tracked.filter(isDocs).filter((path) => /fixture/.test(path)),
+    ).toEqual([]);
+  });
 });
 
 describe("a pull request push", () => {
@@ -176,6 +309,7 @@ describe("a pull request push", () => {
     expect(running(decision)).toEqual([
       "api",
       "app_browser",
+      "app_browser_webkit",
       "build",
       "startup",
       "static",
@@ -202,18 +336,109 @@ describe("a pull request push", () => {
     ]);
   });
 
+  // The WebKit list is the longest job on the 16-core runners and loads only the app.
+  test("a server change runs the browser jobs but not the app's list in WebKit", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["server/src/routes/bots.ts"] },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(false);
+  });
+
+  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: {
+          c2: [
+            "server/src/routes/bots.ts",
+            "app/tests/composer-dictation-language.test.tsx",
+          ],
+        },
+        files: {
+          "app/tests/composer-dictation-language.test.tsx":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(true);
+  });
+
+  test("a change to a package the app imports runs the app's list in WebKit", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["shared/marks/index.ts"] },
+      }),
+    );
+    expect(decision.run.app_browser_webkit).toBe(true);
+  });
+
   test("docs only run nothing but the tests that name them", () => {
     const decision = decide(
       "ci",
       PR,
       deps({
         passed: { c2: ALL_CI },
-        changes: { c2: ["docs/ci.md", "CHANGELOG.md"] },
-        mentions: { "CHANGELOG.md": ["tests/release-policy.test.ts"] },
+        changes: { c2: ["docs/ci.md", "desktop/TELEMETRY.md"] },
+        mentions: { "desktop/TELEMETRY.md": ["tests/api-docs.test.ts"] },
       }),
     );
     expect(running(decision)).toEqual(["partial"]);
-    expect(decision.tests).toEqual(["tests/release-policy.test.ts"]);
+    expect(decision.tests).toEqual(["tests/api-docs.test.ts"]);
+  });
+
+  test("CHANGELOG.md alone runs nothing, not even the tests that name it", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["CHANGELOG.md"] },
+        mentions: { "CHANGELOG.md": NAME_CHANGELOG },
+      }),
+    );
+    expect(running(decision)).toEqual([]);
+    expect(decision.tests).toEqual([]);
+  });
+
+  test("CHANGELOG.md beside code adds nothing to what the code runs", () => {
+    const code = ["app/src/lib/marks.ts"];
+    const withChangelog = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: [...code, "CHANGELOG.md"] },
+        mentions: { "CHANGELOG.md": NAME_CHANGELOG },
+      }),
+    );
+    const without = decide(
+      "ci",
+      PR,
+      deps({ passed: { c2: ALL_CI }, changes: { c2: code } }),
+    );
+    expect(withChangelog.run).toEqual(without.run);
+    expect(withChangelog.tests).toEqual(without.tests);
+    expect(running(withChangelog)).toEqual([
+      "api",
+      "app_browser",
+      "app_browser_webkit",
+      "build",
+      "startup",
+      "static",
+      "suite",
+    ]);
   });
 
   test("a document nothing names runs nothing at all", () => {
@@ -458,6 +683,127 @@ describe("everything runs", () => {
     );
     expect(decision.run.suite).toBe(true);
     expect(decision.run.static).toBe(true);
+  });
+});
+
+describe("CHANGELOG.md", () => {
+  test("is the one path CI never reacts to", () => {
+    expect(isIgnored("CHANGELOG.md")).toBe(true);
+    for (const path of [
+      "docs/CHANGELOG.md",
+      "changelog.md",
+      "README.md",
+      "release-policy.json",
+      ...PR_2654_FILES.filter((path) => path !== "CHANGELOG.md"),
+    ]) {
+      expect({ path, ignored: isIgnored(path) }).toEqual({
+        path,
+        ignored: false,
+      });
+    }
+  });
+
+  test("a pull request whose real files are code and CHANGELOG.md runs what the code runs", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: PR_2654_FILES },
+        mentions: { "CHANGELOG.md": NAME_CHANGELOG },
+      }),
+    );
+    expect(running(decision)).toEqual([
+      "api",
+      "app_browser",
+      "app_browser_webkit",
+      "build",
+      "mobile",
+      "startup",
+      "static",
+      "suite",
+    ]);
+  });
+});
+
+describe("a merge group", () => {
+  const everyJob = [...CI_RULES.map((rule) => rule.output), "suite"].sort();
+
+  test("that changes only CHANGELOG.md runs nothing, not even the tests that name it", () => {
+    const decision = decideMergeGroup("ci", ["CHANGELOG.md"], REAL);
+    expect(running(decision)).toEqual([]);
+    expect(decision.ignoredOnly).toBe(true);
+    expect(decision.reasons[0]).toContain("CHANGELOG.md");
+  });
+
+  test("of this tree's docs runs no job, only the tests that name one", () => {
+    const decision = decideMergeGroup(
+      "ci",
+      [...UNREAD_DOCS, "CHANGELOG.md"],
+      REAL,
+    );
+    expect(running(decision)).toEqual(
+      decision.tests.length > 0 ? ["partial"] : [],
+    );
+    expect(decision.tests).toEqual(
+      realMentions(UNREAD_DOCS)
+        .filter((file) => !isBrowserFile(file))
+        .sort(),
+    );
+    expect(decision.ignoredOnly).toBe(true);
+  });
+
+  test("a doc a test reads runs that test, and no job", () => {
+    const decision = decideMergeGroup("ci", ["docs/agent-frameworks.md"], REAL);
+    expect(running(decision)).toEqual(["partial"]);
+    expect(decision.tests).toContain(
+      "tests/agent-frameworks-receivers.test.ts",
+    );
+  });
+
+  test("runs everything for a key under docs/, the API's Markdown and a fixture", () => {
+    for (const path of [
+      // scripts/release-files.sh verifies releases with it; tests/release-charts.test.ts reads it.
+      "docs/cosign.pub",
+      // The API job reads api/'s Markdown: the accepted breaking changes.
+      "api/accepted-breaking-changes.md",
+      // scripts/release-note-check.test.ts reads it as #2654's description.
+      "scripts/release-note-check.fixtures/pr-2654.md",
+    ]) {
+      const decision = decideMergeGroup("ci", [path], REAL);
+      expect({ path, run: running(decision) }).toEqual({
+        path,
+        run: everyJob,
+      });
+    }
+  });
+
+  test("with code in it runs everything, CHANGELOG.md or not", () => {
+    for (const files of [
+      PR_2654_FILES,
+      RELEASE_1_2_7_FILES,
+      ["app/src/lib/marks.ts"],
+      ["README.md", "app/src/lib/marks.ts"],
+    ]) {
+      const decision = decideMergeGroup("ci", files, REAL);
+      expect(running(decision)).toEqual(everyJob);
+      expect(decision.ignoredOnly).toBe(false);
+    }
+  });
+
+  test("whose files could not be read, or are none, runs everything", () => {
+    for (const files of [undefined, []]) {
+      expect(running(decideMergeGroup("ci", files, REAL))).toEqual(everyJob);
+    }
+  });
+
+  test("ci.yml: the image builds, the one check outside `changes`, skip it too", () => {
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as { jobs: Record<string, { if?: string; needs?: string | string[] }> };
+    const list = parsed.jobs["component-list"];
+    expect(list.needs).toEqual("changes");
+    expect(list.if).toContain("needs.changes.outputs.ignored_only != 'true'");
   });
 });
 

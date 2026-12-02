@@ -176,7 +176,7 @@ test("a policy address adds an Open <host> button that opens its Browsers settin
 const DESKTOP_OPENBOT = "http://127.0.0.1:9";
 /** The entry address OpenBot Desktop's native host answers for `path` on its own OpenBot. */
 const entryFor = (path: string) =>
-  `${DESKTOP_OPENBOT}/api/install/enter?token=install-token-abc&to=${encodeURIComponent(path)}`;
+  `${DESKTOP_OPENBOT}/api/install/enter?code=one-use-code&to=${encodeURIComponent(path)}`;
 /** OpenBot Desktop's native host, answering an entry for its own OpenBot. */
 function desktopAnswersEntries() {
   fake.native.reply = (message) => {

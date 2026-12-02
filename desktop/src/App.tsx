@@ -1414,7 +1414,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   }, [startAsked]);
 
   // The person closed macOS's password prompt: whichever screen they are on says so, with Try
-  // again, while Install asks again by itself. See `install::GoAhead`.
+  // again, and Install waits for it. See `install::GoAhead`.
   const goAhead = goAheadNow(steps);
   // On a Mac whose own Podman OpenBot can't use: the offer to pause it while OpenBot runs, on
   // whichever screen the person is on, with the button that says yes. See `own_machine`.
@@ -1868,18 +1868,26 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
      * Every screen here is the app's shell: the sidebar names the task and holds its stages, and
      * the page holds what is happening now. While it runs, the page is the operation and the task
      * is the heading. Once it stops, the page leads with what stopped and what to do, and the
-     * sidebar keeps the task's name over its stages.
+     * sidebar says it is stopped over its stages.
      */
     const operating = localStarting || installingAfresh;
-    const task =
-      updatingSelf || roomShort ? "Updating OpenBot" : "Starting OpenBot";
+    /*
+     * Where OpenBot stands, read once for the sidebar's title and the page's heading alike. Seen on
+     * a Mac at Gate A: the sidebar kept the task's name, "Starting OpenBot", over a page that said
+     * "OpenBot is stopped", so the window said two things at once.
+     */
+    const phase = updatingSelf
+      ? "Updating OpenBot"
+      : operating
+        ? "Starting OpenBot"
+        : "OpenBot is stopped";
     return (
       <SetupPage
         className={`restart-layout ${operating ? "update-layout" : "returning-layout"}`}
         headed={!operating}
         rail={
           <TaskRail
-            task={task}
+            task={phase}
             headed={operating}
             label={updatingSelf ? "Update progress" : "OpenBot progress"}
             stagesLabel={updatingSelf ? "Update stages" : "Stages"}
@@ -1887,17 +1895,15 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           />
         }
         heading={
-          updatingSelf
-            ? "Updating OpenBot"
-            : localStarting || installingAfresh
-              ? "Starting OpenBot"
-              : appBehind
-                ? forSecurity(displayedFailure) && displayedFailure
-                  ? displayedFailure.said
-                  : "Update OpenBot"
-                : roomShort
-                  ? ROOM_HEADING
-                  : "OpenBot is stopped"
+          operating
+            ? phase
+            : appBehind
+              ? forSecurity(displayedFailure) && displayedFailure
+                ? displayedFailure.said
+                : "Update OpenBot"
+              : roomShort
+                ? ROOM_HEADING
+                : phase
         }
         lede={
           !appBehind &&

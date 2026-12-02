@@ -2889,7 +2889,7 @@ const PODMAN_BEFORE_PROMPT =
 const PODMAN_PROMPTING =
   "Your Mac will ask for your password so OpenBot can install what it needs to run.";
 const PODMAN_DECLINED =
-  "OpenBot needs your password to install what it needs to run. It asks again in a moment, or choose Try again.";
+  "OpenBot needs your password to install what it needs to run. Choose Try again when you're ready.";
 
 /**
  * The 1.2.0 Mac run: Podman's package was in while the person signed in, Install said "Your Mac
@@ -4654,6 +4654,33 @@ test("relaunch says it is starting while it starts, and never offers a CopilotKi
     view.getByRole("button", { name: "Change AI connection" }),
   ).toBeTruthy();
   expectPlain(view);
+});
+
+/*
+ * Seen on a Mac at Gate A: the stopped screen's sidebar said "Starting OpenBot" beside a page that
+ * said "OpenBot is stopped". The sidebar's title and the page's heading read one state.
+ */
+test("the sidebar and the page say the same thing, while OpenBot starts and once it is stopped", async () => {
+  setupConnectedLocalStack(
+    "/tmp/local-eval-sidebar-agrees",
+    localStatus("ready", "valid"),
+  );
+  const status = deferred<unknown>();
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) =>
+    command === "run_local_eval" ? status.promise : previous(command, args);
+  const view = await renderApp();
+  const sidebar = () =>
+    view
+      .getByRole("complementary", { name: "OpenBot progress" })
+      .querySelector(".rail-title")?.textContent;
+  await view.findByRole("heading", { name: "Starting OpenBot" });
+  expect(sidebar()).toBe("Starting OpenBot");
+  await act(async () => status.resolve(localStatus("ready", "valid")));
+  await view.findByRole("heading", { name: "OpenBot is running" });
+  await userEvent.click(view.getByRole("button", { name: "Stop OpenBot" }));
+  await view.findByRole("heading", { name: "OpenBot is stopped" });
+  expect(sidebar()).toBe("OpenBot is stopped");
 });
 
 /*

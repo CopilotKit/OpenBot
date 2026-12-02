@@ -1,5 +1,6 @@
 /**
- * Contributor CI goes second (.github/workflows/contributor-ci.yml, every five minutes).
+ * Contributor CI goes second (.github/workflows/contributor-ci.yml, run when CI or Desktop starts or
+ * finishes a run, and every 15 minutes in case an event was missed).
  *
  * CI from a pull request opened from a fork runs on the shared standard runners, one run at a time
  * (CI's and Desktop's `concurrency` put every fork run in one group). When CopilotKit's own runs (a
@@ -9,7 +10,11 @@
  * pull request's current commit and has not run since, one per workflow at a time, so they drain one
  * after another. That also picks up a fork run GitHub dropped from the shared group's pending slot.
  *
- * Usage: bun scripts/contributor-ci.ts [--dry-run]
+ * With --watch (when a run of CI or Desktop has just been requested), it does not stop at a team job
+ * that has queued but not yet waited WAIT_MINUTES while a contributor run is active: it looks again
+ * every POLL_SECONDS until the job starts or has waited long enough to pause the contributor runs.
+ *
+ * Usage: bun scripts/contributor-ci.ts [--dry-run] [--watch]
  *
  * Env: GITHUB_REPOSITORY and GH_TOKEN (actions: write, pull-requests: write).
  */
@@ -28,6 +33,12 @@ export const WAITING_RUN_HOURS = 3;
 
 /** The comment's marker, so a pull request is told once per run. */
 export const PAUSED_MARKER = "<!-- contributor-ci: paused";
+
+/** How often --watch looks again at a team job that has queued but not yet waited long enough. */
+export const POLL_SECONDS = 30;
+
+/** This workflow. Its own runs, queued behind one another, are never the team waiting. */
+export const OWN_WORKFLOW = ".github/workflows/contributor-ci.yml";
 
 /** The workflows whose fork runs this pauses and re-runs. */
 export const WORKFLOWS = [
@@ -78,25 +89,52 @@ export function teamIsWaiting(
   repository: string,
   now: number,
 ): Run | undefined {
-  const longAgo = (time: string) =>
-    now - Date.parse(time) > WAIT_MINUTES * 60_000;
-  return runs.find((run) => {
-    if (!ACTIVE.has(run.status) || isContributorRun(run, repository)) {
-      return false;
-    }
-    if (now - Date.parse(run.created_at) > WAITING_RUN_HOURS * 3_600_000) {
-      return false;
-    }
-    // A pull request from a fork that is not one of ours is never the team's, whatever workflow.
-    if (
-      run.event === "pull_request" &&
-      (run.head_repository?.full_name ?? "").toLowerCase() !==
-        repository.toLowerCase()
-    ) {
-      return false;
-    }
-    return jobsOf(run).some(
-      (job) => job.status === "queued" && longAgo(job.created_at),
+  return runs.find(
+    (run) =>
+      isTeamRun(run, repository, now) &&
+      jobsOf(run).some(
+        (job) =>
+          job.status === "queued" &&
+          now - Date.parse(job.created_at) > WAIT_MINUTES * 60_000,
+      ),
+  );
+}
+
+/** An active run of CopilotKit's own, recent enough that a queued job in it is someone waiting. */
+function isTeamRun(run: Run, repository: string, now: number): boolean {
+  if (!ACTIVE.has(run.status) || isContributorRun(run, repository)) {
+    return false;
+  }
+  if (run.path === OWN_WORKFLOW) return false;
+  if (now - Date.parse(run.created_at) > WAITING_RUN_HOURS * 3_600_000) {
+    return false;
+  }
+  // A pull request from a fork that is not one of ours is never the team's, whatever workflow.
+  return !(
+    run.event === "pull_request" &&
+    (run.head_repository?.full_name ?? "").toLowerCase() !==
+      repository.toLowerCase()
+  );
+}
+
+/**
+ * Whether it is worth looking again shortly: a contributor run is active and a CopilotKit job has
+ * queued for a runner but not yet for WAIT_MINUTES. Then, when it has, the contributor runs are
+ * paused at once, rather than at the next scheduled look.
+ */
+export function teamMayWaitSoon(facts: Facts): boolean {
+  if (!facts.active.some((run) => isContributorRun(run, facts.repository))) {
+    return false;
+  }
+  const recent = (time: string) =>
+    facts.now - Date.parse(time) <= WAIT_MINUTES * 60_000;
+  return facts.active.some((run) => {
+    if (!isTeamRun(run, facts.repository, facts.now)) return false;
+    const jobs = facts.jobsOf(run);
+    // A run just requested may not have its jobs yet.
+    if (jobs.length === 0) return recent(run.created_at);
+    return jobs.some(
+      (job) => job.status === "queued" && recent(job.created_at),
     );
   });
 }
@@ -178,6 +216,43 @@ export function plan(facts: Facts): Plan {
   };
 }
 
+/**
+ * The plan from a fresh look. With `watch`, while there is nothing to do yet but a team job may soon
+ * have waited long enough (teamMayWaitSoon), it looks again every POLL_SECONDS, at most
+ * WAIT_MINUTES + 1 minutes' worth of looks.
+ */
+export function planWatching(
+  look: () => Facts,
+  {
+    watch,
+    sleep,
+    log = () => {},
+  }: {
+    watch: boolean;
+    sleep: (seconds: number) => void;
+    log?: (line: string) => void;
+  },
+): Plan {
+  const looks = Math.ceil(((WAIT_MINUTES + 1) * 60) / POLL_SECONDS) + 1;
+  for (let left = looks; ; left--) {
+    const facts = look();
+    const result = plan(facts);
+    if (
+      !watch ||
+      left <= 1 ||
+      result.cancel.length > 0 ||
+      result.rerun.length > 0 ||
+      !teamMayWaitSoon(facts)
+    ) {
+      return result;
+    }
+    log(
+      `A CopilotKit job is queued for a runner while a contributor run is active; looking again in ${POLL_SECONDS} seconds.`,
+    );
+    sleep(POLL_SECONDS);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 
 function gh(args: string[], allowFailure = false): string {
@@ -206,47 +281,60 @@ if (import.meta.main) {
     json<{ workflow_runs: Run[] }>([
       `repos/${repository}/actions/runs?status=${status}&per_page=100${extra}`,
     ]).workflow_runs;
-  const active = [
-    "queued",
-    "in_progress",
-    "waiting",
-    "pending",
-    "requested",
-  ].flatMap((status) => runs(status));
-  const since = new Date(Date.now() - RESUME_HOURS * 3_600_000)
-    .toISOString()
-    .slice(0, 19);
-  const anyContributor = active.some((run) =>
-    isContributorRun(run, repository),
-  );
-  // Only read when something could be re-run, to spend the token's requests where they matter.
-  const cancelled = anyContributor
-    ? []
-    : runs("cancelled", `&event=pull_request&created=%3E${since}`).filter(
-        (run) => isContributorRun(run, repository),
-      );
-  const result = plan({
-    repository,
-    now: Date.now(),
-    active,
-    cancelled,
-    // A job list is read only when a contributor run could be paused or re-run.
-    jobsOf: (run) =>
-      anyContributor || cancelled.length > 0
-        ? json<{ jobs: Job[] }>([
+  const look = (): Facts => {
+    const active = [
+      "queued",
+      "in_progress",
+      "waiting",
+      "pending",
+      "requested",
+    ].flatMap((status) => runs(status));
+    const since = new Date(Date.now() - RESUME_HOURS * 3_600_000)
+      .toISOString()
+      .slice(0, 19);
+    const anyContributor = active.some((run) =>
+      isContributorRun(run, repository),
+    );
+    // Only read when something could be re-run, to spend the token's requests where they matter.
+    const cancelled = anyContributor
+      ? []
+      : runs("cancelled", `&event=pull_request&created=%3E${since}`).filter(
+          (run) => isContributorRun(run, repository),
+        );
+    const jobs = new Map<number, Job[]>();
+    return {
+      repository,
+      now: Date.now(),
+      active,
+      cancelled,
+      // A job list is read only when a contributor run could be paused or re-run, once a look.
+      jobsOf: (run) => {
+        if (!anyContributor && cancelled.length === 0) return [];
+        let list = jobs.get(run.id);
+        if (!list) {
+          list = json<{ jobs: Job[] }>([
             `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
-          ]).jobs
-        : [],
-    headOf: (number) => {
-      const pull = json<{ state: string; head: { sha: string } }>([
-        `repos/${repository}/pulls/${number}`,
-      ]);
-      return pull.state === "open" ? pull.head.sha : undefined;
-    },
-    runsAt: (path, sha) =>
-      json<{ workflow_runs: Run[] }>([
-        `repos/${repository}/actions/workflows/${path.split("/").at(-1)}/runs?head_sha=${sha}&per_page=100`,
-      ]).workflow_runs,
+          ]).jobs;
+          jobs.set(run.id, list);
+        }
+        return list;
+      },
+      headOf: (number) => {
+        const pull = json<{ state: string; head: { sha: string } }>([
+          `repos/${repository}/pulls/${number}`,
+        ]);
+        return pull.state === "open" ? pull.head.sha : undefined;
+      },
+      runsAt: (path, sha) =>
+        json<{ workflow_runs: Run[] }>([
+          `repos/${repository}/actions/workflows/${path.split("/").at(-1)}/runs?head_sha=${sha}&per_page=100`,
+        ]).workflow_runs,
+    };
+  };
+  const result = planWatching(look, {
+    watch: process.argv.includes("--watch"),
+    sleep: (seconds) => Bun.sleepSync(seconds * 1000),
+    log: (line) => console.log(line),
   });
   console.log(result.why);
   for (const run of result.cancel) {
