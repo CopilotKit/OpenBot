@@ -670,6 +670,7 @@ jobs:
             app/tests/board-row-layout.test.tsx
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
+            app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/browse-apps-pages.test.tsx
