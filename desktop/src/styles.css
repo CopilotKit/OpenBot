@@ -5,7 +5,7 @@
  * `bun run tokens:generate` rather than approximated, so the
  * window someone sets up in looks like the product it turns into: Figtree, OpenBot's lavender frame
  * with a white card on it, its near-black primary button, its periwinkle focus ring, its 10px radius
- * and its type scale (on a 15px base, as the app sets text). The app's shadcn names are kept as
+ * and its type scale (Tailwind's, in whole pixels, as the app's). The app's shadcn names are kept as
  * written (`--background`, `--card`, `--muted-foreground`, ...) and the names these screens were
  * first written against are mapped onto them below, so every rule still reads one vocabulary.
  *
@@ -46,13 +46,13 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
 
-  /* OpenBot's type scale: Tailwind's sizes times 15/16 (theme.css `@theme`). */
-  --text-xs: 0.703125rem; /* 11.25px */
-  --text-sm: 0.8203125rem; /* 13.125px */
-  --text-base: 0.9375rem; /* 15px */
-  --text-lg: 1.0546875rem; /* 16.875px */
-  --text-2xl: 1.40625rem; /* 22.5px */
-  --text-3xl: 1.7578125rem; /* 28.125px */
+  /* OpenBot's type scale: Tailwind's own, in whole pixels, as the app's (theme.css). */
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.875rem; /* 14px */
+  --text-base: 1rem; /* 16px */
+  --text-lg: 1.125rem; /* 18px */
+  --text-2xl: 1.5rem; /* 24px */
+  --text-3xl: 1.875rem; /* 30px */
 
   /* Tailwind's shadows, which the app's cards and popovers use. */
   --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);

@@ -72,7 +72,7 @@ components above; a screen that sets its own is drifting.
 | Section heading → description | 4px | `PageSection` |
 | Heading block → section content | 16px | `PageRows` / `PageEmpty` (`mt-4`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | 71px with a description, never under 56px | `Item` (`px-4 py-3.5 gap-3`), `PageRows` (`min-h-14`) |
+| A row in `PageRows` | 67px with a description, never under 56px | `Item` (`px-4 py-3.5 gap-3`), `PageRows` (`min-h-14`) |
 | Divider between rows | inset 16px from both edges | `PageRows`, on every horizontal `Separator` inside it |
 
 The 32px under the title is deliberately tighter than the 48px between sections: the title belongs
