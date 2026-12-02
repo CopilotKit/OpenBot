@@ -60,3 +60,39 @@ test("a step reads in the present while it runs and in the past once it is over"
     detail: "Gmail",
   });
 });
+
+test("the copy reads an app's card from a step's answer as shared/connect-prompt.ts does", async () => {
+  const shared = await import("../../shared/connect-prompt");
+  const copied = await import("../src/shared-copy/tool-name");
+  expect(copied.SHOW_APP_ACCESS_TOOL).toBe(shared.SHOW_APP_ACCESS_TOOL);
+  const answers = [
+    shared.connectAppRefusal({
+      serverId: "composio-gmail",
+      title: "Gmail",
+      message: "Connect Gmail.",
+      agentId: "b1",
+      reason: "tools",
+      at: "2026-12-02T10:00:00.000Z",
+      blocked: true,
+      actions: ["composio-gmail/GMAIL_SEND_EMAIL"],
+      need: "send an email",
+    }),
+    shared.anotherAccountAnswer({
+      serverId: "composio-gmail",
+      title: "Gmail",
+      message: "Another.",
+      held: 2,
+    }),
+    "[connect-app]{not json",
+    "Searched the web",
+    "",
+  ];
+  for (const answer of answers) {
+    expect(copied.readConnectPrompt(answer)).toEqual(
+      shared.readConnectPrompt(answer),
+    );
+    expect(copied.readAnotherAccountPrompt(answer)).toEqual(
+      shared.readAnotherAccountPrompt(answer),
+    );
+  }
+});

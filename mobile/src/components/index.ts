@@ -21,7 +21,6 @@ export {
 export { ConversationRow, type ConversationRowBot } from "./conversation-row";
 export { EmptyState } from "./empty-state";
 export { Icon } from "./icon";
-export { LoadMore } from "./load-more";
 export { IconButton } from "./icon-button";
 export { KeyboardBar } from "./keyboard-bar";
 export {
@@ -31,6 +30,7 @@ export {
   RowGlyph,
   SettingRow,
 } from "./list-row";
+export { LoadMore } from "./load-more";
 export {
   Message,
   MessageDay,
@@ -56,4 +56,4 @@ export { SheetTitle } from "./sheet-title";
 export { type SwipeAction, SwipeRow } from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
-export { DecisionCard, StepsLine } from "./transcript";
+export { DecisionCard, RefusalNotice, StepsLine } from "./transcript";

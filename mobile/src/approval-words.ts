@@ -133,17 +133,89 @@ export function offersStandingRule(action: ApprovalActionWords): boolean {
   );
 }
 
-/** The answers the phone offers, in the order it shows them. */
-export type PhoneDecision = "allow_once" | "allow_always" | "deny";
-export const DECISION_LABELS: Record<PhoneDecision, string> = {
-  allow_once: "Allow once",
-  allow_always: "Always allow this scope",
-  deny: "Deny",
+/** The answers a request takes, as the web app's card offers them (app/src/components/approvals/inline-approval.tsx). */
+export type PhoneDecision =
+  | "allow_once"
+  | "allow_conversation"
+  | "allow_always"
+  | "deny"
+  | "handled";
+
+/** What each answer is called, what it does, and what the answered line says: the web app's `CHOICE_WORDS`. */
+export const DECISION_WORDS: Record<
+  PhoneDecision,
+  { label: string; description: string; done: string }
+> = {
+  allow_once: {
+    label: "Allow once",
+    description: "The Bot does it this time. You're asked again next time.",
+    done: "Allowed once",
+  },
+  allow_conversation: {
+    label: "Allow for this conversation",
+    description:
+      "The Bot does it now, and again in this conversation without asking.",
+    done: "Allowed for this conversation",
+  },
+  allow_always: {
+    label: "Always allow here",
+    description: "The Bot does it now, and here without asking from now on.",
+    done: "Always allowed",
+  },
+  deny: {
+    label: "Deny",
+    description: "The Bot doesn't do it, and is told you said no.",
+    done: "Denied",
+  },
+  handled: {
+    label: "I did it myself",
+    description: "You've done it, so the Bot carries on from there.",
+    done: "Done by you",
+  },
 };
+
+export const DECISION_LABELS: Record<PhoneDecision, string> = {
+  allow_once: DECISION_WORDS.allow_once.label,
+  allow_conversation: DECISION_WORDS.allow_conversation.label,
+  allow_always: DECISION_WORDS.allow_always.label,
+  deny: DECISION_WORDS.deny.label,
+  handled: DECISION_WORDS.handled.label,
+};
+
+/** A step the person is asked to do themselves, not to allow (`hand_off`). */
+export function handsOff(action: ApprovalActionWords): boolean {
+  return action.policy?.behaviour === "hand_off";
+}
+
+/**
+ * The answers offered, in the web app's order: for a hand-off, I did it myself and Don't do it; otherwise Allow once,
+ * the two standing answers where the server takes them, and Deny.
+ */
 export function approvalChoices(action: ApprovalActionWords): PhoneDecision[] {
+  if (handsOff(action)) return ["handled", "deny"];
   return offersStandingRule(action)
-    ? ["allow_once", "allow_always", "deny"]
+    ? ["allow_once", "allow_conversation", "allow_always", "deny"]
     : ["allow_once", "deny"];
+}
+
+/** An answer's name on this request: Deny reads "Don't do it" on a hand-off, as on the web app. */
+export function decisionLabel(
+  action: ApprovalActionWords,
+  choice: PhoneDecision,
+): string {
+  return handsOff(action) && choice === "deny"
+    ? "Don't do it"
+    : DECISION_LABELS[choice];
+}
+
+/** Under the request's title: why it asks, or for a hand-off, that it is the person's to do. */
+export function approvalCaption(
+  action: ApprovalActionWords,
+): string | undefined {
+  return (
+    action.policy?.reason ??
+    (handsOff(action) ? "This one is yours to do." : undefined)
+  );
 }
 
 /** One row of a change: the setting's name on its screen, and its value before and after, in words. */

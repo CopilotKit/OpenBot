@@ -3,6 +3,13 @@ import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
+import type { AppAccess } from "../src/app-access";
+import {
+  approvalCaption,
+  approvalChoices,
+  DECISION_WORDS,
+  decisionLabel,
+} from "../src/approval-words";
 import {
   BotOrb,
   BotTile,
@@ -10,6 +17,7 @@ import {
   ChoiceList,
   Composer,
   ConversationRow,
+  DecisionCard,
   EmptyState,
   Icon,
   IconButton,
@@ -21,6 +29,7 @@ import {
   Monogram,
   Notice,
   PersonAvatar,
+  RefusalNotice,
   Row,
   RowGlyph,
   Rows,
@@ -30,10 +39,15 @@ import {
   Section,
   Segmented,
   SheetTitle,
+  StepsLine,
   SwipeRow,
   Text,
   Toggle,
 } from "../src/components";
+import {
+  AppAccessCardPreview,
+  TeamBotConsentCard,
+} from "../src/components/app-access-card";
 import {
   type Answer,
   DrawnCard,
@@ -401,6 +415,78 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="Conversation cards">
+          {/* As the web app's transcript draws them: the same words, the same presses. */}
+          <View className="gap-4">
+            <Message
+              from="person"
+              text="Can you pull the pages I edited this week?"
+              sender="Priya Raman"
+            />
+            <Message from="person" text="And the meeting notes too." />
+            <RefusalNotice said="You've used this month's AI. Add a card to keep going." />
+            <StepsLine
+              steps={[
+                {
+                  label: "Blocked: Send email",
+                  kind: "connector",
+                  outcome: "refused",
+                  reason: "Sending email is turned off for this Bot.",
+                },
+              ]}
+            />
+            <StepsLine
+              steps={[
+                {
+                  label: "Search the web",
+                  detail: "Notion API changes",
+                  kind: "search",
+                },
+                {
+                  label: "Read web pages, didn't work",
+                  detail: "developers.notion.com",
+                  kind: "fetch",
+                  outcome: "failed",
+                },
+              ]}
+            />
+            {GALLERY_CARDS.map((card) => (
+              <AppAccessCardPreview
+                key={card.key}
+                access={card.access}
+                prompt={card.prompt}
+                setting={card.setting}
+                continues={card.continues}
+              />
+            ))}
+            <TeamBotConsentCard
+              botId=""
+              serverId="composio-gmail"
+              message="Sales Assistant wants to use your own Gmail account to send this."
+            />
+            <DecisionCard
+              title="Send an email to the design team"
+              caption="Sending email asks first in this organization."
+              options={approvalChoices(GALLERY_APPROVAL).map((choice) => ({
+                value: choice,
+                label: decisionLabel(GALLERY_APPROVAL, choice),
+                description: DECISION_WORDS[choice].description,
+              }))}
+              onSubmit={() => {}}
+            />
+            <DecisionCard
+              title="Pay the invoice on vendor.example"
+              caption={approvalCaption(GALLERY_HAND_OFF)}
+              options={approvalChoices(GALLERY_HAND_OFF).map((choice) => ({
+                value: choice,
+                label: decisionLabel(GALLERY_HAND_OFF, choice),
+                description: DECISION_WORDS[choice].description,
+              }))}
+              onSubmit={() => {}}
+            />
+          </View>
+        </Part>
+
         <Part only={params.only} title="A Bot's Markdown">
           <Message
             from="bot"
@@ -501,3 +587,129 @@ export default function Gallery() {
     </View>
   );
 }
+
+/** An app in each state the conversation's card draws, for the gallery's "Conversation cards". */
+const GALLERY_APP: AppAccess = {
+  key: "composio-gmail",
+  displayName: "Gmail",
+  logo: null,
+  source: "catalogue",
+  account: "personal",
+  connect: "consent",
+  state: "not_connected",
+  unavailable: null,
+  accountHolder: "you",
+  asksFirst: false,
+  granted: false,
+  ownerGrants: "any",
+  givenByOwner: false,
+  needsConnect: false,
+  connectedAt: null,
+  requestKind: null,
+  request: null,
+  restrictedBy: null,
+};
+const GALLERY_PROMPT = {
+  serverId: "composio-gmail",
+  title: "Gmail",
+  message: "",
+  reason: "connect" as const,
+};
+const GALLERY_SETTING = {
+  bot: "Chief of Staff",
+  edition: "team" as const,
+  admin: false,
+  admins: [{ name: "Priya Raman", email: "priya@northwind.test" }],
+  open: null,
+  ownerless: false,
+};
+const GALLERY_CARDS = [
+  {
+    key: "connect",
+    access: GALLERY_APP,
+    prompt: GALLERY_PROMPT,
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "allow",
+    access: {
+      ...GALLERY_APP,
+      state: "owner_grantable" as const,
+      needsConnect: true,
+    },
+    prompt: GALLERY_PROMPT,
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "request",
+    access: {
+      ...GALLERY_APP,
+      key: "notion",
+      displayName: "Notion",
+      state: "not_granted" as const,
+      requestKind: "grant" as const,
+      restrictedBy: "app_admins_only",
+    },
+    prompt: {
+      ...GALLERY_PROMPT,
+      serverId: "notion",
+      title: "Notion",
+      reason: "access" as const,
+      blocked: true,
+    },
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "requested",
+    access: {
+      ...GALLERY_APP,
+      key: "notion",
+      displayName: "Notion",
+      state: "not_granted" as const,
+      requestKind: "grant" as const,
+      request: {
+        id: "q1",
+        kind: "grant" as const,
+        createdAt: "2026-12-02T10:00:00.000Z",
+      },
+      restrictedBy: "app_admins_only",
+    },
+    prompt: {
+      ...GALLERY_PROMPT,
+      serverId: "notion",
+      title: "Notion",
+      reason: "access" as const,
+      blocked: true,
+    },
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "give",
+    access: {
+      ...GALLERY_APP,
+      key: "notion",
+      displayName: "Notion",
+      state: "disabled" as const,
+      unavailable: "absent" as const,
+    },
+    prompt: { ...GALLERY_PROMPT, serverId: "notion", title: "Notion" },
+    setting: { ...GALLERY_SETTING, admin: true },
+  },
+  {
+    key: "ready",
+    access: { ...GALLERY_APP, state: "ready" as const },
+    prompt: GALLERY_PROMPT,
+    setting: GALLERY_SETTING,
+    continues: true,
+  },
+];
+const GALLERY_APPROVAL = {
+  botId: "b1",
+  toolRef: "mcp__composio-gmail__GMAIL_SEND_EMAIL",
+  scope: "mcp__composio-gmail__GMAIL_SEND_EMAIL",
+  policy: { source: "rule" },
+};
+const GALLERY_HAND_OFF = {
+  ...GALLERY_APPROVAL,
+  policy: { source: "rule", behaviour: "hand_off" },
+};

@@ -1,5 +1,5 @@
 /**
- * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts and shared/research.ts. Do not edit: change shared/ and run
+ * Written by scripts/generate-mobile-shared.ts from shared/tool-name.ts, shared/research.ts and shared/connect-prompt.ts. Do not edit: change shared/ and run
  * `bun run mobile:shared`.
  */
 var __defProp = Object.defineProperty;
@@ -82,9 +82,27 @@ var RESEARCH_APP_NAMES = Object.freeze([
   "Exa Search",
   "Firecrawl"
 ]);
-var OFFER_CHECK_IN_TOOL = "offer_check_in";
-
-var SHOW_APP_ACCESS_TOOL = "show_app_access";
+var ARTIFACT_COMMENTS_READ_TOOL = "artifact_comments_read";
+var ARTIFACT_COMMENT_REPLY_TOOL = "artifact_comment_reply";
+var ARTIFACT_COMMENT_RESOLVE_TOOL = "artifact_comment_resolve";
+var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
+  [ARTIFACT_COMMENTS_READ_TOOL]: [
+    "Read the comment threads people left on an artifact: each thread's comments, the version it was",
+    "left on, the text or element it points at, whether it is resolved, and whether it was sent to you.",
+    "Pass thread_id to read one thread. Open threads only unless status says otherwise."
+  ].join(" "),
+  [ARTIFACT_COMMENT_REPLY_TOOL]: [
+    "Reply in a comment thread on an artifact that a person sent to you. Your reply shows as yours, on",
+    "behalf of the person who sent it. Make the change they asked for first (artifact_edit and the other",
+    "artifact tools), then reply saying what you changed, in a sentence or two. Only threads sent to you",
+    "accept a reply."
+  ].join(" "),
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: [
+    "Resolve a comment thread on an artifact that a person sent to you, once what it asked for is done",
+    "or needs nothing. Reply first, so they see what you did. Never resolve a thread to tidy up feedback",
+    "you did not act on."
+  ].join(" ")
+};
 
 // node_modules/.bun/zod@4.4.3/node_modules/zod/v4/core/core.js
 var _a;
@@ -2162,6 +2180,132 @@ function handleIntersectionResults(result, left, right) {
   result.value = merged.data;
   return result;
 }
+var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
+  $ZodType.init(inst, def);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!isPlainObject(input)) {
+      payload.issues.push({
+        expected: "record",
+        code: "invalid_type",
+        input,
+        inst
+      });
+      return payload;
+    }
+    const proms = [];
+    const values = def.keyType._zod.values;
+    if (values) {
+      payload.value = {};
+      const recordKeys = new Set;
+      for (const key of values) {
+        if (typeof key === "string" || typeof key === "number" || typeof key === "symbol") {
+          recordKeys.add(typeof key === "number" ? key.toString() : key);
+          const keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+          if (keyResult instanceof Promise) {
+            throw new Error("Async schemas not supported in object keys currently");
+          }
+          if (keyResult.issues.length) {
+            payload.issues.push({
+              code: "invalid_key",
+              origin: "record",
+              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
+              input: key,
+              path: [key],
+              inst
+            });
+            continue;
+          }
+          const outKey = keyResult.value;
+          const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
+          if (result instanceof Promise) {
+            proms.push(result.then((result) => {
+              if (result.issues.length) {
+                payload.issues.push(...prefixIssues(key, result.issues));
+              }
+              payload.value[outKey] = result.value;
+            }));
+          } else {
+            if (result.issues.length) {
+              payload.issues.push(...prefixIssues(key, result.issues));
+            }
+            payload.value[outKey] = result.value;
+          }
+        }
+      }
+      let unrecognized;
+      for (const key in input) {
+        if (!recordKeys.has(key)) {
+          unrecognized = unrecognized ?? [];
+          unrecognized.push(key);
+        }
+      }
+      if (unrecognized && unrecognized.length > 0) {
+        payload.issues.push({
+          code: "unrecognized_keys",
+          input,
+          inst,
+          keys: unrecognized
+        });
+      }
+    } else {
+      payload.value = {};
+      for (const key of Reflect.ownKeys(input)) {
+        if (key === "__proto__")
+          continue;
+        if (!Object.prototype.propertyIsEnumerable.call(input, key))
+          continue;
+        let keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+        if (keyResult instanceof Promise) {
+          throw new Error("Async schemas not supported in object keys currently");
+        }
+        const checkNumericKey = typeof key === "string" && number.test(key) && keyResult.issues.length;
+        if (checkNumericKey) {
+          const retryResult = def.keyType._zod.run({ value: Number(key), issues: [] }, ctx);
+          if (retryResult instanceof Promise) {
+            throw new Error("Async schemas not supported in object keys currently");
+          }
+          if (retryResult.issues.length === 0) {
+            keyResult = retryResult;
+          }
+        }
+        if (keyResult.issues.length) {
+          if (def.mode === "loose") {
+            payload.value[key] = input[key];
+          } else {
+            payload.issues.push({
+              code: "invalid_key",
+              origin: "record",
+              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
+              input: key,
+              path: [key],
+              inst
+            });
+          }
+          continue;
+        }
+        const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
+        if (result instanceof Promise) {
+          proms.push(result.then((result) => {
+            if (result.issues.length) {
+              payload.issues.push(...prefixIssues(key, result.issues));
+            }
+            payload.value[keyResult.value] = result.value;
+          }));
+        } else {
+          if (result.issues.length) {
+            payload.issues.push(...prefixIssues(key, result.issues));
+          }
+          payload.value[keyResult.value] = result.value;
+        }
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => payload);
+    }
+    return payload;
+  };
+});
 var $ZodEnum = /* @__PURE__ */ $constructor("$ZodEnum", (inst, def) => {
   $ZodType.init(inst, def);
   const values = getEnumValues(def.entries);
@@ -3638,6 +3782,42 @@ var intersectionProcessor = (schema, ctx, json, params) => {
   ];
   json.allOf = allOf;
 };
+var recordProcessor = (schema, ctx, _json, params) => {
+  const json = _json;
+  const def = schema._zod.def;
+  json.type = "object";
+  const keyType = def.keyType;
+  const keyBag = keyType._zod.bag;
+  const patterns = keyBag?.patterns;
+  if (def.mode === "loose" && patterns && patterns.size > 0) {
+    const valueSchema = process(def.valueType, ctx, {
+      ...params,
+      path: [...params.path, "patternProperties", "*"]
+    });
+    json.patternProperties = {};
+    for (const pattern of patterns) {
+      json.patternProperties[pattern.source] = valueSchema;
+    }
+  } else {
+    if (ctx.target === "draft-07" || ctx.target === "draft-2020-12") {
+      json.propertyNames = process(def.keyType, ctx, {
+        ...params,
+        path: [...params.path, "propertyNames"]
+      });
+    }
+    json.additionalProperties = process(def.valueType, ctx, {
+      ...params,
+      path: [...params.path, "additionalProperties"]
+    });
+  }
+  const keyValues = keyType._zod.values;
+  if (keyValues) {
+    const validKeyValues = [...keyValues].filter((v) => typeof v === "string" || typeof v === "number");
+    if (validKeyValues.length > 0) {
+      json.required = validKeyValues;
+    }
+  }
+};
 var nullableProcessor = (schema, ctx, json, params) => {
   const def = schema._zod.def;
   const inner = process(def.innerType, ctx, params);
@@ -4311,6 +4491,29 @@ function intersection(left, right) {
     right
   });
 }
+var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
+  $ZodRecord.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => recordProcessor(inst, ctx, json, params);
+  inst.keyType = def.keyType;
+  inst.valueType = def.valueType;
+});
+function record(keyType, valueType, params) {
+  if (!valueType || !valueType._zod) {
+    return new ZodRecord({
+      type: "record",
+      keyType: string2(),
+      valueType: keyType,
+      ...normalizeParams(valueType)
+    });
+  }
+  return new ZodRecord({
+    type: "record",
+    keyType,
+    valueType,
+    ...normalizeParams(params)
+  });
+}
 var ZodEnum = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
   $ZodEnum.init(inst, def);
   ZodType.init(inst, def);
@@ -4551,6 +4754,258 @@ function superRefine(fn, params) {
 }
 // node_modules/.bun/zod@4.4.3/node_modules/zod/v4/classic/external.js
 config(en_default());
+var ARTIFACT_EXPORT_FORMATS = [
+  "pdf",
+  "docx",
+  "markdown",
+  "pptx",
+  "png",
+  "xlsx",
+  "csv",
+  "svg",
+  "html"
+];
+
+var ARTIFACT_CREATE_TOOL = "artifact_create";
+var ARTIFACT_EDIT_TOOL = "artifact_edit";
+var ARTIFACT_REWRITE_TOOL = "artifact_rewrite";
+var ARTIFACT_PATCH_TOOL = "artifact_patch";
+var ARTIFACT_RENAME_TOOL = "artifact_rename";
+var ARTIFACT_READ_TOOL = "artifact_read";
+var ARTIFACT_LIST_TOOL = "artifact_list";
+var ARTIFACT_VERSIONS_TOOL = "artifact_versions";
+var ARTIFACT_RESTORE_TOOL = "artifact_restore";
+var ARTIFACT_EXPORT_TOOL = "artifact_export";
+var ARTIFACT_SHARE_TOOL = "artifact_share";
+var ARTIFACT_TOOLS = [
+  ARTIFACT_CREATE_TOOL,
+  ARTIFACT_EDIT_TOOL,
+  ARTIFACT_REWRITE_TOOL,
+  ARTIFACT_PATCH_TOOL,
+  ARTIFACT_RENAME_TOOL,
+  ARTIFACT_READ_TOOL,
+  ARTIFACT_LIST_TOOL,
+  ARTIFACT_VERSIONS_TOOL,
+  ARTIFACT_RESTORE_TOOL,
+  ARTIFACT_EXPORT_TOOL,
+  ARTIFACT_SHARE_TOOL
+];
+var ARTIFACT_TOOL_NAMES = new Set(ARTIFACT_TOOLS);
+var ARTIFACT_WRITE_TOOLS = new Set([
+  ARTIFACT_EDIT_TOOL,
+  ARTIFACT_REWRITE_TOOL,
+  ARTIFACT_PATCH_TOOL,
+  ARTIFACT_RESTORE_TOOL
+]);
+var ARTIFACT_KIND_NAMES = [
+  "document",
+  "slides",
+  "dashboard",
+  "sheet",
+  "diagram",
+  "page"
+];
+var ARTIFACT_VISIBILITIES = [
+  "private",
+  "organization",
+  "public"
+];
+var CONTENT_SHAPES = [
+  "The artifact's content, as its kind's own JSON document:",
+  'document: {"markdown": "..."}, Markdown with headings.',
+  'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html", ...}.',
+  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. A chart widget names its columns as "x" and "y": [...]; a metric as "value"; progress as "x", "value" and "target".',
+  'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}; a cell may be {"value": ..., "formula": "=..."}.',
+  'An image is "asset:<sha256>" for a file stored with the artifact, an https:// address, or a small data:image/... address.',
+  'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
+  'page: {"files": {"<path>": "<source>"}, "entry": "<path>", "packages"?: {"<npm name>": "<exact version>"}}, an HTML or React page compiled into one file.',
+  `theme, where a kind takes one, is {"colors"?: {...}, "fontFamily"?: "...", "radius"?: "..."} over OpenBot's own design.`
+].join(" ");
+var artifactContentParameter = record(string2(), unknown()).describe(CONTENT_SHAPES);
+var artifactId = string2().min(1).max(64).describe("The artifact's id, as an earlier artifact answer gave it.");
+var ifVersion = number2().int().min(1).describe("The version you last read or wrote, from the answer that gave it to you. If the artifact has moved on since, nothing is changed and you are told the current version.");
+var note = string2().max(500).optional().describe("What changed in this version, in a few words.");
+var artifactCreateParameters = object({
+  kind: _enum(ARTIFACT_KIND_NAMES).describe("What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or a look the typed kinds can't give."),
+  title: string2().min(1).max(200).describe("What it is called."),
+  content: artifactContentParameter
+});
+var artifactEditParameters = object({
+  id: artifactId,
+  if_version: ifVersion,
+  edits: array(object({
+    old: string2().min(1).describe("Text that appears exactly once in the artifact, character for character, with enough around it to be unique."),
+    new: string2().describe("What replaces it. Empty removes it.")
+  })).min(1).max(100).describe("Applied in order, all or none. The text is a document's Markdown, a diagram's source or a page's file; for slides, a dashboard or a sheet it is the content as JSON with two-space indents, as artifact_read gives it."),
+  file: string2().min(1).max(500).optional().describe("Only for a page: which of its files to edit, the page's entry when absent. Leave it out for every other kind."),
+  note
+});
+var artifactRewriteParameters = object({
+  id: artifactId,
+  if_version: ifVersion,
+  content: artifactContentParameter,
+  note
+});
+var artifactPatchParameters = object({
+  id: artifactId,
+  if_version: ifVersion,
+  operations: array(object({
+    op: _enum(["add", "remove", "replace", "move", "copy", "test"]),
+    path: string2().max(2000).describe("A JSON Pointer into the content, such as /slides/2/blocks/0/text or /datasets/sales/rows/-."),
+    from: string2().max(2000).optional().describe("For move and copy, the JSON Pointer to take from."),
+    value: unknown().optional().describe("For add, replace and test, the value.")
+  })).min(1).max(1000).describe("JSON Patch (RFC 6902) operations, applied in order, all or none."),
+  note
+});
+var artifactRenameParameters = object({
+  id: artifactId,
+  title: string2().min(1).max(200).describe("Its new name, as the person will see it.")
+});
+var artifactReadParameters = object({
+  id: artifactId,
+  version: number2().int().min(1).optional().describe("An earlier version to read. The current one when absent.")
+});
+var artifactListParameters = object({
+  search: string2().max(200).optional().describe("Part of an artifact's title."),
+  kind: _enum(ARTIFACT_KIND_NAMES).optional(),
+  limit: number2().int().min(1).max(50).optional()
+});
+var artifactVersionsParameters = object({ id: artifactId });
+var artifactRestoreParameters = object({
+  id: artifactId,
+  version: number2().int().min(1).describe("The earlier version to bring back."),
+  if_version: ifVersion.describe("The artifact's current version, as you last read it, so a restore never undoes a change you haven't seen."),
+  note
+});
+var artifactExportParameters = object({
+  id: artifactId,
+  format: _enum(ARTIFACT_EXPORT_FORMATS).describe("The file to make: pdf, docx or markdown for a document; pptx, pdf or png for slides; pdf or png for a dashboard; xlsx or csv for a sheet; svg, png or pdf for a diagram; html, pdf or png for a page."),
+  version: number2().int().min(1).optional().describe("An earlier version to export. The current one when absent.")
+});
+var shareRole = _enum(["viewer", "editor"]);
+var artifactShareParameters = object({
+  id: artifactId,
+  visibility: _enum(ARTIFACT_VISIBILITIES).optional().describe("Who can open it besides the people it is shared with: private (only them), organization (everybody in the organization), or public (anybody with its link). Unchanged when absent."),
+  add: array(object({
+    who: string2().min(1).max(320).describe("A person's email address, or the name of a team in the organization. Someone outside the organization is sent an invitation by email."),
+    role: shareRole.describe("viewer can open it; editor can also change it.")
+  })).max(50).optional().describe("People and teams to share it with."),
+  remove: array(string2().min(1).max(320)).max(50).optional().describe("Email addresses or team names to take off it. Their access ends at once.")
+});
+var ARTIFACT_TOOL_DESCRIPTIONS = {
+  [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it for substantial work they will want to keep, reuse or share, not for short answers. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
+  [ARTIFACT_EDIT_TOOL]: "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
+  [ARTIFACT_REWRITE_TOOL]: "Replace an artifact's whole content with new content of the same kind, as a new version. Use it only when most of the artifact changes; for a small change use artifact_edit or artifact_patch. Answers with the new version and the link.",
+  [ARTIFACT_PATCH_TOOL]: "Change values inside a deck, dashboard or sheet with JSON Patch, without sending the rest: retitle a slide, add a row, change a widget's chart type. Applies all or none; an operation that can't apply changes nothing and you are told which one. Answers with the new version and the link.",
+  [ARTIFACT_RENAME_TOOL]: "Rename an artifact: change the name it is listed and shared under. Its content and versions stay as they are, and no new version is made, so it needs no version from you. Use it when the person asks for a new name, or when what the artifact is about has changed. Answers with the artifact under its new name and the name it had.",
+  [ARTIFACT_READ_TOOL]: "Read an artifact's content and its current version, or an earlier version's content. Read before you change an artifact you did not just write, and again whenever you are told it has moved on.",
+  [ARTIFACT_LIST_TOOL]: "Find the artifacts the person can open, most recently changed first, by part of a title or by kind. Use it when they refer to something made earlier that is not in this conversation.",
+  [ARTIFACT_VERSIONS_TOOL]: "List an artifact's versions, newest first, with who made each one (the person, a Bot for them, or a connected Bot), what changed and when.",
+  [ARTIFACT_RESTORE_TOOL]: "Bring back an earlier version of an artifact. It becomes a new version on top, and nothing is lost: restoring version 2 of an artifact at version 5 makes version 6, a copy of 2. Answers with the new version and the link.",
+  [ARTIFACT_EXPORT_TOOL]: "Turn an artifact into a real file the person can download, such as a .pptx, .docx, .xlsx or .pdf, and put it in this conversation. Use it only when the person asks for a file; otherwise the artifact itself is the result. Answers with the file.",
+  [ARTIFACT_SHARE_TOOL]: "Change who can open an artifact: make it visible to the organization or to anyone with its link, or back to private, and share it with people or teams as viewers or editors, or take them off. OpenBot asks the person before anything changes, so don't ask them first. Answers with who can open it now."
+};
+var ARTIFACT_TOOL_PARAMETERS = {
+  [ARTIFACT_CREATE_TOOL]: artifactCreateParameters,
+  [ARTIFACT_EDIT_TOOL]: artifactEditParameters,
+  [ARTIFACT_REWRITE_TOOL]: artifactRewriteParameters,
+  [ARTIFACT_PATCH_TOOL]: artifactPatchParameters,
+  [ARTIFACT_RENAME_TOOL]: artifactRenameParameters,
+  [ARTIFACT_READ_TOOL]: artifactReadParameters,
+  [ARTIFACT_LIST_TOOL]: artifactListParameters,
+  [ARTIFACT_VERSIONS_TOOL]: artifactVersionsParameters,
+  [ARTIFACT_RESTORE_TOOL]: artifactRestoreParameters,
+  [ARTIFACT_EXPORT_TOOL]: artifactExportParameters,
+  [ARTIFACT_SHARE_TOOL]: artifactShareParameters
+};
+
+var OFFER_CHECK_IN_TOOL = "offer_check_in";
+
+var CONNECT_APP_MARKER = "[connect-app]";
+var REASONS = [
+  "connect",
+  "reconnect",
+  "shared",
+  "access",
+  "tools"
+];
+var MAX_PROMPT_ACTIONS = 50;
+var MAX_PROMPT_NEED = 200;
+var SHOW_APP_ACCESS_TOOL = "show_app_access";
+function cleanActions(value) {
+  if (!Array.isArray(value))
+    return;
+  const kept = value.filter((item) => typeof item === "string" && item.trim() !== "" && !/[{}]/.test(item)).slice(0, MAX_PROMPT_ACTIONS);
+  return kept.length > 0 ? kept : undefined;
+}
+function cleanNeed(value) {
+  if (typeof value !== "string")
+    return;
+  const line = value.replace(/[{]/g, "(").replace(/[}]/g, ")").replace(/\s+/g, " ").trim().slice(0, MAX_PROMPT_NEED).trim();
+  return line || undefined;
+}
+function readConnectPrompt(text) {
+  if (!text?.startsWith(CONNECT_APP_MARKER))
+    return null;
+  const rest = text.slice(CONNECT_APP_MARKER.length);
+  const end = rest.indexOf("}");
+  if (end < 0)
+    return null;
+  try {
+    const parsed = JSON.parse(rest.slice(0, end + 1));
+    if (!parsed || typeof parsed !== "object")
+      return null;
+    const { serverId, title, agentId, reason, at, blocked, actions, need } = parsed;
+    const keptActions = cleanActions(actions);
+    const keptNeed = cleanNeed(need);
+    if (typeof serverId !== "string" || typeof title !== "string")
+      return null;
+    if (!serverId || !title)
+      return null;
+    return {
+      serverId,
+      title,
+      message: rest.slice(end + 1).trim(),
+      ...typeof agentId === "string" && agentId ? { agentId } : {},
+      ...REASONS.includes(reason) ? { reason } : {},
+      ...typeof at === "string" && !Number.isNaN(Date.parse(at)) ? { at } : {},
+      ...typeof blocked === "boolean" ? { blocked } : {},
+      ...keptActions ? { actions: keptActions } : {},
+      ...keptNeed ? { need: keptNeed } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+var ANOTHER_ACCOUNT_MARKER = "[connect-another-account]";
+function readAnotherAccountPrompt(text) {
+  if (!text?.startsWith(ANOTHER_ACCOUNT_MARKER))
+    return null;
+  const rest = text.slice(ANOTHER_ACCOUNT_MARKER.length);
+  const end = rest.indexOf("}");
+  if (end < 0)
+    return null;
+  try {
+    const parsed = JSON.parse(rest.slice(0, end + 1));
+    if (!parsed || typeof parsed !== "object")
+      return null;
+    const { serverId, title, agentId, held } = parsed;
+    if (typeof serverId !== "string" || typeof title !== "string")
+      return null;
+    if (!serverId || !title)
+      return null;
+    return {
+      serverId,
+      title,
+      message: rest.slice(end + 1).trim(),
+      ...typeof agentId === "string" && agentId ? { agentId } : {},
+      ...typeof held === "number" && Number.isInteger(held) && held >= 0 ? { held } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+
 var MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 var MAX_FILE_BYTES = 1024 * 1024;
 var ACCEPTED_FILE_TYPES = [
@@ -4716,6 +5171,29 @@ var BRIEF_PREFIXES = [
   ]
 ].map((frame) => [...frame, "", ""].join(`
 `));
+
+var UPDATE_PLAN_TOOL = "update_plan";
+var PLAN_STEP_STATUSES = [
+  "pending",
+  "in_progress",
+  "completed",
+  "failed"
+];
+var MAX_PLAN_STEPS = 8;
+var planParameters = object({
+  steps: array(object({
+    step: string2().trim().min(1).max(120).describe('The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".'),
+    status: _enum(PLAN_STEP_STATUSES).describe("pending: not started. in_progress: the one you are on. completed: done. failed: you could not do it.")
+  }).strict()).min(2).max(MAX_PLAN_STEPS).describe("The whole plan, in order, every time: not only what changed.")
+}).strict();
+var UPDATE_PLAN_TOOL_DESCRIPTION = [
+  "Keep a short checklist of a long job, which the person sees fill in while you work.",
+  "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
+  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
+  "Write the plan before the first step. Then update it in the same step as your next call, not as a step of its own.",
+  "Mark the last step completed only once it is really done, checked where it can be.",
+  "Do not repeat the list in your words: the person can see it."
+].join(" ");
 
 var READ_RESULT_PART = "read_result_part";
 
@@ -4959,6 +5437,7 @@ var TOOL_VERBS = new Set([
 var LEADS_A_VERB = new Set(["quick", "re"]);
 
 var SEARCH_TOOLS = "search_tools";
+var CALL_FOUND_TOOL = "call_found_tool";
 
 var wholeNames = new Map;
 function wholeToolName(name) {
@@ -5058,6 +5537,13 @@ var OWN_TOOLS = {
     done: "Looked for a tool",
     answersTheModel: true
   },
+  [CALL_FOUND_TOOL]: {
+    running: "Using a tool it found",
+    done: "Used a tool it found",
+    attempted: "Use a tool it found",
+    failed: "Couldn't use a tool it found",
+    answersTheModel: true
+  },
   [RECALL_EARLIER_RESULTS]: {
     running: "Rereading an earlier result",
     done: "Reread an earlier result",
@@ -5087,6 +5573,82 @@ var OWN_TOOLS = {
     done: "Found the task thread"
   },
   ask_agent: { running: "Asking the Bot", done: "Asked the Bot" },
+  [ARTIFACT_CREATE_TOOL]: {
+    running: "Making an artifact",
+    done: "Made an artifact",
+    attempted: "Make an artifact",
+    failed: "Didn't make an artifact"
+  },
+  [ARTIFACT_EDIT_TOOL]: {
+    running: "Editing an artifact",
+    done: "Edited an artifact",
+    attempted: "Edit an artifact",
+    failed: "Didn't edit the artifact"
+  },
+  [ARTIFACT_REWRITE_TOOL]: {
+    running: "Rewriting an artifact",
+    done: "Rewrote an artifact",
+    attempted: "Rewrite an artifact",
+    failed: "Didn't rewrite the artifact"
+  },
+  [ARTIFACT_PATCH_TOOL]: {
+    running: "Updating an artifact",
+    done: "Updated an artifact",
+    attempted: "Update an artifact",
+    failed: "Didn't update the artifact"
+  },
+  [ARTIFACT_RENAME_TOOL]: {
+    running: "Renaming an artifact",
+    done: "Renamed an artifact",
+    attempted: "Rename an artifact",
+    failed: "Didn't rename the artifact"
+  },
+  [ARTIFACT_READ_TOOL]: {
+    running: "Reading an artifact",
+    done: "Read an artifact"
+  },
+  [ARTIFACT_LIST_TOOL]: {
+    running: "Looking through artifacts",
+    done: "Looked through artifacts"
+  },
+  [ARTIFACT_VERSIONS_TOOL]: {
+    running: "Checking an artifact's versions",
+    done: "Checked an artifact's versions"
+  },
+  [ARTIFACT_RESTORE_TOOL]: {
+    running: "Restoring a version",
+    done: "Restored a version",
+    attempted: "Restore a version",
+    failed: "Didn't restore the version"
+  },
+  [ARTIFACT_EXPORT_TOOL]: {
+    running: "Making a file",
+    done: "Made a file",
+    attempted: "Make a file",
+    failed: "Didn't make the file"
+  },
+  [ARTIFACT_SHARE_TOOL]: {
+    running: "Sharing an artifact",
+    done: "Shared an artifact",
+    attempted: "Share an artifact",
+    failed: "Didn't share the artifact"
+  },
+  [ARTIFACT_COMMENTS_READ_TOOL]: {
+    running: "Reading comments",
+    done: "Read comments"
+  },
+  [ARTIFACT_COMMENT_REPLY_TOOL]: {
+    running: "Replying to a comment",
+    done: "Replied to a comment",
+    attempted: "Reply to a comment",
+    failed: "Didn't reply to the comment"
+  },
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: {
+    running: "Resolving a comment",
+    done: "Resolved a comment",
+    attempted: "Resolve a comment",
+    failed: "Didn't resolve the comment"
+  },
   copilotkit_load_skill: { running: "Using a skill", done: "Used a skill" },
   copilotkit_read_skill_file: {
     running: "Reading a file from a skill",
@@ -5234,6 +5796,11 @@ var OWN_TOOLS = {
     attempted: "Send a file",
     subject: "path"
   },
+  [UPDATE_PLAN_TOOL]: {
+    running: "Updating the plan",
+    done: "Updated the plan",
+    answersTheModel: true
+  },
   [GENERATE_IMAGE_TOOL]: {
     running: "Making an image",
     done: "Made an image",
@@ -5327,6 +5894,9 @@ function containsPhrase(haystack, needle) {
   return false;
 }
 export {
+  SHOW_APP_ACCESS_TOOL,
+  readAnotherAccountPrompt,
+  readConnectPrompt,
   readToolName,
   researchRoleOfToolName
 };
