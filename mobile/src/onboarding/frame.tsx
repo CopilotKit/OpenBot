@@ -154,7 +154,12 @@ export function OnboardingFrame({
     <View className="flex-1 bg-background">
       <View
         className="h-14 flex-row items-center justify-center px-4"
-        style={{ marginTop: insets.top }}
+        // Clear of the side the status bar runs down on iPhone Duo open, as well as the top.
+        style={{
+          marginTop: insets.top,
+          marginLeft: insets.left,
+          marginRight: insets.right,
+        }}
       >
         {onBack ? (
           <Pressable

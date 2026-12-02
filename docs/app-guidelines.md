@@ -285,6 +285,45 @@ Native's, and builds its own only when neither fits. The development build shows
   has its own. What is inside a screen, drawn from the scheme, is the same on both. Check a change
   on both before it lands.
 
+### iPhone Duo
+
+iPhone Duo folds. Closed, its outer display is a phone. Open, its inner display is about 950
+points across and 670 high. The app fills both, as Apple's own apps do: it is built with Xcode 27.1
+or newer, which is what lets an iPhone app fill the inner display rather than sit in the middle of
+it at a phone's size.
+
+- **Clear of the side bars.** On iPhone Duo, iOS puts the tab bar in a rail at the side of the
+  display, in the column the status bar runs down. Nothing the app draws goes under them: every
+  screen keeps clear of the display's side safe areas (`ScrollScreen`, `ScreenList` and
+  `ScreenScrollView` in `mobile/src/components/screen.tsx`, and a conversation's own). There is no
+  status bar at the top, so a bar the app draws keeps some room there (`useTopRoom`).
+- **Closed, the phone's layout.** The outer display is a phone, so every screen is the phone's own.
+- **Open, nothing is a stretched phone.** A window 700 points across or more is a big screen
+  (`mobile/src/wide.ts`). Read the window's width at each render and never keep it: folding and
+  unfolding change it while the app runs.
+  - **Chats is two panes, as on the desktop app.** The list is a column, headed by its own title,
+    New chat and search, with the conversation open beside it: the one picked, marked as the web
+    app's sidebar marks its row, or else the newest. Each pane heads itself, so the tab's own bar
+    steps aside: this, and a conversation's header, are the only bars the app draws. New chat
+    opens its conversation in the pane.
+  - **Every other page is a column.** Its rows and text keep a column 640 points wide in the middle
+    of what the side bars leave, and its title heads that column: a tab's title starts where its
+    rows do, and a page's is centered over it. A conversation opened over the tabs keeps its
+    messages and its message box in the same column.
+  - **Sign-in and onboarding are a phone's width,** in the middle.
+  - **A sheet is iOS's own,** a page sheet in the middle of the display with its title centered.
+- **Folding keeps the person where they were.** Closing the phone on a conversation picked beside
+  the list keeps it open on the outer display. Opening the phone on it again puts it back beside
+  the list.
+- **Android foldables and tablets get the same layout** at the same width (700 dp): Chats in two
+  panes, every other page a column, and folding that keeps the open conversation. A page's title
+  is Material's center-aligned top app bar, over the column. The tab bar stays Material's
+  navigation bar at the bottom, since the native tabs offer Android no navigation rail; New
+  chat's bottom sheet runs the display's width, with its rows in the column.
+- **Check it on iPhone Duo.** The iPhone Duo simulator folds from Device Hub's controls (Closed,
+  Partially Open, Open). Look at a change open, closed and half open, in light and in dark, and say
+  in the pull request which you looked at.
+
 ## The web app and OpenBot Desktop
 
 Beyond the color scheme above, no product guidelines yet. What the design system is built on, and

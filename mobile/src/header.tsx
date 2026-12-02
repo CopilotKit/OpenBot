@@ -1,8 +1,15 @@
 import type { SFSymbol } from "expo-symbols";
-import { Platform, useColorScheme, View } from "react-native";
+import {
+  Platform,
+  useColorScheme,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCSSVariable } from "uniwind";
 import { IconButton, Text } from "./components";
 import type { TablerIcon } from "./icons";
+import { sideRoom, WIDE } from "./wide";
 
 /**
  * The native header in the scheme's colors, for every stack: the app's and each tab's. The way back
@@ -15,7 +22,23 @@ export function useHeaderOptions() {
     "--color-foreground",
   ]) as (string | undefined)[];
   const scheme = useColorScheme();
+  const wide = useWindowDimensions().width >= WIDE;
   return {
+    // On a big screen (iPhone Duo open) iOS starts a page's title at the display's edge, its way back being in
+    // the rail: the title heads the page's column instead, centered over it (BarTitle). A sheet keeps iOS's own
+    // title, centered over the sheet (SHEET in app/_layout.tsx).
+    ...(wide && Platform.OS === "ios"
+      ? {
+          headerTitle: ({ children }: { children: string }) => (
+            <BarTitle>{children}</BarTitle>
+          ),
+        }
+      : {}),
+    // Android's top app bar starts its title at the display's edge too: on a big screen (a foldable open, a tablet)
+    // it is Material's center-aligned top app bar instead, its title over the page's column.
+    ...(wide && Platform.OS === "android"
+      ? { headerTitleAlign: "center" as const }
+      : {}),
     /*
      * The header's own light or dark, for what the system draws in it: the search field, its
      * keyboard, a menu. Left alone it follows React Navigation's theme, which is always light here.
@@ -86,11 +109,11 @@ export function tabRoot(title: string, actions: HeaderAction[] = []) {
     return {
       title,
       headerTitle: "",
-      headerLeft: () => <TabHeading title={title} />,
+      headerLeft: () => <TabHeading title={title} inBar />,
       unstable_headerLeftItems: () => [
         {
           type: "custom" as const,
-          element: <TabHeading title={title} />,
+          element: <TabHeading title={title} inBar />,
           hidesSharedBackground: true,
         },
       ],
@@ -99,15 +122,60 @@ export function tabRoot(title: string, actions: HeaderAction[] = []) {
   return { title, ...headerActions(actions) } as const;
 }
 
-/** A tab's title at the start of iOS's bar, at the size of a large title that fits the bar's row. */
-function TabHeading({ title }: { title: string }) {
+/**
+ * Where iOS's bar starts its leading item on a big screen, from the window's edge: its layout margin. A header
+ * item's own layout is never reported back (no onLayout), so this is iOS 27's value rather than a measured one.
+ */
+const BAR_START = 20;
+
+/**
+ * A tab's title at the start of iOS's bar, at the size of a large title that fits the bar's row. Also the
+ * Chats list's own title when it is a column beside a conversation (iPhone Duo open).
+ *
+ * In the bar (`inBar`) on a big screen, where the page is a column in the middle (`ScrollScreen`, `ScreenList`),
+ * it moves in to start where the column's rows do, so the title heads the column rather than the display's
+ * edge.
+ */
+export function TabHeading({
+  title,
+  inBar = false,
+}: {
+  title: string;
+  inBar?: boolean;
+}) {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // A row's text starts 16 points into the column (`ListRow`, a page's `px-4`); the bar starts its title BAR_START
+  // in from the window's edge.
+  const inset =
+    inBar && width >= WIDE
+      ? sideRoom(width - insets.left - insets.right) + 16 - BAR_START
+      : 0;
+  return (
+    <View style={inset > 0 ? { paddingLeft: inset } : undefined}>
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        className="font-bold text-[28px] leading-[34px]"
+      >
+        {title}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * A page's title in iOS's bar on a big screen (useHeaderOptions): a title of the app's own, which iOS centers in
+ * the bar, clear of the rail, over the page's column, rather than starting it at the display's edge.
+ */
+function BarTitle({ children }: { children: string }) {
   return (
     <Text
       accessibilityRole="header"
       numberOfLines={1}
-      className="font-bold text-[28px] leading-[34px]"
+      className="font-semibold text-[17px] leading-[22px]"
     >
-      {title}
+      {children}
     </Text>
   );
 }
