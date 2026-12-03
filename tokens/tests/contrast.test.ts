@@ -52,6 +52,17 @@ const PAIRS: [Token, Layer[], number][] = [
       ["warning", ["warning/10", ground], NON_TEXT],
     ],
   ),
+  // An alert's words on its tint, and its icon on its tile (the tint again, over the tint), wherever
+  // an alert stands: the page, a card, a menu, a muted row.
+  ...(["background", "card", "popover", "muted"] as const).flatMap(
+    (ground): [Token, Layer[], number][] =>
+      (["destructive", "success", "warning"] as const).flatMap(
+        (tone): [Token, Layer[], number][] => [
+          ["foreground", [`${tone}/10`, ground], TEXT],
+          [tone, [`${tone}/10`, `${tone}/10`, ground], NON_TEXT],
+        ],
+      ),
+  ),
   ["ring", ["background"], NON_TEXT],
   ["ring", ["card"], NON_TEXT],
   // A control's ring is drawn outside it, on whatever it stands on: a dialog, a muted row.

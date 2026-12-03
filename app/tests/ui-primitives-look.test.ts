@@ -197,6 +197,28 @@ describe("the primitives keep the look", () => {
     ).toEqual([]);
   });
 
+  /*
+   * An alert is shadcn's, standing in the page (components/ui/alert.tsx): a card's corner and
+   * hairline, no shadow. A status is a tint, with its color on the icon and its tile; the words
+   * are `foreground` (tokens/tests/contrast.test.ts).
+   */
+  test("an alert sits in the page: a card's corner and hairline, no shadow", () => {
+    const all = classes(source("alert.tsx"));
+    expect(all).toContain("rounded-lg");
+    expect(all).toContain("border-border");
+    expect(all.filter((name) => /(^|:)shadow-/.test(name))).toEqual([]);
+  });
+
+  test("an alert's status is a tint and an icon, with foreground words", () => {
+    const all = classes(source("alert.tsx"));
+    for (const tone of ["destructive", "success", "warning"]) {
+      expect(all).toContain(`bg-${tone}/10`);
+      expect(all).toContain(`[&>svg]:text-${tone}`);
+      expect(all).not.toContain(`text-${tone}`);
+    }
+    expect(all).toContain("*:data-[slot=alert-description]:text-foreground");
+  });
+
   test("the page's panel is flat, with the card's corner", () => {
     const inset = classes(source("sidebar.tsx")).filter((name) =>
       name.includes("peer-data-[variant=inset]:"),
