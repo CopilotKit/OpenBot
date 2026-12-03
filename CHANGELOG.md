@@ -8,20 +8,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-- **Activity says how a person reached OpenBot.** Every event now records whether the person's own
-  sign-in, an API key or one of OpenBot's apps (Desktop, the CLI, the phone app) made the call, and
-  which key or app. A row a key made reads "with an API key"; one an app made, "in OpenBot Desktop".
-  The audit API answers it as `credentialKind` and `credentialId`, and the CSV export adds them as
-  its last two columns. Events from before this release have none.
-- **Keys, app sign-ins and sessions are on Activity.** Creating and deleting an API key, letting one
-  of OpenBot's apps sign in (or turning it down), the app receiving its sign-in, signing out of it,
-  ending a session, adding or removing a way to sign in, changing an identity provider, a
-  directory moving somebody between groups, and deleting one of your own Always allow rules each
-  write an event.
-- **An event nothing recorded a start for says so.** It used to read as started by a person. It now
-  reads "Not recorded" (`initiatorKind: unknown`), and a directory's changes read as the directory's
-  (`initiatorKind: directory`). The Started by filter has both.
-
 ## 1.2.8
 
 **Before upgrading.**
