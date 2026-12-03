@@ -1,0 +1,20 @@
+[project]
+name = "openbot-example-bi-stock-agent"
+version = "0.0.0"
+description = "A stock Pydantic AI agent served over AG-UI, recording what each run offers it."
+requires-python = ">=3.11"
+# Exact pins, each release at least two weeks old (see exclude-newer below for the rest of the tree).
+dependencies = [
+    "pydantic-ai-slim[ag-ui,anthropic,openai]==2.70.0",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
+    "httpx==0.28.1",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[tool.uv]
+package = false
+# Every transitive dependency resolves to a release published before this date.
+exclude-newer = "2026-11-18T00:00:00Z"
