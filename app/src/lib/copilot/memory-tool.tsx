@@ -1,9 +1,9 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
-import { IconBrain, IconCheck } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { GalleryFrame } from "@/components/gallery/frame";
+import { IconBrain, IconCheck } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
@@ -174,10 +174,15 @@ export function MemoryCard({
       </GalleryFrame>
     );
   if (!saved) {
-    const refusal = refusalOf(result);
+    /*
+     * The refusal's sentence is the Bot's (a validator's message, "Invalid memory arguments."), and
+     * never the person's: they read what happened and what to do.
+     */
     return (
       <Said>
-        {refusal ? `Not saved. ${refusal}` : "This memory wasn't saved."}
+        {refusalOf(result) !== undefined
+          ? "This memory wasn't saved. Ask the Bot again if you want it kept."
+          : "This memory wasn't saved."}
       </Said>
     );
   }

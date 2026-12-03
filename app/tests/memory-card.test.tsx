@@ -122,6 +122,28 @@ test("reads the server's answer however it was encoded, and nothing from a refus
   expect(savedMemoryOf("Refused. Invalid memory arguments.")).toBeUndefined();
 });
 
+/*
+ * A refusal's sentence is written for the Bot ("Invalid memory arguments.", a validator's message),
+ * and the card used to put it in front of the person after "Not saved.". The card says what happened
+ * and what to do, in the person's words, whatever the Bot was told.
+ */
+test("a remember that was refused says so in plain words, never the sentence the Bot was told", async () => {
+  for (const answer of [
+    "Refused. Invalid memory arguments.",
+    JSON.stringify("Refused. String must contain at most 2000 character(s)"),
+  ]) {
+    const { view } = drawn([], answer);
+    expect(
+      await view.findByText(
+        "This memory wasn't saved. Ask the Bot again if you want it kept.",
+      ),
+    ).toBeTruthy();
+    expect(view.container.textContent).not.toContain("Invalid");
+    expect(view.container.textContent).not.toContain("character(s)");
+    cleanup();
+  }
+});
+
 test("a memory the Bot saved by itself waits, and Confirm puts it in the person's memory with one press", async () => {
   const { view, sent } = drawn([memory("unreviewed")], WAITING);
   expect(await view.findByText("Remember this?")).toBeTruthy();
