@@ -458,6 +458,30 @@ export function RecordingRow({
   );
 }
 
+/** What a `RecordingBar` says: its button, its popover's title and line, and the button that starts. */
+export type RecordingWords = {
+  button: string;
+  title: string;
+  description: string;
+  start: string;
+};
+
+/** The person's own browser: a recording of what they do there. */
+export const RECORD_WORDS: RecordingWords = {
+  button: "Record",
+  title: "Record a task",
+  description: "Do it once in this browser, and your Bots learn to do it.",
+  start: "Start recording",
+};
+
+/** A Bot's own browser: a recording that shows that Bot how a task is done, a session of teaching it. */
+export const TEACH_WORDS: RecordingWords = {
+  button: "Record",
+  title: "Record a teaching session",
+  description: "Show this Bot how a task is done, once, in its browser.",
+  start: "Start recording",
+};
+
 /**
  * The same controls for the toolbar of a browser shown in the page (hosted OpenBot). Idle, they are one Record button at
  * the toolbar's end, where a browser keeps its own actions, and Record opens a small popover with the task's name and
@@ -467,9 +491,12 @@ export function RecordingRow({
 export function RecordingBar({
   recording,
   children,
+  words = RECORD_WORDS,
 }: {
   recording: Recording;
   children?: ReactNode;
+  /** What the button, its popover and the button that starts say: a Bot's browser says Teach (`TEACH_WORDS`). */
+  words?: RecordingWords;
 }) {
   const [naming, setNaming] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -506,7 +533,7 @@ export function RecordingBar({
         disabled={recording.starting}
       >
         <IconPlayerRecordFilled data-icon="inline-start" />
-        {recording.starting ? "Starting…" : "Record"}
+        {recording.starting ? "Starting…" : words.button}
       </PopoverTrigger>
       <PopoverContent
         align="end"
@@ -514,14 +541,13 @@ export function RecordingBar({
         initialFocus={field}
       >
         <PopoverHeader>
-          <PopoverTitle>Record a task</PopoverTitle>
+          <PopoverTitle>{words.title}</PopoverTitle>
           <PopoverDescription>
-            {recording.waiting ??
-              "Do it once in this browser, and your Bots learn to do it."}
+            {recording.waiting ?? words.description}
           </PopoverDescription>
         </PopoverHeader>
         <form
-          aria-label="Record a task"
+          aria-label={words.title}
           className="flex flex-col gap-3 [&>[data-slot=narration-switch]]:w-full"
           onSubmit={(event) => {
             event.preventDefault();
@@ -541,7 +567,7 @@ export function RecordingBar({
           />
           {children}
           <Button disabled={!recording.canRecord} size="sm" type="submit">
-            Start recording
+            {words.start}
           </Button>
         </form>
       </PopoverContent>

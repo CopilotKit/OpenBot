@@ -31,6 +31,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useManagesWindowsComputers } from "@/lib/deployment/queries";
 import { terminateMemberComputersMutationOptions } from "@/lib/enterprise/mutations";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
@@ -40,6 +41,11 @@ import {
   setPersonRoleMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
+import {
+  createWindowsMachineMutationOptions,
+  type WindowsComputerMachine,
+  windowsMachinesQueryOptions,
+} from "@/lib/windows-computer/machines";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/people")({
@@ -98,6 +104,26 @@ function ownerHint(
   return "Owners are always admins.";
 }
 
+/** Where a person's Windows computer is, in the words a row says it in. */
+function windowsComputerSaid(machine: WindowsComputerMachine): string {
+  switch (machine.state) {
+    case "creating":
+      return "Creating…";
+    case "ready":
+      return "Ready";
+    case "failed":
+      return machine.error
+        ? `Couldn't create it. ${machine.error}`
+        : "Couldn't create it.";
+    case "removing":
+      return machine.error
+        ? `Couldn't remove it. ${machine.error}`
+        : "Removing…";
+    default:
+      return machine.state;
+  }
+}
+
 /** The organization the person is working in, where OpenBot offers organizations. */
 function useCurrentOrganization() {
   const choices = useOrganizationChoices();
@@ -141,9 +167,27 @@ function PeoplePage() {
   const setAccess = useMutation(setPersonAccessMutationOptions(queryClient));
   // Offboarding: stops this person's Bots' computers, keeping their disks. Access is unchanged.
   const terminate = useMutation(terminateMemberComputersMutationOptions());
+  /*
+   * Windows computers OpenBot makes for people, asked for only where the server says it keeps them
+   * (the deployment's `managedWindowsComputers`). Nothing is added where the list can't be read.
+   * Where OpenBot can't make them here (the server's `creation`), the ones it made still show, and
+   * none is offered to be created.
+   */
+  const managesWindows = useManagesWindowsComputers();
+  const windows = useQuery({
+    ...windowsMachinesQueryOptions(),
+    enabled: managesWindows,
+  });
+  const windowsCreation = windows.data?.creation === "available";
+  const createWindows = useMutation(
+    createWindowsMachineMutationOptions(queryClient),
+  );
   // Kept while its dialog closes, so the question does not lose its name on the way out.
   const [removing, setRemoving] = useState<Person | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
+  // Likewise for a Windows computer's Create.
+  const [creatingFor, setCreatingFor] = useState<Person | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const organization = useRemovalOrganization();
   const current = useCurrentOrganization();
   /*
@@ -224,6 +268,13 @@ function PeoplePage() {
                * Remove is offered for them.
                */
               const owner = person.role === "owner";
+              const machine = windows.data?.machines.find(
+                (one) => one.personId === person.id,
+              );
+              const refused =
+                createWindows.error && createWindows.variables === person.id
+                  ? createWindows.error
+                  : undefined;
 
               return (
                 <StaggerItem index={index} key={person.id}>
@@ -234,6 +285,11 @@ function PeoplePage() {
                         {person.name ? `${person.email} · ` : ""}
                         {describe(person, organization)}
                       </ItemDescription>
+                      {machine ? (
+                        <ItemDescription>
+                          Windows computer: {windowsComputerSaid(machine)}
+                        </ItemDescription>
+                      ) : null}
                       {/* Why the owner's switch and Remove can't be used here. */}
                       {owner && !person.configuredAdmin ? (
                         <ItemDescription>
@@ -241,12 +297,27 @@ function PeoplePage() {
                         </ItemDescription>
                       ) : null}
                     </ItemContent>
-                    <ItemActions>
+                    {/* Up to four actions, with Create Windows computer: they wrap on a phone instead of running off it. */}
+                    <ItemActions className="flex-wrap">
                       {/*
                        * Removing access is the louder decision, so it is a button rather than a
                        * second switch: two switches on one row invites somebody to flip the wrong
                        * one, and these two do very different things.
                        */}
+                      {windowsCreation && !machine ? (
+                        <Button
+                          disabled={createWindows.isPending}
+                          // It makes a VM that is billed, so it is asked about first, as Remove is.
+                          onClick={() => {
+                            setCreatingFor(person);
+                            setCreateOpen(true);
+                          }}
+                          size="sm"
+                          variant="outline"
+                        >
+                          Create Windows computer
+                        </Button>
+                      ) : null}
                       <Button
                         disabled={terminate.isPending}
                         onClick={() => terminate.mutate(person.id)}
@@ -292,6 +363,14 @@ function PeoplePage() {
                       />
                     </ItemActions>
                   </Item>
+                  {refused ? (
+                    <p
+                      className="px-3 pb-2 text-destructive text-sm"
+                      role="alert"
+                    >
+                      {failureSaid(refused)}
+                    </p>
+                  ) : null}
                   {index !== rows.length - 1 && <Separator />}
                 </StaggerItem>
               );
@@ -314,6 +393,17 @@ function PeoplePage() {
             {people.isFetchingNextPage ? "Loading…" : "Show more"}
           </Button>
         ) : null}
+        {creatingFor ? (
+          <CreateWindowsComputerDialog
+            onConfirm={() => {
+              createWindows.mutate(creatingFor.id);
+              setCreateOpen(false);
+            }}
+            onOpenChange={setCreateOpen}
+            open={createOpen}
+            person={creatingFor}
+          />
+        ) : null}
         {removing ? (
           <RemovePersonDialog
             onOpenChange={setRemoveOpen}
@@ -324,6 +414,48 @@ function PeoplePage() {
         ) : null}
       </PageSection>
     </PageShell>
+  );
+}
+
+/**
+ * Asks before OpenBot makes somebody a Windows computer: it is a VM in the organization's own Azure
+ * subscription, billed there from the moment it is made. Confirming starts it; a refusal shows on
+ * the person's row, where the computer's state does.
+ */
+function CreateWindowsComputerDialog({
+  onConfirm,
+  onOpenChange,
+  open,
+  person,
+}: {
+  onConfirm: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  person: Person;
+}) {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            Create a Windows computer for {nameOf(person)}?
+          </DialogTitle>
+          <DialogDescription>
+            OpenBot makes a Windows VM for them in your Azure subscription,
+            which is billed from now until it's removed. It connects by itself
+            in a few minutes. Remove deletes it.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)} size="sm" variant="ghost">
+            Cancel
+          </Button>
+          <Button onClick={onConfirm} size="sm">
+            Create
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

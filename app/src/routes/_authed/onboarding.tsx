@@ -12,8 +12,8 @@ import { ALWAYS_ASKS_SHORT } from "@/components/approvals/ask-first-copy";
 import { useAiStep } from "@/components/onboarding/ai-step";
 import { AskFirstSwitch } from "@/components/onboarding/ask-first-switch";
 import { BookingCalendar } from "@/components/onboarding/booking-calendar";
+import { BusinessReel } from "@/components/onboarding/demos/business-reel";
 import { IntroReel } from "@/components/onboarding/demos/intro-reel";
-import { SelfHostDemo } from "@/components/onboarding/demos/self-host-demo";
 import { FINISH_MS, useNameStep } from "@/components/onboarding/name-step";
 import { StepIntro } from "@/components/onboarding/onboarding-frame";
 import {
@@ -208,7 +208,7 @@ function useBookDemoStep(): OnboardingStep {
         </p>
       </StepIntro>
     ),
-    demo: () => <SelfHostDemo />,
+    demo: () => <BusinessReel />,
     primaryLabel: "Book a demo",
     onPrimary: () => setCalendar(true),
     secondary: { label: "Not now" },

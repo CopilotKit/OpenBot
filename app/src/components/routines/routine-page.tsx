@@ -11,13 +11,11 @@ import {
 } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
-  PageCard,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
 import { DeleteRow } from "@/components/routines/delete-row";
-import { EditRoutineDialog } from "@/components/routines/edit-routine-dialog";
 import { routinesOf } from "@/components/routines/new-routine-page";
 import {
   RoutineDetailMissing,
@@ -238,6 +236,7 @@ export function RoutineRoutePage({
   const botName = listed ?? alone.data?.name;
   return (
     <RoutinePage
+      agentId={agentId}
       back={back}
       bot={
         agentId === undefined
@@ -252,28 +251,30 @@ export function RoutineRoutePage({
 
 /**
  * Everything about one scheduled routine: switched, run, changed, read back and deleted, each the
- * same write it always was. The switch and Edit sit on the title's line: the switch takes effect
- * when switched, and Edit opens the fields New routine asks for. What it does comes first, then
- * Run now, which does real work, with where it posts, then its details and runs. Delete is its own section at the bottom, away from the
- * everyday controls; it asks first, then returns to the list.
+ * same write it always was. Edit, the page's one verb, sits on the title's line and opens the
+ * fields New routine asks for on a screen of their own. What it does comes first, then the actions:
+ * the switch takes effect when switched, Run now does real work, then where it posts, and Delete,
+ * the last row of the actions, asks first, then returns to the list. Its details and runs follow.
  */
 export function RoutinePage({
   routine,
   bot,
   back,
+  agentId,
 }: {
   routine: RoutineRecord;
   /** The Bot it belongs to, from the every-Bot list. Absent from the Bot's own list. */
   bot?: { id: string; name: string };
   /** The Routines list it came from. */
   back: LinkProps;
+  /** The Bot whose Routines page it came from, carried to Edit so its way back still returns there. */
+  agentId?: string;
 }) {
   const navigate = useNavigate();
   const setEnabled = useMutation(setRoutineEnabledMutationOptions(queryClient));
   const runNow = useMutation(runRoutineNowMutationOptions(queryClient));
   const remove = useMutation(deleteRoutineMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
-  const [editing, setEditing] = useState(false);
   const lastRun = lastRunLabel(routine.lastRun);
   const next = nextRunWords(routine);
   const does = routineDoes(routine);
@@ -314,35 +315,23 @@ export function RoutinePage({
   return (
     <PageShell
       action={
-        <div className="flex shrink-0 items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="w-12 text-end text-muted-foreground text-sm"
-          >
-            {routine.enabled ? "On" : "Paused"}
-          </span>
-          {/* Binary and immediate: it takes effect when switched, there is no save. */}
-          <Switch
-            aria-label={`Turn on the routine scheduled ${routine.schedule}`}
-            checked={routine.enabled}
-            disabled={setEnabled.isPending}
-            onCheckedChange={(enabled) =>
-              setEnabled.mutate({ id: routine.id, enabled })
-            }
-          />
-          {/* More than one value, so a dialog: the same fields New routine asks for. */}
-          <Button
-            aria-label="Edit routine"
-            className="ml-2"
-            onClick={() => setEditing(true)}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <IconPencil />
-            <span className="max-sm:sr-only">Edit</span>
-          </Button>
-        </div>
+        // More than one value, so a screen of its own: the same fields New routine asks for.
+        <Button
+          aria-label="Edit routine"
+          className="shrink-0"
+          render={
+            <Link
+              params={{ routineId: routine.id }}
+              search={agentId ? { agentId } : {}}
+              to="/routines/schedules/$routineId/edit"
+            />
+          }
+          size="lg"
+          variant="outline"
+        >
+          <IconPencil />
+          Edit
+        </Button>
       }
       backButton={{ label: "Routines", linkProps: back }}
       description={
@@ -354,17 +343,42 @@ export function RoutinePage({
     >
       {/* What it does, word for word: New routine's What to do. */}
       <PageSection title="What it does">
-        <PageCard className="mt-4">
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-            {does}
-          </p>
-        </PageCard>
+        <PageRows>
+          <Item size="sm">
+            <ItemContent>
+              <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">
+                {does}
+              </ItemDescription>
+            </ItemContent>
+          </Item>
+        </PageRows>
       </PageSection>
 
-      {/* What can be done with it besides switching and editing. The page title names it, so this
-          section has no heading. */}
+      {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>
         <PageRows>
+          <Item size="sm">
+            <ItemContent>
+              <ItemTitle>On</ItemTitle>
+              <ItemDescription>
+                {routine.enabled
+                  ? "It runs on its schedule."
+                  : "Paused. It won't run on its schedule."}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              {/* Binary and immediate: it takes effect when switched, there is no save. */}
+              <Switch
+                aria-label={`Turn on the routine scheduled ${routine.schedule}`}
+                checked={routine.enabled}
+                disabled={setEnabled.isPending}
+                onCheckedChange={(enabled) =>
+                  setEnabled.mutate({ id: routine.id, enabled })
+                }
+              />
+            </ItemActions>
+          </Item>
+          <Separator />
           <Item
             render={
               <button
@@ -448,6 +462,16 @@ export function RoutinePage({
               </Item>
             </>
           ) : null}
+          <Separator />
+          <DeleteRow
+            description="It stops for good."
+            label={`Delete the routine scheduled ${routine.schedule}`}
+            onClick={() => {
+              remove.reset();
+              setConfirming(true);
+            }}
+            title="Delete routine"
+          />
         </PageRows>
         {setEnabled.error || runNow.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
@@ -495,27 +519,6 @@ export function RoutinePage({
       </PageSection>
 
       <RoutineRuns routine={routine} />
-
-      {/* Away from the everyday controls, at the bottom, as Delete is on every other settings page. */}
-      <PageSection>
-        <PageRows>
-          <DeleteRow
-            description="It stops for good."
-            label={`Delete the routine scheduled ${routine.schedule}`}
-            onClick={() => {
-              remove.reset();
-              setConfirming(true);
-            }}
-            title="Delete routine"
-          />
-        </PageRows>
-      </PageSection>
-
-      <EditRoutineDialog
-        onOpenChange={setEditing}
-        open={editing}
-        routine={routine}
-      />
 
       {/* It names the routine as its heading and its row do, never its schedule, which two can share. */}
       <Dialog onOpenChange={setConfirming} open={confirming}>

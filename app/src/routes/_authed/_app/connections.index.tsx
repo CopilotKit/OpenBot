@@ -511,7 +511,7 @@ function RouteComponent() {
     open === undefined;
   return (
     <PageShell
-      className="@container [&>header+nav+*]:mt-0"
+      className="@container"
       description={
         browsing
           ? "Connect an app available on this OpenBot."
@@ -523,12 +523,19 @@ function RouteComponent() {
         <AppsNavigation
           provider={directoryAvailable ? provider : null}
           browsing={browsing}
+          mayAdd={mayAdd}
         />
       )}
       <AppsToolbar
         search={search}
         onSearch={setSearch}
-        mayAdd={mayAdd}
+        count={
+          !loading && !appsError && !connections.error
+            ? `${matching.length} ${matching.length === 1 ? "app" : "apps"}`
+            : undefined
+        }
+        // On the tabs' row when there are tabs; here when there are none.
+        mayAdd={mayAdd && !canBrowse}
         placeholder={
           browsing ? "Search available apps" : "Search your connections"
         }
@@ -571,7 +578,7 @@ function RouteComponent() {
       ) : null}
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
-      <PageSection className="mt-5">
+      <PageSection className="mt-4">
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
          * listConnections that failed would leave the `connected` set empty and every row
@@ -620,61 +627,46 @@ function RouteComponent() {
               ) : null}
             </div>
           </div>
+        ) : matching.length > 0 ? (
+          <ConnectionGrid rows={matching} connectApp={connectApp} />
+        ) : query ? (
+          <PageEmpty icon={IconSearch} title="No matches">
+            Nothing matches “{search.trim()}”. Clear the search to see them all.
+          </PageEmpty>
         ) : (
-          <>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-semibold text-base">
-                {browsing ? "Available apps" : "Your connections"}
-              </h2>
-              <span className="text-sm text-muted-foreground">
-                {matching.length} {matching.length === 1 ? "app" : "apps"}
-              </span>
-            </div>
-            {matching.length > 0 ? (
-              <ConnectionGrid rows={matching} connectApp={connectApp} />
-            ) : query ? (
-              <PageEmpty icon={IconSearch} title="No matches">
-                Nothing matches “{search.trim()}”. Clear the search to see them
-                all.
-              </PageEmpty>
-            ) : (
-              <PageEmpty
-                icon={IconPlug}
-                title={browsing ? "No available apps" : "No connections yet"}
-                action={
-                  !browsing && canBrowse ? (
-                    <Button
-                      render={
-                        <Link
-                          {...browseAppsLink(
-                            directoryAvailable ? provider : null,
-                          )}
-                        />
-                      }
-                      variant="outline"
-                    >
-                      Browse apps
-                    </Button>
-                  ) : !canBrowse && personal ? (
-                    <Button
-                      render={<Link to="/settings/setup" />}
-                      variant="outline"
-                    >
-                      Open Setup
-                    </Button>
-                  ) : undefined
-                }
-              >
-                {browsing
-                  ? "Apps you can connect will appear here."
-                  : canBrowse
-                    ? "Browse apps to connect your first account."
-                    : personal
-                      ? "Open Setup to configure apps for this OpenBot."
-                      : "Apps show up here once an admin turns them on."}
-              </PageEmpty>
-            )}
-          </>
+          <PageEmpty
+            icon={IconPlug}
+            title={browsing ? "No available apps" : "No connections yet"}
+            action={
+              !browsing && canBrowse ? (
+                <Button
+                  render={
+                    <Link
+                      {...browseAppsLink(directoryAvailable ? provider : null)}
+                    />
+                  }
+                  variant="outline"
+                >
+                  Browse apps
+                </Button>
+              ) : !canBrowse && personal ? (
+                <Button
+                  render={<Link to="/settings/setup" />}
+                  variant="outline"
+                >
+                  Open Setup
+                </Button>
+              ) : undefined
+            }
+          >
+            {browsing
+              ? "Apps you can connect will appear here."
+              : canBrowse
+                ? "Browse apps to connect your first account."
+                : personal
+                  ? "Open Setup to configure apps for this OpenBot."
+                  : "Apps show up here once an admin turns them on."}
+          </PageEmpty>
         )}
         {/*
          * OpenBot holding off (a move, a brief outage) is said once: when the list above already
@@ -748,7 +740,7 @@ function ConnectionGrid({
    */
   const appPage = useOpenAppPage();
   return (
-    <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
         const reconnects =
@@ -780,7 +772,7 @@ function ConnectionGrid({
 }
 
 /**
- * The page's shape before the apps and your accounts have both answered: the search box and a grid
+ * The page's shape before the apps and your accounts have both answered: a grid
  * of tiles as tall as real ones. No tile says Connect or Connected until both reads are in, so an
  * account you have is never shown as one you don't.
  */
@@ -788,8 +780,7 @@ function ConnectionsLoading() {
   return (
     <div aria-label="Loading your apps" role="status">
       <div aria-hidden="true">
-        <Skeleton className="h-5 w-32 rounded-md motion-reduce:animate-none" />
-        <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
           {["a", "b", "c", "d"].map((key) => (
             <Card className="flex min-h-14 items-center gap-3 px-3" key={key}>
               <Skeleton className="size-8 rounded-md motion-reduce:animate-none" />
@@ -842,9 +833,7 @@ function ConnectionItem({
         <ConnectionMark mark={row.mark} name={row.title} />
       </span>
       <ItemContent className="min-w-0 gap-0.5">
-        <ItemTitle className="block w-auto truncate text-base font-semibold">
-          {row.title}
-        </ItemTitle>
+        <ItemTitle className="block w-auto truncate">{row.title}</ItemTitle>
         {row.summary ? (
           <ItemDescription className="truncate text-sm" title={row.summary}>
             {row.summary}

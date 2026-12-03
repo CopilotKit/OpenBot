@@ -413,6 +413,9 @@ function answer(method: string, url: URL): Response | undefined {
   // This OpenBot has no Windows computers, so Admin, Computers draws no Windows allowlist.
   if (path === "/api/v2/organizations/default/settings/windows-allowlist")
     return json({ enabled: false, apps: [], available: false });
+  // Nor any Windows computers: the list is empty and creating one is unavailable.
+  if (path === "/api/v2/organizations/default/windows-computers")
+    return json({ machines: [], nextCursor: null, creation: "unavailable" });
   // Managed updates don't apply to this OpenBot, so Admin doesn't list them.
   if (path === "/api/v2/organizations/default/management")
     return Response.json(

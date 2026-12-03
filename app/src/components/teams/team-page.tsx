@@ -190,7 +190,8 @@ function TeamDetail({
           >
             <ItemContent>
               <ItemTitle>Parent team</ItemTitle>
-              <ItemDescription className="line-clamp-none">
+              {/* A team's name with nowhere to break breaks at the row's edge, never past it. */}
+              <ItemDescription className="line-clamp-none wrap-break-word">
                 {parent
                   ? `${parent.name}. People here can also use what ${parent.name} is given.`
                   : "None"}

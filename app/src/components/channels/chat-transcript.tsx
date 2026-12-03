@@ -414,12 +414,12 @@ export function RestoringTranscript() {
     // One announcement, with every bar hidden from it: nine empty shapes read aloud is worse.
     <div aria-label="Loading this conversation" role="status">
       <div aria-hidden="true" className="flex justify-end pb-7">
-        <Skeleton className="h-10 w-64 rounded-xl bg-muted/40 motion-reduce:animate-none" />
+        <Skeleton className="h-10 w-64 rounded-xl bg-foreground/6 motion-reduce:animate-none" />
       </div>
       <div aria-hidden="true" className="flex flex-col gap-3">
         {RESTORING_ANSWER_LINES.map((line) => (
           <Skeleton
-            className={`h-4 bg-muted/40 motion-reduce:animate-none ${line.width}`}
+            className={`h-4 bg-foreground/6 motion-reduce:animate-none ${line.width}`}
             key={line.id}
           />
         ))}
@@ -1376,23 +1376,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
-            {/*
-             * Copy for the person's own message, on hover, beside the bubble's last line: it takes no
-             * room, so the conversation's spacing is what it was. What they typed, as they typed it.
-             * No thread is passed, so copying their own words is not counted as copying an answer.
-             */}
-            {isUser && said.trim() !== "" ? (
-              <div
-                className={cn(
-                  "absolute right-full bottom-0 mr-1 w-max",
-                  ON_HOVER,
-                )}
-                data-slot="own-message-copy"
-              >
-                <ReplyToolbar messageId={messageId} text={said} />
-              </div>
-            ) : null}
           </Bubble>
+          {/*
+           * Copy for the person's own message, on hover, under the bubble at its right edge, as
+           * ChatGPT and Claude put it. Its row is kept whether or not it shows, so nothing moves when
+           * the pointer comes and goes. What they typed, as they typed it. No thread is passed, so
+           * copying their own words is not counted as copying an answer.
+           */}
+          {isUser && said.trim() !== "" ? (
+            <div
+              // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
+              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              data-slot="own-message-copy"
+            >
+              <ReplyToolbar messageId={messageId} text={said} />
+            </div>
+          ) : null}
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
            * far below the last line as it sits there (a paragraph's space).

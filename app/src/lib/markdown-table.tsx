@@ -523,7 +523,8 @@ function Fullscreen({
                     <Icon d={ICONS.close} />
                   </button>
                 </div>
-                <div className="flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
+                {/* `relative` for the same reason as the table's own scroller: see `MarkdownTable`. */}
+                <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
                   <table
                     className={cn(
                       "w-full border-collapse border border-border",
@@ -626,8 +627,21 @@ export function MarkdownTable({
           ) : null}
         </div>
       ) : null}
+      {/*
+       * `relative` IS LOAD-BEARING: IT KEEPS WHAT IS IN THE TABLE INSIDE THE BOX THAT SCROLLS IT.
+       *
+       * A long table scrolls inside this box, cut to `tableMaxHeight`. Something positioned
+       * absolutely in a cell is not cut by a box that is not itself positioned: it belongs to the
+       * nearest one that is, which is the message's bubble, outside this box and outside the
+       * bubble's own `overflow-hidden`. A document link's type for a screen reader is such a thing
+       * (`sr-only` in `markdown.tsx`), a pixel wide, sitting where its row would be if the table were
+       * drawn whole. Nothing shows, but the conversation scrolls to reach it: a reply with a long table
+       * of Slides and Docs links left the conversation ending in screens of empty space under its
+       * newest turn, the table's whole height of them, every time it was opened (OpenBot 1.2.8,
+       * a routine's daily briefing).
+       */}
       <div
-        className="border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background"
+        className="relative border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background"
         ref={scroller}
         style={height ? { maxHeight: height } : undefined}
       >

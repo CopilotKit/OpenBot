@@ -20,15 +20,41 @@ import { OpenBotVersion } from "../layout/openbot-version";
 /** The version's type under the strip's avatar: small and quiet. */
 const versionClassName = "text-xs text-muted-foreground";
 
+/** What the account row says under the name where OpenBot runs on this computer. */
+const ON_THIS_COMPUTER_LINE = "OpenBot runs on this computer";
+
+/**
+ * Whether OpenBot runs on this computer for one person, with nobody signed in (`localEvaluation`):
+ * OpenBot Desktop on this computer, or `OPENBOT_SINGLE_USER`. There the person's email is a stand-in
+ * the server makes up (`dev@openbot.local`), not an account anybody signed in with, so it is never
+ * shown as one.
+ */
+function useOnThisComputer(): boolean {
+  return (
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.localEvaluation ===
+    true
+  );
+}
+
+/** The first letters of a name's first two words. */
+function initialsOf(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
+}
+
 function UserAvatar() {
   const { data: currentUser } = useQuery(currentUserQueryOptions());
-  const initials =
-    currentUser?.name
-      ?.trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join("") ?? currentUser?.email.slice(0, 2).toUpperCase();
+  const { person } = useAccountNames();
+  // On this computer the email is the stand-in, so its letters are never drawn either.
+  const initials = useOnThisComputer()
+    ? person && initialsOf(person)
+    : currentUser?.name != null
+      ? initialsOf(currentUser.name)
+      : currentUser?.email.slice(0, 2).toUpperCase();
 
   return (
     <div
@@ -43,10 +69,25 @@ function UserAvatar() {
 /** The person's name, and the organization they are working in where OpenBot lists them. */
 function useAccountNames() {
   const { data: currentUser } = useQuery(currentUserQueryOptions());
+  const onThisComputer = useOnThisComputer();
   const choices = useOrganizationChoices();
   const organization = choices?.organizations.find(
     (one) => one.id === choices.currentId,
   );
+  if (onThisComputer) {
+    // Until they give a name, the server's stand-in for it is the stand-in email.
+    const named =
+      currentUser?.name &&
+      !currentUser.needsName &&
+      currentUser.name !== currentUser.email
+        ? currentUser.name
+        : undefined;
+    return {
+      person: currentUser ? (named ?? "You") : undefined,
+      email: undefined,
+      organization: organization ? organizationLabel(organization) : undefined,
+    };
+  }
   return {
     person: currentUser?.name || currentUser?.email,
     // Their name already says who it is; the email says which account, when there is a name.
@@ -59,9 +100,14 @@ function useAccountNames() {
  * The account row at the top of the account menu: avatar, the person's name and, under it, their
  * email. Not a menu item: it says whose menu this is. The organization they work in is the row
  * right under it, which is where they change it, and the release the server runs is under Help.
+ *
+ * Where OpenBot runs on this computer nobody signed in, so the line under the name says that in
+ * place of an email (`useOnThisComputer`).
  */
 export function AccountRow() {
   const { person, email } = useAccountNames();
+  const onThisComputer = useOnThisComputer();
+  const under = onThisComputer ? ON_THIS_COMPUTER_LINE : email;
   return (
     <div
       className="flex min-w-0 items-center gap-2 px-2 py-1.5"
@@ -70,9 +116,9 @@ export function AccountRow() {
       <UserAvatar />
       <span className="grid min-w-0 flex-1 text-left *:leading-4">
         <span className="truncate text-sm tracking-tight">{person}</span>
-        {email ? (
+        {under ? (
           <span className="truncate text-muted-foreground text-xs">
-            {email}
+            {under}
           </span>
         ) : null}
       </span>

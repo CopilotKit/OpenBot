@@ -8,6 +8,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -204,9 +205,9 @@ function dayOf(iso: string, now: Date = new Date()): string | null {
 /** "Needs review", as a label: the fact waits on the person, so it is drawn in `warning`. */
 function NeedsReview() {
   return (
-    <span className="ml-1.5 inline-flex items-center rounded-md bg-warning/10 px-1.5 py-0.5 font-medium text-warning text-xs">
+    <Badge className="ml-1.5" variant="warning">
       Needs review
-    </span>
+    </Badge>
   );
 }
 

@@ -213,10 +213,9 @@ export function WhatIfResultView({
 }) {
   const outcome = OUTCOMES[result.outcome];
   const decider = result.layers.find((layer) => layer.decides);
-  const rows = cn(inDialog && "bg-muted");
   return (
     <div className="flex flex-col" data-what-if-result={result.outcome}>
-      <PageRows className={cn(rows, inDialog && "mt-0")}>
+      <PageRows className={inDialog ? "mt-0" : undefined}>
         <Item size="sm" data-what-if-headline>
           <ItemContent className="min-w-0">
             <ItemTitle className="line-clamp-none">{outcome.label}</ItemTitle>
@@ -228,7 +227,7 @@ export function WhatIfResultView({
           </ItemContent>
         </Item>
       </PageRows>
-      <PageRows className={rows}>
+      <PageRows>
         {result.layers.map((layer, index) => (
           <div key={layer.id}>
             {index > 0 ? <Separator /> : null}

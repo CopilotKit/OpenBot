@@ -540,6 +540,8 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
                           catalogue={catalogue}
                           // Leaving for Settings would lose everything typed here.
                           connectMore={false}
+                          // A Bot's default: Auto would save a fixed model, not follow one.
+                          offerAuto={false}
                           onChange={setDefaultPick}
                           showValue
                           value={defaultPick ?? shownPick(null, catalogue)}

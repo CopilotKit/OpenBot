@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useBotListScope } from "@/lib/agents/list-scope";
+import { botLabels, inRowOrder } from "@/lib/agents/owners";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   containerIdFor,
@@ -310,14 +311,19 @@ export function LearningPage() {
     setSaved(false);
     save.reset();
   }
+  /*
+   * By name, each name's copies together, yours first. A name more than one Bot has says whose each
+   * is (`botLabels`): every person has their own copy of the Bots OpenBot starts with, and their
+   * name alone drew "General Assistant" once per person.
+   */
   const botIds = [
     ...new Set([
-      ...roster.map((agent) => agent.id),
+      ...inRowOrder(roster).map((agent) => agent.id),
       ...Object.keys(settings?.bots ?? {}),
     ]),
   ];
-  const nameFor = (id: string) =>
-    roster.find((agent) => agent.id === id)?.name ?? id;
+  const labels = botLabels(roster);
+  const nameFor = (id: string) => labels.get(id) ?? id;
   const snapshot = overview.data;
 
   return (
