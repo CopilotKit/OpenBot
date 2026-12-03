@@ -46,6 +46,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -71,6 +72,7 @@ import {
 import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -84,6 +86,7 @@ import { atStart, useManagePaths } from "@/lib/manage-paths";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
 import {
   connectAccountMutationOptions,
+  disconnectBrokeredMutationOptions,
   grantPlugin,
   invalidatePlugins,
 } from "@/lib/plugins/mutations";
@@ -497,6 +500,20 @@ export function PluginPage({
       window.location.href = authorizationUrl;
     },
   });
+  /*
+   * DISCONNECT, for an app OpenBot signs the person in to itself: the same write a directory app's
+   * row makes (disconnectApp). The app is asked to end the access where it can be, then OpenBot
+   * forgets the sign-in, and the row reads as not connected with Connect offered again. A refusal is
+   * said in the banner, and the row stays Connected.
+   *
+   * The row offered nothing here, and the app's switch was the only control on the page: Fireflies
+   * on OpenBot Desktop read "Connected" with no way to take the account back short of turning the
+   * app off for every Bot.
+   */
+  const disconnectSelf = useMutation({
+    ...disconnectBrokeredMutationOptions(queryClient),
+    ...report,
+  });
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = plugins.data?.find((item) => item.id === key);
   /*
@@ -559,8 +576,8 @@ export function PluginPage({
    * Everything the brokered row below reads and does, shared with the personal connected-accounts
    * screen that draws the same row. See `brokered-account-row.tsx`.
    *
-   * `connectSelf` above stays: it is the `user-oauth` row's Connect, which is a different row with
-   * no Disconnect beside it and nothing brokered to confirm.
+   * `connectSelf` and `disconnectSelf` above stay: they are the `user-oauth` row's Connect and
+   * Disconnect, which is a different row with nothing brokered to confirm.
    */
   const brokeredAccount = useBrokeredAccount({
     connectsWith: server?.connectsWith ?? null,
@@ -1276,9 +1293,9 @@ export function PluginPage({
              * and still this person's account and nobody else's.
              *
              * The two are drawn by different things, which is the honest arrangement rather than
-             * one row branching on `auth` in five places. A brokered account is ended from here as
-             * well as begun, and says so; an OAuth one is withdrawn at the vendor and this page
-             * offers no button pretending otherwise.
+             * one row branching on `auth` in five places. Both are ended from here as well as begun,
+             * with the same Disconnect under the row: connect, disconnect and reconnect work the
+             * same way whichever way an app is connected.
              */}
             {auth === "brokered" ? (
               <>
@@ -1356,16 +1373,22 @@ export function PluginPage({
                   <Item size="sm">
                     <ItemContent>
                       <ItemTitle>Your account</ItemTitle>
-                      <ItemDescription>
+                      {/* Never clamped, as a directory app's row isn't: after a disconnect the app
+                          couldn't carry out, it names the one step left, and that is the part a
+                          clamp would cut. */}
+                      <ItemDescription className="line-clamp-none">
                         {withdrawn
                           ? `Your ${title} connection needs reconnecting.`
-                          : personal
-                            ? youConnected
-                              ? `Connected. Your Bots use your ${vendorNameOf(title)} as you.`
-                              : `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
-                            : youConnected
-                              ? `Connected. A Bot with these tools uses your ${vendorNameOf(title)} as you. Everybody else connects their own.`
-                              : `Connect your own account to try this app. ${reassurance}`}
+                          : !youConnected &&
+                              disconnectSelf.data?.revocationRequested === false
+                            ? disconnectedHere(title, entry?.vendor ?? title)
+                            : personal
+                              ? youConnected
+                                ? `Connected. Your Bots use your ${vendorNameOf(title)} as you.`
+                                : `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
+                              : youConnected
+                                ? `Connected. A Bot with these tools uses your ${vendorNameOf(title)} as you. Everybody else connects their own.`
+                                : `Connect your own account to try this app. ${reassurance}`}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
@@ -1415,6 +1438,27 @@ export function PluginPage({
                         </>
                       )}
                     </ItemActions>
+                    {/*
+                     * DISCONNECT, ON A LINE OF ITS OWN UNDER THE SENTENCE, exactly where a directory
+                     * app's row puts it (`BrokeredAccountRow`). Offered over a withdrawn grant too:
+                     * Reconnect is one way out of that state, and ending the account is the other.
+                     */}
+                    {youConnected ? (
+                      <ItemFooter className="flex-wrap justify-start">
+                        <Button
+                          disabled={disconnectSelf.isPending}
+                          onClick={() => {
+                            setError(null);
+                            disconnectSelf.mutate(key);
+                          }}
+                          size="sm"
+                          type="button"
+                          variant="outline"
+                        >
+                          Disconnect
+                        </Button>
+                      </ItemFooter>
+                    ) : null}
                   </Item>
                 )}
               </>

@@ -98,7 +98,11 @@ test("with the server's 100MB, the same 9MB image goes up, and 101MB is refused 
       channelId="channel-1"
       compact
       onSubmit={() => {}}
-      attachmentLimits={{ limits: larger, refresh: () => refreshed++ }}
+      attachmentLimits={{
+        limits: larger,
+        readsWhole: false,
+        refresh: () => refreshed++,
+      }}
     />,
   );
   const form = view.container.querySelector("form") as HTMLFormElement;

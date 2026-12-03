@@ -17,6 +17,7 @@ import {
 } from "@openbot/shared/generate-image";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
+import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
@@ -196,6 +197,7 @@ import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
+  attachmentReadName,
   dropRepeatedAppCards,
   groupToolSteps,
   LiveConnectorStep,
@@ -2133,7 +2135,11 @@ export function ServerToolLine({
   const detail =
     (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
     folderStepSubject(name, args, folders) ??
-    ownToolSubject(name, args);
+    ownToolSubject(name, args) ??
+    // The attached file a read was of, by the name its answer carries.
+    (name === READ_ATTACHMENT_TOOL && result !== undefined
+      ? attachmentReadName(asText(result))
+      : undefined);
   /*
    * A refusal is not a result, and must not read like one.
    *

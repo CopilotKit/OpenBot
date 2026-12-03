@@ -1478,6 +1478,13 @@ components:
             shows nothing about them and doesn't ask.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
+        attachmentsReadWhole:
+          type: boolean
+          description: >-
+            Whether a Bot can read the whole of an attached text file or
+            document, page by page, past the first 120000 characters it is
+            shown with the message. Absent or false, as from an older OpenBot,
+            a Bot reads only those first 120000 characters.
         api:
           type: array
           description: >-
@@ -2784,6 +2791,7 @@ components:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
+        attachmentsReadWhole: true
         api: [v2]
         minimumClients:
           desktop: 1.2.0
