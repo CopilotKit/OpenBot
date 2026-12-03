@@ -18,17 +18,24 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type {
+  Boundaries,
+  BoundariesInput,
+  BoundaryRule,
+} from "@/lib/api/generated/model";
+import { PERMIT_EVERYTHING } from "@/lib/boundaries/rules";
 import type { PolicyTranslation } from "@/lib/computers/policy-translate";
-import type { ActionPolicy } from "@/lib/computers/queries";
 import { Route as BoundariesRoute } from "@/routes/_authed/admin/boundaries";
 import { Route as RuleRoute } from "@/routes/_authed/admin/boundaries_.$index";
 import { Route as NewRuleRoute } from "@/routes/_authed/admin/boundaries_.new";
 import { answerBotsList } from "./bots-api";
 
 /**
- * A boundary described in English: the model's rule lands in the CEL field beside its independent
- * reading and the compile result, an edit after that is called out, and only the admin's own Save
- * saves it, carrying the description with it. The server is a fake that answers as the real one does.
+ * A boundary described in English: the model's rule, in Cedar, lands in the rule field beside its
+ * independent reading and the compile result, an edit after that is called out, and only the admin's
+ * own Save saves it, carrying the description with it. A rule OpenBot couldn't move to Cedar is
+ * rewritten from its own English with one press. The server is a fake that answers as the real one
+ * does.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -66,7 +73,8 @@ afterEach(() => {
 
 /** What the real endpoint answered for this description, as recorded from the server. */
 const SOCIAL: PolicyTranslation = {
-  rule: 'intent == "navigate" && (page.host == "facebook.com" || matches(page.host, "[.]facebook[.]com$"))',
+  rule: `forbid (principal, action == OpenBot::Action::"navigate", resource)
+when { context.page.host == "facebook.com" || context.page.host like "*.facebook.com" };`,
   effect: "deny",
   summary: "Stops a Bot opening Facebook.",
   explanation:
@@ -82,15 +90,72 @@ const problem = (status: number, detail: string, extra: object = {}) =>
     { status, headers: { "content-type": "application/problem+json" } },
   );
 
-let stored: ActionPolicy;
+/** A rule as the server answers it, decided in Cedar unless it has only CEL. */
+function rule(
+  id: string,
+  fields: Partial<BoundaryRule> & { cedar?: string | null },
+): BoundaryRule {
+  const cedar = fields.cedar ?? null;
+  return {
+    id,
+    effect: "forbid",
+    language: cedar ? "cedar" : "cel",
+    cedar,
+    cel: null,
+    name: null,
+    description: null,
+    english: null,
+    englishFrom: null,
+    conversion: null,
+    ...fields,
+  };
+}
+
+const EVERYTHING_ELSE = rule("rule_rest", {
+  effect: "permit",
+  cedar: PERMIT_EVERYTHING,
+  cel: "true",
+});
+
+/** The boundaries as the server answers them: the records, and the CEL view beside them. */
+function boundaries(rules: BoundaryRule[]): Boundaries {
+  const cel = (effect: string) =>
+    rules
+      .filter((one) => one.effect === effect && one.cel)
+      .map((one) => one.cel as string);
+  return {
+    mode: "enforce",
+    rules,
+    deny: cel("forbid"),
+    allow: cel("permit"),
+    labels: {},
+  };
+}
+
+/** Everything else allowed, and no rule yet. */
+const NO_RULES = () => boundaries([EVERYTHING_ELSE]);
+
+/** A rule on its own with everything else allowed, as the screens replay one. */
+const onItsOwn = (cedar: string) => ({
+  mode: "enforce",
+  rules: [
+    { effect: "forbid", cedar },
+    { effect: "permit", cedar: PERMIT_EVERYTHING },
+  ],
+});
+
+let stored: Boundaries;
 let translation: PolicyTranslation | { error: string; status: number };
-const saved: Record<string, unknown>[] = [];
+const saved: BoundariesInput[] = [];
 const described: string[] = [];
-const replayed: ActionPolicy[] = [];
-function serving(policy: ActionPolicy) {
+/** The language each description was asked to be written in. */
+const languages: unknown[] = [];
+const replayed: unknown[] = [];
+function serving(policy: Boundaries) {
   stored = policy;
   saved.length = 0;
   described.length = 0;
+  languages.length = 0;
   replayed.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
@@ -98,16 +163,28 @@ function serving(policy: ActionPolicy) {
       path.endsWith("/api/v2/organizations/default/boundaries") &&
       init?.method === "PUT"
     ) {
-      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      const body = JSON.parse(String(init.body)) as BoundariesInput;
       saved.push(body);
-      const { authoring: _authoring, ...policy } = body;
-      stored = policy as ActionPolicy;
+      stored = boundaries(
+        (body.rules ?? []).map((one, index) =>
+          rule(one.id ?? `rule_${index}`, {
+            effect: one.effect,
+            cedar: one.cedar ?? null,
+            cel: one.cel ?? null,
+            name: one.name ?? null,
+            description: one.description ?? null,
+            english: one.english ?? null,
+          }),
+        ),
+      );
       return Response.json(stored);
     }
     if (path.endsWith("/api/v2/organizations/default/boundaries"))
       return Response.json(stored);
     if (path.endsWith("/api/v2/organizations/default/boundaries/translate")) {
-      described.push(JSON.parse(String(init?.body)).text);
+      const asked = JSON.parse(String(init?.body));
+      described.push(asked.text);
+      languages.push(asked.language);
       return "status" in translation
         ? problem(translation.status, translation.error)
         : Response.json(translation);
@@ -203,7 +280,7 @@ async function describeRule(view: ReturnType<typeof render>, text: string) {
 }
 
 test("a description fills the rule, shows its reading and compile result, replays it, and Add saves it with the description", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+  serving(NO_RULES());
   translation = SOCIAL;
   const { view, router } = open("/admin/boundaries/new");
 
@@ -212,6 +289,8 @@ test("a description fills the rule, shows its reading and compile result, replay
 
   expect(await view.findByText(SOCIAL.explanation as string)).toBeTruthy();
   expect(described).toEqual(["Bots may not visit social media sites"]);
+  // Asked for in Cedar, the language rules are written in now.
+  expect(languages).toEqual(["cedar"]);
   expect((view.getByLabelText("Rule") as HTMLTextAreaElement).value).toBe(
     SOCIAL.rule,
   );
@@ -224,24 +303,25 @@ test("a description fills the rule, shows its reading and compile result, replay
       "Of the last 3 recorded actions, this rule would have stopped 1.",
     ),
   ).toBeTruthy();
-  expect(replayed).toEqual([
-    { mode: "enforce", deny: [SOCIAL.rule], allow: ["true"] },
-  ]);
+  expect(replayed).toEqual([onItsOwn(SOCIAL.rule)]);
   // Nothing is saved until the admin adds it.
   expect(saved).toHaveLength(0);
 
   fireEvent.click(view.getByRole("button", { name: "Add rule" }));
   await waitFor(() => expect(saved).toHaveLength(1));
+  // Added after the rules in place, in Cedar, with the sentence it was written from.
   expect(saved[0]).toEqual({
     mode: "enforce",
-    deny: [SOCIAL.rule],
-    allow: ["true"],
-    labels: {
-      [SOCIAL.rule]: {
+    rules: [
+      { id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING },
+      {
+        effect: "forbid",
+        cedar: SOCIAL.rule,
         name: "Bots may not visit social media sites",
         description: "Stops a Bot opening Facebook.",
+        english: "Bots may not visit social media sites",
       },
-    },
+    ],
     authoring: {
       source: "english",
       text: "Bots may not visit social media sites",
@@ -253,7 +333,7 @@ test("a description fills the rule, shows its reading and compile result, replay
 });
 
 test("editing the written rule by hand is allowed and called out", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+  serving(NO_RULES());
   translation = SOCIAL;
   const { view } = open("/admin/boundaries/new");
 
@@ -277,7 +357,7 @@ test("editing the written rule by hand is allowed and called out", async () => {
 });
 
 test("What it stops is filled from the reading when empty, and what the admin typed there is kept", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+  serving(NO_RULES());
   translation = SOCIAL;
   const { view } = open("/admin/boundaries/new");
   const user = userEvent.setup({ document: view.container.ownerDocument });
@@ -310,7 +390,7 @@ test("What it stops is filled from the reading when empty, and what the admin ty
 });
 
 test("a rule that never compiled is shown with the error and can't be added as written", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+  serving(NO_RULES());
   translation = {
     rule: "intent == \"navigate\" && (page.url[page.url.indexOf('?') + 1:].length > 200)",
     effect: "deny",
@@ -345,7 +425,7 @@ test("a rule that never compiled is shown with the error and can't be added as w
 });
 
 test("a description that only grants permission is answered, not filled in", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+  serving(NO_RULES());
   translation = {
     ...SOCIAL,
     effect: "allow",
@@ -365,11 +445,11 @@ test("a description that only grants permission is answered, not filled in", asy
 });
 
 test("with no model set up, the server's sentence is shown and nothing is filled in", async () => {
-  serving({ mode: "enforce", deny: [], allow: ["true"] });
+  serving(NO_RULES());
   translation = {
     status: 503,
     error:
-      "OpenBot needs a model key to write a rule from a description. Add one in the Vault, or write the rule in CEL.",
+      "OpenBot needs a model key to write a rule from a description. Add one in the Vault, or write the rule yourself.",
   };
   const { view } = open("/admin/boundaries/new");
 
@@ -378,24 +458,31 @@ test("with no model set up, the server's sentence is shown and nothing is filled
 
   expect(
     await view.findByText(
-      "OpenBot needs a model key to write a rule from a description. Add one in the Vault, or write the rule in CEL.",
+      "OpenBot needs a model key to write a rule from a description. Add one in the Vault, or write the rule yourself.",
     ),
   ).toBeTruthy();
   expect((view.getByLabelText("Rule") as HTMLTextAreaElement).value).toBe("");
 });
 
 test("on a rule's own page, a description rewrites it in place, keeps its name, and Save rule sends the description", async () => {
-  const old = 'intent == "navigate" && contains(page.host, "facebook.com")';
-  serving({
-    mode: "enforce",
-    deny: ["true", old],
-    allow: ["true"],
-    labels: {
-      [old]: { name: "No Facebook", description: "Keeps Bots off it." },
-    },
-  });
+  const old =
+    'forbid (principal, action, resource) when { context.page.host like "*facebook.com" };';
+  serving(
+    boundaries([
+      rule("rule_keys", {
+        cedar:
+          'forbid (principal, action == OpenBot::Action::"activate", resource);',
+      }),
+      rule("rule_fb", {
+        cedar: old,
+        name: "No Facebook",
+        description: "Keeps Bots off it.",
+      }),
+      EVERYTHING_ELSE,
+    ]),
+  );
   translation = SOCIAL;
-  const { view } = open("/admin/boundaries/1");
+  const { view } = open("/admin/boundaries/rule_fb");
 
   expect(
     ((await view.findByLabelText("Rule")) as HTMLTextAreaElement).value,
@@ -412,23 +499,117 @@ test("on a rule's own page, a description rewrites it in place, keeps its name, 
   // The page's own "Recently stopped" first (the policy without this rule), then the new version
   // on its own, as Add rule replays a new rule.
   expect(replayed).toEqual([
-    { mode: "enforce", deny: ["true"], allow: ["true"], labels: {} },
-    { mode: "enforce", deny: [SOCIAL.rule], allow: ["true"] },
+    {
+      mode: "enforce",
+      rules: [
+        {
+          id: "rule_keys",
+          effect: "forbid",
+          cedar:
+            'forbid (principal, action == OpenBot::Action::"activate", resource);',
+        },
+        { id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING },
+      ],
+    },
+    onItsOwn(SOCIAL.rule),
   ]);
   expect(saved).toHaveLength(0);
 
   fireEvent.click(view.getByRole("button", { name: "Save rule" }));
   await waitFor(() => expect(saved).toHaveLength(1));
-  expect(saved[0]).toEqual({
-    mode: "enforce",
-    deny: ["true", SOCIAL.rule],
-    allow: ["true"],
-    labels: {
-      [SOCIAL.rule]: { name: "No Facebook", description: "Keeps Bots off it." },
-    },
-    authoring: {
-      source: "english",
-      text: "Bots may not visit social media sites",
-    },
+  // In its place, under its id and name, with the sentence it was written from.
+  expect(saved[0]?.rules?.[1]).toEqual({
+    id: "rule_fb",
+    effect: "forbid",
+    cedar: SOCIAL.rule,
+    name: "No Facebook",
+    description: "Keeps Bots off it.",
+    english: "Bots may not visit social media sites",
   });
+  expect(saved[0]?.rules?.map((one) => one.id)).toEqual([
+    "rule_keys",
+    "rule_fb",
+    "rule_rest",
+  ]);
+  expect(saved[0]?.authoring).toEqual({
+    source: "english",
+    text: "Bots may not visit social media sites",
+  });
+});
+
+const PAYROLL_CEL =
+  'intent == "navigate" && matches(page.host, "^pay(roll)?[0-9]+[.]northwind[.]example$")';
+
+test("a rule OpenBot couldn't move is rewritten from its own English with one press, and saved in Cedar in its place", async () => {
+  serving(
+    boundaries([
+      rule("rule_payroll", {
+        cel: PAYROLL_CEL,
+        name: "Keep Bots off payroll",
+        english: "Bots may not open the payroll site",
+        englishFrom: "authoring",
+        conversion: {
+          tier: "model",
+          status: "needs_rewrite",
+          checked: 860,
+          mismatches: 3,
+          at: "2026-12-02T09:00:00.000Z",
+        },
+      }),
+      EVERYTHING_ELSE,
+    ]),
+  );
+  translation = SOCIAL;
+  const { view } = open("/admin/boundaries/rule_payroll");
+
+  // Its English first, the old rule under it, and what to do about it.
+  expect(
+    await view.findByRole("heading", { name: "Rewrite this rule" }),
+  ).toBeTruthy();
+  expect(view.getByText("Bots may not open the payroll site")).toBeTruthy();
+  expect(
+    view.getByText(
+      "The new version OpenBot wrote decided 3 of 860 test actions differently.",
+    ),
+  ).toBeTruthy();
+  expect((view.getByLabelText("Rule") as HTMLTextAreaElement).value).toBe(
+    PAYROLL_CEL,
+  );
+  // One way to rewrite it: from its English. Nothing else asks for a description.
+  expect(view.queryByLabelText("Describe the rule")).toBeNull();
+
+  fireEvent.click(view.getByRole("button", { name: "Rewrite it" }));
+  await view.findByText(SOCIAL.explanation as string);
+  expect(described).toEqual(["Bots may not open the payroll site"]);
+  expect(languages).toEqual(["cedar"]);
+  expect((view.getByLabelText("Rule") as HTMLTextAreaElement).value).toBe(
+    SOCIAL.rule,
+  );
+  // Replayed on its own before anything is saved.
+  expect(
+    await view.findByText(
+      "Of the last 3 recorded actions, this rule would have stopped 1.",
+    ),
+  ).toBeTruthy();
+  expect(replayed.at(-1)).toEqual(onItsOwn(SOCIAL.rule));
+  expect(saved).toHaveLength(0);
+
+  fireEvent.click(view.getByRole("button", { name: "Save rule" }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0]?.rules).toEqual([
+    {
+      id: "rule_payroll",
+      effect: "forbid",
+      cedar: SOCIAL.rule,
+      name: "Keep Bots off payroll",
+      english: "Bots may not open the payroll site",
+    },
+    { id: "rule_rest", effect: "permit", cedar: PERMIT_EVERYTHING },
+  ]);
+  // Saved in Cedar, the rule is no longer one to rewrite.
+  await waitFor(() =>
+    expect(
+      view.queryByRole("heading", { name: "Rewrite this rule" }),
+    ).toBeNull(),
+  );
 });

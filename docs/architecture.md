@@ -70,14 +70,50 @@ Policy rules can inspect:
   scheduled run, so this is the only field that can tell an unattended run from
   somebody typing.
 
-Rules use CEL expressions plus case-insensitive `contains()` and `matches()`.
-Deny rules are evaluated before allow rules. The policy engine fails closed: a
-missing or empty policy permits nothing, a broken deny rule denies, and a broken
-allow rule does not permit. OpenBot's shipped startup default is explicit:
-`deny: []` and `allow: ["true"]`, unless `AGENT_COMPUTER_POLICY` or a saved
-administrator policy replaces it. A malformed configured policy stops server
-startup. A policy in `dry-run` mode decides and records every action but lets it
-through.
+Rules are written in [Cedar](https://docs.cedarpolicy.com/). Each rule is one
+`forbid` or `permit` policy: the principal is the Bot (`OpenBot::Bot`), the action
+is the intent (`OpenBot::Action::"activate"`, `"run_command"` and so on, `"other"`
+for an action with none), the resource is the organization, and the facts above
+are in `context` (`context.page.host`, `context.initiator.kind`). Every fact is
+always present, so no rule needs `has`. Text facts other than ids are lowercased
+before a rule reads them, so `context.element.name like "*submit*"` also matches
+"SUBMIT", and a literal compared with one of them is written in lowercase.
+
+```cedar
+forbid (principal, action == OpenBot::Action::"run_command", resource)
+when { context.initiator.kind != "person" };
+```
+
+A Cedar rule is checked when it is saved: exactly one policy, its effect the one it
+is saved as, and valid in strict mode against OpenBot's schema, so it can't name a
+fact OpenBot doesn't have. A rule that fails is refused with the reason, and nothing
+is saved.
+
+Rules written before Cedar are CEL expressions plus case-insensitive `contains()`
+and `matches()`. They keep applying exactly as written: OpenBot moves a CEL rule to
+Cedar only once the Cedar rule has decided every past and generated action the same
+way, and until then the CEL rule decides. Boundaries shows a rule still in CEL as
+one to rewrite. CEL is still accepted, in a save and in `AGENT_COMPUTER_POLICY`, for
+12 months.
+
+Forbid (deny) rules are evaluated before permit (allow) rules. The policy engine
+fails closed: a missing or empty policy permits nothing, a forbid rule that can't
+be evaluated denies, and a permit rule that can't be evaluated does not permit.
+OpenBot's shipped startup default is explicit: `deny: []` and `allow: ["true"]`,
+unless `AGENT_COMPUTER_POLICY` or a saved administrator policy replaces it. A
+malformed configured policy, or a Cedar rule in it that doesn't validate, stops
+server startup. A policy in `dry-run` mode decides and records every action but
+lets it through.
+
+The saved boundary is one list of rules per organization, each with an id, its
+Cedar, and its CEL form where it has one. Beside the list the server keeps writing
+`deny` and `allow` with every rule's CEL form, so a server of the previous release
+sharing the database during a rolling upgrade, or put back after one, enforces the
+same rules it did. A rule written in Cedar with no exact CEL form is the one
+exception: a server older than the release that saved it doesn't apply it. A save
+from an app that sends only `deny` and `allow` changes the rules that have a CEL
+form and keeps the others. Every server hears a change over `LISTEN`/`NOTIFY` and
+reads the list again.
 
 The deployment's enterprise controls (Use Bots, cloud browser, computer and network
 use, the network policy, and the MCP allowlist) are asked before these rules, from a
