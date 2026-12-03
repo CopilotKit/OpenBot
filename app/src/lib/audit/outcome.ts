@@ -199,6 +199,11 @@ export function outcomeOf(row: string | Row): AuditOutcome {
     if (payload.outcome === "failed" || payload.outcome === "stopped")
       return "did-not-happen";
   }
+  // A change to a person's memory says how it went in its payload: a Bot's ask refused, a read failed.
+  if (eventType.startsWith("memory.")) {
+    if (payload?.outcome === "refused") return "refused";
+    if (payload?.outcome === "failed") return "did-not-happen";
+  }
   /*
    * A change that failed, or one OpenBot started and could not confirm the end of, whatever its type:
    * a stop that did not stop, a reset that did not finish. Its row says so in `outcome`, and drawn

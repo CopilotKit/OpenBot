@@ -400,6 +400,14 @@ it, so there memory has no screens, routes, tools or sources. Everything below i
   formed it and which source imported it. Those decide which Bot may see a memory, and they are applied
   to everything Intelligence returns before a Bot sees it: a Bot-formed memory still reaches only the
   Bot that formed it, while it holds the source app.
+- **Only what the person reviewed reaches a Bot.** A memory a Bot formed, or one a memory source read
+  in from a connected app, waits for the person and is in no Bot's turn and no recall until they
+  confirm it, however recent it is. A Bot's "remember this" is the person's own only when their
+  message in that run, asked for from a conversation, asked for it in words that carry the fact;
+  anything else is saved for review, and the conversation draws a card to confirm it or turn it
+  down with one press. The same holds for a Bot connected over AG-UI that calls OpenBot's memory
+  tools. Every change to a person's memory, and every confirm and decline, is on the audit trail
+  (`memory.*`), never with the memory's words.
 - **Only the person's own memories.** Every call names the person and asks for `user` scope with no
   project access, and project-scoped results are dropped, so one person's Bot never sees another
   person's memory.

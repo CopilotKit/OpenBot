@@ -1032,6 +1032,12 @@ export function decisionDetails(
     typeof payload.reason === "string"
   )
     lines.push(payload.reason);
+  // A Bot's memory ask that was refused, or an app's read that failed: the sentence it was told.
+  if (
+    event.eventType.startsWith("memory.") &&
+    typeof payload.reason === "string"
+  )
+    lines.push(payload.reason);
   if (event.eventType === "computer.limit_reached")
     lines.push(...computerLimitLines(payload));
   const notConnected = connectPromptOf(event);
