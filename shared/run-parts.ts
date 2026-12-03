@@ -22,6 +22,16 @@
  *
  * A part named by a hash the server doesn't hold is refused with {@link RUN_PARTS_NEEDED}, before
  * anything runs, and the browser sends that run again whole.
+ *
+ * THE STATE, TOO. A run also carries the Bot's state as the last run left it, and some Bots keep
+ * large things there: a stock LangGraph agent keeps the run's tools and context in it twice
+ * (`ag-ui.tools`, `ag-ui.context`, `copilotkit.actions`, `copilotkit.context`), so every message
+ * after a conversation's first sent about 520 KB of state back. Where the server also says
+ * `runStateByReference`, the large pieces of the state ({@link stateParts}) go by hash as well:
+ * `openbotRunParts.state` lists each one as `{ path, hash, value? }`, and `state` is sent with
+ * `null` where each one sits. The server keeps the state every run ends on, so the browser names
+ * those pieces by hash from the very next run on, and the server puts each one back where it was,
+ * so the Bot is sent the state it would have been sent whole, byte for byte.
  */
 
 /** The key, in `context`, that holds a run's parts sent by reference. */
@@ -41,20 +51,56 @@ const PART_NAMES: readonly RunPartName[] = ["tools", "context", "catalog"];
 /** A part sent by reference: its hash, and the part itself while the server may not hold it. */
 export type RunPartReference = { hash: string; value?: unknown };
 
-export type RunPartReferences = Partial<Record<RunPartName, RunPartReference>>;
+/**
+ * A large piece of a run's state sent by reference: the keys that lead to it from the top of
+ * `state` (none for the whole state), its hash, and the piece itself while the server may not hold
+ * it.
+ */
+export type StatePartReference = {
+  path: string[];
+  hash: string;
+  value?: unknown;
+};
+
+export type RunPartReferences = Partial<
+  Record<RunPartName, RunPartReference>
+> & { state?: StatePartReference[] };
+
+/** A large piece of a state: where it sits, the piece, and its JSON. */
+export type StatePart = { path: string[]; value: unknown; json: string };
+
+/**
+ * The smallest piece of a state that goes by reference, in characters of JSON. Naming one costs
+ * about a hundred, and every piece the server keeps is a row of its own.
+ */
+export const STATE_PART_MIN_CHARS = 2048;
+
+/** How deep into the state's objects its large pieces are looked for. */
+const STATE_PART_DEPTH = 4;
+
+/** The most pieces of a state one run may name, and the longest path to one. */
+const STATE_PARTS_MAX = 1024;
+const STATE_PATH_MAX = 16;
 
 type Json = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const owns = (value: object, key: string) => Object.hasOwn(value, key);
+
 const HASH = /^[0-9a-f]{64}$/;
 
 /** The SHA-256, in hex, of a part as JSON: what names it. */
 export async function runPartHash(value: unknown): Promise<string> {
+  return jsonHash(JSON.stringify(value));
+}
+
+/** The SHA-256, in hex, of a part's JSON as it is written. */
+export async function jsonHash(json: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(JSON.stringify(value)),
+    new TextEncoder().encode(json),
   );
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
@@ -100,16 +146,147 @@ export function sentByReference(input: Json): boolean {
 }
 
 /**
+ * The large pieces of a state, each with where it sits: what goes by reference.
+ *
+ * A value whose JSON is under {@link STATE_PART_MIN_CHARS} stays where it is. A larger object is
+ * looked into, down to {@link STATE_PART_DEPTH} levels, and its large values are the pieces, as
+ * long as what is left of it is small; otherwise the object is one piece. Anything else that is
+ * large (a list, a long string) is one piece. So the same state always comes apart the same way,
+ * wherever it is taken apart: in the browser, and in the server keeping the state a run ended on.
+ *
+ * An object holding a `__proto__` key is never looked into, so no path ever names one.
+ */
+export function stateParts(state: unknown): StatePart[] {
+  return partsAt(state, [], 0) ?? [];
+}
+
+function partsAt(
+  value: unknown,
+  path: string[],
+  depth: number,
+): StatePart[] | undefined {
+  const json = JSON.stringify(value);
+  if (json === undefined || json.length < STATE_PART_MIN_CHARS)
+    return undefined;
+  if (
+    isObject(value) &&
+    depth < STATE_PART_DEPTH &&
+    !owns(value, "__proto__")
+  ) {
+    const parts: StatePart[] = [];
+    const rest: Json = {};
+    for (const [key, child] of Object.entries(value)) {
+      const inner = partsAt(child, [...path, key], depth + 1);
+      if (inner) parts.push(...inner);
+      rest[key] = inner ? null : child;
+    }
+    if (
+      parts.length > 0 &&
+      (JSON.stringify(rest)?.length ?? 0) < STATE_PART_MIN_CHARS
+    )
+      return parts;
+  }
+  return [{ path, value, json }];
+}
+
+/**
+ * The state with `null` where each piece sat, every key where it was. Copied down to each piece,
+ * so nothing the caller holds is changed.
+ */
+function withoutParts(state: unknown, paths: readonly string[][]): unknown {
+  if (paths.some((path) => path.length === 0)) return null;
+  const root: Json = { ...(state as Json) };
+  for (const path of paths) {
+    let node = root;
+    for (const key of path.slice(0, -1)) {
+      const copy: Json = { ...(node[key] as Json) };
+      node[key] = copy;
+      node = copy;
+    }
+    node[path[path.length - 1] as string] = null;
+  }
+  return root;
+}
+
+/** Whether one path leads to, or into, another. */
+const within = (outer: string[], inner: string[]) =>
+  outer.length <= inner.length && outer.every((key, at) => inner[at] === key);
+
+/**
+ * The run's state with every piece put back where it sat, or undefined when the references don't
+ * fit the state that came: a path that isn't there, a place that isn't `null`, two pieces in one
+ * place. Copied down to each piece.
+ */
+function stateWithParts(
+  state: unknown,
+  pieces: readonly { path: string[]; value: unknown }[],
+): { state: unknown } | undefined {
+  const whole = pieces.find((piece) => piece.path.length === 0);
+  if (whole) return state === null ? { state: whole.value } : undefined;
+  if (!isObject(state)) return undefined;
+  const root: Json = { ...state };
+  for (const { path, value } of pieces) {
+    let node = root;
+    for (const key of path.slice(0, -1)) {
+      const next = node[key];
+      if (!owns(node, key) || !isObject(next)) return undefined;
+      const copy: Json = { ...next };
+      node[key] = copy;
+      node = copy;
+    }
+    const last = path[path.length - 1] as string;
+    if (!owns(node, last) || node[last] !== null) return undefined;
+    node[last] = value;
+  }
+  return { state: root };
+}
+
+/** The state references a run sent, when they are well formed. */
+function stateReferencesOf(
+  references: unknown,
+): StatePartReference[] | undefined {
+  if (!Array.isArray(references)) return undefined;
+  if (references.length === 0 || references.length > STATE_PARTS_MAX)
+    return undefined;
+  const read: StatePartReference[] = [];
+  for (const reference of references) {
+    if (!isObject(reference)) return undefined;
+    const { path, hash } = reference;
+    if (typeof hash !== "string" || !HASH.test(hash)) return undefined;
+    if (
+      !Array.isArray(path) ||
+      path.length > STATE_PATH_MAX ||
+      !path.every((key) => typeof key === "string" && key !== "__proto__")
+    )
+      return undefined;
+    read.push(reference as StatePartReference);
+  }
+  for (const [at, one] of read.entries())
+    for (const other of read.slice(at + 1))
+      if (within(one.path, other.path) || within(other.path, one.path))
+        return undefined;
+  return read;
+}
+
+/**
  * A run in the by-reference form, and the hashes of the parts it carries whole.
  *
  * A part whose hash `held` says the server holds goes by its hash alone; any other goes with its
  * value, for the server to keep. `whole` sends every part with its value: the run sent again after
  * the server said it holds one of them no longer.
+ *
+ * `stateHeld`, given only where the server takes the state by reference too, says which of the
+ * state's large pieces go by hash alone besides those `held` names: the server keeps the state
+ * every run ends on, so a page may name the pieces of a state the server's own runs left it with.
+ * Without it the state goes as it is.
  */
 export async function byReference(
   input: Json,
   held: (hash: string) => boolean,
-  options: { whole?: boolean } = {},
+  options: {
+    whole?: boolean;
+    stateHeld?: (hash: string) => boolean;
+  } = {},
 ): Promise<{ body: Json; carried: string[] }> {
   const parts = partsOf(input);
   const references: RunPartReferences = {};
@@ -126,6 +303,25 @@ export async function byReference(
     }
   }
   const body: Json = { ...input };
+  const stateHeld = options.stateHeld;
+  const pieces = stateHeld && "state" in input ? stateParts(input.state) : [];
+  if (stateHeld && pieces.length > 0) {
+    const state: StatePartReference[] = [];
+    for (const { path, value, json } of pieces) {
+      const hash = await jsonHash(json);
+      if (!options.whole && (held(hash) || stateHeld(hash))) {
+        state.push({ path, hash });
+      } else {
+        state.push({ path, hash, value });
+        carried.push(hash);
+      }
+    }
+    references.state = state;
+    body.state = withoutParts(
+      input.state,
+      pieces.map((piece) => piece.path),
+    );
+  }
   if ("tools" in parts) body.tools = [];
   body.context = { [RUN_PARTS]: references };
   if ("catalog" in parts)
@@ -140,7 +336,7 @@ export type FilledRun =
   /** Made whole again, with the parts it carried that are worth keeping, as JSON, by hash. */
   | { outcome: "filled"; body: Json; keep: { hash: string; json: string }[] }
   /** It names parts that `held` doesn't have. Nothing may run: it goes again whole. */
-  | { outcome: "needed"; parts: RunPartName[] };
+  | { outcome: "needed"; parts: (RunPartName | "state")[] };
 
 /**
  * A run in the by-reference form, made whole again: every part put back where the run had it, so
@@ -162,8 +358,9 @@ export async function fillRunParts(
     return { outcome: "as-sent" };
   const filled: Json = { ...body, context: [] };
   const keep: { hash: string; json: string }[] = [];
-  const needed: RunPartName[] = [];
+  const needed: (RunPartName | "state")[] = [];
   for (const [name, reference] of Object.entries(references)) {
+    if (name === "state") continue;
     if (!PART_NAMES.includes(name as RunPartName))
       return { outcome: "as-sent" };
     if (!isObject(reference) || typeof reference.hash !== "string")
@@ -191,6 +388,34 @@ export async function fillRunParts(
       (catalogHolder(filled.forwardedProps) as Json).inlineCatalogs = value;
     } else {
       filled[name] = value;
+    }
+  }
+  if (owns(references, "state")) {
+    const stateReferences = stateReferencesOf(references.state);
+    if (!stateReferences || !owns(body, "state")) return { outcome: "as-sent" };
+    const pieces: { path: string[]; value: unknown }[] = [];
+    let missing = false;
+    for (const reference of stateReferences) {
+      if (owns(reference, "value")) {
+        const json = JSON.stringify(reference.value);
+        if (json === undefined) return { outcome: "as-sent" };
+        if ((await jsonHash(json)) === reference.hash)
+          keep.push({ hash: reference.hash, json });
+        pieces.push({ path: reference.path, value: reference.value });
+        continue;
+      }
+      const json = await held(reference.hash);
+      if (json === undefined) {
+        missing = true;
+        continue;
+      }
+      pieces.push({ path: reference.path, value: JSON.parse(json) });
+    }
+    if (missing) needed.push("state");
+    else {
+      const state = stateWithParts(body.state, pieces);
+      if (!state) return { outcome: "as-sent" };
+      filled.state = state.state;
     }
   }
   if (needed.length > 0) return { outcome: "needed", parts: needed };
