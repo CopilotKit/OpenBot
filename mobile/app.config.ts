@@ -21,8 +21,8 @@ const openbotRelease = (
  */
 export const SPLASH = {
   orbWidth: 112,
-  light: "#f8fafb",
-  dark: "#0d1319",
+  light: "#fafafa",
+  dark: "#0b121a",
 } as const;
 /**
  * Firebase's settings for the Android app, which Android needs to get a push token. A build on EAS

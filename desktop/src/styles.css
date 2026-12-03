@@ -22,20 +22,20 @@
    * (and here the whole ground) shares.
    */
   /* tokens/src/scheme.ts, light: background foreground card primary primary-foreground secondary muted muted-foreground destructive success border input ring sidebar sidebar-accent (bun run tokens:generate) */
-  --background: oklch(0.983 0.003 247.9);
-  --foreground: oklch(0.108 0.042 264.7);
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.179 0.02 252.2);
   --card: oklch(1 0 0);
-  --primary: oklch(0.108 0.042 264.7);
+  --primary: oklch(0.179 0.02 252.2);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.956 0.009 250.2);
-  --muted: oklch(0.956 0.009 250.2);
-  --muted-foreground: oklch(0.506 0.045 257.4);
+  --secondary: oklch(0.962 0.011 252.1);
+  --muted: oklch(0.936 0.009 264.5);
+  --muted-foreground: oklch(0.46 0.014 248.1);
   --destructive: oklch(0.46 0.173 22.6);
-  --success: oklch(0.514 0.1 167.2);
-  --border: oklch(0.108 0.042 264.7 / 10%);
-  --input: oklch(0.108 0.042 264.7 / 10%);
-  --ring: oklch(0.638 0.167 276.1);
-  --sidebar: oklch(0.948 0.01 251.8);
+  --success: oklch(0.461 0.0903 168.6);
+  --border: oklch(0.179 0.02 252.2 / 10%);
+  --input: oklch(0.179 0.02 252.2 / 10%);
+  --ring: oklch(0.607 0.09 271.7);
+  --sidebar: oklch(0.936 0.009 264.5);
   --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
   /* end of tokens/src/scheme.ts */
   --radius: 0.625rem;
@@ -2517,20 +2517,20 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
 @media (prefers-color-scheme: dark) {
   :root {
     /* tokens/src/scheme.ts, dark: background foreground card primary primary-foreground secondary muted muted-foreground destructive success border input ring sidebar sidebar-accent (bun run tokens:generate) */
-    --background: oklch(0.182 0.017 252);
-    --foreground: oklch(0.956 0.004 252);
-    --card: oklch(0.212 0.017 252);
-    --primary: oklch(0.956 0.004 252);
-    --primary-foreground: oklch(0.108 0.017 252);
-    --secondary: oklch(0.253 0.017 252);
-    --muted: oklch(0.253 0.017 252);
-    --muted-foreground: oklch(0.69 0.016 252);
-    --destructive: oklch(0.792 0.121 16.4);
-    --success: oklch(0.832 0.13 170.1);
-    --border: oklch(0.956 0.004 252 / 12%);
-    --input: oklch(0.956 0.004 252 / 12%);
-    --ring: oklch(0.713 0.151 277.7);
-    --sidebar: oklch(0.156 0.017 252);
+    --background: oklch(0.179 0.02 252.2);
+    --foreground: oklch(0.962 0.011 252.1);
+    --card: oklch(0.206 0.019 252.1);
+    --primary: oklch(0.962 0.011 252.1);
+    --primary-foreground: oklch(0.179 0.02 252.2);
+    --secondary: oklch(0.253 0.016 252.4);
+    --muted: oklch(0.33 0.015 252.3);
+    --muted-foreground: oklch(0.719 0.012 252.1);
+    --destructive: oklch(0.829 0.092 13.4);
+    --success: oklch(0.782 0.1307 173);
+    --border: oklch(0.962 0.011 252.1 / 12%);
+    --input: oklch(0.962 0.011 252.1 / 12%);
+    --ring: oklch(0.607 0.09 271.7);
+    --sidebar: oklch(0.113 0.011 251.8);
     --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
     /* end of tokens/src/scheme.ts */
 

@@ -20,8 +20,9 @@ light and a dark value and what it means: `background`, `foreground`, `card`, `p
 `secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `border`, `input` and `ring`,
 and the chart and sidebar sets.
 
-The grays are Tailwind's slate. In light each gray is slate at its own lightness; in dark, slate's
-hue moves from 265 to 252 with 40% of its tint, since slate's own dark leans indigo and reads purple.
+The grays are quiet blue-grays, the neutrals of the design's UI kit. In light each sits on one of
+Tailwind slate's hues with a fainter tint, and the panel is a near-white with none; in dark every
+gray sits on one hue, 252, with a faint tint, since slate's own dark leans indigo and reads purple.
 CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
 (`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
 
