@@ -209,13 +209,16 @@ test.each(["user", "admin"] as const)(
     ].map(
       (item) => item.querySelector('[data-slot="strip-label"]')?.textContent,
     );
-    // The strip's one short name, Chats for Conversations; the rest as listed, Apps included.
+    // Home's orb first, then the strip's one short name, Chats for Conversations; the rest as listed,
+    // Apps included.
     expect(names).toEqual([
+      "Home",
       "Chats",
       ...expected(role, "primary").map((item) => item.label),
     ]);
     expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
+      "/",
       "/routines",
       "/memory",
       "/skills",

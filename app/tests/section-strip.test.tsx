@@ -242,25 +242,24 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
 test("home is a section of its own: the orb is drawn open, Home's panel is beside it, and the orb opens it again", async () => {
   const { view, user } = renderApp("/");
   await view.findByRole("heading", { level: 2, name: "Home" });
-  const orb = view.container.querySelector<HTMLElement>(
-    '[data-slot="strip"] a[href="/"]',
-  );
-  expect(orb?.hasAttribute("data-active")).toBe(true);
-  expect(orb?.getAttribute("aria-current")).toBe("page");
-  // No section's icon is open beside it.
-  expect(
-    view.container.querySelectorAll('[data-slot="strip-item"][data-active]'),
-  ).toHaveLength(0);
+  // The orb is first on the strip, named Home, and the one item open.
+  const orb = view.getByRole("link", { name: "Home" });
+  expect(orb.getAttribute("href")).toBe("/");
+  expect(orb.hasAttribute("data-active")).toBe(true);
+  expect(orb.getAttribute("aria-current")).toBe("page");
+  expect([
+    ...view.container.querySelectorAll('[data-slot="strip-item"][data-active]'),
+  ]).toEqual([orb]);
   // Nothing waits on the person here, and the panel says so.
   expect(view.getByText("Nothing needs you right now.")).toBeTruthy();
 
   await user.click(view.getByRole("button", { name: "Chats" }));
   await view.findByRole("heading", { level: 2, name: "Conversations" });
-  expect(orb?.hasAttribute("data-active")).toBe(false);
+  expect(orb.hasAttribute("data-active")).toBe(false);
 
-  await user.click(orb as HTMLElement);
+  await user.click(orb);
   await view.findByRole("heading", { level: 2, name: "Home" });
-  expect(orb?.hasAttribute("data-active")).toBe(true);
+  expect(orb.hasAttribute("data-active")).toBe(true);
 });
 
 test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {

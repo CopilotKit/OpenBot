@@ -12,9 +12,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import {
   type AnyRoute,
   createMemoryHistory,
-  createRoute,
   createRootRoute,
   createRootRouteWithContext,
+  createRoute,
   createRouter,
   Outlet,
   RouterProvider,
@@ -24,13 +24,13 @@ import { AppFrameSkeleton } from "@/components/layout/app-frame-skeleton";
 import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-settings/organization-settings.msw";
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
-import {
-  beforeCapabilities,
-  navigationFor,
-  isNavigationLink,
-} from "@/lib/navigation";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/auth/was-signed-in";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
+import {
+  beforeCapabilities,
+  isNavigationLink,
+  navigationFor,
+} from "@/lib/navigation";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
@@ -225,8 +225,9 @@ test("the strip has the rows the real one starts with, and no Memory", async () 
     .filter(isNavigationLink)
     .filter((item) => item.section === "primary");
   expect(sections.some((item) => item.id === "memory")).toBe(false);
+  // Home's orb and Conversations, then the menu's sections.
   expect(stripOf(view)?.querySelectorAll("nav > *").length).toBe(
-    sections.length + 1,
+    sections.length + 2,
   );
   cleanup();
 
