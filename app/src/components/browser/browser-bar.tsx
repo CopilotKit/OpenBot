@@ -1,4 +1,13 @@
 import type { BrowserTab } from "@openbot/shared/openbot-browser";
+import type { UseMutationResult } from "@tanstack/react-query";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -9,15 +18,6 @@ import {
   IconWorld,
   IconX,
 } from "@/components/icons";
-import type { UseMutationResult } from "@tanstack/react-query";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,8 +35,8 @@ import {
 } from "@/components/ui/input-group";
 import { toast } from "@/components/ui/toast";
 import { addressFrom } from "@/lib/browser/address";
-import { cn } from "@/lib/utils";
 import { failureSaid } from "@/lib/load-failure";
+import { cn } from "@/lib/utils";
 
 /*
  * THE BAR ABOVE A BROWSER SHOWN IN THE PAGE: its tabs, then back, forward, reload, Clear browser data and the address.
@@ -107,6 +107,7 @@ export function TabStrip({
   onClose,
   onNew,
   start,
+  end,
 }: {
   /** From `useId`, shared with the `TabPanel` the tabs control. */
   ids: string;
@@ -121,6 +122,8 @@ export function TabStrip({
   onNew: () => void;
   /** Drawn at the start of the strip, before the tabs: the page's sidebar toggle, where the browser fills the page. */
   start?: ReactNode;
+  /** Drawn at the strip's far end, where a window keeps its own controls: a Bot's browser shown over the app closes there. */
+  end?: ReactNode;
 }) {
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const selected = tabs.find((tab) => tab.active) ?? tabs[0];
@@ -254,6 +257,11 @@ export function TabStrip({
       >
         <IconPlus />
       </Button>
+      {end ? (
+        <div className="ml-auto flex shrink-0 items-center gap-1 self-center pb-1.5 pl-2">
+          {end}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -314,10 +322,13 @@ export function AddressBar({
   onMove,
   clear,
   className,
+  readOnlyHint,
 }: {
   address: string;
   disabled: boolean;
   readOnly?: boolean;
+  /** Said in the empty bar, and on hover, while it is `readOnly`: why it can't be typed in, and what to do. */
+  readOnlyHint?: string;
   focus?: boolean;
   onFocused?: () => void;
   onGo: (url: string) => void;
@@ -403,7 +414,12 @@ export function AddressBar({
           onKeyDown={(event) => {
             if (event.key === "Escape") setDraft(null);
           }}
-          placeholder="Search or type an address"
+          placeholder={
+            readOnly && readOnlyHint
+              ? readOnlyHint
+              : "Search or type an address"
+          }
+          title={readOnly ? readOnlyHint : undefined}
           spellCheck={false}
           value={draft ?? address}
         />

@@ -485,6 +485,29 @@ const preferenceWrites = () =>
     (sent) => sent.path === PREFERENCES_PATH && sent.method === "PATCH",
   );
 
+/** The whole page: Record's popover is drawn at its root, outside the Bot's screen. */
+const page = () => within(document.body);
+
+/** Record, at the end of the browser's toolbar: its popover, to name the task in and say whether to narrate. */
+async function openRecord(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: ReturnType<typeof within>,
+) {
+  await user.click(dialog.getByRole("button", { name: "Record" }));
+  await page().findByRole("textbox", { name: "Task name" });
+}
+
+/** Names the task in Record's popover and starts recording it. */
+async function startRecording(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: ReturnType<typeof within>,
+  title: string,
+) {
+  await openRecord(user, dialog);
+  await user.type(page().getByRole("textbox", { name: "Task name" }), title);
+  await user.click(page().getByRole("button", { name: "Start recording" }));
+}
+
 test("while the Bot holds the wheel the bar shows where the Bot is, read only, and Record asks for control", async () => {
   const { dialog, user } = await openScreen();
 
@@ -502,14 +525,23 @@ test("while the Bot holds the wheel the bar shows where the Bot is, read only, a
   expect(disabled(dialog.getByTitle("Close Expense report"))).toBe(true);
   expect(disabled(second as HTMLElement)).toBe(true);
 
-  // Record is the person's alone, so it waits for the wheel, and says so.
+  // Watching, the browser says whose it is and how to have it.
+  expect(
+    dialog.getByText(
+      "Sales has control. Take control to click, type or scroll.",
+    ),
+  ).toBeTruthy();
+  // Record is the person's alone, so its popover waits for the wheel, and says so.
+  await openRecord(user, dialog);
   await user.type(
-    dialog.getByRole("textbox", { name: "Task name" }),
+    page().getByRole("textbox", { name: "Task name" }),
     "Submit the taxi receipt",
   );
-  expect(disabled(dialog.getByRole("button", { name: "Record" }))).toBe(true);
-  expect(dialog.getByText("Take control to record.")).toBeTruthy();
-  expect(dialog.queryByRole("switch", { name: "Narration" })).toBeNull();
+  expect(
+    disabled(page().getByRole("button", { name: "Start recording" })),
+  ).toBe(true);
+  expect(page().getByText("Take control to record.")).toBeTruthy();
+  expect(page().queryByRole("switch", { name: "Narration" })).toBeNull();
 
   // The Bot moves on: the bar follows it.
   browser = {
@@ -530,17 +562,19 @@ test("while the Bot holds the wheel the bar shows where the Bot is, read only, a
   expect(writes()).toEqual([]);
 });
 
-test("where the Bots share one computer, the screen says why it cannot record, and offers no Record, while the bar still works", async () => {
+test("where the Bots share one computer, Record says why it cannot record, and asks for no task, while the bar still works", async () => {
   recordRefused =
     "This OpenBot can't record in a Bot's browser, because its Bots share one computer.";
   control = heldBy(ME);
-  const { dialog } = await openScreen();
-  const panel = within(dialog.getByRole("region", { name: "Record a task" }));
-  expect(panel.getByText("Recording isn't available here")).toBeTruthy();
-  expect(panel.getByText(recordRefused)).toBeTruthy();
-  expect(panel.queryByRole("button", { name: "Record" })).toBeNull();
-  expect(panel.queryByRole("textbox", { name: "Task name" })).toBeNull();
-  expect(panel.queryByRole("switch", { name: "Narration" })).toBeNull();
+  const { dialog, user } = await openScreen();
+  // Said where Record would ask for the task: no task to name, nothing to narrate.
+  await user.click(dialog.getByRole("button", { name: "Record" }));
+  expect(
+    await page().findByText("Recording isn't available here"),
+  ).toBeTruthy();
+  expect(page().getByText(recordRefused)).toBeTruthy();
+  expect(page().queryByRole("textbox", { name: "Task name" })).toBeNull();
+  expect(page().queryByRole("switch", { name: "Narration" })).toBeNull();
   // The bar is the person's while they hold the wheel, as anywhere else.
   await waitFor(() => expect(address(dialog).readOnly).toBe(false));
   expect(writes()).toEqual([]);
@@ -609,13 +643,16 @@ test("taking control makes the bar live at once, and it works the Bot's browser 
 test("Record names the task, runs while the person holds the wheel, and Stop says it went to their Learning space", async () => {
   control = heldBy(ME);
   const { dialog, user } = await openScreen();
-  const record = dialog.getByRole("button", { name: "Record" });
-  expect(disabled(record)).toBe(true);
+  await openRecord(user, dialog);
+  // Nothing to start until the task has a name.
+  expect(
+    disabled(page().getByRole("button", { name: "Start recording" })),
+  ).toBe(true);
   await user.type(
-    dialog.getByRole("textbox", { name: "Task name" }),
+    page().getByRole("textbox", { name: "Task name" }),
     "Submit the taxi receipt",
   );
-  await user.click(record);
+  await user.click(page().getByRole("button", { name: "Start recording" }));
   await waitFor(() =>
     expect(writes()).toEqual([
       {
@@ -650,9 +687,11 @@ test("Record names the task, runs while the person holds the wheel, and Stop say
         .getAllByRole("status")
         .map((status) => status.textContent)
         .find((text) => text?.includes("Saved")),
-    ).toBe("Submit the taxi receiptSaved to your Learning space: 7 actions."),
+    ).toBe(
+      "Saved “Submit the taxi receipt” to your Learning space: 7 actions.",
+    ),
   );
-  expect(dialog.getByRole("textbox", { name: "Task name" })).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Record" })).toBeTruthy();
   expect(dialog.queryByRole("alert")).toBeNull();
 });
 
@@ -660,18 +699,19 @@ test("narration goes to the Bot's browser, and Stop hands over the phrase being 
   control = heldBy(ME);
   const recognitions = installChrome();
   const { dialog, user } = await openScreen();
+  await openRecord(user, dialog);
   await waitFor(() =>
     expect(
-      dialog
+      page()
         .getByRole("switch", { name: "Narration" })
         .getAttribute("aria-checked"),
     ).toBe("true"),
   );
   await user.type(
-    dialog.getByRole("textbox", { name: "Task name" }),
+    page().getByRole("textbox", { name: "Task name" }),
     "Submit the taxi receipt",
   );
-  await user.click(dialog.getByRole("button", { name: "Record" }));
+  await user.click(page().getByRole("button", { name: "Start recording" }));
   await waitFor(() => expect(recognitions.at(-1)?.heard).toBe(true));
   await user.click(dialog.getByRole("button", { name: "Stop" }));
   await waitFor(() =>
@@ -701,7 +741,7 @@ test("narration goes to the Bot's browser, and Stop hands over the phrase being 
   ).toBe(false);
   expect(
     await dialog.findByText(
-      "Saved to your Learning space: 7 actions and 1 narrated phrase.",
+      "Saved “Submit the taxi receipt” to your Learning space: 7 actions and 1 narrated phrase.",
     ),
   ).toBeTruthy();
 });
@@ -710,11 +750,7 @@ test("handing the wheel back while recording ends the recording, said as an endi
   control = heldBy(ME);
   actionsAfterStart = 3;
   const { dialog, user } = await openScreen();
-  await user.type(
-    dialog.getByRole("textbox", { name: "Task name" }),
-    "Submit the taxi receipt",
-  );
-  await user.click(dialog.getByRole("button", { name: "Record" }));
+  await startRecording(user, dialog, "Submit the taxi receipt");
   await dialog.findByRole("timer");
 
   await user.click(dialog.getByRole("button", { name: "Hand back" }));
@@ -725,12 +761,13 @@ test("handing the wheel back while recording ends the recording, said as an endi
         .map((status) => status.textContent)
         .find((text) => text?.includes("Saved")),
     ).toBe(
-      "Submit the taxi receiptThe recording ended when control went back to the Bot. Saved to your Learning space: 3 actions.",
+      "The recording ended when control went back to the Bot. Saved “Submit the taxi receipt” to your Learning space: 3 actions.",
     ),
   );
   expect(dialog.queryByRole("alert")).toBeNull();
   expect(dialog.queryByRole("button", { name: "Stop" })).toBeNull();
-  expect(dialog.getByText("Take control to record.")).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Record" }));
+  expect(await page().findByText("Take control to record.")).toBeTruthy();
   // The person never pressed Stop: the computer ended it.
   expect(
     writes().filter(
@@ -743,11 +780,7 @@ test("a phrase cut off as the wheel goes back is not still reported as lost when
   control = heldBy(ME);
   const recognitions = installChrome();
   const { dialog, user } = await openScreen();
-  await user.type(
-    dialog.getByRole("textbox", { name: "Task name" }),
-    "Submit the taxi receipt",
-  );
-  await user.click(dialog.getByRole("button", { name: "Record" }));
+  await startRecording(user, dialog, "Submit the taxi receipt");
   await waitFor(() => expect(recognitions.at(-1)?.heard).toBe(true));
 
   // Mid-phrase: the phrase arrives after the computer has ended the recording, and is refused.
@@ -764,7 +797,11 @@ test("a phrase cut off as the wheel goes back is not still reported as lost when
   await dialog.findByText(/The recording ended when control went back/);
 
   await user.click(dialog.getByRole("button", { name: "Take control" }));
-  await dialog.findByRole("switch", { name: "Narration" });
+  await waitFor(() =>
+    expect(dialog.getByRole("button", { name: "Hand back" })).toBeTruthy(),
+  );
+  await openRecord(user, dialog);
+  await page().findByRole("switch", { name: "Narration" });
   expect(dialog.queryByText(/didn't reach the Recorder/)).toBeNull();
   expect(dialog.queryByRole("alert")).toBeNull();
 });
@@ -793,9 +830,7 @@ test("another person's recording is said only to be running, and is never called
   // They stop. What their recording held is theirs to be told, not this person.
   endRecording();
   await queryClient.invalidateQueries();
-  expect(
-    await dialog.findByRole("textbox", { name: "Task name" }),
-  ).toBeTruthy();
+  expect(await dialog.findByRole("button", { name: "Record" })).toBeTruthy();
   expect(dialog.queryByText(/Pay the vendor/)).toBeNull();
   expect(dialog.queryByText(/Saved/)).toBeNull();
 });
@@ -814,7 +849,7 @@ test("the retired Teach a browser workflow panel is gone, and nothing asks for d
 test("after a reload the person is told their last recording went to their Learning space, and never told so of someone else's", async () => {
   // Recordings this page never saw running: it was opened after they had ended.
   for (const [owner, says] of [
-    [ME, "Submit the taxi receiptSaved to your Learning space: 4 actions."],
+    [ME, "Saved “Submit the taxi receipt” to your Learning space: 4 actions."],
     [SOMEONE, null],
   ] as const) {
     cleanup();
@@ -858,19 +893,25 @@ test("after a reload the person is told their last recording went to their Learn
 
 test("when someone else holds the wheel the row says so, offers no Hand back, and the screen takes nothing from this person", async () => {
   control = heldBy(SOMEONE);
-  const { view, dialog } = await openScreen();
-  // The wheel's row in the view, and Record's sentence under it.
+  const { view, dialog, user } = await openScreen();
+  // The wheel's line in the browser, under its toolbar.
   await waitFor(() =>
-    expect(dialog.getAllByText("Someone else has control.").length).toBe(2),
+    expect(dialog.getAllByText("Someone else has control.").length).toBe(1),
   );
   expect(view.queryByText(/You have control/)).toBeNull();
   expect(view.queryByRole("button", { name: "Hand back" })).toBeNull();
   for (const take of view.getAllByRole("button", { name: "Take control" }))
     expect(disabled(take)).toBe(true);
-  // The card under the conversation says the same, and so does Record, which waits for the wheel.
-  expect(view.getAllByText("Someone else has control.").length).toBe(3);
-  expect(disabled(dialog.getByRole("button", { name: "Record" }))).toBe(true);
-  expect(dialog.queryByText("Take control to record.")).toBeNull();
+  // The card under the conversation says the same, and so does Record's popover, which waits for the wheel.
+  expect(view.getAllByText("Someone else has control.").length).toBe(2);
+  await user.click(dialog.getByRole("button", { name: "Record" }));
+  expect(await page().findAllByText("Someone else has control.")).toHaveLength(
+    3,
+  );
+  expect(
+    disabled(page().getByRole("button", { name: "Start recording" })),
+  ).toBe(true);
+  expect(page().queryByText("Take control to record.")).toBeNull();
   // Read only: the live screen is not this person's to click and type into.
   expect(view.queryByLabelText(/Click and type here/)).toBeNull();
 
@@ -980,7 +1021,8 @@ test("narration the person turned off stays off when they open the Bot's screen 
   control = heldBy(ME);
   const recognitions = installChrome();
   const first = await openScreen();
-  const toggle = await first.dialog.findByRole("switch", { name: "Narration" });
+  await openRecord(first.user, first.dialog);
+  const toggle = await page().findByRole("switch", { name: "Narration" });
   await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
   await first.user.click(toggle);
   expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -995,17 +1037,21 @@ test("narration the person turned off stays off when they open the Bot's screen 
   cleanup();
   queryClient.clear();
   const again = await openScreen();
-  const reloaded = await again.dialog.findByRole("switch", {
+  await openRecord(again.user, again.dialog);
+  const reloaded = await page().findByRole("switch", {
     name: "Narration",
   });
   await settleReactWork();
   expect(reloaded.getAttribute("aria-checked")).toBe("false");
   // A recording started now asks nothing, since they answered, and is not heard.
+  // Record's popover is open already: the task named in it, and started.
   await again.user.type(
-    again.dialog.getByRole("textbox", { name: "Task name" }),
+    page().getByRole("textbox", { name: "Task name" }),
     "Submit the taxi receipt",
   );
-  await again.user.click(again.dialog.getByRole("button", { name: "Record" }));
+  await again.user.click(
+    page().getByRole("button", { name: "Start recording" }),
+  );
   await again.dialog.findByRole("timer");
   await settleReactWork();
   expect(again.view.queryByRole("dialog", { name: /Narrate/ })).toBeNull();
@@ -1023,17 +1069,19 @@ test("Record on a Bot's screen asks whether to narrate before the person's first
   const recognitions = installChrome();
   const { view, dialog, user } = await openScreen();
   // Nobody chose yet: the switch is off, and nothing listens.
-  expect(await dialog.findByText("Narration is off.")).toBeTruthy();
-  expect(
-    dialog
-      .getByRole("switch", { name: "Narration" })
-      .getAttribute("aria-checked"),
-  ).toBe("false");
+  await openRecord(user, dialog);
+  await waitFor(() =>
+    expect(
+      page()
+        .getByRole("switch", { name: "Narration" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
   await user.type(
-    dialog.getByRole("textbox", { name: "Task name" }),
+    page().getByRole("textbox", { name: "Task name" }),
     "Submit the taxi receipt",
   );
-  await user.click(dialog.getByRole("button", { name: "Record" }));
+  await user.click(page().getByRole("button", { name: "Start recording" }));
   // The same question, and the same answer kept, as the Browser page's.
   const question = await view.findByRole("dialog", {
     name: "Narrate while you record?",
@@ -1150,11 +1198,7 @@ test("Escape on the narration question closes the question, not the Bot's screen
   control = heldBy(ME);
   installChrome();
   const { view, dialog, user } = await openScreen();
-  await user.type(
-    dialog.getByRole("textbox", { name: "Task name" }),
-    "Submit the taxi receipt",
-  );
-  await user.click(dialog.getByRole("button", { name: "Record" }));
+  await startRecording(user, dialog, "Submit the taxi receipt");
   await view.findByRole("dialog", { name: "Narrate while you record?" });
   await user.keyboard("{Escape}");
   await waitFor(() =>
@@ -1209,8 +1253,9 @@ test("taking control gives the Bot's screen the keyboard, and the bar and Record
   );
   await waitFor(() => expect(document.activeElement).toBe(screen));
 
-  // Record's task name takes what is typed into it.
-  const task = dialog.getByRole("textbox", { name: "Task name" });
+  // Record's task name, in its popover, takes what is typed into it.
+  await openRecord(user, dialog);
+  const task = page().getByRole("textbox", { name: "Task name" });
   await user.click(task);
   await user.keyboard("Pay");
   expect((task as HTMLInputElement).value).toBe("Pay");

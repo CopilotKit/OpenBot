@@ -12,7 +12,10 @@ import {
   useClearBrowserData,
   useOpenedTab,
 } from "@/components/browser/browser-bar";
-import { NarrationRow } from "@/components/browser/narration";
+import {
+  NarrationNotice,
+  NarrationSwitch,
+} from "@/components/browser/narration";
 import {
   type NarrationChoice,
   NarrationChoiceDialog,
@@ -20,19 +23,22 @@ import {
 } from "@/components/browser/narration-choice";
 import {
   narrationLanguage,
-  RecordingRow,
-  StoppedRow,
+  RecordingBar,
+  StoppedIcon,
+  stoppedSentence,
+  TEACH_WORDS,
   useRecordingWith,
 } from "@/components/browser/recording";
 import { useNarration } from "@/components/browser/use-narration";
-import { PageRows } from "@/components/layout/page-shell";
+import { buttonVariants } from "@/components/ui/button";
 import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
-import { Separator } from "@/components/ui/separator";
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   botBrowserTabsMutationOptions,
@@ -47,11 +53,12 @@ import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /*
- * A BOT'S BROWSER, WORKED BY A PERSON (`shared/bot-browser.ts`): the bar above the Bot's screen, and Record under it.
+ * A BOT'S BROWSER, WORKED BY A PERSON (`shared/bot-browser.ts`): the bar above the Bot's screen, with Record at its
+ * end, where a browser keeps its own actions.
  *
  * Both are the person's own browser's, shared rather than copied (`components/browser`), so a Bot's browser reads as
- * the same browser the Browser page shows. What differs is the wheel: the bar and Record act only for the person who
- * holds it (`mine`, the server's verdict), and only that person is ever recorded.
+ * the same browser the Browser page shows, Record included (`RecordingBar`). What differs is the wheel: the bar and
+ * Record act only for the person who holds it (`mine`, the server's verdict), and only that person is ever recorded.
  */
 
 /**
@@ -59,8 +66,13 @@ import { queryClient } from "@/query-client";
  * address. Live for the person holding the wheel; while the Bot (or someone else) holds it, it shows where the Bot is,
  * and nothing in it acts.
  *
- * Until the Bot's browser has first answered (`state` undefined) there is no bar, only the screen: and the screen keeps
- * its place in the tree when the bar arrives, so its live stream is not opened a second time.
+ * Shown over the app as a window of its own, the browser carries the window's own controls in its frame: whose
+ * browser it is at the start of the tabs' row (`start`), the way out at its end (`end`), Take control after Record
+ * (`actions`), and a line under the toolbar while there is something to say about the wheel (`notice`).
+ *
+ * Until the Bot's browser has first answered (`state` undefined) there are no tabs or address, only a plain top row
+ * with those controls over the screen: and the screen keeps its place in the tree when the bar arrives, so its live
+ * stream is not opened a second time.
  *
  * `onNavigated` is told when an address typed in the bar goes, so the keyboard can go back to the page, as Chrome's
  * address bar gives it to the page it opens (the person's own browser does the same, browser-screen.tsx).
@@ -69,11 +81,23 @@ export function BotBrowserBar({
   botId,
   state,
   onNavigated,
+  start,
+  end,
+  actions,
+  notice,
   children,
 }: {
   botId: string;
   state: BotBrowserApiState | undefined;
   onNavigated?: () => void;
+  /** At the start of the tabs' row: whose browser this is. */
+  start?: ReactNode;
+  /** At the far end of the tabs' row: the way out. */
+  end?: ReactNode;
+  /** After Record in the toolbar: Take control. */
+  actions?: ReactNode;
+  /** A line under the toolbar: who has the wheel, when it is worth saying. */
+  notice?: ReactNode;
   children: ReactNode;
 }) {
   const tabs = useMutation(botBrowserTabsMutationOptions(queryClient, botId));
@@ -88,12 +112,12 @@ export function BotBrowserBar({
   const live = state ? state.mine && state.open : false;
   // A refusal belongs to the person who asked while they could. Once the wheel has gone, the bar is the Bot's and the
   // sentence about the person's last request is not news.
-  const failure = live
-    ? latest([
+  const asked = live
+    ? [
         { error: tabs.error, at: tabs.submittedAt },
         { error: navigate.error, at: navigate.submittedAt },
-      ])
-    : null;
+      ]
+    : [];
   return (
     <>
       {state ? (
@@ -111,8 +135,18 @@ export function BotBrowserBar({
           onNew={() =>
             tabs.mutate({ action: "new" }, { onSuccess: newTab.opened })
           }
+          start={start}
+          end={end}
         />
-      ) : null}
+      ) : (
+        // The tabs' row before there are tabs: the window's own controls, in the frame's colour.
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-border border-b bg-sidebar px-2 py-1.5">
+          {start}
+          <span className="min-w-0 flex-1" />
+          {actions}
+          {end}
+        </div>
+      )}
       {/* Not min-h-0: the screen inside keeps its floor, and the window grows past it rather than clip it. */}
       <TabPanel
         active={active}
@@ -121,33 +155,39 @@ export function BotBrowserBar({
         tabs={state !== undefined}
       >
         {state ? (
-          <AddressBar
-            // A new tab, switching to one, or the wheel changing hands starts the bar again from the tab's own address:
-            // an address half typed before the wheel went is not where the browser is when it comes back.
-            key={`${active?.id ?? "none"}:${state.mine}`}
-            address={shownAddress(active)}
-            disabled={!state.open || !active}
-            readOnly={!state.mine}
-            focus={newTab.focus}
-            onFocused={newTab.onFocused}
-            onGo={(url) => {
-              navigate.mutate({ url });
-              // Away to the page, as Chrome's address bar does: the next keys are for the page that opens.
-              onNavigated?.();
-            }}
-            onMove={(action) => navigate.mutate({ action })}
-            // Only for the person holding the wheel, so the browser is never wiped under the Bot. Open or closed: its
-            // data is there either way, and a running recording of theirs is ended by the clear itself.
-            clear={{ disabled: !state.mine, ask: clearing.ask }}
+          <BotToolbar
+            actions={actions}
+            asked={asked}
+            botId={botId}
+            notice={notice}
+            state={state}
+            address={
+              <AddressBar
+                // A new tab, switching to one, or the wheel changing hands starts the bar again from the tab's own
+                // address: an address half typed before the wheel went is not where the browser is when it comes back.
+                key={`${active?.id ?? "none"}:${state.mine}`}
+                className="min-w-64 flex-1 border-b-0"
+                address={shownAddress(active)}
+                disabled={!state.open || !active}
+                readOnly={!state.mine}
+                // Clicked into while the Bot drives, the bar says why nothing types, rather than look broken.
+                readOnlyHint="Take control to type an address"
+                focus={newTab.focus}
+                onFocused={newTab.onFocused}
+                onGo={(url) => {
+                  navigate.mutate({ url });
+                  // Away to the page, as Chrome's address bar does: the next keys are for the page that opens.
+                  onNavigated?.();
+                }}
+                onMove={(action) => navigate.mutate({ action })}
+                // Only for the person holding the wheel, so the browser is never wiped under the Bot. Open or closed:
+                // its data is there either way, and a running recording of theirs is ended by the clear itself.
+                clear={{ disabled: !state.mine, ask: clearing.ask }}
+              />
+            }
           />
-        ) : null}
-        {failure ? (
-          <p
-            className="border-b border-border px-3 py-2 text-destructive text-sm"
-            role="alert"
-          >
-            {failureSaid(failure)}
-          </p>
+        ) : notice ? (
+          <div className={NOTICE}>{notice}</div>
         ) : null}
         {children}
       </TabPanel>
@@ -284,44 +324,34 @@ function useBotRecording(
 }
 
 /**
- * Record under the Bot's screen: name the task, Record, do it, Stop. Only while the person holds the wheel, so only
- * they are recorded, never the Bot; the recording goes to their own Learning space, as the Recorder's do from any
- * browser.
+ * The toolbar under the tabs: the address (`address`), and Record at its end; under it, what a recording just did, and
+ * the refusal of whatever the person asked last (`asked`, the bar's own requests, and Record's).
+ *
+ * Record is the person's own browser's (`RecordingBar`): one button, and a small popover to name the task and say
+ * whether to narrate; while it runs, the toolbar holds its name, its time and Stop. Only while the person holds the
+ * wheel, so only they are recorded, never the Bot; the recording goes to their own Learning space, as the Recorder's
+ * do from any browser.
  *
  * Narration is the person's own choice, the one their account keeps for every browser they record in (the Browser page
  * asks the same question and reads the same answer): asked before their first recording, the microphone closed until
  * they say yes, and their speech turned into text on their own computer.
+ *
+ * Mounted for as long as the bar is, so a recording, and the narration listening to it, outlive the popover closing.
  */
-export function BotRecordPanel(props: {
-  botId: string;
-  state: BotBrowserApiState;
-}) {
-  // Where the Bots share one computer, so another Bot could read the person's Recorder connection off the disk.
-  if (props.state.recordRefused)
-    return (
-      <section aria-label="Record a task">
-        <h2 className="font-semibold text-sm">Record a task</h2>
-        <PageRows className="mt-3">
-          <Item size="sm" role="status">
-            <ItemContent>
-              <ItemTitle>Recording isn't available here</ItemTitle>
-              <ItemDescription className="line-clamp-none">
-                {props.state.recordRefused}
-              </ItemDescription>
-            </ItemContent>
-          </Item>
-        </PageRows>
-      </section>
-    );
-  return <RecordPanel {...props} />;
-}
-
-function RecordPanel({
+function BotToolbar({
   botId,
   state,
+  address,
+  asked,
+  actions,
+  notice,
 }: {
   botId: string;
   state: BotBrowserApiState;
+  address: ReactNode;
+  asked: { error: Error | null; at: number }[];
+  actions?: ReactNode;
+  notice?: ReactNode;
 }) {
   const language = narrationLanguage();
   const listening =
@@ -343,89 +373,110 @@ function RecordPanel({
   });
   /** Why a recording of the person's ended that Stop did not end: the wheel going back, as a rule. */
   const ended = state.mine ? "The recording ended." : ENDED_WITH_THE_WHEEL;
+  const failure = latest([
+    ...asked,
+    { error: recording.error, at: recording.failedAt },
+  ]);
   return (
-    /*
-     * Two columns where there is the width for them (under the Bot's screen in a narrow window): what Record does
-     * beside the rows that do it, so the panel is short and the screen above it keeps its height. One column beside
-     * the screen and on a phone. By the width the panel is given (`WheelColumn` is the container), not the window's.
-     * The rows keep the width the task's name needs to show its placeholder whole, and the words take the rest.
-     */
-    <section
-      aria-label="Record a task"
-      className="@xl:grid @xl:grid-cols-[minmax(0,1fr)_minmax(22rem,1fr)] @xl:items-start @xl:gap-x-6"
-    >
-      <div className="min-w-0">
-        <h2 className="font-semibold text-sm">Record a task</h2>
-        <p className="mt-1 text-pretty text-muted-foreground text-sm">
-          Do the task in the Bot's browser while you have control. Only what you
-          do is recorded, and it goes to your own Learning space.
-        </p>
-        {/* What the Recorder keeps, said before Record, quieter than what to do. */}
-        <p className="mt-2 text-pretty text-muted-foreground text-xs leading-relaxed">
-          {RECORDER_COLLECTS_SHORT}
-        </p>
-      </div>
-      <div className="min-w-0">
-        <PageRows className="mt-3 @xl:mt-0">
-          {recording.theirs ? (
-            <Item size="sm">
-              <ItemContent>
-                <ItemTitle>Someone is recording</ItemTitle>
-                <ItemDescription>
-                  You can record once they stop.
-                </ItemDescription>
-              </ItemContent>
-            </Item>
+    <>
+      <div className="flex flex-wrap items-center gap-x-2 border-border border-b bg-background pr-3">
+        {address}
+        <div className="ml-auto flex items-center gap-2 py-1.5 pl-2">
+          {/* Where the Bots share one computer, so another Bot could read the person's Recorder connection. */}
+          {state.recordRefused ? (
+            <RecordRefused reason={state.recordRefused} />
+          ) : recording.theirs ? (
+            <span className="text-muted-foreground text-sm">
+              Someone is recording
+            </span>
           ) : (
-            <RecordingRow
-              recording={recording}
-              placeholder="Name the task to record"
-            />
+            <RecordingBar recording={recording} words={TEACH_WORDS}>
+              {/* Narration is for the person who can record: their own microphone, while they hold the wheel. */}
+              {state.mine ? (
+                <NarrationSwitch
+                  narration={narration}
+                  recording={recording.phase !== "idle"}
+                  onChange={(on) => {
+                    narration.setOn(on);
+                    choice.choose(on);
+                  }}
+                />
+              ) : null}
+              {/* What the Recorder keeps, said before Record, quieter than what to do. */}
+              {recording.phase === "idle" ? (
+                <p className="text-pretty text-muted-foreground text-xs leading-relaxed">
+                  {RECORDER_COLLECTS_SHORT}
+                </p>
+              ) : null}
+            </RecordingBar>
           )}
-          {/* Narration is for the person who can record: their own microphone, while they hold the wheel. */}
-          {state.mine && !recording.theirs ? (
-            <>
-              <Separator />
-              <NarrationRow
-                narration={narration}
-                language={language}
-                recording={listening}
-                onChange={(on) => {
-                  narration.setOn(on);
-                  choice.choose(on);
-                }}
-              />
-            </>
-          ) : null}
-          {recording.unreported ? (
-            <>
-              <Separator />
-              <Item size="sm" role="status">
-                <ItemContent>
-                  <ItemTitle>{recording.unreported.title}</ItemTitle>
-                  <ItemDescription className="line-clamp-none">
-                    {ended}
-                  </ItemDescription>
-                </ItemContent>
-              </Item>
-            </>
-          ) : recording.stopped ? (
-            <>
-              <Separator />
-              <StoppedRow
-                stopped={recording.stopped}
-                ended={recording.endedWithoutStop ? ended : undefined}
-              />
-            </>
-          ) : null}
-        </PageRows>
-        {recording.error ? (
-          <p className="mt-2 text-destructive text-sm" role="alert">
-            {failureSaid(recording.error)}
-          </p>
-        ) : null}
+          {actions}
+        </div>
       </div>
+      {notice ? <div className={NOTICE}>{notice}</div> : null}
+      {/*
+        Whether the person's microphone is open, said in so many words while their recording runs, as their own
+        browser says it; before one only to say there is no microphone, so nobody narrates to nothing.
+      */}
+      {state.mine &&
+      !recording.theirs &&
+      (recording.phase !== "idle" || narration.noMicrophone) ? (
+        <NarrationNotice
+          className="border-b bg-background px-3 py-1.5 text-xs"
+          language={language}
+          narration={narration}
+        />
+      ) : null}
+      {recording.unreported ? (
+        <p className={NOTICE} role="status">
+          <span className="min-w-0">
+            “{recording.unreported.title}”: {ended}
+          </span>
+        </p>
+      ) : recording.stopped ? (
+        <p className={NOTICE} role="status">
+          <StoppedIcon
+            stopped={recording.stopped}
+            className="size-4 shrink-0"
+          />
+          <span className="min-w-0">
+            {recording.endedWithoutStop ? `${ended} ` : null}
+            {stoppedSentence(recording.stopped)}
+          </span>
+        </p>
+      ) : null}
+      {failure ? (
+        <p
+          className="border-b border-border px-3 py-2 text-destructive text-sm"
+          role="alert"
+        >
+          {failureSaid(failure)}
+        </p>
+      ) : null}
       <NarrationChoiceDialog {...recording.question} />
-    </section>
+    </>
+  );
+}
+
+/** A line under the toolbar saying what a recording just did, as the person's own browser says it. */
+const NOTICE =
+  "flex items-center gap-2 border-b border-border bg-background px-3 py-2 text-sm";
+
+/** Record where the computer won't record: the button, and why, said where Record would ask for the task. */
+function RecordRefused({ reason }: { reason: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        className={buttonVariants({ size: "sm", variant: "outline" })}
+      >
+        Record
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 p-3">
+        <PopoverHeader>
+          <PopoverTitle>Recording isn't available here</PopoverTitle>
+          <PopoverDescription>{reason}</PopoverDescription>
+        </PopoverHeader>
+      </PopoverContent>
+    </Popover>
   );
 }
