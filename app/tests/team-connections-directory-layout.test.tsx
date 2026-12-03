@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { APPS_PATH } from "./apps-api";
 import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
 import { myConnectionPath } from "./connections-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -141,7 +142,7 @@ async function style(page: Page) {
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
+  await still(page);
 }
 
 /**

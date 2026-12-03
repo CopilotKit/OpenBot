@@ -7,8 +7,8 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
-import { cn } from "@/lib/utils";
 
 export function browseAppsLink(provider: PluginsProvider | null) {
   if (!provider)
@@ -31,30 +31,41 @@ export function AppsNavigation({
   provider: PluginsProvider | null;
   browsing?: boolean;
 }) {
-  const style = (active: boolean) =>
-    cn(
-      "border-b-2 border-transparent px-1 pb-2 text-sm font-medium text-muted-foreground",
-      active && "border-foreground text-foreground",
-    );
   return (
-    <nav aria-label="App pages" className="mt-6 flex gap-5 border-b">
-      <Link
-        to="/connections"
-        search={{}}
-        aria-current={!browsing ? "page" : undefined}
-        className={style(!browsing)}
-      >
-        Your apps
-      </Link>
-      <Link
-        {...browseAppsLink(provider)}
-        data-testid="account-browse"
-        aria-current={browsing ? "page" : undefined}
-        className={style(!!browsing)}
-      >
-        Browse apps
-      </Link>
-    </nav>
+    <Tabs
+      render={<nav aria-label="App pages" />}
+      value={browsing ? "browse" : "yours"}
+    >
+      <TabsList variant="line">
+        <TabsTrigger
+          nativeButton={false}
+          render={
+            <Link
+              activeOptions={{ exact: true }}
+              aria-current={!browsing ? "page" : undefined}
+              to="/connections"
+              search={{}}
+            />
+          }
+          value="yours"
+        >
+          Your apps
+        </TabsTrigger>
+        <TabsTrigger
+          data-testid="account-browse"
+          nativeButton={false}
+          render={
+            <Link
+              aria-current={browsing ? "page" : undefined}
+              {...browseAppsLink(provider)}
+            />
+          }
+          value="browse"
+        >
+          Browse apps
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -62,19 +73,23 @@ export function AppsToolbar({
   search,
   onSearch,
   mayAdd,
+  ref,
+  count,
   placeholder = "Search apps",
   children,
 }: {
   search: string;
   onSearch: (value: string) => void;
   mayAdd: boolean;
+  ref?: React.Ref<HTMLDivElement>;
+  count?: string;
   placeholder?: string;
   children?: ReactNode;
 }) {
   return (
-    <div className="sticky top-0 z-10 border-b bg-background py-2">
+    <div ref={ref} className="sticky top-0 z-10 border-b bg-background py-2">
       <div className="flex items-center gap-2">
-        <InputGroup className="min-w-0 flex-1 bg-card">
+        <InputGroup className="min-w-0 flex-1">
           <InputGroupAddon>
             <IconSearch aria-hidden="true" />
           </InputGroupAddon>
@@ -86,6 +101,11 @@ export function AppsToolbar({
             onChange={(event) => onSearch(event.target.value)}
           />
         </InputGroup>
+        {count && (
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {count}
+          </span>
+        )}
         {mayAdd && (
           <Button render={<Link to="/connections/new" />}>
             <IconPlus />

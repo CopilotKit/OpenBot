@@ -325,7 +325,7 @@ export function PageCard({
 /**
  * What a section says when it has nothing to list, drawn as shadcn's empty state.
  *
- * Flat where the rows would be, as the rows are, so the section keeps its shape: the icon says what kind of
+ * The dashed outline marks the space where rows will appear. The icon says what kind of
  * thing would be here, the title says that there is none, the description says how one arrives, and
  * `action` is the button that adds the first one when the page has one to offer.
  *
@@ -345,10 +345,10 @@ export function PageEmpty({
 }) {
   return (
     // `isolate` gives the pattern its own stacking context, so it sits behind the text, not on it.
-    <Empty className="relative isolate mt-2 overflow-hidden rounded-lg">
+    <Empty className="relative isolate mt-2 overflow-hidden rounded-lg border border-border">
       {/* The pattern is decoration: see `.empty-pattern` in styles.css and its tokens in theme.css. */}
       <div aria-hidden className="empty-pattern" />
-      <EmptyHeader>
+      <EmptyHeader className={title || Icon ? undefined : "max-w-prose"}>
         {Icon ? (
           <EmptyMedia variant="icon">
             <Icon />
