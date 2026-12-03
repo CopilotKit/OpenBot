@@ -1,17 +1,33 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { embedConfig } from "@/lib/embed/config";
 import { fromDirectory } from "./provider-vocabulary";
 import { pluginKeys } from "./queries";
 
-/** The consents waiting for the window to be back in front, by app key, with how each is confirmed. */
-const pending = new Map<string, () => Promise<unknown>>();
+/**
+ * The consents waiting for the window to be back in front, by app key: how each is confirmed, and,
+ * embedded, until when it is asked again.
+ */
+const pending = new Map<
+  string,
+  { confirm: () => Promise<unknown>; until: number }
+>();
+
+/**
+ * How long an embedded consent is asked about again at each return, while the vendor's answer is
+ * still "not connected": as long as a person takes over a sign-in, and no longer.
+ */
+const EMBEDDED_WAIT_MS = 15 * 60_000;
 
 /** The client the last consent was started through, which refreshes the lists afterwards. */
 let client: QueryClient | null = null;
 
 /**
  * Confirm an app's consent once OpenBot Desktop's window is back in front, whatever screen it is on.
+ * The same for OpenBot embedded in another app's page, where the consent ran in a tab of its own
+ * (lib/plugins/consent-tab.ts) that comes back to a page that closes it: the host page has the
+ * focus again once the person is done there.
  *
  * The window sends the consent to the person's default browser, and that browser comes back to
  * `/desktop-return`, which is not signed in and asks the API nothing. So the window, which is signed
@@ -30,12 +46,24 @@ export function confirmOnReturn(
   serverId: string,
   confirm: () => Promise<unknown>,
 ): void {
-  if (!desktopShell()) return;
-  pending.set(serverId, confirm);
+  if (!desktopShell() && embedConfig() === undefined) return;
+  pending.set(serverId, { confirm, until: Date.now() + EMBEDDED_WAIT_MS });
   client = queryClient;
-  // One listener for every consent waiting, on whichever window this is.
+  listen();
+}
+
+/** One listener for every consent waiting, on whichever window this is. */
+function listen(): void {
   window.removeEventListener("focus", confirmPending);
   window.addEventListener("focus", confirmPending, { once: true });
+}
+
+/** Whether a confirm's answer says the account is there. */
+function connected(answer: PromiseSettledResult<unknown>): boolean {
+  return (
+    answer.status === "fulfilled" &&
+    (answer.value as { connected?: unknown } | null)?.connected === true
+  );
 }
 
 async function confirmPending(): Promise<void> {
@@ -59,14 +87,39 @@ async function confirmPending(): Promise<void> {
   const apps = await queryClient
     .fetchQuery(appsQueryOptions())
     .catch(() => null);
-  const confirms = waiting
-    .filter(
-      ([serverId]) =>
-        apps === null ||
-        apps.some((app) => app.id === serverId && fromDirectory(app)),
-    )
-    .map(([, ask]) => ask);
+  const confirms = waiting.filter(
+    ([serverId]) =>
+      apps === null ||
+      apps.some((app) => app.id === serverId && fromDirectory(app)),
+  );
   // A refusal is not the window's to report: the lists read again say whether it is connected.
-  await Promise.allSettled(confirms.map((ask) => ask()));
+  const answers = await Promise.allSettled(
+    confirms.map(([, entry]) => entry.confirm()),
+  );
+  /*
+   * EMBEDDED, ASKED AGAIN UNTIL IT IS THERE. The sign-in ran in a tab of the same browser, and the
+   * person may come back to the host page before they finish there: asked then, the vendor says not
+   * yet, and nothing asked again once they did finish. So a consent not answered connected waits for
+   * the next return, until its time is up. OpenBot Desktop's window is left as it was: its consent ran
+   * in another app, and coming back to the window is the end of it.
+   */
+  if (embedConfig() !== undefined) {
+    const now = Date.now();
+    confirms.forEach(([serverId, entry], index) => {
+      const answer = answers[index];
+      // A press for the same app made meanwhile is the newer one, and stays.
+      if (
+        answer &&
+        !connected(answer) &&
+        entry.until > now &&
+        !pending.has(serverId)
+      )
+        pending.set(serverId, entry);
+    });
+    if (pending.size > 0) {
+      client = queryClient;
+      listen();
+    }
+  }
   await queryClient.invalidateQueries({ queryKey: pluginKeys.all });
 }

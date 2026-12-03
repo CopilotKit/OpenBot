@@ -77,6 +77,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.",
       ),
+    windowConnections: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.",
+      ),
     durableHistory: zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),

@@ -1,12 +1,13 @@
 {
   "$schema": "./shared/release-policy.schema.json",
-  "version": "v1.2.9",
+  "version": "v1.2.10",
   "compatibility": {
     "launcherApi": 1,
     "configSchema": 1,
     "extensionApi": 1,
     "database": {
       "from": [
+        "0215_windows_computer_machines",
         "0211_schedule_runs_schedule_created_index",
         "0206_artifacts_collab",
         "0203_work_items_announce_due",
@@ -34,6 +35,7 @@
   },
   "upgrade": {
     "fromVersions": [
+      "v1.2.9",
       "v1.2.8",
       "v1.2.7",
       "v1.2.6",
