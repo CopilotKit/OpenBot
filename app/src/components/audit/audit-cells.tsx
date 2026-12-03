@@ -852,7 +852,10 @@ export function decisionDetails(
   )
     lines.push(outcomeForPerson(gate.reason));
   if (
-    event.eventType === "approval.withdrawn" &&
+    (event.eventType === "approval.withdrawn" ||
+      // Why it asked, and why an allowed action was then not done, as a withdrawal says why.
+      event.eventType === "approval.requested" ||
+      event.eventType === "approval.not_carried_out") &&
     typeof payload.reason === "string"
   )
     lines.push(outcomeForPerson(payload.reason));
@@ -1392,6 +1395,12 @@ const DECISIONS: Record<string, string> = {
 
   // A request closed without an answer: asking was turned off, or a rule now allows it.
   "approval.withdrawn": "Withdrawn",
+  // Asked and not yet answered when it was written: the person's decision is its own row.
+  "approval.requested": "Waiting for a person",
+  // Allowed, and then not done: refused when it came to run, or its outcome is unknown.
+  "approval.not_carried_out": "Not done",
+  "agent.question_answered": "Answered",
+  "agent.question_dismissed": "Put down without an answer",
   // A draft for the admin to read, as a boundary's is. Nothing was decided and nothing changed.
   "approval.rules_translated": "Drafted, not saved",
   "plugin.grants_translated": "Drafted, not saved",

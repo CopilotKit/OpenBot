@@ -78,6 +78,8 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "agent.stream_stalled",
   /** A hop that was accepted, ran out of attempts, and never became the other Bot's turn. */
   "agent.handoff_failed",
+  /** An action a person allowed that was then not carried out, or whose outcome is unknown. */
+  "approval.not_carried_out",
   /** A question that reached nobody: the Bot stopped, and the person was never asked. */
   "agent.escalation_failed",
   /*
