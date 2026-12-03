@@ -210,6 +210,8 @@ export function DefaultModelSection({
                         allowSingle
                         catalogue={catalogue}
                         disabled={saving}
+                        // "Use OpenBot's default" above is how a Bot follows the default.
+                        offerAuto={false}
                         onChange={(pick) => {
                           setDraft({
                             ...pick,

@@ -64,7 +64,12 @@ export function RoutinesHome() {
   return (
     <PageShell
       description="Your Bots start these on their own: on a schedule, toward a goal, or when something happens."
-      title="Routines"
+      className={
+        empty
+          ? "[&>header]:items-center [&>header]:text-center [&_[data-slot=page-title]]:text-3xl"
+          : undefined
+      }
+      title={empty ? "Give your Bots some work" : "Routines"}
     >
       <RoutineBox
         bots={shownBots.data}

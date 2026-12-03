@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { askWhoIsSignedIn } from "@/lib/auth/session-check";
 import {
   type WindowAttention,
   watchWindowAttention,
@@ -14,6 +15,7 @@ import {
   cancelControl,
   readControlOrGone,
   releaseControl,
+  SIGNED_OUT,
   takeControl,
 } from "./control";
 import { nextReadIn, STEADY_READS } from "./poll-pace";
@@ -47,7 +49,7 @@ function createControlStore(computerId: string): ControlStore {
   let failures = 0;
   /** Reads in a row that answered what the one before did, which slows the next (`nextReadIn`). */
   let unchanged = 0;
-  /** The last read answered that the Bot is not this person's to use. See `refresh`. */
+  /** The last read answered that the Bot is not this person's to use, or that nobody is signed in. See `read`. */
   let gone = false;
   let stopWatching: (() => void) | undefined;
   const listeners = new Set<() => void>();
@@ -111,14 +113,22 @@ function createControlStore(computerId: string): ControlStore {
      * the read is not asked again every second (it was, 55 times in one capture of an open
      * conversation). Coming back to the tab asks once more, in case the Bot is theirs again.
      */
-    gone = answer === BOT_GONE;
+    /*
+     * Nobody is signed in any more: signed out elsewhere, by an admin, or the session ran out. The
+     * same as a Bot that is gone, the read stops (it went on every second or two for hours, in a tab
+     * signed out since the afternoon), and the app is asked to find out who is signed in, which
+     * takes the tab to signing in again (`askWhoIsSignedIn`).
+     */
+    gone = answer === BOT_GONE || answer === SIGNED_OUT;
     if (gone) {
       failures = 0;
+      if (answer === SIGNED_OUT) void askWhoIsSignedIn(queryClient);
       if (snapshot.control || snapshot.problem)
         publish({ ...snapshot, control: null, problem: null });
       return;
     }
-    const control = answer === BOT_GONE ? null : answer;
+    const control =
+      answer === BOT_GONE || answer === SIGNED_OUT ? null : answer;
     /*
      * One read that did not come back is not news. It used to blank the control state at once, which
      * took the wheel off a person mid-sentence: their keyboard stopped being forwarded and every key
