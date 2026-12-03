@@ -638,7 +638,7 @@ export const getRecordBusinessEventUrl = (organizationId: string) => {
 };
 
 /**
- * Tell OpenBot that the caller opened OpenBot for Business in the app, or booked a call in its calendar, and from which screen. The booking itself is Calendly's record, which keeps the same screen as its `utm_content`; this counts the opening and the booking by that place, so the two read together. It is best effort: a client sends one per opening or booking and waits on nothing. The event counts for the caller and names nothing else: never the time booked or anything typed into the calendar. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
+ * Tell OpenBot that the caller opened OpenBot for Business in the app, or booked a call in its calendar, and from which screen. The booking itself is Calendly's record, which keeps the same screen as its `utm_content`; this counts the opening and the booking by that place, so the two read together. It is best effort: a client sends one per opening or booking and waits on nothing. The server counts one opened and one booked per person, organization, place, surface and UTC day; Calendly's records stay the count of bookings. The event counts for the caller and names nothing else: never the time booked or anything typed into the calendar. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
  * @summary Record the caller opening OpenBot for Business, or booking a call in it
  */
 export const recordBusinessEvent = async (
