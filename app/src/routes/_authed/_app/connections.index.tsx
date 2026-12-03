@@ -35,6 +35,7 @@ import {
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Item,
   ItemActions,
@@ -522,6 +523,7 @@ function RouteComponent() {
         <AppsNavigation
           provider={directoryAvailable ? provider : null}
           browsing={browsing}
+          mayAdd={mayAdd}
         />
       )}
       <AppsToolbar
@@ -532,7 +534,8 @@ function RouteComponent() {
             ? `${matching.length} ${matching.length === 1 ? "app" : "apps"}`
             : undefined
         }
-        mayAdd={mayAdd}
+        // On the tabs' row when there are tabs; here when there are none.
+        mayAdd={mayAdd && !canBrowse}
         placeholder={
           browsing ? "Search available apps" : "Search your connections"
         }
@@ -628,7 +631,7 @@ function RouteComponent() {
           <ConnectionGrid rows={matching} connectApp={connectApp} />
         ) : query ? (
           <PageEmpty icon={IconSearch} title="No matches">
-            Nothing matches “{search.trim()}”.
+            Nothing matches “{search.trim()}”. Clear the search to see them all.
           </PageEmpty>
         ) : (
           <PageEmpty
@@ -779,13 +782,10 @@ function ConnectionsLoading() {
       <div aria-hidden="true">
         <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
           {["a", "b", "c", "d"].map((key) => (
-            <div
-              className="flex min-h-14 items-center gap-3 rounded-lg border border-border bg-card px-3"
-              key={key}
-            >
+            <Card className="flex min-h-14 items-center gap-3 px-3" key={key}>
               <Skeleton className="size-8 rounded-md motion-reduce:animate-none" />
               <Skeleton className="h-3.5 w-28 motion-reduce:animate-none" />
-            </div>
+            </Card>
           ))}
         </div>
       </div>

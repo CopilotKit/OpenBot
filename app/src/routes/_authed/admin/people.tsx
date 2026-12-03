@@ -253,7 +253,7 @@ function PeoplePage() {
             title={query ? "No matches" : "Nobody has signed in yet"}
           >
             {query
-              ? `Nobody matches "${query}".`
+              ? `Nobody matches "${query}". Clear the search to see them all.`
               : "People show here once they do."}
           </PageEmpty>
         ) : (
@@ -281,7 +281,7 @@ function PeoplePage() {
                   <Item size="sm">
                     <ItemContent>
                       <ItemTitle>{nameOf(person)}</ItemTitle>
-                      <ItemDescription>
+                      <ItemDescription className="[overflow-wrap:anywhere]">
                         {person.name ? `${person.email} · ` : ""}
                         {describe(person, organization)}
                       </ItemDescription>

@@ -434,7 +434,8 @@ jobs:
       - run: bun install --frozen-lockfile
       # The app's real-browser tests: a running step's words
       # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
-      # step's orb drawn whole under the step dashes, a conversation's rail of turns clear of the
+      # step's orb drawn whole under the step dashes, onboarding's reels playing each scene on their
+      # videos' clock, standing still under reduced motion and dark in dark, a conversation's rail of turns clear of the
       # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
       # holding still as an update gets ready, Home's message box holding still while the
       # microphone's notice shows, a reply staying where it was written once its turn is over,
@@ -500,6 +501,7 @@ jobs:
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx
+            app/tests/onboarding-reels.test.tsx
             app/tests/onboarding-window-buttons.test.tsx
             app/tests/opendots-rail-badge.test.tsx
             app/tests/organization-menu-names.test.tsx

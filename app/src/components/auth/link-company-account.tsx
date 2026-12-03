@@ -35,7 +35,10 @@ export function LinkCompanyAccount({
       await linkCompanyAccount(providerId);
     } catch (error) {
       setProblem(
-        failureOf(error, "Couldn't start signing in with your company."),
+        failureOf(
+          error,
+          "Couldn't start signing in with your company. Try again.",
+        ),
       );
       setLinking(null);
     }

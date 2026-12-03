@@ -156,9 +156,9 @@ test("your written and learned skills are one list, each marked with how it was 
   expect(written.textContent).toContain("Written");
   const learned = within(yours).getByText("Refund order");
   expect(learned.textContent).toContain("Learned");
-  // The admin's skill is not yours: it is under Workspace skills, unmarked and read-only.
+  // The admin's skill is not yours: it is under Organization skills, unmarked and read-only.
   expect(within(yours).queryByText("Onboarding")).toBeNull();
-  const workspace = section(view, "Workspace skills");
+  const workspace = section(view, "Organization skills");
   expect(within(workspace).getByText("Onboarding")).toBeTruthy();
 });
 
@@ -171,7 +171,9 @@ test("in the personal edition, the skills written for every Bot are yours too, a
   expect(everyBot.closest("a")?.getAttribute("href")).toBe(
     "/skills/onboarding",
   );
-  expect(view.queryByRole("heading", { name: "Workspace skills" })).toBeNull();
+  expect(
+    view.queryByRole("heading", { name: "Organization skills" }),
+  ).toBeNull();
 });
 
 test("New skill opens the side panel, and Teach a Bot is a row where a browser can run", async () => {
@@ -272,7 +274,7 @@ test("Capabilities and Learning open Skills and Memory", () => {
 
 test("both lists come before the setting about who else's Bots use them", async () => {
   const view = draw("team", { browser: true });
-  await view.findByRole("heading", { name: "Workspace skills" });
+  await view.findByRole("heading", { name: "Organization skills" });
   const headings = view
     .getAllByRole("heading", { level: 2 })
     .map((heading) => heading.textContent);
@@ -290,16 +292,16 @@ test("both lists come before the setting about who else's Bots use them", async 
   expect(headings.slice(0, 3)).toEqual([
     "Your skills",
     "Learning",
-    "Workspace skills",
+    "Organization skills",
   ]);
-  expect(headings.indexOf("Workspace skills")).toBeLessThan(
+  expect(headings.indexOf("Organization skills")).toBeLessThan(
     headings.indexOf("Who else's Bots use your skills"),
   );
 });
 
 test("a skill you wrote opens its own screen, and a workspace skill too", async () => {
   const view = draw("team");
-  await view.findByRole("heading", { name: "Workspace skills" });
+  await view.findByRole("heading", { name: "Organization skills" });
   const yours = section(view, "Your skills");
   const written = within(yours).getByText("Weekly report").closest("a");
   expect(written?.getAttribute("href")).toBe("/skills/weekly-report");
@@ -315,7 +317,7 @@ test("a skill you wrote opens its own screen, and a workspace skill too", async 
     ),
   ).toBeTruthy();
   expect(row?.querySelector("[data-slot=item-actions] > svg")).toBeNull();
-  const workspace = section(view, "Workspace skills");
+  const workspace = section(view, "Organization skills");
   expect(
     within(workspace)
       .getByText("Onboarding")

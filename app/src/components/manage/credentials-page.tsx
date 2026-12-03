@@ -38,7 +38,7 @@ export function CredentialsPage() {
         // Its own screen, `credentials_.new.tsx`, which says why the form is not on this page.
         <PageAddButton link={paths.newCredential()}>Add {noun}</PageAddButton>
       }
-      description="Manage this organization’s keys and tokens. Saved secrets cannot be viewed again."
+      description="Manage this organization’s keys and tokens. You can't view a saved secret again."
       title={paths.credentialsLabel}
     >
       <PageSection title={`Saved ${noun}s`}>
@@ -86,7 +86,7 @@ export function CredentialsList() {
       >
         {personal
           ? "Keys and tokens for your models and apps are kept here."
-          : "Keys and tokens for models and connectors are kept here."}
+          : "Keys and tokens for models and apps are kept here."}
       </PageEmpty>
     );
   return (

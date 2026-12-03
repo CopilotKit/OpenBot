@@ -309,7 +309,9 @@ test("a member held out by Require SSO is told why, in the server's sentence, an
     await view.findByRole("button", { name: "Link your company account" }),
   ).toBeTruthy();
   expect(view.getByRole("button", { name: "Sign out" })).toBeTruthy();
-  expect(view.queryByText(/Something went wrong/)).toBeNull();
+  expect(
+    view.queryByText(/Something went wrong|This page couldn't be shown/),
+  ).toBeNull();
   // An answer, not a fault: asked once, never again a second later, and nothing reported.
   await settleReactWork();
   expect(

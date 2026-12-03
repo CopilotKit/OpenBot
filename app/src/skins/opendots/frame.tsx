@@ -134,7 +134,6 @@ function RailUserMenu() {
               const { leaving } = await signOut.mutateAsync();
               if (!leaving) await openSignedOutPage(navigate);
             }}
-            variant="destructive"
           >
             <IconLogout />
             Sign out

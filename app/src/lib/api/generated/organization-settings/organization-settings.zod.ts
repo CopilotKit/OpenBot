@@ -231,6 +231,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "The version of what the OpenBot Recorder and this OpenBot exchange.",
       ),
+    desktopSignIns: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other.",
+      ),
     dataChanged: zod
       .array(zod.string())
       .optional()

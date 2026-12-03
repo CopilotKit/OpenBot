@@ -102,7 +102,7 @@ test("a screen that throws shows the error screen and sends one report, through 
     );
     await waitFor(() =>
       expect(
-        view.getByRole("heading", { name: "Something went wrong" }),
+        view.getByRole("heading", { name: "This page couldn't be shown" }),
       ).toBeTruthy(),
     );
     await waitFor(() => expect(reports).toHaveLength(1));

@@ -21,8 +21,8 @@ import { ControlsSection } from "./controls-section";
  */
 function deprovisioning(severalOrganizations: boolean): string {
   return severalOrganizations
-    ? "Deprovisioning removes the person from this organization, retires the connector credentials they granted here and stops their computers. They keep any other organization they're in."
-    : "Deprovisioning ends sessions, blocks the address, retires connector credentials and stops their computers.";
+    ? "Deprovisioning removes the person from this organization, disconnects the app accounts they connected here and stops their computers. They keep any other organization they're in."
+    : "Deprovisioning ends sessions, blocks the address, disconnects their app accounts and stops their computers.";
 }
 
 /**

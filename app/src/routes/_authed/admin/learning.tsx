@@ -564,7 +564,9 @@ export function LearningPage() {
                   count === null ? null : (
                     <div key={label}>
                       <dt className="text-muted-foreground">{label}</dt>
-                      <dd className="font-semibold text-xl">{count}</dd>
+                      <dd className="font-semibold text-xl tabular-nums">
+                        {count}
+                      </dd>
                     </div>
                   ),
                 )}
