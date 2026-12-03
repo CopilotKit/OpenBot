@@ -145,6 +145,8 @@ const STARTED_BY: Record<string, string> = {
   responsibility: "A goal",
   memory: "A memory source",
   deployment: "OpenBot",
+  directory: "Your company's directory",
+  unknown: "Not recorded",
 };
 
 /** Groups of event types an admin adds by name, from the lists the saved views are built from. */

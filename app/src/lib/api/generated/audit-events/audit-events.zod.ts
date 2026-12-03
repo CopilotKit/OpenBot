@@ -114,7 +114,7 @@ export const ListAuditEventsQueryParams = zod.object({
     .regex(listAuditEventsQueryInitiatorKindRegExp)
     .optional()
     .describe(
-      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.",
+      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
     ),
   targetType: zod
     .string()
@@ -207,13 +207,25 @@ export const ListAuditEventsResponse = zod.object({
           initiatorKind: zod
             .string()
             .describe(
-              "What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.",
+              "What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company's directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.",
             ),
           initiatorId: zod
             .string()
             .nullable()
             .describe(
-              "Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.",
+              "Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.",
+            ),
+          credentialKind: zod
+            .string()
+            .nullish()
+            .describe(
+              "What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot's own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.",
+            ),
+          credentialId: zod
+            .string()
+            .nullish()
+            .describe(
+              "Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.",
             ),
           eventType: zod
             .string()
@@ -347,7 +359,7 @@ export const ExportAuditEventsQueryParams = zod.object({
     .regex(exportAuditEventsQueryInitiatorKindRegExp)
     .optional()
     .describe(
-      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.",
+      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
     ),
   targetType: zod
     .string()
@@ -706,13 +718,25 @@ export const ListDeploymentAuditEventsResponse = zod.object({
           initiatorKind: zod
             .string()
             .describe(
-              "What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.",
+              "What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company's directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.",
             ),
           initiatorId: zod
             .string()
             .nullable()
             .describe(
-              "Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.",
+              "Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.",
+            ),
+          credentialKind: zod
+            .string()
+            .nullish()
+            .describe(
+              "What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot's own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.",
+            ),
+          credentialId: zod
+            .string()
+            .nullish()
+            .describe(
+              "Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.",
             ),
           eventType: zod
             .string()

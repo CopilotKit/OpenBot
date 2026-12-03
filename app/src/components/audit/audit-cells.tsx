@@ -37,6 +37,13 @@ export type AuditEvent = {
   /** Absent on a deployment that has not migrated yet. */
   initiatorKind?: string;
   initiatorId?: string | null;
+  /**
+   * What signed in the request it was written in: `session`, `api-key` or `app-token`. Null where
+   * none did, and absent from a server older than this field.
+   */
+  credentialKind?: string | null;
+  /** The API key's id or the app's client id. */
+  credentialId?: string | null;
   eventType: string;
   targetType: string;
   targetId: string | null;
@@ -492,6 +499,32 @@ function personOf(event: AuditEvent): string | undefined {
   return event.startedBy?.trim() || undefined;
 }
 
+/** What a row says when nothing recorded what started it. */
+const NOT_RECORDED = "Not recorded";
+
+/** OpenBot's own apps, by the client id a row records for an app's sign-in. */
+const OPENBOT_APPS: Readonly<Record<string, string>> = {
+  "openbot-cli": "OpenBot CLI",
+  "openbot-desktop-oauth": "OpenBot Desktop",
+  "openbot-mobile": "OpenBot Mobile",
+};
+
+/**
+ * How the person reached OpenBot to do it, where that was not their own browser: "with an API key",
+ * or "in OpenBot Desktop" for one of OpenBot's apps. Empty for a session, which is the usual way,
+ * and for a row that records none. The key's id and the app's id are in the export.
+ */
+export function credentialText(event: AuditEvent): string {
+  if (event.credentialKind === "api-key") return "with an API key";
+  if (event.credentialKind === "app-token") {
+    const app = event.credentialId
+      ? OPENBOT_APPS[event.credentialId]
+      : undefined;
+    return app ? `in ${app}` : "in an OpenBot app";
+  }
+  return "";
+}
+
 /**
  * Who started a row, as the row's Started by filter and its line under the Bot both say it.
  * `deployment` is what OpenBot itself is called on this screen: "this deployment" in Admin, and
@@ -516,6 +549,11 @@ export function startedByText(
       return "A memory source";
     case "responsibility":
       return "A goal";
+    case "directory":
+      return "Your company's directory";
+    // The server wrote no initiator and nobody signed in the request: never shown as a person.
+    case "unknown":
+      return NOT_RECORDED;
     case "deployment":
       return atStart(deployment);
     default: {
@@ -986,6 +1024,8 @@ export function searchTextOf(
     hostText(event),
     botText(event, nameFor),
     startedByText(event, nameFor, deployment, viewer),
+    // How they reached OpenBot, so "API key" finds every row a key made.
+    credentialText(event),
     // Who did it, by email, on any row that says so, whatever started it, "you" included.
     personOf(event) ?? "",
     decisionText(event),
@@ -1084,6 +1124,7 @@ export function StartedByCell({
     event.initiatorKind === "handoff" ||
     event.initiatorKind === "responsibility" ||
     event.initiatorKind === "memory";
+  const how = credentialText(event);
   return (
     <span
       className={
@@ -1091,19 +1132,21 @@ export function StartedByCell({
       }
     >
       {startedByLine(startedByText(event, nameFor, deployment, viewer))}
+      {how ? ` ${how}` : null}
     </span>
   );
 }
 
 /**
  * Under the Bot's name, so it says what it is: "Started by a routine", "Handed on by Scout",
- * "Started by OpenBot", "Started by you". Only a leading "A" or "This", or "You" on its own, is
- * lowered; a name keeps its capitals.
+ * "Started by OpenBot", "Started by you". Only a leading "A", "This" or "Your", or "You" on its own,
+ * is lowered; a name keeps its capitals. A row nothing recorded a start for says so.
  */
 export function startedByLine(text: string): string {
+  if (text === NOT_RECORDED) return "Not recorded who or what started it";
   return text.startsWith("Handed on")
     ? text
-    : `Started by ${text.replace(/^(?:(?:A|This) |You$)/, (word) => word.toLowerCase())}`;
+    : `Started by ${text.replace(/^(?:(?:A|This|Your) |You$)/, (word) => word.toLowerCase())}`;
 }
 
 export function DecisionCell({

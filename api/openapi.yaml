@@ -574,7 +574,7 @@ paths:
         - $ref: '#/components/parameters/AuditTo'
       responses:
         '200':
-          description: The matching events as CSV, one header row and one row per event. The columns are id, createdAt, eventType, actorUserId, initiatorKind, initiatorId, targetType, targetId, decisionAllowed, decisionRule, bot and payload, the event's payload as JSON.
+          description: The matching events as CSV, one header row and one row per event. The columns are id, createdAt, eventType, actorUserId, initiatorKind, initiatorId, targetType, targetId, decisionAllowed, decisionRule, bot, payload (the event's payload as JSON), credentialKind and credentialId. A server older than the last two leaves them out.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -596,8 +596,8 @@ paths:
               schema:
                 type: string
               example: |
-                id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload
-                0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}"
+                id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload,credentialKind,credentialId
+                0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}",,
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -29808,7 +29808,7 @@ components:
     AuditInitiatorKinds:
       name: initiatorKind
       in: query
-      description: 'Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.'
+      description: 'Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.'
       schema:
         $ref: '#/components/schemas/AuditFilterText'
     AuditTargetTypes:
@@ -31160,12 +31160,24 @@ components:
           description: The person whose authority it ran on, by user id. Null when it ran on nobody's, such as the deployment acting at start-up.
         initiatorKind:
           type: string
-          description: 'What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.'
+          description: 'What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company''s directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.'
         initiatorId:
           type:
             - string
             - 'null'
-          description: Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.
+          description: Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.
+        credentialKind:
+          type:
+            - string
+            - 'null'
+          description: 'What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot''s own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.'
+          example: api-key
+        credentialId:
+          type:
+            - string
+            - 'null'
+          description: Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.
+          example: kXr2b9QeT1vM
         eventType:
           type: string
           description: What happened, such as computer.action_refused.
