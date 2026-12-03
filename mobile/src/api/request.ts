@@ -41,8 +41,9 @@ import {
 } from "./generated/organizations/organizations";
 
 /**
- * A refusal from the server, with its status and the API's problem code when it gave one, and whether a refusal of
- * this app as too old was for a security problem.
+ * A refusal from the server, with its status and the API's problem code when it gave one, whether a refusal of this
+ * app as too old was for a security problem, and how long the server asked to be left alone (its Retry-After, in
+ * milliseconds) when it said.
  */
 export class ApiError extends Error {
   constructor(
@@ -50,10 +51,23 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code?: string,
     readonly security = false,
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** A Retry-After header in milliseconds from now: seconds, or a date (RFC 9110). Undefined when there is none to read. */
+function readRetryAfter(
+  value: string | null,
+  now = Date.now(),
+): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000;
+  const date = Date.parse(trimmed);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
 /**
@@ -416,6 +430,8 @@ export async function apiRequest<T>(
       said ?? `Request failed (${response.status}).`,
       response.status,
       code,
+      false,
+      readRetryAfter(response.headers.get("retry-after")),
     );
   }
   return body as T;

@@ -776,6 +776,7 @@ jobs:
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
             app/tests/sidebar-zoom-drag.test.tsx
+            app/tests/sign-in-app-disconnect-layout.test.tsx
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx

@@ -263,18 +263,25 @@ export function deploymentCompatibilityQueryOptions(
  *
  * Absent reads as today's 8MB and 1MB (`attachmentLimitsFrom`): an older server publishes nothing
  * and takes exactly those, so assuming more would pass files it then refuses.
+ *
+ * And whether a Bot reads the whole of a large text file (`attachmentsReadWhole`), read with them
+ * because it too changes when the server is upgraded. Absent is no: an older server hands a Bot the
+ * first 120,000 characters and nothing more, and the composer keeps warning that a file may be cut.
  */
 export function attachmentLimitsQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.attachmentLimits(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<AttachmentLimits> => {
+    queryFn: async ({ signal }): Promise<AttachmentReading> => {
       const body = await readDeployment({
         signal,
         fallback: "Couldn't load how large a file may be.",
       });
-      return attachmentLimitsFrom(body.attachmentLimits);
+      return {
+        limits: attachmentLimitsFrom(body.attachmentLimits),
+        readsWhole: body.attachmentsReadWhole === true,
+      };
     },
   });
 }
@@ -303,9 +310,15 @@ export function desktopSignInsQueryOptions() {
   });
 }
 
-/** The limits a composer screens a pick against, and how it asks for them again. */
-export type ComposerAttachmentLimits = {
+/** What a server says about attached files: how large each may be, and how much of one a Bot reads. */
+export type AttachmentReading = {
   limits: AttachmentLimits;
+  /** Whether a Bot can read the whole of a text file past the part it is first shown. */
+  readsWhole: boolean;
+};
+
+/** The limits a composer screens a pick against, and how it asks for them again. */
+export type ComposerAttachmentLimits = AttachmentReading & {
   /** Read the limits again, as after a refusal: the refusal may be the first sign they changed. */
   refresh: () => void;
 };
@@ -320,7 +333,8 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
   const { refetch } = query;
   return useMemo(
     () => ({
-      limits: query.data ?? DEFAULT_ATTACHMENT_LIMITS,
+      limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
+      readsWhole: query.data?.readsWhole ?? false,
       refresh: () => void refetch(),
     }),
     [query.data, refetch],

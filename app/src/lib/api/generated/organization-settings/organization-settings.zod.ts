@@ -156,6 +156,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "How large a file attached to a message may be, by kind, in bytes. An upload over its kind's limit is refused. Absent, as from an older OpenBot, the limits are 8388608 for an image or a document (a PDF, or a Word, Excel or PowerPoint file) and 1048576 for any other file. The limits can rise while OpenBot runs, so a client reads them again rather than keeping them for good. What a Bot's model is shown of a large file is a separate matter: the file is kept and can be downloaded whatever the model can read of it.",
       ),
+    attachmentsReadWhole: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.",
+      ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
       .min(1)

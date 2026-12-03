@@ -18,7 +18,11 @@ import {
   officeFileTypeOfMainPart,
   shouldClaimPaste,
 } from "./attachments";
-import { SEND_FILE_TOOL_DESCRIPTION, sendFileUnsupported } from "./send-file";
+import {
+  SEND_FILE_CONTENTS_TOOL_DESCRIPTION,
+  SEND_FILE_TOOL_DESCRIPTION,
+  sendFileUnsupported,
+} from "./send-file";
 
 /**
  * TODAY'S SET OF FILES, PINNED. A person attaches and a Bot sends from this one list, so a change to
@@ -162,6 +166,9 @@ describe("the one list of files OpenBot takes", () => {
       "images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV or JSON files";
     expect(acceptedFilesInWords()).toBe(words);
     expect(SEND_FILE_TOOL_DESCRIPTION).toContain(`You can send ${words};`);
+    expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).toContain(
+      `You can send ${words};`,
+    );
     expect(sendFileUnsupported("tool.bin")).toBe(
       `tool.bin can't be sent. Bots can send ${words}.`,
     );
