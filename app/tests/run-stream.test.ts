@@ -21,6 +21,7 @@ function fakeGateway() {
   };
   const handlers = new Map<string, (payload: unknown) => void>();
   const socketHandlers: { close?: () => void; error?: () => void } = {};
+  const channelHandlers: { close?: () => void; error?: () => void } = {};
   const joinOutcome: {
     ok?: (r?: unknown) => void;
     error?: (r?: unknown) => void;
@@ -40,6 +41,12 @@ function fakeGateway() {
     on: (event, callback) => {
       handlers.set(event, callback);
       return handlers.size;
+    },
+    onClose: (callback) => {
+      channelHandlers.close = callback;
+    },
+    onError: (callback) => {
+      channelHandlers.error = callback;
     },
   };
   const socket: LiveSocket = {
@@ -74,6 +81,9 @@ function fakeGateway() {
     event: (event: AgUiFrameEvent) => handlers.get("ag_ui_event")?.(event),
     close: () => socketHandlers.close?.(),
     error: () => socketHandlers.error?.(),
+    channelClose: () => channelHandlers.close?.(),
+    channelError: () => channelHandlers.error?.(),
+    push: (name: string) => handlers.get(name)?.({}),
   };
 }
 
@@ -136,6 +146,28 @@ describe("following one run on the gateway", () => {
     gateway.error();
     gateway.close();
     expect(ends).toEqual(["closed"]);
+  });
+
+  test("a channel the gateway errors or closes is said as closed, so phoenix does not join it again by itself", () => {
+    for (const drop of ["channelError", "channelClose"] as const) {
+      const gateway = fakeGateway();
+      const { ends } = follow(gateway);
+      gateway.joined();
+      gateway[drop]();
+      expect(ends).toEqual(["closed"]);
+      expect(gateway.seen.disconnected).toBe(1);
+    }
+  });
+
+  test("the gateway giving up on the run (expired, replay_failed) is said as closed", () => {
+    for (const name of ["expired", "replay_failed"]) {
+      const gateway = fakeGateway();
+      const { ends } = follow(gateway);
+      gateway.joined();
+      gateway.push(name);
+      expect(ends).toEqual(["closed"]);
+      expect(gateway.seen.disconnected).toBe(1);
+    }
   });
 
   test("a refused join is said as refused", () => {

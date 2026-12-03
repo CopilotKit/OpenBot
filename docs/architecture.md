@@ -202,9 +202,11 @@ three frames there, only to a socket that reads `shared-conversations` and never
 a Bot's turn changing state (`conversationTurn`), who has it open (`conversationPresence`) and who is
 typing (`conversationTyping`). A turn frame reads the transcript again; while a line is running, the
 app asks a join token for that Bot (`createConversationJoinToken` with `botId`) and follows that one
-run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), at most four at once,
-joining again from the last event drawn after a drop. A line it does not follow grows by the
-transcript's 1.5-second refresh, as before. Presence is said on open and every 20 seconds and
+run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), at most four at once.
+The gateway replays a run from its start on every join, compacted, so after a drop the app joins
+again with a new token and builds that connection's reply from nothing, drawing it once it has caught
+up. A line it does not follow, or whose connection is down, grows by the transcript's 1.5-second
+refresh, as before; after three joins in a row that hear nothing it stops asking. Presence is said on open and every 20 seconds and
 dropped on close (`joinConversationPresence`, `leaveConversationPresence`), behind the same switch as
 artifact presence; typing is said at most every 3 seconds and shown for 6. The person who started
 the conversation chooses what a message naming no Bot does (`whenNobodyNamed`): nobody answers, the

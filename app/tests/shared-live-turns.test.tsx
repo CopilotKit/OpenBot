@@ -13,6 +13,7 @@ import { GroupPeopleButton } from "@/components/channels/group-people";
 import {
   FollowRunContext,
   MAX_LIVE_TURNS,
+  RejoinWaitsContext,
 } from "@/components/channels/use-shared-turn-streams";
 import { groupKeys } from "@/lib/groups";
 import type { AgUiFrameEvent } from "@/lib/live/run-reply";
@@ -147,11 +148,16 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
+/** The waits between joins that hear nothing, short here: the real ones are seconds. */
+const WAITS = [20, 20];
+
 async function open() {
   const view = render(
     <QueryClientProvider client={queryClient}>
       <FollowRunContext.Provider value={fakeFollow}>
-        <GroupChat channelId={CHANNEL} shared />
+        <RejoinWaitsContext.Provider value={WAITS}>
+          <GroupChat channelId={CHANNEL} shared />
+        </RejoinWaitsContext.Provider>
       </FollowRunContext.Provider>
     </QueryClientProvider>,
   );
@@ -208,7 +214,12 @@ test("the join asks for this Bot's turn", async () => {
   expect(joins).toEqual([{ botId: ADA }]);
 });
 
-test("a dropped stream joins again from the last word drawn", async () => {
+/**
+ * The gateway replays a run-mode join from the run's start, whatever `last_seen_event_id` says, and
+ * compacts it: each message's words come as one event, under an id the page never saw. Each join
+ * builds its own reply, and takes the line's place once it has caught up.
+ */
+test("a stream joined again after a drop replays the run from its start, and no word is drawn twice", async () => {
   group = withMessages([botLine({})]);
   const view = await open();
   await waitFor(() => expect(followed).toHaveLength(1));
@@ -216,15 +227,62 @@ test("a dropped stream joins again from the last word drawn", async () => {
   first.say(words("Every ", "e1"));
   first.say(words("morning", "e2"));
   first.end("closed");
-  await waitFor(() => expect(followed).toHaveLength(2), { timeout: 4000 });
+  await waitFor(() => expect(followed).toHaveLength(2));
   const second = followed[1] as Followed;
-  expect(second.lastEventId).toBe("e2");
+  expect(second.lastEventId).toBeNull();
   expect(second.joinToken).toBe("token-2");
   expect(joins).toHaveLength(2);
-  // What was drawn stays, and a replayed word is not drawn twice.
+  // Compacted: the words so far, and what came while the socket was down, as one event.
+  second.say(words("Every morning, the keeper", "e5"));
+  expect(view.getByText("Every morning, the keeper")).not.toBeNull();
+  second.say(words(" climbed", "e6"));
+  expect(view.getByText("Every morning, the keeper climbed")).not.toBeNull();
+});
+
+test("a replay that comes in pieces keeps what was drawn until it has caught up", async () => {
+  group = withMessages([botLine({})]);
+  const view = await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  const first = followed[0] as Followed;
+  first.say(words("Every ", "e1"));
+  first.say(words("morning", "e2"));
+  first.end("closed");
+  await waitFor(() => expect(followed).toHaveLength(2));
+  const second = followed[1] as Followed;
+  second.say(words("Every ", "e1"));
+  expect(view.getByText("Every morning")).not.toBeNull();
   second.say(words("morning", "e2"));
   second.say(words(", the keeper", "e3"));
   expect(view.getByText("Every morning, the keeper")).not.toBeNull();
+});
+
+test("a stream that drops goes back to the refresh until words come again", async () => {
+  group = withMessages([botLine({})]);
+  await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  // Joined, nothing heard yet: the refresh goes on.
+  expect(refreshEvery()).toBe(1_500);
+  const first = followed[0] as Followed;
+  first.say(words("Every ", "e1"));
+  expect(refreshEvery()).toBe(false);
+  first.end("closed");
+  expect(refreshEvery()).toBe(1_500);
+  await waitFor(() => expect(followed).toHaveLength(2));
+  (followed[1] as Followed).say(words("Every morning", "e5"));
+  expect(refreshEvery()).toBe(false);
+});
+
+test("a stream whose joins hear nothing stops asking after three, and the refresh carries the turn", async () => {
+  group = withMessages([botLine({})]);
+  await open();
+  for (const count of [1, 2, 3]) {
+    await waitFor(() => expect(followed).toHaveLength(count));
+    (followed[count - 1] as Followed).end("closed");
+  }
+  await act(() => new Promise((done) => setTimeout(done, 150)));
+  expect(followed).toHaveLength(3);
+  expect(joins).toHaveLength(3);
+  expect(refreshEvery()).toBe(1_500);
 });
 
 test("above four running turns the rest grow by refresh", async () => {
@@ -285,6 +343,7 @@ test("a streamed turn is read on no timer, not even by the header's list of peop
   );
   await waitFor(() => expect(view.queryByText("go")).not.toBeNull());
   await waitFor(() => expect(followed).toHaveLength(1));
+  (followed[0] as Followed).say(words("Every ", "e1"));
   await queryClient.refetchQueries({ queryKey: groupKeys.detail(CHANNEL) });
   const read = queryClient
     .getQueryCache()

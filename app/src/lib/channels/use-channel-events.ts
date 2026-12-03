@@ -723,6 +723,8 @@ export function useChannelEvents() {
       readTimer = undefined;
       applyEveryHint(queryClient);
       readLists();
+      // An open shared transcript too: a turn frame sent while the socket was down was never heard.
+      void queryClient.invalidateQueries({ queryKey: ["groups"] });
     };
     /**
      * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,

@@ -51,7 +51,7 @@ import { PictureFileCard } from "./generated-image-card";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import { ToolActivity, type ToolGroup } from "./tool-activity";
-import { streamedLines, useSharedTurnStreams } from "./use-shared-turn-streams";
+import { useSharedTurnStreams } from "./use-shared-turn-streams";
 import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
 import { emptySharedSentence, whenNobodyNamedOf } from "./when-nobody-named";
 
@@ -101,7 +101,7 @@ export function GroupChat({
   );
   const messages = group.data?.messages ?? [];
   const live = useSharedTurnStreams(channelId, shared ? messages : NO_LINES);
-  streamed.current = streamedLines(live);
+  streamed.current = live.streamed;
   // Who else is typing, and saying so as the person types: a shared conversation only.
   const sayTyping = useSayTyping(channelId);
   // What a message naming nobody does, said in the empty transcript.
@@ -263,7 +263,7 @@ export function GroupChat({
                       : people.get(message.stoppedBy) || "someone who left"
                 }
                 mine={message.ownerUserId === me?.id}
-                live={live.get(message.id)}
+                live={live.replies.get(message.id)}
                 onStop={() => stop.mutate(message.id)}
                 stopping={stop.isPending && stop.variables === message.id}
               />
@@ -465,11 +465,19 @@ function SharedBotLine({
 }) {
   const agentId = message.agentId ?? "";
   const running = message.status === "running";
-  // Running and followed, the stream's words: from the run's own start, so they outgrow the saved ones.
-  const text = (running && live?.text) || message.text;
+  // Running and followed, the stream's words: from the run's own start, so they outgrow the saved
+  // ones. While the stream is down the refresh may bring more: the longer of the two is drawn.
+  const streamText = running ? (live?.text ?? "") : "";
+  const text =
+    streamText && streamText.length >= message.text.length
+      ? streamText
+      : message.text;
+  const savedSteps = message.steps ?? [];
   const tools = toolsOf(
     message.id,
-    running && live?.steps.length ? live.steps : (message.steps ?? []),
+    running && live && live.steps.length >= Math.max(savedSteps.length, 1)
+      ? live.steps
+      : savedSteps,
   );
   const control =
     message.status === "queued"

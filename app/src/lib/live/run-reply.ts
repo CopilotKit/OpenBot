@@ -6,8 +6,9 @@
  * there is no CopilotKit agent here to draw it: these few AG-UI events are folded into what the line
  * shows until the run ends and the saved line replaces it.
  *
- * An event can arrive twice (a join again replays from the last one drawn): one already drawn is
- * dropped by its `cpki_event_id`.
+ * An event can arrive twice on one connection: one already drawn is dropped by its `cpki_event_id`.
+ * A join again replays the run from its start, compacted, so each connection folds its own reply
+ * (useSharedTurnStreams).
  */
 
 /** An AG-UI event as the gateway's `ag_ui_event` carries it. */

@@ -23,6 +23,8 @@ export type LiveChannel = {
   join(timeoutMs?: number): LivePush;
   leave(): void;
   on(event: string, callback: (payload: unknown) => void): number;
+  onClose(callback: () => void): void;
+  onError(callback: () => void): void;
 };
 export type LiveSocket = {
   connect(): void;
@@ -44,8 +46,16 @@ const phoenixSocket: SocketFactory = (url, params) => {
   return {
     connect: () => socket.connect(),
     disconnect: () => socket.disconnect(),
-    channel: (topic, payload) =>
-      socket.channel(topic, payload as Record<string, unknown>),
+    channel: (topic, payload) => {
+      const channel = socket.channel(topic, payload as Record<string, unknown>);
+      return {
+        join: (timeoutMs) => channel.join(timeoutMs),
+        leave: () => void channel.leave(),
+        on: (event, callback) => channel.on(event, callback),
+        onClose: (callback) => void channel.onClose(() => callback()),
+        onError: (callback) => void channel.onError(() => callback()),
+      };
+    },
     onClose: (callback) => {
       socket.onClose(() => callback());
     },
@@ -96,6 +106,12 @@ export function followRun(input: {
     run_id: input.runId,
     last_seen_event_id: input.lastEventId,
   });
+  // A channel error or close ends it here, before phoenix.js joins it again by itself with the spent
+  // token; so does the gateway giving up on the run. The caller joins again with a new token.
+  channel.onError(() => end("closed"));
+  channel.onClose(() => end("closed"));
+  channel.on("expired", () => end("closed"));
+  channel.on("replay_failed", () => end("closed"));
   channel.on("ag_ui_event", (payload) => {
     if (over || !payload || typeof payload !== "object") return;
     const event = payload as AgUiFrameEvent;
