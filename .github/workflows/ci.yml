@@ -580,6 +580,8 @@ jobs:
   # its own renderer under this job's load.
   # And Sign in with Apple's button white with its logo and title black, in both themes and every
   # state, lined up with the sign-in buttons beside it, and People naming Apple.
+  # And a select of names as long as a Bot's may be, in words, unbroken, Japanese and Cyrillic, in
+  # each way the app draws one: closed inside its form with an ellipsis, open with every name whole.
   # And a command the person stopped reading as stopped, not running, at once and when the
   # conversation is opened again.
   # And a long conversation, with pictures arriving after its words, opening at its newest message:
@@ -753,6 +755,7 @@ jobs:
             app/tests/routine-run-now-layout.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/section-strip-routines.test.tsx
+            app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
             app/tests/self-contained-account-menu.test.tsx
             app/tests/service-terms.test.tsx
