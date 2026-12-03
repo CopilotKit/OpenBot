@@ -434,6 +434,12 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
+      whenNobodyNamed: zod
+        .string()
+        .optional()
+        .describe(
+          "On a shared conversation, who answers a message that names no Bot: nobody, or a Bot OpenBot picks from the conversation's Bots. Absent means nobody. Only sent to a request that names the shared-conversations capability.",
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
@@ -607,6 +613,12 @@ export const GetConversationResponse = zod.object({
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
+      whenNobodyNamed: zod
+        .string()
+        .optional()
+        .describe(
+          "On a shared conversation, who answers a message that names no Bot: nobody, or a Bot OpenBot picks from the conversation's Bots. Absent means nobody. Only sent to a request that names the shared-conversations capability.",
+        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
@@ -658,6 +670,12 @@ export const UpdateConversationBody = zod.object({
     .boolean()
     .optional()
     .describe("Whether the caller has it pinned."),
+  whenNobodyNamed: zod
+    .enum(["nobody", "openbot-picks"])
+    .optional()
+    .describe(
+      "On a shared conversation, who answers a message that names no Bot. Only the person who started it may change it; anyone else is refused (403). On a conversation that is not shared it is not valid (400).",
+    ),
 });
 
 export const UpdateConversationResponse = zod
@@ -672,6 +690,12 @@ export const UpdateConversationResponse = zod
       .boolean()
       .optional()
       .describe("Whether the caller has it pinned, when that was changed."),
+    whenNobodyNamed: zod
+      .string()
+      .optional()
+      .describe(
+        "Who answers a message that names no Bot, when that was changed.",
+      ),
   })
   .describe("What was changed, as it now stands.");
 

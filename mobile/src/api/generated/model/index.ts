@@ -618,6 +618,7 @@ export * from "./updateBotRequest";
 export * from "./updateBotResponse";
 export * from "./updateCheckInRequest";
 export * from "./updateConversationRequest";
+export * from "./updateConversationRequestWhenNobodyNamed";
 export * from "./updatedConversation";
 export * from "./updateMemoryRequest";
 export * from "./updateMemoryRequestReviewState";

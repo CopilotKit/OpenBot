@@ -1898,6 +1898,7 @@ export * from "./updateCheckInRequest";
 export * from "./updateComputerHeaders";
 export * from "./updateConversationHeaders";
 export * from "./updateConversationRequest";
+export * from "./updateConversationRequestWhenNobodyNamed";
 export * from "./updatedConversation";
 export * from "./updateGoalHeaders";
 export * from "./updateGoalRequest";

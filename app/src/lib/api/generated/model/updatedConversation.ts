@@ -13,4 +13,6 @@ export interface UpdatedConversation {
   summary?: string | null;
   /** Whether the caller has it pinned, when that was changed. */
   pinned?: boolean;
+  /** Who answers a message that names no Bot, when that was changed. */
+  whenNobodyNamed?: string;
 }

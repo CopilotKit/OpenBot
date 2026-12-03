@@ -2921,6 +2921,16 @@ components:
             Present and true for a shared conversation: its Bots work for the
             conversation and every person in it reads every reply. Only sent
             to a request that names the shared-conversations capability.
+        whenNobodyNamed:
+          type: string
+          x-extensible-enum:
+            - nobody
+            - openbot-picks
+          description: >-
+            On a shared conversation, who answers a message that names no Bot:
+            nobody, or a Bot OpenBot picks from the conversation's Bots.
+            Absent means nobody. Only sent to a request that names the
+            shared-conversations capability.
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot
@@ -3154,6 +3164,15 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned.
+        whenNobodyNamed:
+          type: string
+          enum:
+            - nobody
+            - openbot-picks
+          description: On a shared conversation, who answers a message that names no
+            Bot. Only the person who started it may change it; anyone else is
+            refused (403). On a conversation that is not shared it is not valid
+            (400).
     UpdatedConversation:
       type: object
       description: What was changed, as it now stands.
@@ -3167,6 +3186,12 @@ components:
         pinned:
           type: boolean
           description: Whether the caller has it pinned, when that was changed.
+        whenNobodyNamed:
+          type: string
+          x-extensible-enum:
+            - nobody
+            - openbot-picks
+          description: Who answers a message that names no Bot, when that was changed.
     ConversationActivity:
       type: object
       additionalProperties: false

@@ -137,3 +137,13 @@ test("presence and typing reach the socket as their own messages", () => {
   );
   expect(asyncSchema("ConversationTypingFrame").required).toContain("typing");
 });
+
+test("who answers a message that names nobody is a setting of the conversation", () => {
+  const sent = schema("UpdateConversationRequest").properties.whenNobodyNamed;
+  expect(sent.enum).toEqual(["nobody", "openbot-picks"]);
+  for (const name of ["Conversation", "UpdatedConversation"]) {
+    const read = schema(name).properties.whenNobodyNamed;
+    expect(read["x-extensible-enum"]).toEqual(["nobody", "openbot-picks"]);
+    expect(read.enum).toBeUndefined();
+  }
+});
