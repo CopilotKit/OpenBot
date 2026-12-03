@@ -22,6 +22,7 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
+import { channelQueryOptions } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
 import {
   awaitingFirstReply,
@@ -52,6 +53,7 @@ import { TeamBotConsentCard } from "./team-bot-consent";
 import { ToolActivity, type ToolGroup } from "./tool-activity";
 import { streamedLines, useSharedTurnStreams } from "./use-shared-turn-streams";
 import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
+import { emptySharedSentence, whenNobodyNamedOf } from "./when-nobody-named";
 
 /** A conversation that is not shared follows no run. */
 const NO_LINES: readonly GroupMessage[] = [];
@@ -102,6 +104,11 @@ export function GroupChat({
   streamed.current = streamedLines(live);
   // Who else is typing, and saying so as the person types: a shared conversation only.
   const sayTyping = useSayTyping(channelId);
+  // What a message naming nobody does, said in the empty transcript.
+  const whenNobodyNamed = whenNobodyNamedOf(
+    useQuery({ ...channelQueryOptions(channelId), enabled: shared }).data
+      ?.whenNobodyNamed,
+  );
   const typing = typingLine(useWhoIsTyping(channelId, me?.id));
   const working = messages.some(
     (message) => message.status === "running" || message.status === "queued",
@@ -233,7 +240,7 @@ export function GroupChat({
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {shared
-                ? "Say something to everyone here. Name a Bot with @ to ask it."
+                ? emptySharedSentence(whenNobodyNamed)
                 : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
             </p>
           ) : null}
