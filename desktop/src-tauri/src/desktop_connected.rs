@@ -68,6 +68,9 @@ pub struct State {
     loads: Mutex<(u64, u64)>,
     /// About is asking which account the window is signed in as (`learn_account`).
     learning: std::sync::atomic::AtomicBool,
+    /// When the window was last sent back through the relay's entry by itself, in the last minute
+    /// (`enter_relay_again`).
+    entered_again: Mutex<Vec<std::time::Instant>>,
     /// The window's cookies, in a test: the mock webview keeps none.
     #[cfg(test)]
     pub(crate) jar_for_test: Mutex<Option<TestJar>>,
@@ -216,6 +219,95 @@ fn relay_entry<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
         .unwrap()
         .as_ref()
         .map(|live| live.relay.entry())
+}
+
+/// Whether the window at `url` sits on the relay's refusal: on the relay's origin, at the page load
+/// the relay refused last (`relay::Relay::refused_page`).
+fn on_the_relays_refusal<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) -> bool {
+    state(app)
+        .connected
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|live| live.relay.origin() == url.origin().ascii_serialization())
+        .and_then(|live| live.relay.refused_page())
+        .is_some_and(|refused| refused == url.path())
+}
+
+/// How many times a minute the window is sent back through the relay's entry by itself, at most,
+/// and how long after the last time, at least. A window whose cookie never sticks is not sent round
+/// in circles; opening it again (`show_window`) always enters again.
+const ENTERED_AGAIN_AT_MOST: usize = 3;
+const ENTERED_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/**
+The relay refused the window's page, or a request of its page, for want of the run's cookie: the
+window goes back through the relay's entry, at the page `at` it was on, and the entry hands it the
+cookie again, so the page loads. Before, the window stayed on the relay's refusal, "This relay is
+for the OpenBot window.", a page with no script, until the app quit (1.2.0-rc.5, connected to
+OpenBot Cloud). `why` is for the log. Whether the window was sent.
+*/
+fn enter_relay_again<R: tauri::Runtime>(app: &tauri::AppHandle<R>, at: &str, why: &str) -> bool {
+    let Some(entry) = state(app)
+        .connected
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|live| live.relay.entry_to(at))
+    else {
+        return false;
+    };
+    {
+        let shell = state(app);
+        let mut entered = shell.connected.entered_again.lock().unwrap();
+        let now = std::time::Instant::now();
+        entered.retain(|at| now.duration_since(*at) < std::time::Duration::from_secs(60));
+        if entered
+            .last()
+            .is_some_and(|last| now.duration_since(*last) < ENTERED_AGAIN_AFTER)
+        {
+            return false;
+        }
+        if entered.len() >= ENTERED_AGAIN_AT_MOST {
+            log::warn!(
+                "[connect] the relay refused {why} again after the window entered {} times in a \
+                 minute; it stays as it is until it is opened again",
+                entered.len()
+            );
+            return false;
+        }
+        entered.push(now);
+    }
+    log::info!("[connect] the relay refused {why}; the window enters it again");
+    // The entry holds the run's secret: never logged.
+    navigate(app, &entry).is_ok()
+}
+
+/// A page load in the main window ended. On the relay's refusal (`on_the_relays_refusal`), the
+/// window goes back through the entry at that page by itself (`enter_relay_again`).
+pub fn watch_relay_load<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    url: &tauri::Url,
+    finished: bool,
+) {
+    if finished && on_the_relays_refusal(app, url) {
+        enter_relay_again(app, url.path(), "the window's page load");
+    }
+}
+
+/// The relay heard the window's page ask without the run's cookie (`Ended::WindowLostItsCookie`):
+/// while the window shows a page on the relay's origin, it enters again at that page.
+fn window_lost_its_cookie<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(at) = app
+        .get_webview_window("main")
+        .and_then(|window| window.url().ok())
+        .filter(|url| relay_origin(app).as_deref() == Some(&*url.origin().ascii_serialization()))
+    else {
+        return;
+    };
+    enter_relay_again(app, at.path(), "a request of the window's page");
 }
 
 /// The address of the OpenBot the window shows, through the relay or at its own origin, while it
@@ -1471,6 +1563,7 @@ fn show<R: tauri::Runtime>(
                 },
             );
         }
+        relay::Ended::WindowLostItsCookie => window_lost_its_cookie(&listening),
     })
     .map_err(|detail| {
         Problem::with(
@@ -1747,7 +1840,28 @@ pub fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         let already_showing = current
             .as_ref()
             .is_some_and(|current| crate::same_window_app(current, &destination));
-        if !already_showing {
+        // On the relay's origin is not always showing OpenBot: on the relay's refusal, the window
+        // goes back through the entry at the page it was on. Before, it was left there, and opening
+        // it again from the Dock never got the person back (1.2.0-rc.5).
+        let refused = current
+            .as_ref()
+            .filter(|current| on_the_relays_refusal(app, current));
+        if let Some(refused) = refused {
+            log::info!(
+                "[connect] the window was on the relay's refusal; it enters the relay again"
+            );
+            let entry = state(app)
+                .connected
+                .live
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|live| live.relay.entry_to(refused.path()))
+                .and_then(|entry| entry.parse::<tauri::Url>().ok());
+            if let Some(entry) = entry {
+                let _ = window.navigate(entry);
+            }
+        } else if !already_showing {
             // Onto the relay through its entry, which hands the window its cookie on the way.
             let entry = relay_entry(app).and_then(|entry| entry.parse::<tauri::Url>().ok());
             let _ = window.navigate(entry.unwrap_or(destination));
