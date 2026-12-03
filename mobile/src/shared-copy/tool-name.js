@@ -5063,6 +5063,12 @@ var ACCEPTED_FILE_TYPES = [
     kind: "text",
     name: "JSON",
     extensions: ["json"]
+  },
+  {
+    mimeType: "text/html",
+    kind: "text",
+    name: "HTML",
+    extensions: ["html", "htm"]
   }
 ];
 function mimeTypesOf(kind) {
@@ -5071,6 +5077,21 @@ function mimeTypesOf(kind) {
 var ACCEPTED_IMAGE_MIME = mimeTypesOf("image");
 var ACCEPTED_TEXT_MIME = mimeTypesOf("text");
 var ACCEPTED_DOCUMENT_MIME = mimeTypesOf("document");
+function acceptedFilesInWords() {
+  const names = (kind) => ACCEPTED_FILE_TYPES.filter((type) => type.kind === kind).map((type) => type.name);
+  const either = (words) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+  const images = names("image");
+  const documents = names("document");
+  const texts = names("text");
+  const groups = [
+    images.length > 0 ? `images (${images.join(", ")})` : "",
+    ...documents.map((name) => `${name}s`),
+    texts.length > 0 ? `${either(texts)} files` : ""
+  ].filter(Boolean);
+  if (groups.length < 2)
+    return groups.join("");
+  return `${groups.slice(0, -1).join(", ")}, and ${groups[groups.length - 1]}`;
+}
 var MIME_NAMES_NOTHING = new Set([
   "application/octet-stream",
   "binary/octet-stream",
@@ -5195,9 +5216,16 @@ var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Do not repeat the list in your words: the person can see it."
 ].join(" ");
 
+var READ_ATTACHMENT_TOOL = "read_attachment";
+
 var READ_RESULT_PART = "read_result_part";
 
 var RECALL_EARLIER_RESULTS = "recall_earlier_results";
+
+var SEND_FILE_TOOL = "computer_send_file";
+var SEND_FILE_TOOL_DESCRIPTION = `Send a file from your workspace to the person, into this conversation, where they and everyone in it can open and download it. Use this whenever you made a file for them (a chart, a report, a spreadsheet, a slide deck, a CSV, a PDF) instead of only saying where it is: they cannot reach your computer's files any other way. Give the path relative to your workspace, such as reports/august.pdf. You can send ${acceptedFilesInWords()}; anything else is refused. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives, never its path on your computer, which nobody else can open. A file that isn't in your workspace goes with send_file instead, with its contents.`;
+var SEND_FILE_CONTENTS_TOOL = "send_file";
+var SEND_FILE_CONTENTS_TOOL_DESCRIPTION = `Send a file you made to the person, into this conversation, where they and everyone in it can open and download it. Give its name with its extension, such as report.md or chart.png, and its whole contents: the text itself for a text file (Markdown, plain text, CSV, JSON, HTML), or the bytes in base64 with encoding "base64" for anything else (a PDF, a picture, a spreadsheet, a slide deck). Use this whenever you made a file for them anywhere OpenBot can't reach, such as on your own machine, or wrote one out yourself: the person can't open any path on your machine, so never tell them to pick a file up from one. For a file in your OpenBot computer's workspace, use ${SEND_FILE_TOOL} with its path instead. You can send ${acceptedFilesInWords()}; anything else is refused, and so is a file over the size limit. You are told whether it arrived. It shows in the conversation as a card with its own Download button; to link it in your words, link the url the answer gives.`;
 
 var SUBAGENT_TOOL = "run_subagent";
 
@@ -5549,6 +5577,11 @@ var OWN_TOOLS = {
     done: "Reread an earlier result",
     answersTheModel: true
   },
+  [READ_ATTACHMENT_TOOL]: {
+    running: "Reading an attached file",
+    done: "Read an attached file",
+    answersTheModel: true
+  },
   [READ_RESULT_PART]: {
     running: "Reading the next part of an answer",
     done: "Read the next part of an answer"
@@ -5795,6 +5828,12 @@ var OWN_TOOLS = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path"
+  },
+  [SEND_FILE_CONTENTS_TOOL]: {
+    running: "Sending a file",
+    done: "Sent a file",
+    attempted: "Send a file",
+    failed: "Didn't send a file"
   },
   [UPDATE_PLAN_TOOL]: {
     running: "Updating the plan",

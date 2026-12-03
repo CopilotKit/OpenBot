@@ -411,9 +411,10 @@ const DROPPED_REASON: Record<DroppedAttachmentCause, string> = {
  * of every future caller that disables it for some other reason. So this says only what is true of
  * all of them: nothing can be sent from here, so nothing can be attached to it either.
  *
- * The filename is not repeated inside the reason — `RejectedFiles` renders `<name>: <reason>` —
- * matching `DROPPED_REASON` above rather than `picked-files.ts`, whose strings quote the name a
- * second time.
+ * The filename is not inside the reason: `RejectedFiles` renders `<name>: <reason>`, matching
+ * `DROPPED_REASON` above. The refusals from `picked-files.ts` and the server are whole sentences
+ * that start with the quoted name, and `RejectedFiles` drops that start (`refusalAfterName`), so
+ * every line names its file once.
  */
 const UNACCEPTED_DROP_REASON = {
   "cannot-send": "not attached. This conversation can no longer take messages.",
