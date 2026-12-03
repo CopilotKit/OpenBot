@@ -24,48 +24,68 @@ export function browseAppsLink(provider: PluginsProvider | null) {
   };
 }
 
+/**
+ * The Apps pages' tabs, Your apps and Browse apps, with Add custom MCP at the row's end when the
+ * person may add one: beside the pages, as the way to an app neither of them lists. Where there are
+ * no tabs to draw, the search row keeps it (`AppsToolbar`'s `mayAdd`).
+ */
 export function AppsNavigation({
   provider,
   browsing,
+  mayAdd = false,
 }: {
   provider: PluginsProvider | null;
   browsing?: boolean;
+  mayAdd?: boolean;
 }) {
   return (
-    <Tabs
-      render={<nav aria-label="App pages" />}
-      value={browsing ? "browse" : "yours"}
+    <nav
+      aria-label="App pages"
+      className="flex items-center justify-between gap-2"
     >
-      <TabsList variant="line">
-        <TabsTrigger
-          nativeButton={false}
-          render={
-            <Link
-              activeOptions={{ exact: true }}
-              aria-current={!browsing ? "page" : undefined}
-              to="/connections"
-              search={{}}
-            />
-          }
-          value="yours"
-        >
-          Your apps
-        </TabsTrigger>
-        <TabsTrigger
-          data-testid="account-browse"
-          nativeButton={false}
-          render={
-            <Link
-              aria-current={browsing ? "page" : undefined}
-              {...browseAppsLink(provider)}
-            />
-          }
-          value="browse"
-        >
-          Browse apps
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
+      <Tabs value={browsing ? "browse" : "yours"}>
+        <TabsList variant="line">
+          <TabsTrigger
+            nativeButton={false}
+            render={
+              <Link
+                activeOptions={{ exact: true }}
+                aria-current={!browsing ? "page" : undefined}
+                to="/connections"
+                search={{}}
+              />
+            }
+            value="yours"
+          >
+            Your apps
+          </TabsTrigger>
+          <TabsTrigger
+            data-testid="account-browse"
+            nativeButton={false}
+            render={
+              <Link
+                aria-current={browsing ? "page" : undefined}
+                {...browseAppsLink(provider)}
+              />
+            }
+            value="browse"
+          >
+            Browse apps
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {mayAdd ? <AddCustomMcp /> : null}
+    </nav>
+  );
+}
+
+/** The way to an MCP server OpenBot doesn't list: added by its address. */
+function AddCustomMcp() {
+  return (
+    <Button render={<Link to="/connections/new" />}>
+      <IconPlus />
+      Add custom MCP
+    </Button>
   );
 }
 
@@ -106,12 +126,7 @@ export function AppsToolbar({
             {count}
           </span>
         )}
-        {mayAdd && (
-          <Button render={<Link to="/connections/new" />}>
-            <IconPlus />
-            Add custom MCP
-          </Button>
-        )}
+        {mayAdd && <AddCustomMcp />}
       </div>
       {children}
     </div>

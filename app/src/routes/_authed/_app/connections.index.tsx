@@ -522,6 +522,7 @@ function RouteComponent() {
         <AppsNavigation
           provider={directoryAvailable ? provider : null}
           browsing={browsing}
+          mayAdd={mayAdd}
         />
       )}
       <AppsToolbar
@@ -532,7 +533,8 @@ function RouteComponent() {
             ? `${matching.length} ${matching.length === 1 ? "app" : "apps"}`
             : undefined
         }
-        mayAdd={mayAdd}
+        // On the tabs' row when there are tabs; here when there are none.
+        mayAdd={mayAdd && !canBrowse}
         placeholder={
           browsing ? "Search available apps" : "Search your connections"
         }
