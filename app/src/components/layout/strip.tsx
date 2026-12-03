@@ -1,14 +1,16 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import type { Icon } from "@/components/icons";
+import { motion, useReducedMotion } from "motion/react";
 import type * as React from "react";
 import type { ReactNode } from "react";
+import type { Icon } from "@/components/icons";
 import { Sidebar } from "@/components/ui/sidebar";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { SLIDE_SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 /**
@@ -50,12 +52,14 @@ export function Strip({
           {header}
         </div>
       ) : null}
-      <nav
+      {/* `layoutScroll`: the open bar slides true even when the sections have scrolled. */}
+      <motion.nav
         aria-label="Sections"
         className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto py-1"
+        layoutScroll
       >
         {children}
-      </nav>
+      </motion.nav>
       {/* The strip's width, as the sections' list is, so what it holds can wrap to the strip. */}
       {footer ? (
         <div className="flex w-full shrink-0 flex-col items-center gap-1 py-1">
@@ -77,13 +81,31 @@ export const stripItemClassName = cn(
 /**
  * The look of one section on the strip: its icon in a square that fills on hover, and its name
  * written under it. While its section is open the square stays filled, the name darkens, and a short
- * bar marks the strip's left edge, level with the icon.
+ * bar marks the strip's left edge, level with the icon (`OpenBar`).
  */
 const stripSectionClassName = cn(
   "group/strip-item relative flex w-full shrink-0 flex-col items-center gap-1 rounded-md px-0.5 py-1 text-sidebar-foreground/75 outline-hidden ring-sidebar-ring transition-colors",
   "hover:text-sidebar-foreground focus-visible:ring-2 data-active:text-sidebar-foreground",
-  "data-active:before:absolute data-active:before:top-5.5 data-active:before:left-0 data-active:before:h-5 data-active:before:w-[3px] data-active:before:-translate-y-1/2 data-active:before:rounded-full data-active:before:bg-sidebar-foreground",
 );
+
+/**
+ * The bar at the strip's left edge beside the open section. There is one, and it travels: when
+ * another section opens, it slides from the last one to the new one (`layoutId`) on
+ * `SLIDE_SPRING`, the same short glide however far apart the two are, and settles without a
+ * bounce. Where less motion is asked for, it moves at once, as it always did.
+ */
+function OpenBar() {
+  const still = useReducedMotion() ?? false;
+  return (
+    <motion.span
+      aria-hidden="true"
+      className="absolute top-3 left-0 h-5 w-[3px] rounded-full bg-sidebar-foreground"
+      data-slot="strip-open-bar"
+      layoutId="strip-open-bar"
+      transition={still ? { duration: 0 } : SLIDE_SPRING}
+    />
+  );
+}
 
 /**
  * One section on the strip: its icon, with its name written under it. A link when its section is a
@@ -124,6 +146,7 @@ export function StripItem({
         type: isButton ? "button" : undefined,
         children: (
           <>
+            {active ? <OpenBar /> : null}
             <span
               className="relative flex size-9 items-center justify-center rounded-lg transition-colors group-hover/strip-item:bg-foreground/5 group-data-active/strip-item:bg-foreground/[0.07] [&_svg]:size-5 [&_svg]:shrink-0"
               data-slot="strip-icon"
