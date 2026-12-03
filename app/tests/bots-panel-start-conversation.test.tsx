@@ -9,14 +9,14 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
- * A conversation with a Bot starts from the Bots panel, under the Bot.
+ * A conversation with a Bot starts from the Bots panel, by pressing the Bot.
  *
  * Reported from dogfooding, on the web: "you can't start a conversation with a bot from the Bot
  * panel (or at least it's confusing enough that I wasn't able to find it)". Each Bot in the panel
  * said "No conversations with this Bot yet." with nothing to click; the only way in was the Bot's
- * name, its page, and Message there. Now a Bot with none says "Start one", and a Bot with some has a
- * New conversation row first under it. Both open a new conversation with that Bot, as its page's
- * Message does.
+ * name, its page, and Message there. Now pressing the Bot itself opens home's message box with the
+ * Bot in it for good (`/?bot=`), and opens the Bot in the panel, the only one open, with its New
+ * conversation row first under it and selected. Pressing the open Bot again opens its page.
  *
  * Rendered in a real browser, because what was wrong is what a person sees and clicks. The strip,
  * the panel and the shell are the app's own, with the app's stylesheet
@@ -249,12 +249,8 @@ async function open(
       .filter({ visible: true })
       .first()
       .click();
-  // Every Bot's conversations read: Chief of Staff's one, and the others' none.
-  await panel(page).getByText("Weekly priorities").waitFor();
-  await panel(page)
-    .getByText("No conversations with this Bot yet.", { exact: false })
-    .nth(1)
-    .waitFor();
+  // Every Bot listed, and none open.
+  await panel(page).getByText("Knowledge").waitFor();
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -285,51 +281,19 @@ async function where(page: Page) {
 }
 
 describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
-  test("a Bot with no conversations says Start one, which opens a new conversation with that Bot", async () => {
-    for (const [engine, browser] of engines) {
-      const page = await open(browser);
-      try {
-        const general = botItem(page, "General Assistant");
-        expect({ engine, says: (await general.textContent())?.trim() }).toEqual(
-          {
-            engine,
-            says: "General AssistantNo conversations with this Bot yet. Start one.",
-          },
-        );
-        // A link in the sentence, drawn as the app's other inline links: underlined, muted text.
-        const start = general.getByRole("link", {
-          name: "Start one with General Assistant",
-        });
-        expect(
-          await start.evaluate((link) => {
-            const style = getComputedStyle(link);
-            const sentence = getComputedStyle(link.parentElement as Element);
-            return {
-              underlined: style.textDecorationLine.includes("underline"),
-              sameColour: style.color === sentence.color,
-              // Never split over two lines, where it reads as two links.
-              oneLine: link.getClientRects().length === 1,
-            };
-          }),
-        ).toEqual({ underlined: true, sameColour: true, oneLine: true });
-        await start.click();
-        await page.locator('[data-page="/channel/new"]').waitFor();
-        expect({ engine, ...(await where(page)) }).toEqual({
-          engine,
-          page: "/channel/new",
-          agent: "general-assistant",
-        });
-      } finally {
-        await page.close();
-      }
-    }
-  }, 120_000);
-
-  test("a Bot with conversations has New conversation first under it, opening a new one with that Bot", async () => {
+  test("pressing a Bot opens home's box for it and opens it, New conversation selected; pressing it again opens its page", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);
       try {
         const chief = botItem(page, "Chief of Staff");
+        await chief.getByRole("link", { name: /^Chief of Staff/ }).click();
+        await page.locator('[data-page="/"]').waitFor();
+        expect({ engine, ...(await where(page)) }).toEqual({
+          engine,
+          page: "/",
+          agent: "chief-of-staff",
+        });
+        await chief.getByText("Weekly priorities").waitFor();
         const under = chief.locator('[data-slot="bot-row"] ~ div a');
         expect({ engine, rows: await under.allTextContents() }).toEqual({
           engine,
@@ -339,48 +303,73 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           ],
         });
         // The same row as Show more, the one other row in that list that is not a conversation.
-        const row = chief.getByRole("link", {
-          name: "New conversation with Chief of Staff",
-        });
-        const conversationRow = chief.locator(
-          '[data-slot="bot-conversation-row"]',
-        );
         const [rowBox, conversationBox] = await Promise.all([
-          row.boundingBox(),
-          conversationRow.boundingBox(),
+          chief
+            .getByRole("link", { name: "New conversation with Chief of Staff" })
+            .boundingBox(),
+          chief.locator('[data-slot="bot-conversation-row"]').boundingBox(),
         ]);
         expect({
           engine,
           sameLeft: rowBox?.x === conversationBox?.x,
           sameWidth: rowBox?.width === conversationBox?.width,
         }).toEqual({ engine, sameLeft: true, sameWidth: true });
-        await row.click();
-        await page.locator('[data-page="/channel/new"]').waitFor();
-        expect({ engine, ...(await where(page)) }).toEqual({
+        expect({
           engine,
-          page: "/channel/new",
-          agent: "chief-of-staff",
-        });
+          selected: await chief
+            .getByRole("link", { name: "New conversation with Chief of Staff" })
+            .getAttribute("data-status"),
+        }).toEqual({ engine, selected: "active" });
+
+        await chief.getByRole("link", { name: /^Chief of Staff/ }).click();
+        await page.locator('[data-page="/bots/chief-of-staff"]').waitFor();
+        await chief.getByText("Weekly priorities").waitFor();
       } finally {
         await page.close();
       }
     }
   }, 120_000);
 
-  test("in a narrow window, Start one closes the sidebar over the new conversation", async () => {
+  test("one Bot is open at a time, and a Bot with no conversations says so with nothing more to press", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser);
+      try {
+        const chief = botItem(page, "Chief of Staff");
+        const general = botItem(page, "General Assistant");
+        await chief.getByRole("link", { name: /^Chief of Staff/ }).click();
+        await chief.getByText("Weekly priorities").waitFor();
+        await general.getByRole("link", { name: /^General Assistant/ }).click();
+        await general
+          .getByText("No conversations with this Bot yet.", { exact: true })
+          .waitFor();
+        await chief
+          .getByText("Weekly priorities")
+          .waitFor({ state: "detached" });
+        expect({
+          engine,
+          agent: (await where(page)).agent,
+          linksInSentence: await general.locator("p a").count(),
+        }).toEqual({ engine, agent: "general-assistant", linksInSentence: 0 });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
+  test("in a narrow window, pressing a Bot closes the sidebar over home's box for it", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, { width: 400 });
       try {
         await botItem(page, "Knowledge")
-          .getByRole("link", { name: "Start one with Knowledge" })
+          .getByRole("link", { name: /^Knowledge/ })
           .click();
-        await page.locator('[data-page="/channel/new"]').waitFor();
+        await page.locator('[data-page="/"]').waitFor();
         await page
           .locator('[data-slot="sidebar"][data-mobile="true"]')
           .waitFor({ state: "detached" });
         expect({ engine, ...(await where(page)) }).toEqual({
           engine,
-          page: "/channel/new",
+          page: "/",
           agent: "knowledge",
         });
       } finally {

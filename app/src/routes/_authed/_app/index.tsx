@@ -131,8 +131,14 @@ export const Route = createFileRoute("/_authed/_app/")({
   /*
    * `ask`: words to start the box with, as Teach a Bot's Try it hands over a task a Bot just learned. Only put in the
    * box: nothing is sent until the person sends it.
+   *
+   * `bot`: the Bot the box sends to, for good, as pressing a Bot in the Bots panel opens it. Its chip can't be taken out
+   * of the box, and nothing else is offered for `@`. A Bot the person can't see is ignored, and the box is home's own.
    */
-  validateSearch: z.object({ ask: z.string().max(2000).optional() }),
+  validateSearch: z.object({
+    ask: z.string().max(2000).optional(),
+    bot: z.string().max(200).optional(),
+  }),
   // The edition decides whether there is an Explore section at all, so it is read before the page draws: the
   // personal edition would otherwise show Explore's skeleton and then take it away.
   beforeLoad: async ({ context, preload }) => {
@@ -176,8 +182,18 @@ function RouteComponent() {
    * not true of it. A Bots list that fails to load is said under the composer already.
    */
   const personal = capabilities.data?.edition === "personal";
+  const { ask, bot } = useSearch({ strict: false });
+  /** The Bot the box is locked to (`?bot=`), from the person's own roster: a stale id is no Bot. */
+  const lockedBot = bot ? agents?.find((agent) => agent.id === bot) : undefined;
+  /*
+   * Where the box keeps its unsent words: home's own, and each locked Bot's box its own. One key for
+   * the box and for the start that sends from it, so a sent message's words are let go: the start
+   * forgot home's draft while a locked box kept its words under the Bot's, and coming back to that
+   * Bot's New conversation found the message already sent still in the box.
+   */
+  const draftKey = lockedBot ? `home-bot-${lockedBot.id}` : "home";
   // The box's message is kept in its draft until its conversation has it; a suggestion has no draft.
-  const typedStart = useStartChannel("home");
+  const typedStart = useStartChannel(draftKey);
   const { pending } = typedStart;
   const suggested = useStartChannel();
   const router = useRouter();
@@ -187,7 +203,6 @@ function RouteComponent() {
   // while this page is open (somebody who came back here before it failed is looking at it).
   const [restored, setRestored] = useState(takeFailedStart);
   // Read once, as the box reads its words once: the words a link handed over (`ask`).
-  const ask = useSearch({ strict: false }).ask;
   const [asked] = useState(ask);
   const [restores, setRestores] = useState(0);
   const [error, setError] = useState<Failure | null>(restored?.error ?? null);
@@ -389,17 +404,18 @@ function RouteComponent() {
             }}
           >
             <StarterSuggestions
-              bot={fallback}
+              bot={lockedBot ?? fallback}
               disabled={pending || suggested.pending}
               onSelect={async (message) => {
-                if (!fallback) return;
+                const to = lockedBot ?? fallback;
+                if (!to) return;
                 // Sent as a message written in the box is, to the Bot the tasks are offered for.
                 await send(
                   {
                     text: message,
                     commandIds: [],
                     attachments: [],
-                    agentId: fallback.id,
+                    agentId: to.id,
                     isEmpty: false,
                   },
                   true,
@@ -407,17 +423,22 @@ function RouteComponent() {
               }}
             />
             <Composer
-              agents={toAgentOptions(agents)}
+              // Locked to a Bot, `@` offers that Bot alone: it is who every message here goes to.
+              agents={toAgentOptions(lockedBot ? [lockedBot] : agents)}
+              lockedAgent={
+                lockedBot ? toAgentOptions([lockedBot])[0] : undefined
+              }
               commands={skillCommands}
               className="w-full max-w-2xl"
               disabled={!fallback}
               // The box reads its words once, when it mounts; a start that fails while this page is
-              // open is a new box with them in it.
-              key={restores}
+              // open is a new box with them in it, and so is a box for another Bot.
+              key={`${restores}:${lockedBot?.id ?? ""}`}
               // Files wait in the box until the message has a conversation to go to; see `startBehind`.
               holdsFilesUntilSent
-              // An unsent first message stays in the box when somebody looks elsewhere.
-              draftKey="home"
+              // An unsent first message stays in the box when somebody looks elsewhere: each Bot's
+              // box keeps its own.
+              draftKey={draftKey}
               attachmentLimits={attachmentLimits}
               modelPicker={
                 <ModelPicker
@@ -472,10 +493,11 @@ function RouteComponent() {
                 // In the page from the first paint and invisible until there is a Bot to send to, so
                 // its arrival moves nothing. Said out loud: a message that silently reaches somebody
                 // you did not choose is the kind of surprise that costs trust the first time it happens.
+                // Not said with a Bot in the box for good: OpenBot picks nobody there.
                 <p
                   className={cn(
                     "mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center",
-                    !fallback && "invisible",
+                    (!fallback || lockedBot) && "invisible",
                   )}
                 >
                   OpenBot picks the right Bot. Type <code>@</code> to choose

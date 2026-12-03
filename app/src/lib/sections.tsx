@@ -93,6 +93,15 @@ export function SectionProvider({ children }: { children: ReactNode }) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  /*
+   * Home with a Bot in its box for good (`/?bot=`) is the Bots section's: pressing a Bot in the Bots
+   * panel opens it, and the panel stays, with that Bot open in it.
+   */
+  const homeForABot = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/" &&
+      typeof (state.location.search as { bot?: unknown }).bot === "string",
+  });
   // What was open before this page, read while working out where a conversation belongs.
   const lastRef = useRef<SectionId>(CONVERSATIONS);
   /*
@@ -106,7 +115,9 @@ export function SectionProvider({ children }: { children: ReactNode }) {
     ? lastRef.current === "bots"
       ? "bots"
       : CONVERSATIONS
-    : sectionForPath(pathname, routes);
+    : homeForABot
+      ? "bots"
+      : sectionForPath(pathname, routes);
   // What `show` picked, and the page it was picked on: a new page hands the choice back to the route.
   const [shown, setShown] = useState<{
     id: SectionId;

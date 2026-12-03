@@ -111,6 +111,23 @@ queryClient.setQueryData(agentKeys.list(false), [
  * generative UI it registers: that pulls in a map library this bundler can't resolve, and nothing
  * here draws one.
  */
+/**
+ * Opened on the Bots panel, the page is the panel and stays the panel, as the app's sidebar stays
+ * whatever page it opens: pressing a closed Bot opens it in the panel and goes home with it, and home
+ * would otherwise take the panel's place.
+ */
+const PANEL_ONLY = location.pathname === "/bots-panel";
+
+function BotsPanelPage() {
+  return (
+    <SidebarShell className="h-svh overflow-hidden">
+      <div className="w-80 border-r">
+        <BotsPanel />
+      </div>
+    </SidebarShell>
+  );
+}
+
 const rootRoute = createRootRoute({
   component: () => (
     <CopilotKitProvider
@@ -120,7 +137,7 @@ const rootRoute = createRootRoute({
       runtimeUrl="/api/copilotkit"
     >
       <div className="flex h-svh flex-col overflow-hidden">
-        <Outlet />
+        {PANEL_ONLY ? <BotsPanelPage /> : <Outlet />}
       </div>
     </CopilotKitProvider>
   ),
@@ -157,13 +174,8 @@ const router = createRouter({
     createRoute({
       getParentRoute: () => rootRoute,
       path: "/bots-panel",
-      component: () => (
-        <SidebarShell className="h-svh overflow-hidden">
-          <div className="w-80 border-r">
-            <BotsPanel />
-          </div>
-        </SidebarShell>
-      ),
+      // Drawn by the root while the page is the panel (`PANEL_ONLY`).
+      component: () => null,
     }),
     createRoute({
       getParentRoute: () => rootRoute,
