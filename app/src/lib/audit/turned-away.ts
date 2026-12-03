@@ -12,8 +12,7 @@ const TURNED_AWAY: Readonly<Record<string, Readonly<Record<string, string>>>> =
     },
     "delivery.link_refused": {
       expired: "The code expired or was already used.",
-      conversation_changed:
-        "The conversation changed after the code was made.",
+      conversation_changed: "The conversation changed after the code was made.",
       not_allowed: "They aren't allowed to add Bots to Slack and Teams.",
       posted_in_shared:
         "The code was posted where others could see it, so it was cancelled.",
@@ -29,5 +28,7 @@ export function turnedAwayLine(row: {
   const reason = row.payload?.reason;
   if (typeof reason !== "string") return undefined;
   const reasons = TURNED_AWAY[row.eventType];
-  return reasons && Object.hasOwn(reasons, reason) ? reasons[reason] : undefined;
+  return reasons && Object.hasOwn(reasons, reason)
+    ? reasons[reason]
+    : undefined;
 }
