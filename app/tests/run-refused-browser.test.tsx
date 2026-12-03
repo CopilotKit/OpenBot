@@ -349,16 +349,20 @@ function noticeDrawn(page: Page) {
   });
 }
 
+/** At a phone's width too for the sentence Cloud's refusal reads as, the longest one. */
+function windowsFor(kind: Refusal) {
+  return kind === "not-built"
+    ? [
+        { width: 1280, height: 800 },
+        { width: 390, height: 844 },
+      ]
+    : [{ width: 1280, height: 800 }];
+}
+
 describe.skipIf(!asked)("a first message the backend refuses", () => {
   for (const engine of engines)
-    // At a phone's width too for the sentence Cloud's refusal reads as, the longest one.
     for (const { refusal: kind, why, said } of CASES)
-      for (const window of kind === "not-built"
-        ? [
-            { width: 1280, height: 800 },
-            { width: 390, height: 844 },
-          ]
-        : [{ width: 1280, height: 800 }])
+      for (const window of windowsFor(kind))
         test(`says what happened when ${why}, in ${engine}, ${window.width}px`, async () => {
           refusal = kind;
           runs = 0;
