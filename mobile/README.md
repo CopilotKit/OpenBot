@@ -152,8 +152,14 @@ npx expo-updates runtimeversion:resolve --platform ios
 To publish an update to the `preview` channel:
 
 ```sh
-eas update --channel preview --environment preview --message "What changed"
+eas update --channel preview --environment preview --platform ios --message "What changed"
+eas update --channel preview --environment preview --platform android --message "What changed"
 ```
+
+Publish each platform on its own, never with `--platform all`. With `react-dom` installed, Expo
+counts web as one of the app's platforms, and `all` bundles web too, which fails. Listing
+`platforms` in `app.config.ts` would stop that, but it changes the runtime version, and the update
+would then reach none of the apps already installed.
 
 `--environment` names the Expo environment the update is bundled with. On this Expo SDK the
 command needs it. The bundle takes its variables from that environment on Expo, and it does not
