@@ -61,7 +61,8 @@ def harness_options() -> dict:
 
     `STRANDS_HARNESS_INTERVENTIONS` gates those tools: `ask`, `smart`, or a policy in plain words.
     The run stops on an approval the person answers in the conversation. Only those tools: what
-    OpenBot grants stays OpenBot's to ask about; see where the Bot is built, below.
+    OpenBot grants reaches the agent as tools the client runs, and the integration keeps the
+    harness's gate off those. They are the server's to check, with its own rules, card and audit row.
     """
     return {
         "model": (os.environ.get("STRANDS_HARNESS_MODEL") or "").strip()
@@ -94,11 +95,5 @@ serve(
         config=StrandsAgentConfig(thread_idle_timeout=IDLE_SECONDS),
         # The harness's own contract first, then the role OpenBot sends with each run.
         hooks=[RunSystemPrompt(HARNESS_CONTRACT)],
-        # THE HARNESS'S GATE ASKS ABOUT EVERY TOOL THE AGENT HAS, and here most of them are not the
-        # harness's: they are the ones OpenBot grants, which reach the agent as tools the client
-        # runs. Those are the server's to check, with its own rules, card and audit row. Left to the
-        # harness as well, a Bot stopped to ask about `askApproval` itself, the tool that asks, and
-        # the person was shown OpenBot's card and the harness's question for one step.
-        gate_client_tools=False,
     ),
 )

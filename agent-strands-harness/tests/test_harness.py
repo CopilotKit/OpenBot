@@ -120,14 +120,6 @@ def test_interventions_come_from_the_environment(monkeypatch, value, expected):
     assert main.harness_options()["interventions"] == expected
 
 
-def test_the_gate_is_kept_to_the_harnesss_tools(monkeypatch):
-    """A tool OpenBot grants is run by the client, and the server already asks about it."""
-    with fake_provider() as (base, _bodies):
-        main = _main(monkeypatch, base, STRANDS_HARNESS_INTERVENTIONS="ask")
-    (bot,) = [bot for bot in _bots(main) if bot._harness_options["interventions"] == "ask"]
-    assert bot._gate_client_tools is False
-
-
 def test_a_conversation_nobody_talks_in_is_let_go_and_comes_back_from_its_messages(monkeypatch):
     with fake_provider() as (base, _bodies):
         main = _main(monkeypatch, base)
