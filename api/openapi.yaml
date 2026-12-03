@@ -4102,7 +4102,7 @@ paths:
       security:
         - webSession: []
         - appOAuth:
-            - conversations:read
+            - conversations:write
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -4144,7 +4144,7 @@ paths:
       security:
         - webSession: []
         - appOAuth:
-            - conversations:read
+            - conversations:write
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'

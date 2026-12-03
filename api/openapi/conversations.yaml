@@ -2393,7 +2393,7 @@ paths:
       security:
         - webSession: []
         - appOAuth:
-            - conversations:read
+            - conversations:write
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
@@ -2441,7 +2441,7 @@ paths:
       security:
         - webSession: []
         - appOAuth:
-            - conversations:read
+            - conversations:write
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
