@@ -283,19 +283,18 @@ describe.skipIf(!asked)("the model picker's slider, on a touch screen", () => {
         // OpenAI's, and a run is sent on it. Before, the slider sprang back to Medium here.
         await page.touchscreen.tap(195, 120);
         await popup(page).waitFor({ state: "hidden" });
-        expect(await settled(() => picked(page), EXTRA_LARGE)).toEqual(
-          EXTRA_LARGE,
-        );
-        expect(await trigger(page).getAttribute("aria-label")).toBe(
-          "Model: Extra large, GPT-6.2 Astra · Extra high",
-        );
-        expect(await trigger(page).innerText()).toContain("Extra large");
+        const holds = await settled(() => picked(page), EXTRA_LARGE);
         if (shots) {
           await still(page);
           await page.screenshot({
             path: join(shots, `model-picker-touch-${engine}-closed.png`),
           });
         }
+        expect(holds).toEqual(EXTRA_LARGE);
+        expect(await trigger(page).getAttribute("aria-label")).toBe(
+          "Model: Extra large, GPT-6.2 Astra · Extra high",
+        );
+        expect(await trigger(page).innerText()).toContain("Extra large");
 
         // Opened again, it is on Extra large, and a tap on the far end picks Extra small.
         const again = await tapOpen(page);
