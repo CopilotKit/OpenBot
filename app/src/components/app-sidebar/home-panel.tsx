@@ -22,11 +22,9 @@ import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
  * Home's panel, beside the strip while home (the new conversation's page) is open, as the orb at
  * the strip's top opens it.
  *
- * FOR NOW IT LISTS THE BOTS WAITING ON THE PERSON: each Bot with a question, an approval, a stalled
- * hand-off or a task stopped until the person acts (`waitingOnYou`, the count on the Bots badge),
- * most waiting first, opening where its notification would (`noticePath`). The place is meant to
- * grow into everything that needs the person; this is the part the sidebar already has the numbers
- * for.
+ * It lists the Bots waiting on the person: each Bot with a question, an approval, a stalled hand-off
+ * or a task stopped until the person acts (`waitingOnYou`, the count on the Bots badge), most
+ * waiting first, opening where its notification would (`noticePath`).
  */
 export function HomePanel({ hidden = false }: { hidden?: boolean }) {
   const attention = useQuery(botAttentionQueryOptions());
