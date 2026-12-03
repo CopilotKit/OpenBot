@@ -16120,20 +16120,6 @@ paths:
                     intent == "run_command" && initiator.kind != "person":
                       name: No commands when nobody is watching
                       description: Stops a Bot running a shell command in a run nobody started by hand.
-              cedarRules:
-                value:
-                  mode: enforce
-                  rules:
-                    - id: rule_no_unattended_commands
-                      effect: forbid
-                      cedar: |-
-                        forbid (principal, action == OpenBot::Action::"run_command", resource)
-                        when { context.initiator.kind != "person" };
-                      name: No commands when nobody is watching
-                      description: Stops a Bot running a shell command in a run nobody started by hand.
-                      english: No shell commands when nobody is watching.
-                    - effect: permit
-                      cedar: permit (principal, action, resource);
       responses:
         '200':
           description: The boundaries, as saved.
@@ -16188,15 +16174,11 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/BoundaryTranslationRequest'
+              $ref: '#/components/schemas/ChangeDescription'
             examples:
               commands:
                 value:
                   text: No shell commands when nobody is watching.
-              cedar:
-                value:
-                  text: No shell commands when nobody is watching.
-                  language: cedar
       responses:
         '200':
           description: The proposed rule, and what it does.
@@ -42909,115 +42891,6 @@ components:
         - enforce
         - dry-run
       description: enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.
-    BoundaryRuleEffect:
-      type: string
-      enum:
-        - forbid
-        - permit
-      description: forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.
-    BoundaryRuleLanguageAnswer:
-      type: string
-      x-extensible-enum:
-        - cel
-        - cedar
-      description: 'The language that decides a rule now: cedar, or cel for a rule OpenBot couldn''t yet move to Cedar with the same result.'
-    BoundaryRuleEnglishSource:
-      type: string
-      x-extensible-enum:
-        - authoring
-        - description
-        - reading
-      description: 'Where a rule''s English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot''s reading of the rule, for a rule typed by hand.'
-    BoundaryRuleConversion:
-      type: object
-      description: How a rule written in CEL was moved to Cedar, or why it wasn't.
-      required:
-        - tier
-        - status
-        - checked
-        - mismatches
-        - at
-      properties:
-        tier:
-          type: string
-          x-extensible-enum:
-            - exact
-            - model
-            - none
-          description: exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.
-        status:
-          type: string
-          x-extensible-enum:
-            - converted
-            - needs_rewrite
-          description: converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.
-        checked:
-          type: integer
-          minimum: 0
-          description: How many actions, past and made up, both rules were asked about.
-        mismatches:
-          type: integer
-          minimum: 0
-          description: How many of them the two rules decided differently.
-        at:
-          type: string
-          format: date-time
-          description: When the conversion ran.
-    BoundaryRule:
-      type: object
-      description: One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.
-      required:
-        - id
-        - effect
-        - language
-        - cedar
-        - cel
-        - name
-        - description
-        - english
-        - englishFrom
-        - conversion
-      properties:
-        id:
-          type: string
-          description: The rule's own id, which stays when its text changes.
-        effect:
-          $ref: '#/components/schemas/BoundaryRuleEffect'
-        language:
-          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
-        cedar:
-          type:
-            - string
-            - 'null'
-          description: The rule as one Cedar policy. Null while the rule is still CEL.
-        cel:
-          type:
-            - string
-            - 'null'
-          description: 'The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn''t apply it.'
-        name:
-          type:
-            - string
-            - 'null'
-        description:
-          type:
-            - string
-            - 'null'
-          description: What the rule stops, in words.
-        english:
-          type:
-            - string
-            - 'null'
-          description: The English the rule was written from, when OpenBot has it.
-        englishFrom:
-          oneOf:
-            - $ref: '#/components/schemas/BoundaryRuleEnglishSource'
-            - type: 'null'
-        conversion:
-          description: How the rule was moved from CEL. Null for a rule written in Cedar.
-          oneOf:
-            - $ref: '#/components/schemas/BoundaryRuleConversion'
-            - type: 'null'
     BoundaryRuleLabel:
       type: object
       description: What a rule is called and what it stops, in words. Never evaluated.
@@ -43031,7 +42904,7 @@ components:
           type: string
     Boundaries:
       type: object
-      description: 'What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.'
+      description: 'What every Bot may do. Deny rules are read first: an action any of them is true for is refused, whatever an allow rule says. Then an action any allow rule is true for is permitted, and one that none is true for is refused.'
       required:
         - mode
         - deny
@@ -43040,73 +42913,21 @@ components:
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
-        rules:
-          type: array
-          description: Every rule, forbid and permit, in the administrator's order.
-          items:
-            $ref: '#/components/schemas/BoundaryRule'
         deny:
           type: array
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.
+          description: The deny rules, each a CEL expression.
           items:
             type: string
         allow:
           type: array
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.
+          description: The allow rules, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.
+          description: Each rule's name and description, keyed by the rule's own text.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabel'
-    BoundaryRuleInput:
-      type: object
-      additionalProperties: false
-      description: One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused.
-      required:
-        - effect
-      properties:
-        id:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: The id of a rule being kept or changed. Leave it out for a new rule.
-        effect:
-          $ref: '#/components/schemas/BoundaryRuleEffect'
-        cedar:
-          type: string
-          minLength: 1
-          description: The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema.
-        cel:
-          type: string
-          minLength: 1
-          description: The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same.
-        name:
-          type: string
-          minLength: 1
-          maxLength: 80
-          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
-          description: 1 to 80 characters once trimmed.
-        description:
-          type: string
-          maxLength: 300
-          pattern: ^[^\x00]*$
-          description: At most 300 characters once trimmed.
-        english:
-          type: string
-          maxLength: 1000
-          pattern: ^[^\x00]*$
-          description: The English the rule was written from.
     BoundaryRuleLabelInput:
       type: object
       additionalProperties: false
@@ -43127,66 +42948,30 @@ components:
     BoundariesInput:
       type: object
       additionalProperties: false
-      description: The boundaries to save. With `rules`, the rules are exactly those, in that order, and `deny`, `allow` and `labels` are ignored. Without it, `deny` and `allow` replace the rules that have a CEL form, and a rule that has none is kept as it is.
       required:
         - mode
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
-        rules:
-          type: array
-          description: Every rule, forbid and permit, in order. A rule added here must be one OpenBot can check.
-          items:
-            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
+          description: The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
           items:
             type: string
         allow:
           type: array
           default: []
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression. Empty permits nothing.
+          description: The allow rules, each a CEL expression. Empty permits nothing.
           items:
             type: string
         labels:
           type: object
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
+          description: Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
         authoring:
           $ref: '#/components/schemas/Authoring'
-    BoundaryRuleLanguage:
-      type: string
-      enum:
-        - cel
-        - cedar
-      description: The language a rule is written in. cedar is the language rules are written in from now on. cel is the language rules were written in before; a rule in it is still accepted, and is moved to Cedar when it is saved.
-    BoundaryTranslationRequest:
-      type: object
-      additionalProperties: false
-      required:
-        - text
-      properties:
-        text:
-          type: string
-          minLength: 1
-          maxLength: 1000
-          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
-          description: The change in a sentence or two, at most 1,000 characters once trimmed.
-        language:
-          $ref: '#/components/schemas/BoundaryRuleLanguage'
-          description: The language to write the rule in. Leave it out for cel, as before; send cedar for a rule in Cedar.
     BoundaryTranslation:
       type: object
       required:
@@ -43197,12 +42982,9 @@ components:
         - compile
         - warning
       properties:
-        language:
-          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
-          description: The language `rule` is written in. Absent means cel.
         rule:
           type: string
-          description: The rule the model wrote, in `language`.
+          description: The rule the model wrote, as a CEL expression.
         effect:
           type: string
           enum:
@@ -43229,41 +43011,25 @@ components:
     BoundariesDraft:
       type: object
       additionalProperties: false
-      description: Boundaries to test, as a save would take them. With `rules`, the rules are those and `deny`, `allow` and `labels` are ignored.
+      description: Boundaries to test, as a save would take them.
       required:
         - mode
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
-        rules:
-          type: array
-          description: Every rule to test, forbid and permit, in order.
-          items:
-            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression.
           items:
             type: string
         allow:
           type: array
           default: []
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          deprecated: true
-          x-deprecation-date: '2026-12-03'
-          x-sunset: '2028-01-03'
-          description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
+          description: Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
     BoundaryReplayRequest:
@@ -43369,11 +43135,6 @@ components:
             - string
             - 'null'
           description: The rule that decides it. Null when no rule permits the action, so it is refused.
-        ruleId:
-          type:
-            - string
-            - 'null'
-          description: The id of the rule that decides it, as in `rules`. Null when no rule permits the action, or the rule has no id.
         reason:
           type: string
     BoundaryReplayReport:
@@ -63865,42 +63626,9 @@ components:
             reason: The deal is worth more than $100,000.
             hadRequest: true
     BoundariesExample:
-      summary: One forbid rule, and everything else allowed.
+      summary: One deny rule, and everything else allowed.
       value:
         mode: enforce
-        rules:
-          - id: rule_no_unattended_commands
-            effect: forbid
-            language: cedar
-            cedar: |-
-              forbid (principal, action == OpenBot::Action::"run_command", resource)
-              when { context.initiator.kind != "person" };
-            cel: intent == "run_command" && initiator.kind != "person"
-            name: No commands when nobody is watching
-            description: Stops a Bot running a shell command in a run nobody started by hand.
-            english: No shell commands when nobody is watching.
-            englishFrom: authoring
-            conversion:
-              tier: exact
-              status: converted
-              checked: 412
-              mismatches: 0
-              at: '2026-12-02T09:00:00.000Z'
-          - id: rule_everything_else
-            effect: permit
-            language: cedar
-            cedar: permit (principal, action, resource);
-            cel: 'true'
-            name: null
-            description: null
-            english: null
-            englishFrom: null
-            conversion:
-              tier: exact
-              status: converted
-              checked: 412
-              mismatches: 0
-              at: '2026-12-02T09:00:00.000Z'
         deny:
           - intent == "run_command" && initiator.kind != "person"
         allow:
@@ -63942,7 +63670,6 @@ components:
             was: allowed
             would: refused
             rule: intent == "run_command" && initiator.kind != "person"
-            ruleId: rule_no_unattended_commands
             reason: A deny rule matched.
     WhatIfVocabularyExample:
       summary: One Bot, one person, one group and one app.

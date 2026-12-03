@@ -4,7 +4,6 @@
 import type { BoundaryRuleLabelInput } from "./boundaryRuleLabelInput";
 
 /**
- * Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
- * @deprecated
+ * Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
  */
 export type BoundariesDraftLabels = { [key: string]: BoundaryRuleLabelInput };

@@ -28,7 +28,7 @@
         "0082_routine_goal",
         "0077_channel_opening"
       ],
-      "to": "0219_action_policy_rules",
+      "to": "0218_ai_connections_cloudflare",
       "rollbackCompatible": false
     },
     "intelligenceCapabilities": []

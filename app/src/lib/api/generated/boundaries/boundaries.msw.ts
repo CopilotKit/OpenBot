@@ -10,51 +10,11 @@ import type {
   BoundaryReplayReport,
   BoundaryReplayRequest,
   BoundaryTranslation,
-  BoundaryTranslationRequest,
+  ChangeDescription,
 } from "../model";
 
 export const getGetBoundariesResponseMock = (): Boundaries => ({
   mode: "enforce",
-  rules: [
-    {
-      id: "rule_no_unattended_commands",
-      effect: "forbid",
-      language: "cedar",
-      cedar:
-        'forbid (principal, action == OpenBot::Action::"run_command", resource)\nwhen { context.initiator.kind != "person" };',
-      cel: 'intent == "run_command" && initiator.kind != "person"',
-      name: "No commands when nobody is watching",
-      description:
-        "Stops a Bot running a shell command in a run nobody started by hand.",
-      english: "No shell commands when nobody is watching.",
-      englishFrom: "authoring",
-      conversion: {
-        tier: "exact",
-        status: "converted",
-        checked: 412,
-        mismatches: 0,
-        at: "2026-12-02T09:00:00.000Z",
-      },
-    },
-    {
-      id: "rule_everything_else",
-      effect: "permit",
-      language: "cedar",
-      cedar: "permit (principal, action, resource);",
-      cel: "true",
-      name: null,
-      description: null,
-      english: null,
-      englishFrom: null,
-      conversion: {
-        tier: "exact",
-        status: "converted",
-        checked: 412,
-        mismatches: 0,
-        at: "2026-12-02T09:00:00.000Z",
-      },
-    },
-  ],
   deny: ['intent == "run_command" && initiator.kind != "person"'],
   allow: ["true"],
   labels: {
@@ -68,46 +28,6 @@ export const getGetBoundariesResponseMock = (): Boundaries => ({
 
 export const getReplaceBoundariesResponseMock = (): Boundaries => ({
   mode: "enforce",
-  rules: [
-    {
-      id: "rule_no_unattended_commands",
-      effect: "forbid",
-      language: "cedar",
-      cedar:
-        'forbid (principal, action == OpenBot::Action::"run_command", resource)\nwhen { context.initiator.kind != "person" };',
-      cel: 'intent == "run_command" && initiator.kind != "person"',
-      name: "No commands when nobody is watching",
-      description:
-        "Stops a Bot running a shell command in a run nobody started by hand.",
-      english: "No shell commands when nobody is watching.",
-      englishFrom: "authoring",
-      conversion: {
-        tier: "exact",
-        status: "converted",
-        checked: 412,
-        mismatches: 0,
-        at: "2026-12-02T09:00:00.000Z",
-      },
-    },
-    {
-      id: "rule_everything_else",
-      effect: "permit",
-      language: "cedar",
-      cedar: "permit (principal, action, resource);",
-      cel: "true",
-      name: null,
-      description: null,
-      english: null,
-      englishFrom: null,
-      conversion: {
-        tier: "exact",
-        status: "converted",
-        checked: 412,
-        mismatches: 0,
-        at: "2026-12-02T09:00:00.000Z",
-      },
-    },
-  ],
   deny: ['intent == "run_command" && initiator.kind != "person"'],
   allow: ["true"],
   labels: {
@@ -149,7 +69,6 @@ export const getReplayBoundariesResponseMock = (): BoundaryReplayReport => ({
       was: "allowed",
       would: "refused",
       rule: 'intent == "run_command" && initiator.kind != "person"',
-      ruleId: "rule_no_unattended_commands",
       reason: "A deny rule matched.",
     },
   ],
@@ -216,22 +135,16 @@ export const getTranslateBoundaryMockHandler = (
     | BoundaryTranslation
     | ((
         info: Parameters<
-          HttpResponseResolver<
-            { organizationId: string },
-            BoundaryTranslationRequest
-          >
+          HttpResponseResolver<{ organizationId: string }, ChangeDescription>
         >[0],
       ) => Promise<BoundaryTranslation> | BoundaryTranslation),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post<{ organizationId: string }, BoundaryTranslationRequest>(
+  return http.post<{ organizationId: string }, ChangeDescription>(
     "*/api/v2/organizations/:organizationId/boundaries/translate",
     async (
       info: Parameters<
-        HttpResponseResolver<
-          { organizationId: string },
-          BoundaryTranslationRequest
-        >
+        HttpResponseResolver<{ organizationId: string }, ChangeDescription>
       >[0],
     ) => {
       return HttpResponse.json(

@@ -25,7 +25,7 @@ import type {
   BoundaryReplayReport,
   BoundaryReplayRequest,
   BoundaryTranslation,
-  BoundaryTranslationRequest,
+  ChangeDescription,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
   ModelFailedResponse,
@@ -414,7 +414,7 @@ export const getTranslateBoundaryUrl = (organizationId: string) => {
  */
 export const translateBoundary = async (
   organizationId: string,
-  boundaryTranslationRequest: BoundaryTranslationRequest,
+  changeDescription: ChangeDescription,
   headers: TranslateBoundaryHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BoundaryTranslation> => {
@@ -449,7 +449,7 @@ export const translateBoundary = async (
         ...headers,
         ...getHeaders(options?.headers),
       },
-      body: JSON.stringify(boundaryTranslationRequest),
+      body: JSON.stringify(changeDescription),
     },
   );
 };
@@ -508,7 +508,7 @@ export const getTranslateBoundaryMutationOptions = <
 export type TranslateBoundaryMutationResult = NonNullable<
   Awaited<ReturnType<typeof translateBoundary>>
 >;
-export type TranslateBoundaryMutationBody = BoundaryTranslationRequest;
+export type TranslateBoundaryMutationBody = ChangeDescription;
 export type TranslateBoundaryMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
@@ -522,7 +522,7 @@ export type TranslateBoundaryMutationError =
   | UnexpectedErrorResponse;
 export type TranslateBoundaryMutationVariables = {
   organizationId: string;
-  data: BoundaryTranslationRequest;
+  data: ChangeDescription;
   headers: TranslateBoundaryHeaders;
 };
 

@@ -3,28 +3,14 @@
  */
 import type { BoundariesDraftLabels } from "./boundariesDraftLabels";
 import type { BoundaryMode } from "./boundaryMode";
-import type { BoundaryRuleInput } from "./boundaryRuleInput";
 
 /**
- * Boundaries to test, as a save would take them. With `rules`, the rules are those and `deny`, `allow` and `labels` are ignored.
+ * Boundaries to test, as a save would take them.
  */
 export interface BoundariesDraft {
   mode: BoundaryMode;
-  /** Every rule to test, forbid and permit, in order. */
-  rules?: BoundaryRuleInput[];
-  /**
-   * Deprecated. Send `rules` instead. The deny rules, each a CEL expression.
-   * @deprecated
-   */
   deny?: string[];
-  /**
-   * Deprecated. Send `rules` instead. The allow rules, each a CEL expression.
-   * @deprecated
-   */
   allow?: string[];
-  /**
-   * Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
-   * @deprecated
-   */
+  /** Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped. */
   labels?: BoundariesDraftLabels;
 }
