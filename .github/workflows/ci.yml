@@ -734,6 +734,7 @@ jobs:
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
+            app/tests/home-screen-connect-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/member-rows-long-names.test.tsx

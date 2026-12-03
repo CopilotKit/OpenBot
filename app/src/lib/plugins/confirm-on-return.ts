@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { embedConfig } from "@/lib/embed/config";
+import { signsInInThisWindow } from "./consent-tab";
 import { fromDirectory } from "./provider-vocabulary";
 import { pluginKeys } from "./queries";
 
@@ -46,7 +47,13 @@ export function confirmOnReturn(
   serverId: string,
   confirm: () => Promise<unknown>,
 ): void {
-  if (!desktopShell() && embedConfig() === undefined) return;
+  /*
+   * A Home Screen web app's sign-in goes in its own window and comes back to the page that confirms
+   * it (`signsInInThisWindow`). Should iOS show the sign-in over the web app instead, the web app has
+   * the focus again once the person is done, and confirms it then, as here.
+   */
+  if (!desktopShell() && embedConfig() === undefined && !signsInInThisWindow())
+    return;
   pending.set(serverId, { confirm, until: Date.now() + EMBEDDED_WAIT_MS });
   client = queryClient;
   listen();

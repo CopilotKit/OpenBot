@@ -2,8 +2,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { appSetupQueryOptions } from "@/lib/apps/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { desktopShell } from "@/lib/desktop/shell";
 import { embedConfig } from "@/lib/embed/config";
 import { pluginKeys } from "@/lib/plugins/queries";
+import { onAppleMobile, openedFromHomeScreen } from "@/lib/web-push/browser";
 
 /**
  * WHERE AN APP'S SIGN-IN OPENS, EMBEDDED IN ANOTHER APP'S PAGE.
@@ -174,6 +176,31 @@ export async function connectsInWindow(
     capabilities?.windowConnections === true &&
     setup !== null &&
     setup.authorizesPerAction !== true
+  );
+}
+
+/**
+ * OPENED FROM AN IPHONE'S OR IPAD'S HOME SCREEN, AN APP'S SIGN-IN GOES IN THIS WINDOW.
+ *
+ * A web app on the Home Screen has no tabs. A tab claimed on the press (`useConnectInNewTab`) opened
+ * as a sheet over the app showing a blank page: the sign-in showed only once the person pressed Open
+ * in Safari, and then finished in Safari, whose cookies and storage the web app doesn't share. A press
+ * that was refused (an app that can't be connected here) left that blank sheet over the card saying
+ * why, and Open in Safari had nothing to open.
+ *
+ * So no tab is claimed there. This window goes to the sign-in, as Connections does in any browser, and
+ * the vendor brings the person back to OpenBot in this same window, still signed in, where the app's
+ * page goes back to where Connect was pressed once the account is connected
+ * (lib/plugins/connect-return.ts).
+ *
+ * Embedded in another app's page, or in OpenBot Desktop's window, each keeps its own way.
+ */
+export function signsInInThisWindow(): boolean {
+  return (
+    embedConfig() === undefined &&
+    !desktopShell() &&
+    onAppleMobile() &&
+    openedFromHomeScreen()
   );
 }
 
