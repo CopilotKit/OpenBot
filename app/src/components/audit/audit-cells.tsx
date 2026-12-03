@@ -21,7 +21,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
+import {
+  type AuditOutcome,
+  changeOutcomeOf,
+  outcomeOf,
+} from "@/lib/audit/outcome";
 import { silenceOf } from "@/lib/audit/silence";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { atStart } from "@/lib/manage-paths";
@@ -574,6 +578,15 @@ function permissionSetting(payload: Record<string, unknown>): string {
   return payload.scopeKind === "group" ? "Granted" : "Turned on";
 }
 
+/**
+ * A change that did not simply happen, in place of the words its type has for one that did: "A person
+ * pressed stop" for a stop that never stopped read as done.
+ */
+const CHANGE_OUTCOME_WORDS: Readonly<Record<string, string>> = {
+  failed: "Did not happen",
+  unknown: "Outcome unknown",
+};
+
 export function decisionText(event: AuditEvent, storedNames = true): string {
   const payload = event.payload ?? {};
   if (event.eventType === "capability.changed")
@@ -602,6 +615,7 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     approvalText(event) ??
     (legacy?.outcome === "requested" ? "Asked for" : undefined) ??
     notConnectedText(event) ??
+    CHANGE_OUTCOME_WORDS[changeOutcomeOf(payload) ?? ""] ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
       ? "Blocked"
@@ -896,6 +910,9 @@ export function decisionDetails(
     lines.push(notConnectedLine(notConnected, storedNames));
   else if (failed && typeof payload.failure === "string")
     lines.push(payload.failure);
+  // Why a change failed, or that nobody could say how it ended, as the server recorded it.
+  else if (changeOutcomeOf(payload) && typeof payload.error === "string")
+    lines.push(payload.error);
   /*
    * The two numbers the stall row is worth reading for. Without them every stalled turn looks the
    * same, and the difference between an endpoint that dies halfway through an answer and one that
