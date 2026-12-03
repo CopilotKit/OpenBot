@@ -157,6 +157,19 @@ const DID_NOT_HAPPEN = new Set<string>(DID_NOT_HAPPEN_EVENT_TYPES);
 type Row = { eventType: string; payload?: Record<string, unknown> };
 
 /**
+ * How a change came out, where its row says it did not simply happen: `failed` (it was tried and did
+ * not happen) or `unknown` (it was started and nobody could confirm how it ended). Undefined for a
+ * change that went through, whose row says nothing of it.
+ */
+export function changeOutcomeOf(
+  payload: Record<string, unknown> | undefined,
+): "failed" | "unknown" | undefined {
+  return payload?.outcome === "failed" || payload?.outcome === "unknown"
+    ? payload.outcome
+    : undefined;
+}
+
+/**
  * What kind of thing this row is, for the label and the colour it is drawn in.
  *
  * Mostly its type. The two approval rows are the exception, because one type covers every answer:
@@ -178,6 +191,12 @@ export function outcomeOf(row: string | Row): AuditOutcome {
     if (payload.outcome === "failed" || payload.outcome === "stopped")
       return "did-not-happen";
   }
+  /*
+   * A change that failed, or one OpenBot started and could not confirm the end of, whatever its type:
+   * a stop that did not stop, a reset that did not finish. Its row says so in `outcome`, and drawn
+   * by type alone it read as done.
+   */
+  if (changeOutcomeOf(payload)) return "did-not-happen";
   if (eventType === "approval.person_decided" && payload?.decision === "deny")
     return "refused";
   if (
@@ -187,6 +206,17 @@ export function outcomeOf(row: string | Row): AuditOutcome {
   )
     return "refused";
   return "allowed";
+}
+
+/** How a change can come out when it did not simply happen: what {@link changeOutcomeOf} reads. */
+export const CHANGE_OUTCOMES = ["failed", "unknown"] as const;
+
+/**
+ * The Did not happen view's query: its types, and every change that failed or whose end nobody could confirm,
+ * whatever its type (a stop that did not stop keeps `computer.stopped`). The server matches either.
+ */
+export function didNotHappenFilter(): `?eventType=${string}&changeOutcome=${string}` {
+  return `${eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)}&changeOutcome=${CHANGE_OUTCOMES.join(",")}`;
 }
 
 /** The `eventType` query one of the saved views filters by. */

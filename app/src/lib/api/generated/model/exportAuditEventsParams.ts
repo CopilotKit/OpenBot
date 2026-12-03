@@ -4,6 +4,7 @@
 import type { AuditActorParameter } from "./auditActorParameter";
 import type { AuditAppsParameter } from "./auditAppsParameter";
 import type { AuditBotsParameter } from "./auditBotsParameter";
+import type { AuditChangeOutcomesParameter } from "./auditChangeOutcomesParameter";
 import type { AuditEffectParameter } from "./auditEffectParameter";
 import type { AuditEventTypesParameter } from "./auditEventTypesParameter";
 import type { AuditExcludedCallsParameter } from "./auditExcludedCallsParameter";
@@ -36,6 +37,12 @@ export type ExportAuditEventsParams = {
    * @pattern ^[^\x00]*$
    */
   excludeCalls?: AuditExcludedCallsParameter;
+  /**
+   * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
+   * @maxLength 4096
+   * @pattern ^[^\x00]*$
+   */
+  changeOutcome?: AuditChangeOutcomesParameter;
   /**
    * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
    * @maxLength 4096

@@ -37,6 +37,7 @@ import { GONE_BOT } from "@/lib/agents/bot-names";
 import type { AuditFilterLabels } from "@/lib/audit/ask";
 import {
   type AuditOutcome,
+  CHANGE_OUTCOMES,
   COMPUTER_ACTION_EVENT_TYPES,
   DID_NOT_HAPPEN_EVENT_TYPES,
   REFUSED_EVENT_TYPES,
@@ -118,6 +119,9 @@ export function withFilters(search: string, filters: ChipFilters): string {
         (chosen) => OUTCOME_TYPES[chosen as Exclude<AuditOutcome, "allowed">],
       );
       params.set("eventType", narrowed(params.get("eventType"), types));
+      // Did not happen is also every change that failed or whose end is unknown, whatever its type.
+      if (outcomes.includes("did-not-happen"))
+        params.set("changeOutcome", CHANGE_OUTCOMES.join(","));
     } else {
       // Allowed is every row that is neither of the others, so it is asked as what to leave out.
       const left = (["refused", "did-not-happen"] as const)

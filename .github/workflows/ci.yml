@@ -483,6 +483,8 @@ jobs:
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx
             app/tests/audit-approval-trace-layout.test.tsx
+            app/tests/audit-bot-work-layout.test.tsx
+            app/tests/audit-change-outcome-layout.test.tsx
             app/tests/audit-computer-limit-layout.test.tsx
             app/tests/bot-orb-one-color.test.tsx
             app/tests/bot-screen-record-layout.test.tsx
