@@ -11,11 +11,21 @@ export interface OrganizationPlan {
   /** not_required when this OpenBot needs no plan. free when the organization isn't on the plan and the person reading has free runs left, or works for the company that makes OpenBot (copilotKitEmployee) and would otherwise read none. active on the plan. past_due when a payment failed and the card needs updating. none when a card is needed: the person's free runs are used up, or there are none, or the plan ended. trialing during a free trial that ends on a date (trialEndsAt); OpenBot Cloud's free allowance is counted in runs and doesn't use it. unknown when the plan couldn't be read just now; Bots keep running meanwhile. */
   status: string;
   /**
-   * How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count of runs is never sent.
+   * How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.
    * @minimum 0
    * @maximum 100
    */
   freeRunsUsedPercent?: number;
+  /**
+   * How many of the reading person's free runs are used: the same count that decides when their runs need the plan, across every organization they are in. Never more than freeRunsLimit. Present exactly when freeRunsUsedPercent is; absent otherwise, and absent from a server that predates it.
+   * @minimum 0
+   */
+  freeRunsUsed?: number;
+  /**
+   * How many free runs each person gets, the number freeRunsUsed counts up to. Once freeRunsUsed reaches it, the person's runs need the organization to be on the plan. Present exactly when freeRunsUsed is, while runs are left too; absent otherwise. freeRunsAllowance keeps its own narrower rule.
+   * @minimum 1
+   */
+  freeRunsLimit?: number;
   /**
    * How many free runs each person gets. Present only once the reading person has used them all (freeRunsUsedPercent is 100, and status is none, or free for copilotKitEmployee), so the number is never shown while runs are left; absent otherwise.
    * @minimum 1

@@ -1,13 +1,8 @@
-import {
-  IconBell,
-  IconChevronRight,
-  IconMessage,
-  IconPlayerPause,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
@@ -18,7 +13,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -148,9 +142,6 @@ export function BotProfile({
         ) : (
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlayerPause />
-              </ItemMedia>
               <ItemContent>
                 {/* On means working, the way a responsibility's Active switch reads: titled "Paused",
                     the row showed the word "Paused" beside a switch that was off for a running Bot. */}
@@ -174,9 +165,6 @@ export function BotProfile({
             </Item>
             <Separator />
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconBell />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Notifications</ItemTitle>
                 <ItemDescription>
@@ -228,9 +216,6 @@ export function BotProfile({
               render={<Link to="/channel/new" search={{ agent: agent.id }} />}
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconMessage />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Message {agent.name}</ItemTitle>
                 <ItemDescription>Start a conversation.</ItemDescription>

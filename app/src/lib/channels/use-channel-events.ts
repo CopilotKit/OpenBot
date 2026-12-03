@@ -2,12 +2,27 @@ import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
 import {
   type Query,
   type QueryClient,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import {
+  deliverArtifactActivity,
+  parseArtifactActivity,
+  resyncArtifacts,
+} from "@/lib/artifacts/activity";
 import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
-import { CAPABILITIES } from "@/lib/client";
+import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
+import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { embedSocketRenewal } from "@/lib/embed/session";
+import {
+  applyEveryHint,
+  applyHint,
+  parseDataChanged,
+  retimeReads,
+} from "@/lib/live/apply-hints";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -619,55 +634,207 @@ const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
 /**
+ * How long to wait before reconnecting, after `attempt` tries in a row (0 for the first): a random
+ * moment between now and a ceiling that doubles with each try, from half a second to thirty
+ * ("full jitter", AWS Builders' Library, "Timeouts, retries and backoff with jitter").
+ *
+ * AT RANDOM, NOT AFTER A FIXED TIME. A deploy closes every person's socket in the same moment, and a
+ * fixed wait brought every one of them back in the same moment too, each reading the server again on
+ * opening: the server came back up to a crowd. Drawn at random, they come back spread over the wait.
+ */
+export function reconnectDelayMs(
+  attempt: number,
+  random: number = Math.random(),
+): number {
+  const ceiling = Math.min(FIRST_RETRY_MS * 2 ** attempt, MAX_RETRY_MS);
+  return Math.round(ceiling * random);
+}
+
+/**
+ * The longest a socket that came back waits, at random, before it reads the lists again: a
+ * reconnect after a deploy, or the server's word that it may have missed something (`resync`), which
+ * every open tab hears at once. Spread over two seconds, those reads don't all land together.
+ */
+export const RECOVERY_READ_SPREAD_MS = 2_000;
+
+/** A random moment within {@link RECOVERY_READ_SPREAD_MS}. */
+export function recoveryReadDelayMs(random: number = Math.random()): number {
+  return Math.round(RECOVERY_READ_SPREAD_MS * random);
+}
+
+/**
  * The socket names the newer messages this app understands in its query, as every request does in
  * its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on a WebSocket.
+ * It names this app too (`client`), as the OpenBot-Client header does, so a socket OpenBot refuses
+ * is logged with the app that asked.
  */
 function socketUrl() {
-  const query = new URLSearchParams({ [CAPABILITIES_QUERY]: CAPABILITIES });
+  const query = new URLSearchParams({
+    [CAPABILITIES_QUERY]: CAPABILITIES,
+    client: CLIENT_NAME,
+  });
   return `${buildSocketUrl(apiSocketPath("/conversation-events"))}?${query}`;
 }
+
+/**
+ * How seldom a socket that goes on being refused before it opens asks again who is signed in, once
+ * OpenBot said somebody is: as seldom as the slowest reconnect.
+ */
+const ASK_AGAIN_MS = MAX_RETRY_MS;
 
 export function useChannelEvents() {
   const queryClient = useQueryClient();
   const router = useRouter();
 
+  /*
+   * Which kinds of change this server sends as hints (`lib/live/hinted.ts`): read here, where the
+   * hints are heard, so it is known on every page that hears them.
+   */
+  const sent = useQuery(deploymentCapabilitiesQueryOptions(), queryClient).data
+    ?.dataChanged;
+  const sentKey = sent?.join(" ");
+  // Known now: the reads already polling for a kind the server sends stop, at once.
+  useEffect(() => {
+    if (sentKey !== undefined) retimeReads(queryClient);
+  }, [sentKey, queryClient]);
+
   useEffect(() => {
     let socket: WebSocket | undefined;
     let retryTimer: number | undefined;
-    let retryDelay = FIRST_RETRY_MS;
+    let readTimer: number | undefined;
+    /** Reconnects tried in a row since the socket was last open. */
+    let attempts = 0;
+    /** Whether this socket has been open before, so an opening is a reconnect. */
+    let wasOpen = false;
     let stopped = false;
+    // Embedded, a socket refused for want of a session renews it once and opens again at once.
+    const renewal = embedSocketRenewal();
+    /** When this socket last asked who is signed in, after being refused before it opened. */
+    let askedAt: number | undefined;
+    /** Waiting for somebody to be signed in again, after OpenBot said nobody is. */
+    let stopWaiting: (() => void) | undefined;
+
+    const retryLater = () => {
+      if (stopped) return;
+      retryTimer = window.setTimeout(connect, reconnectDelayMs(attempts));
+      attempts += 1;
+    };
+
+    /*
+     * Nobody signed in: not reconnected. The app runs its gate again (`SignedOutWatch`), which takes
+     * the tab to signing in, and this screen goes with it. Should the gate keep the tab (OpenBot
+     * Desktop renewed its sign-in), the socket opens again once somebody is signed in.
+     */
+    const waitForSignIn = () => {
+      if (stopped || stopWaiting) return;
+      const stop = queryClient.getQueryCache().subscribe(() => {
+        if (!signedInNow(queryClient)) return;
+        stop();
+        stopWaiting = undefined;
+        attempts = 0;
+        connect();
+      });
+      stopWaiting = stop;
+    };
+
+    /**
+     * Refused before it opened. A browser never shows the page why, so OpenBot is asked who is
+     * signed in (`askWhoIsSignedIn`): on the first refusal since the socket was last open, and then
+     * no more often than {@link ASK_AGAIN_MS}. Nobody: wait for a sign-in; anything else: as before.
+     */
+    const refusedBeforeOpening = () => {
+      const now = Date.now();
+      if (askedAt !== undefined && now - askedAt < ASK_AGAIN_MS) {
+        retryLater();
+        return;
+      }
+      askedAt = now;
+      askWhoIsSignedIn(queryClient).then((answer) => {
+        if (stopped) return;
+        if (answer === "signed-out") waitForSignIn();
+        else retryLater();
+      }, retryLater);
+    };
+
+    /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
+    const readLists = () => {
+      // An artifact open on screen reads its comments and viewers again, as the roster does.
+      resyncArtifacts();
+      void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
+    };
+    /**
+     * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
+     * read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again, with
+     * the lists. Not on the first opening, which follows the page's own first reads.
+     */
+    const readAgain = () => {
+      readTimer = undefined;
+      applyEveryHint(queryClient);
+      readLists();
+    };
+    /**
+     * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
+     * after a deploy or a resync, is spread out rather than sent together, hint-fed reads among
+     * them. One wait at a time.
+     */
+    const readAgainSoon = () => {
+      if (readTimer !== undefined) return;
+      readTimer = window.setTimeout(readAgain, recoveryReadDelayMs());
+    };
 
     const connect = () => {
       if (stopped) return;
+      let opened = false;
       socket = new WebSocket(socketUrl());
 
       socket.onopen = () => {
-        retryDelay = FIRST_RETRY_MS;
+        opened = true;
+        renewal.opened();
+        attempts = 0;
+        askedAt = undefined;
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
          * let go of: the read below is the best word there is. This tab's own turns stay held.
          */
         forgetHeardBusy();
-        // Recover events missed while the socket was disconnected.
-        void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-        void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
-        void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
+        /*
+         * Recover events missed while the socket was disconnected. On the first opening at once, as
+         * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
+         */
+        if (wasOpen) readAgainSoon();
+        else readLists();
+        wasOpen = true;
       };
 
       socket.onmessage = (message) => {
+        /*
+         * What changed on an artifact this person has open (lib/artifacts/activity.ts): its own
+         * listeners take it, and the roster never sees it. It names no conversation.
+         */
+        const artifact = parseArtifactActivity(message.data);
+        if (artifact) {
+          deliverArtifactActivity(artifact);
+          return;
+        }
+        /*
+         * Something the person sees outside their conversations changed (lib/live/apply-hints.ts):
+         * the reads of that kind are read again. It names no conversation.
+         */
+        const hint = parseDataChanged(message.data, currentOrganizationId());
+        if (hint) {
+          applyHint(queryClient, hint);
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
-          void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.details(),
-          });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.byBots(),
-          });
+          // The server may have missed telling what changed, hints among it.
+          readAgainSoon();
           return;
         }
 
@@ -693,11 +860,12 @@ export function useChannelEvents() {
         /*
          * A turn ended, or a Bot said something: a routine's run or a long task may just have
          * finished, which is a win a nudge may follow. The preferences are read again a moment
-         * later, once the server has written the run's outcome (`lib/notices.ts`). Nothing is read
-         * where no nudge could come of it.
+         * later, once the server has written the run's outcome (`lib/notices.ts`), from a tab the
+         * person can see and at most every few minutes (`heard`). Nothing is read where no nudge
+         * could come of it.
          */
         if (activity.busy === false || isBotReply(activity))
-          nudgeMoment(queryClient, { afterMs: 1500 });
+          nudgeMoment(queryClient, { afterMs: 1500, heard: true });
 
         if (activity.work !== undefined) {
           queryClient.setQueryData(
@@ -757,8 +925,15 @@ export function useChannelEvents() {
           holdOut(HELD_OUT_NOW);
           return;
         }
-        retryTimer = window.setTimeout(connect, retryDelay);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+        if (!opened) {
+          renewal.closedBeforeOpening().then((renewed) => {
+            if (stopped) return;
+            if (renewed) connect();
+            else refusedBeforeOpening();
+          }, refusedBeforeOpening);
+          return;
+        }
+        retryLater();
       };
     };
 
@@ -766,7 +941,9 @@ export function useChannelEvents() {
 
     return () => {
       stopped = true;
+      stopWaiting?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      if (readTimer !== undefined) window.clearTimeout(readTimer);
       // Cleared first: the close below must not schedule a reconnect for a screen that is gone.
       if (socket) socket.onclose = null;
       socket?.close();

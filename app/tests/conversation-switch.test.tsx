@@ -666,6 +666,8 @@ async function open(
   theme: "light" | "dark",
   window: { width: number; height: number },
   conversation = "design-conversation",
+  /** Set up on the page before it loads: what its sockets carry, for one. */
+  before?: (page: Page) => Promise<void>,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -675,8 +677,37 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  await before?.(page);
   await page.goto(`${origin()}/channel/${conversation}?theme=${theme}`);
   return page;
+}
+
+/**
+ * The page's join of the design thread made late, the `nth` one it sends, by `ms`: held between
+ * the page and the gateway, as a join waits on a socket that is still connecting again. Everything
+ * else the page's sockets carry goes straight through, both ways.
+ */
+async function joinLate(page: Page, nth: number, ms: number) {
+  let designJoins = 0;
+  await page.routeWebSocket(/\/client\/websocket/, (socket) => {
+    const gatewaySide = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message)) as Frame;
+      if (frame[3] === "phx_join" && frame[2] === `thread:${DESIGN_THREAD}`) {
+        designJoins += 1;
+        if (designJoins === nth) {
+          setTimeout(() => {
+            // A page that reloaded meanwhile took its socket with it, and its join with that.
+            try {
+              gatewaySide.send(message);
+            } catch {}
+          }, ms);
+          return;
+        }
+      }
+      gatewaySide.send(message);
+    });
+  });
 }
 
 async function shoot(page: Page, step: string, name: string) {
@@ -706,12 +737,13 @@ async function drawn(page: Page) {
   };
 }
 
-/** Until the answer reads whole, or the time is up: what it last read as. */
+/** Wait for the full transcript. Replay can draw the answer before history adds the question. */
 async function settled(page: Page, timeoutMs = 10_000) {
   const until = Date.now() + timeoutMs;
   let last = await drawn(page);
   while (Date.now() < until) {
-    if (last.paragraphs.every((count) => count === 1)) return last;
+    if (last.question === 1 && last.paragraphs.every((count) => count === 1))
+      return last;
     await sleep(200);
     last = await drawn(page);
   }
@@ -731,6 +763,82 @@ const WHOLE_ONCE = {
   question: 1,
 };
 
+/**
+ * Away mid-answer, back while it writes, away and back again with the turn over, and opened again
+ * from nothing: the answer reads as stored each time. `lateJoin` holds the page's join on coming
+ * back again for that long.
+ */
+async function leaveAndReopen(
+  engine: string,
+  theme: "light" | "dark",
+  window: { width: number; height: number },
+  lateJoin?: number,
+) {
+  gateway = {
+    joins: 0,
+    written: 0,
+    finished: false,
+    resume: () => {},
+  };
+  const page = await open(
+    engine,
+    theme,
+    window,
+    "design-conversation",
+    lateJoin === undefined ? undefined : (page) => joinLate(page, 3, lateJoin),
+  );
+  const name = `${engine}-${theme}-${window.width}${lateJoin === undefined ? "" : "-late-join"}`;
+  try {
+    // The Bot is writing; the person reads the start of it.
+    await page
+      .getByText(PIECES.slice(0, 3).join("").trim(), { exact: false })
+      .waitFor({ timeout: 15_000 });
+    await shoot(page, "writing", name);
+
+    // They switch to another conversation while it writes, and the Bot writes on.
+    await switchTo(page, "Meeting notes");
+    await page.getByText("Here are the notes.").waitFor();
+    gateway.resume();
+
+    // Back while it still writes: the rest streams in, and the answer reads as stored.
+    await switchTo(page, "Three landing page directions");
+    const until = Date.now() + 15_000;
+    while (!gateway.finished && Date.now() < until) await sleep(100);
+    expect(gateway.finished).toBe(true);
+    const back = await settled(page);
+    await shoot(page, "back", name);
+    expect(back).toEqual(WHOLE_ONCE);
+
+    // Away and back again with the turn over. What was kept of it is on screen at once,
+    // before the page has joined the thread again (on a loaded runner, while its socket is
+    // still connecting again): the join is waited for, and the answer read once the replay
+    // has landed on it. Without the wait, a reload here took the page's join with it.
+    await switchTo(page, "Meeting notes");
+    await page.getByText("Here are the notes.").waitFor();
+    await switchTo(page, "Three landing page directions");
+    const rejoined = Date.now() + 15_000;
+    while (gateway.joins < 3 && Date.now() < rejoined) await sleep(100);
+    expect(gateway.joins).toBe(3);
+    const backAgain = await settled(page);
+    await shoot(page, "back-again", name);
+    expect(backAgain).toEqual(WHOLE_ONCE);
+
+    // And opened again from nothing, as a reload or a new window does.
+    // The stored copy can be on screen before the page joins the thread again, so the
+    // join is waited for, and the answer read again once the replay has landed on it.
+    await page.reload();
+    const joined = Date.now() + 15_000;
+    while (gateway.joins < 4 && Date.now() < joined) await sleep(100);
+    expect(gateway.joins).toBe(4);
+    const reopened = await settled(page, 15_000);
+    await shoot(page, "reopened", name);
+    expect(reopened).toEqual(WHOLE_ONCE);
+    expect(gateway.joins).toBe(4);
+  } finally {
+    await page.close();
+  }
+}
+
 describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
@@ -739,58 +847,21 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
         { width: 820, height: 1000 },
       ])
         test(`the answer reads as stored after leaving mid-answer, coming back, and opening it again, in ${engine}, ${theme}, ${window.width}px`, async () => {
-          gateway = {
-            joins: 0,
-            written: 0,
-            finished: false,
-            resume: () => {},
-          };
-          const page = await open(engine, theme, window);
-          const name = `${engine}-${theme}-${window.width}`;
-          try {
-            // The Bot is writing; the person reads the start of it.
-            await page
-              .getByText(PIECES.slice(0, 3).join("").trim(), { exact: false })
-              .waitFor({ timeout: 15_000 });
-            await shoot(page, "writing", name);
-
-            // They switch to another conversation while it writes, and the Bot writes on.
-            await switchTo(page, "Meeting notes");
-            await page.getByText("Here are the notes.").waitFor();
-            gateway.resume();
-
-            // Back while it still writes: the rest streams in, and the answer reads as stored.
-            await switchTo(page, "Three landing page directions");
-            const until = Date.now() + 15_000;
-            while (!gateway.finished && Date.now() < until) await sleep(100);
-            expect(gateway.finished).toBe(true);
-            const back = await settled(page);
-            await shoot(page, "back", name);
-            expect(back).toEqual(WHOLE_ONCE);
-
-            // Away and back again with the turn over.
-            await switchTo(page, "Meeting notes");
-            await page.getByText("Here are the notes.").waitFor();
-            await switchTo(page, "Three landing page directions");
-            const backAgain = await settled(page);
-            await shoot(page, "back-again", name);
-            expect(backAgain).toEqual(WHOLE_ONCE);
-
-            // And opened again from nothing, as a reload or a new window does.
-            // The stored copy can be on screen before the page joins the thread again, so the
-            // join is waited for, and the answer read again once the replay has landed on it.
-            await page.reload();
-            const joined = Date.now() + 15_000;
-            while (gateway.joins < 4 && Date.now() < joined) await sleep(100);
-            expect(gateway.joins).toBe(4);
-            const reopened = await settled(page, 15_000);
-            await shoot(page, "reopened", name);
-            expect(reopened).toEqual(WHOLE_ONCE);
-            expect(gateway.joins).toBe(4);
-          } finally {
-            await page.close();
-          }
+          await leaveAndReopen(engine, theme, window);
         }, 120_000);
+
+  /*
+   * Found under CI's load, once in about 150 runs: the page's join on coming back again went out
+   * late, behind its socket connecting again, while what was kept of the answer was already on
+   * screen. The test reloaded in between, the reload's join was the third, and it waited for a
+   * fourth that was never coming. Here that join is held on purpose, for 900 ms: late, and still
+   * inside the 1.5 s the page gives a join before it reads the stored history instead
+   * (`JOIN_DEADLINE_MS` in channel-chat.tsx).
+   */
+  for (const engine of engines)
+    test(`the same, when the page's join on coming back again is late, in ${engine}`, async () => {
+      await leaveAndReopen(engine, "light", { width: 1280, height: 800 }, 900);
+    }, 120_000);
 });
 
 /*

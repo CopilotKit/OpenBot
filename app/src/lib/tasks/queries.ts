@@ -8,6 +8,7 @@ import {
 } from "@/lib/api/generated/tasks/tasks";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { HINTED_STALE_MS, hintedInterval, hintsSent } from "@/lib/live/hinted";
 
 /*
  * The person's tasks: what Start makes of an item a Bot's check-in found. Each runs in a conversation
@@ -104,11 +105,16 @@ export const taskKeys = {
 /** A Bot's reaction to one of the person's messages, in place of a line of its own. */
 export type { Reaction };
 
-/** Something is moving: read again soon. Otherwise only now and then, for a change made elsewhere. */
+/**
+ * A task is working: read again soon, so its steps and its end show. Otherwise only when the server
+ * says what waits on the person changed (`needsYou`, `lib/live/hinted.ts`).
+ *
+ * WAITING ON THE PERSON IS NOT MOVING. A task that needs input waits for them, which can be days, and
+ * the list used to be read every three seconds for as long as one did. Their answer, and anything
+ * else that moves the task, is announced.
+ */
 const LIVE_MS = 3_000;
-const QUIET_MS = 30_000;
-const moving = (status: TaskStatus) =>
-  status === "working" || status === "needs_input";
+const moving = (status: TaskStatus) => status === "working";
 
 /**
  * Every open task of the person's, and the ones marked done in the last 7 days, kept live while any
@@ -152,10 +158,17 @@ export const taskListQueryOptions = () =>
       } while (cursor && !seen.has(cursor));
       return tasks;
     },
+    staleTime: HINTED_STALE_MS,
+    /*
+     * Every change of a task's state is announced (`needsYou`), so the list, read to its end, is read
+     * on that word alone. Only a server that sends no such word has it read every few seconds while
+     * a task works.
+     */
     refetchInterval: (query) =>
+      !hintsSent("needsYou") &&
       query.state.data?.some((task) => moving(task.status))
         ? LIVE_MS
-        : QUIET_MS,
+        : hintedInterval("needsYou"),
   });
 
 /**

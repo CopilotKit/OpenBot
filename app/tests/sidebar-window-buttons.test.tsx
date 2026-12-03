@@ -832,7 +832,8 @@ async function corner(page: Page) {
       return { x: Math.round(box.left), y: Math.round(box.top) };
     };
     return {
-      orb: at('[data-slot="strip"] .bot-orb-still'),
+      // OpenBot's own orb, the strip's home link (`HomeOrb`, section-strip.tsx): an `AgentOrb`.
+      orb: at('[data-slot="strip"] .agent-orb'),
       firstSection: at('[data-slot="strip"] nav > *'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
       back: at('[data-slot="sidebar-header"] a'),
@@ -982,12 +983,14 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
 
   test("without the mark, on Windows or in a browser, every corner is where it has always been", async () => {
     // Measured on main without the mark, so a sidebar that moves outside the desktop fails. Measured
-    // again after the strip was redrawn wider (#2124), which moved its pieces on purpose.
+    // again after the strip was redrawn wider (#2124), which moved its pieces on purpose, and again
+    // when this test first ran in CI: the strip's orb is an `AgentOrb` now, whose sphere sits a pixel
+    // inside its box, and the panel's heading had come to sit a pixel higher on main by then.
     const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
-        orb: { x: 22, y: 22 },
+        orb: { x: 23, y: 23 },
         firstSection: { x: 8, y: 64 },
-        heading: { x: 80, y: 21 },
+        heading: { x: 80, y: 20 },
         back: null,
       },
       admin: {

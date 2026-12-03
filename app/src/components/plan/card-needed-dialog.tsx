@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
 import sentry from "@/assets/sentry.webp";
-import { buttonVariants } from "@/components/ui/button";
+import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconCheck, IconPlayerPause } from "@/components/icons";
+import { PersonAvatar } from "@/components/organizations/person-avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -12,11 +16,30 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemFooter,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
   Progress,
   ProgressLabel,
   ProgressValue,
 } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import {
+  type OrganizationMemberSummary,
+  useCurrentOrganizationName,
+  useOrganizationAdmins,
+} from "@/lib/organizations/queries";
+import { roleName } from "@/lib/organizations/words";
 import {
   cardNeededShown,
   hideCardNeeded,
@@ -29,26 +52,34 @@ import {
 import {
   employeeTrialUsedUp,
   needsCard,
+  type PlanStatus,
   planKeys,
   planQueryOptions,
   trialUsedUp,
 } from "@/lib/plan/queries";
 import {
   cardAction,
+  coversEveryone,
+  employeeStoppedWords,
+  PLAN_CARD,
+  PRICE_AMOUNT,
+  PRICE_PER,
   SENTRY_ALT,
   SENTRY_LINE,
+  type StoppedWords,
   stoppedWords,
   trialUsed,
 } from "@/lib/plan/words";
-import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
  * Bots can't run until a card is added: the free trial is used up, or the last payment failed.
- * Says so plainly, with the size of the trial the server sent and what OpenBot costs from here, and
- * gives an admin the one way on (`addCardUrl`, the server's verdict on who may add a card). A member
- * is told who to ask.
+ * Top to bottom: the person's Bots, marked Paused; the title, and a line with the size of
+ * the trial the server sent, how many Bots that paused and that nothing is lost; the trial's bar,
+ * full. An admin then gets a plan card (the price and what adding the card does) and the one way
+ * on (`addCardUrl`, the server's verdict on who may add a card) with Not now beside it. A member gets the owners and admins to ask, as rows
+ * (`useOrganizationAdmins`), and Got it. A failed payment has no bar and no plan card.
  *
  * One for the whole app, mounted once in the signed-in layout so every skin, and OpenBot Desktop's
  * window, which shows the same app, has it. It opens by itself once for a person in an
@@ -115,52 +146,244 @@ export function CardNeededDialog() {
     : plan && needsCard(plan)
       ? plan.addCardUrl
       : refusalAddCardUrl();
-  const words = stoppedWords(plan, addCardUrl);
+  const stopped = open && !employee;
+  // The person's own Bots, from the list the sidebar reads: what the stop paused. Not the Bots
+  // shared with them, which aren't theirs to call paused.
+  const bots = useQuery({
+    ...agentListQueryOptions(),
+    enabled: stopped && known,
+  }).data?.filter((bot) => bot.mine);
+  const words = stoppedWords(plan, addCardUrl, bots?.length);
+  // A member is told who to ask by name: the organization's owners and admins, read only for them.
+  const admins = useOrganizationAdmins(stopped && words.ask !== null);
+  // Focus starts on the way on, as it did before Not now stood in front of it.
+  const pay = useRef<HTMLAnchorElement>(null);
   return (
     <Dialog
       onOpenChange={(next) => (next ? showCardNeeded() : hideCardNeeded())}
       open={open}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{words.title}</DialogTitle>
-          <DialogDescription>{words.said}</DialogDescription>
-        </DialogHeader>
-        <DialogBody className="mt-1">
-          {usedUp ? (
-            // The same bar as the Plan row in Settings, full.
-            <Progress className="gap-2" value={100}>
-              <ProgressLabel>Free trial</ProgressLabel>
-              <ProgressValue>{() => trialUsed(100)}</ProgressValue>
-            </Progress>
+      {employee ? (
+        <EmployeeContent plan={plan} />
+      ) : (
+        <DialogContent initialFocus={addCardUrl ? pay : undefined}>
+          {bots && bots.length > 0 ? <PausedBots bots={bots} /> : null}
+          <DialogHeader>
+            <DialogTitle>{words.title}</DialogTitle>
+            <DialogDescription>{words.said}</DialogDescription>
+          </DialogHeader>
+          {words.meter || words.plan || words.ask ? (
+            <DialogBody>
+              {words.meter ? (
+                // The same bar as the Plan row in Settings, full.
+                <Progress className="gap-2" value={100}>
+                  <ProgressLabel>Free trial</ProgressLabel>
+                  <ProgressValue>{() => trialUsed(100)}</ProgressValue>
+                </Progress>
+              ) : null}
+              {words.plan ? <PlanCard /> : null}
+              {words.ask ? (
+                <AdminsToAsk admins={admins} ask={words.ask} />
+              ) : null}
+            </DialogBody>
           ) : null}
-          <p className="text-foreground text-sm text-pretty">{words.next}</p>
-          {employee ? (
-            <>
-              {/* Drawn only here, and lazily, so nobody else ever downloads it. */}
-              <img
-                alt={SENTRY_ALT}
-                className="h-auto w-full shrink-0 rounded-lg object-cover"
-                decoding="async"
-                height={600}
-                loading="lazy"
-                src={sentry}
-                width={800}
-              />
-              <p className="text-foreground text-sm text-pretty">
-                {SENTRY_LINE}
-              </p>
-            </>
-          ) : null}
-        </DialogBody>
-        {addCardUrl ? (
-          <DialogFooter className="mt-1">
-            <a className={cn(buttonVariants({ size: "sm" }))} href={addCardUrl}>
-              {plan ? cardAction(plan) : "Add a card"}
-            </a>
+          <DialogFooter>
+            {addCardUrl ? (
+              <>
+                <Button onClick={hideCardNeeded} size="sm" variant="outline">
+                  Not now
+                </Button>
+                <a
+                  className={cn(buttonVariants({ size: "sm" }))}
+                  href={addCardUrl}
+                  ref={pay}
+                >
+                  {plan ? cardAction(plan) : "Add a card"}
+                </a>
+              </>
+            ) : (
+              // A member has no step to take here.
+              <Button onClick={hideCardNeeded} size="sm" variant="outline">
+                Got it
+              </Button>
+            )}
           </DialogFooter>
-        ) : null}
-      </DialogContent>
+        </DialogContent>
+      )}
     </Dialog>
+  );
+}
+
+/** How many Bots are drawn before the rest are counted ("+2"). */
+const BOTS_SHOWN = 4;
+
+/**
+ * The person's Bots, overlapping, with a Paused badge: what the stop means, shown. Up to four, and
+ * the rest counted on a circle the size of an avatar. The badge says they are paused, so the
+ * avatars keep their own colors rather than a faded shade of their own.
+ */
+function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
+  const shown = bots.slice(0, BOTS_SHOWN);
+  const more = bots.length - shown.length;
+  return (
+    <div className="flex items-center gap-2.5" data-slot="paused-bots">
+      <div className="flex">
+        {shown.map((bot, index) => (
+          <span
+            className={cn(
+              "inline-flex rounded-full ring-2 ring-popover",
+              index > 0 && "-ml-2.5",
+            )}
+            key={bot.id}
+          >
+            <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={36} />
+          </span>
+        ))}
+        {more > 0 ? (
+          <span className="-ml-2.5 grid size-9 place-items-center rounded-full bg-muted font-semibold text-muted-foreground text-xs tabular-nums ring-2 ring-popover">
+            +{more}
+          </span>
+        ) : null}
+      </div>
+      <Badge variant="muted">
+        <IconPlayerPause aria-hidden="true" data-icon="inline-start" />
+        Paused
+      </Badge>
+    </div>
+  );
+}
+
+/**
+ * For an admin, what adding a card does: the price and two lines that are true today. No monthly
+ * total: the plan API sends no billed seat count, and the members list includes people who may not
+ * be billed, so a total worked out here could disagree with the bill.
+ */
+function PlanCard() {
+  const name = useCurrentOrganizationName();
+  return (
+    <Item data-plan-card="" variant="outline">
+      <ItemContent>
+        <ItemTitle>{PLAN_CARD.title}</ItemTitle>
+      </ItemContent>
+      <ItemActions className="whitespace-nowrap text-muted-foreground">
+        <span>
+          <span className="font-medium text-foreground text-sm tabular-nums">
+            {PRICE_AMOUNT}
+          </span>{" "}
+          {PRICE_PER}
+        </span>
+      </ItemActions>
+      {/* The full width under the title and the price, so each line fits on one. */}
+      <ItemFooter>
+        <ul className="flex w-full flex-col gap-1.5 text-sm">
+          {[PLAN_CARD.runsAgain, coversEveryone(name)].map((line) => (
+            <li className="flex items-start gap-2" key={line}>
+              <IconCheck
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0"
+              />
+              {line}
+            </li>
+          ))}
+        </ul>
+      </ItemFooter>
+    </Item>
+  );
+}
+
+/** How many admins are listed before the rest are counted. */
+const ADMINS_SHOWN = 3;
+
+/**
+ * For a member, who to ask: the organization's owners and admins as rows, with their role. With
+ * nobody to name (still being read, or couldn't be), the sentence stands on its own.
+ */
+function AdminsToAsk({
+  admins,
+  ask,
+}: {
+  admins: readonly OrganizationMemberSummary[];
+  ask: NonNullable<StoppedWords["ask"]>;
+}) {
+  if (admins.length === 0)
+    return <p className="text-foreground text-sm text-pretty">{ask.alone}</p>;
+  const shown = admins.slice(0, ADMINS_SHOWN);
+  const more = admins.length - shown.length;
+  return (
+    <div data-slot="admins-to-ask">
+      <p className="mb-1 font-medium text-muted-foreground text-sm">
+        {ask.label}
+      </p>
+      <ItemGroup className="gap-0">
+        {shown.map((admin, index) => (
+          <Fragment key={admin.id}>
+            {index > 0 ? <Separator /> : null}
+            {/*
+             * Flush with the label above and the dialog's title: every `Item` size pads 10px or more
+             * in from the sides, and none has no inset. These rows are read, not pressed, so there is
+             * no hover fill for the padding to make room for.
+             */}
+            <Item className="px-0" role="listitem" size="xs">
+              <ItemMedia>
+                <PersonAvatar className="size-7" person={admin} />
+              </ItemMedia>
+              <ItemContent className="min-w-0">
+                <ItemTitle>{admin.name?.trim() || admin.email}</ItemTitle>
+                {admin.name?.trim() ? (
+                  <ItemDescription className="truncate">
+                    {admin.email}
+                  </ItemDescription>
+                ) : null}
+              </ItemContent>
+              <ItemActions className="text-muted-foreground text-xs">
+                {roleName(admin.role)}
+              </ItemActions>
+            </Item>
+          </Fragment>
+        ))}
+      </ItemGroup>
+      {more > 0 ? (
+        <p className="text-muted-foreground text-xs">And {more} more</p>
+      ) : null}
+      {ask.note ? (
+        <p className="mt-2 text-muted-foreground text-sm">{ask.note}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A CopilotKit employee's dialog once their free trial is used up, as it was asked for: the same
+ * news and the full bar, a thank-you in place of the way to pay, and a photo of Sentry, loaded only
+ * here. Only a way to close.
+ */
+function EmployeeContent({ plan }: { plan: PlanStatus | undefined }) {
+  const words = employeeStoppedWords(plan);
+  return (
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{words.title}</DialogTitle>
+        <DialogDescription>{words.said}</DialogDescription>
+      </DialogHeader>
+      <DialogBody className="mt-1">
+        {/* The same bar as the Plan row in Settings, full. */}
+        <Progress className="gap-2" value={100}>
+          <ProgressLabel>Free trial</ProgressLabel>
+          <ProgressValue>{() => trialUsed(100)}</ProgressValue>
+        </Progress>
+        <p className="text-foreground text-sm text-pretty">{words.next}</p>
+        {/* Drawn only here, and lazily, so nobody else ever downloads it. */}
+        <img
+          alt={SENTRY_ALT}
+          className="h-auto w-full shrink-0 rounded-lg object-cover"
+          decoding="async"
+          height={600}
+          loading="lazy"
+          src={sentry}
+          width={800}
+        />
+        <p className="text-foreground text-sm text-pretty">{SENTRY_LINE}</p>
+      </DialogBody>
+    </DialogContent>
   );
 }

@@ -8,18 +8,21 @@
 export const REGIONS = [
   // The web app, and the Recorder's pages, which import it.
   "app/src/theme.css",
-  // The live orb, which keeps the light page's ground in both themes.
-  "app/src/styles.css",
   // OpenBot Desktop's setup window, its sign-in page and its native first paint.
   "desktop/src/styles.css",
   "desktop/src-tauri/src/connected/sign_in.rs",
   "desktop/src-tauri/src/first_paint.rs",
+  // OpenBot Mobile's stylesheet, under HeroUI Native's names (docs/app-guidelines.md).
+  "mobile/global.css",
 ] as const;
 
 /** Files the generator writes whole. */
 export const WHOLE_FILES = [
-  // The phone app, which builds from mobile/ alone and can't import a workspace package.
+  // OpenBot Mobile, which builds from mobile/ alone and can't import a workspace package.
   "mobile/src/scheme.ts",
   // The web app's manifest, whose colors a phone paints an added app's splash and bar with.
   "app/public/manifest.webmanifest",
+  // The page a Bot builds as an artifact, which runs in a sandboxed frame with none of the app's
+  // stylesheets. The artifacts kit (app/scripts/build-artifacts-kit.ts) hands it to every page.
+  "app/src/lib/artifacts/tokens.css",
 ] as const;

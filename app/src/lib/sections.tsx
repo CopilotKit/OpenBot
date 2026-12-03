@@ -31,7 +31,7 @@ export type SectionRoute = { id: SectionId; to: string };
 /**
  * The section a page belongs to. Home and every conversation are Conversations'; any other page is
  * the section whose address it is or sits under (`/bots/x/activity` is Bots'). A page no section
- * owns (`/teams`, `/invitations`) belongs to none, and the strip keeps what was open.
+ * owns (`/invitations`) belongs to none, and the strip keeps what was open.
  */
 export function sectionForPath(
   pathname: string,

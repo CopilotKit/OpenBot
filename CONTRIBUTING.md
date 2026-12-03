@@ -10,6 +10,30 @@ what it changes and why.
 optional.** OpenBot is live. Anything a released app uses keeps working for 12 months, and a
 migration never breaks a running server. CI enforces most of it; the page says what and how.
 
+## The release note goes in the description, not in CHANGELOG.md
+
+`CHANGELOG.md` is written by the release, and by nothing else. Your pull request's description
+carries its note, under `## Changelog` (the template has the heading): what a deployment does
+differently afterwards, for the person deciding whether to upgrade, each line under a bold heading
+on a line of its own, the way `CHANGELOG.md` groups them. Write `none` when nobody running OpenBot
+would notice. Preparing a release collects the notes of every pull request it ships into its section
+of `CHANGELOG.md`.
+
+```md
+## Changelog
+
+**API.**
+
+- **Added: reading an app with its actions in a body.** What changes for a deployment.
+```
+
+CI's `release note` check fails a pull request that changes `CHANGELOG.md`, has no note, or
+deprecates part of the API without naming it in the note with its sunset. It reads the description
+at the end of the run, so an edit made while CI runs counts; after the run, a maintainer re-runs it
+for a pull request from a fork, and a branch of this repository's re-runs on its own when the
+description is edited. Nothing needs to be pushed. A note can still be corrected after the pull
+request merges, by editing its description before the release is prepared.
+
 ## How CI runs on your pull request
 
 - **A maintainer approves it first.** CI on a pull request from an outside contributor waits for a

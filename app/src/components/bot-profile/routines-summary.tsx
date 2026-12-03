@@ -1,24 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AnimatePresence } from "motion/react";
+import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { GroupRow } from "@/components/routines/bot-group";
-import { Unfold } from "@/components/routines/unfold";
+import { RoutineRow } from "@/components/routines/routine-row";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
-import { runningAndScheduled } from "@/lib/routines/by-bot";
-import { mergeRoutines } from "@/lib/routines/merged";
+import { sortedRows } from "@/lib/routines/by-bot";
+import { type MergedRoutine, mergeRoutines } from "@/lib/routines/merged";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 
-/** How many rows the Bot's page shows before See all. */
+/** How many rows the Bot's page shows before All routines. */
 const SHOWN = 5;
 
+/** A goal that is completed has nothing to switch back on, so the Bot's page leaves it out. */
+function completed(row: MergedRoutine): boolean {
+  return row.kind === "goal" && row.goal.status === "completed";
+}
+
 /**
- * A Bot's routines on its own page, under For you: what is running now and what is lined up next,
- * as the Routines page draws them, with See all to the Bot's Routines. Not drawn for a Bot with no
- * routines, which its Routines row under Settings already says.
+ * A Bot's routines on its own page, under For you, in the Routines page's own rows
+ * (`RoutineRow`): each says where it stands and has its on/off switch, changed right here. Running
+ * and lined-up ones first, then the paused ones, as the Routines page orders them. At most five,
+ * then All routines with the total, to the Bot's Routines. Before, paused routines were left out and
+ * nothing could be switched here. Not drawn for a Bot with no routines, which its Routines row under
+ * Settings already says.
  */
 export function BotRoutinesSummary({ agentId }: { agentId: string }) {
   const routines = useQuery(routinesQueryOptions());
@@ -33,7 +41,8 @@ export function BotRoutinesSummary({ agentId }: { agentId: string }) {
   }).filter((row) => row.agentId === agentId);
   const failed = [routines.error, goals.error, checkIns.error].find(Boolean);
   if (all.length === 0 && !failed) return null;
-  const shown = runningAndScheduled(all, agentId).slice(0, SHOWN);
+  const listed = sortedRows(all.filter((row) => !completed(row)));
+  const shown = listed.slice(0, SHOWN);
 
   return (
     <PageSection
@@ -43,7 +52,7 @@ export function BotRoutinesSummary({ agentId }: { agentId: string }) {
           size="sm"
           variant="ghost"
         >
-          See all
+          {failed ? "All routines" : `All routines (${all.length})`}
         </Button>
       }
       title="Routines"
@@ -58,18 +67,17 @@ export function BotRoutinesSummary({ agentId }: { agentId: string }) {
         </p>
       ) : null}
       {shown.length > 0 ? (
-        <PageRows className="p-1.5">
-          <AnimatePresence initial={false}>
-            {shown.map((row) => (
-              <Unfold key={`${row.kind}:${row.id}`}>
-                <GroupRow row={row} />
-              </Unfold>
-            ))}
-          </AnimatePresence>
+        <PageRows>
+          {shown.map((row, index) => (
+            <Fragment key={`${row.kind}:${row.id}`}>
+              {index > 0 ? <Separator /> : null}
+              <RoutineRow row={row} />
+            </Fragment>
+          ))}
         </PageRows>
       ) : failed ? null : (
         <p className="mt-4 text-muted-foreground text-sm">
-          Nothing running or scheduled.
+          Every goal this Bot had is completed.
         </p>
       )}
     </PageSection>

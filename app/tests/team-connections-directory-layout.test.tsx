@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { APPS_PATH } from "./apps-api";
 import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
 import { myConnectionPath } from "./connections-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -141,7 +142,7 @@ async function style(page: Page) {
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
+  await still(page);
 }
 
 /**
@@ -219,8 +220,21 @@ function fits(page: Page) {
 const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
+/**
+ * Searches Browse apps for `term`, and waits for the search to land. The directory reads the box
+ * 250ms after the last key, and lists the popular apps until then: Slack and Linear among them, so
+ * their tiles were on the page before the search was. A test that found one and pressed it raced
+ * the swap: on a loaded runner the results replaced the list after the press, and the tile pressed
+ * was off the page by the time its opacity was read. A detached element's opacity reads "", and
+ * Number("") is 0.
+ */
 async function search(page: Page, term: string) {
+  if (new URL(page.url()).pathname === "/connections")
+    await page.getByTestId("account-browse").click();
   await page.getByRole("textbox", { name: "Search apps" }).fill(term);
+  await page
+    .getByRole("heading", { name: "Search results" })
+    .waitFor({ timeout: 15_000 });
 }
 
 describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
@@ -248,7 +262,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           expect(await slack.innerText()).toContain("Connect");
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
 
-          await slack.click();
+          await slack.getByRole("button", { name: "Connect Slack" }).click();
           await page
             .getByText("Finish signing in to Slack in the tab that opened.")
             .waitFor({ timeout: 15_000 });
@@ -309,7 +323,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
           await page
-            .getByRole("button", { name: "Add custom MCP" })
+            .getByRole("button", { name: "Add custom MCP", exact: true })
             .waitFor({ timeout: 15_000 });
           expect(await browse.innerText()).not.toContain("admin");
           await style(page);
@@ -322,7 +336,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           await style(page);
           await shoot(page, "member-open-search", name);
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
-          await slack.click();
+          await slack.getByRole("button", { name: "Connect Slack" }).click();
           await page
             .getByText("Finish signing in to Slack in the tab that opened.")
             .waitFor({ timeout: 15_000 });
@@ -420,12 +434,12 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         try {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
-          expect(await browse.innerText()).toContain("ask an admin");
+          expect(await browse.innerText()).toContain("Browse apps");
           await search(page, "linear");
           const linear = page.getByTestId("directory-linear");
           await linear.waitFor({ timeout: 15_000 });
           expect(await linear.innerText()).toContain("Request");
-          await linear.click();
+          await linear.getByRole("button", { name: "Request Linear" }).click();
           await page
             .getByTestId("directory-linear")
             .getByText("Requested")

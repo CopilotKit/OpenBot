@@ -100,9 +100,8 @@
     "darkColor": 1
   },
   "components/computer/computer-view.tsx": {
-    "cornerStep": 2,
-    "shadowStep": 1,
-    "darkColor": 1
+    "cornerStep": 1,
+    "shadowStep": 1
   },
   "components/computer/desktop-illustration.tsx": {
     "corner": 3,
@@ -131,14 +130,13 @@
     "corner": 3
   },
   "components/gallery/frame.tsx": {
-    "darkColor": 3,
     "card": 1
   },
   "components/gallery/preview.tsx": {
     "text": 1
   },
   "components/layout/page-parts.tsx": {
-    "card": 2
+    "card": 1
   },
   "components/manage/plugin-page.tsx": {
     "cornerStep": 1
@@ -249,8 +247,7 @@
     "text": 1
   },
   "components/what-if/what-if-result.tsx": {
-    "cornerStep": 1,
-    "darkColor": 1
+    "cornerStep": 1
   },
   "lib/copilot/a2ui-breakdown.tsx": {
     "corner": 2,
@@ -260,7 +257,6 @@
     "shadowStep": 1
   },
   "routes/_authed/_app/connections.index.tsx": {
-    "darkColor": 1,
     "card": 1
   },
   "routes/_authed/admin/components/$name.tsx": {

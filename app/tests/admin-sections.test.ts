@@ -25,8 +25,10 @@ describe("Admin's groups", () => {
       "People",
       "Teams",
       "Permissions",
+      "Artifacts",
       "Identity providers",
       "AI providers",
+      "Bug reports",
     ]);
     // No group calls everybody a team: a team is one named group inside the organization.
     expect(ADMIN_SECTIONS.map((section) => section.title)).not.toContain(
@@ -63,8 +65,10 @@ describe("Admin's groups", () => {
     expect(addresses.sort()).toEqual(
       [
         "/admin/approvals",
+        "/admin/artifacts",
         "/admin/audit",
         "/admin/boundaries",
+        "/admin/bug-reports",
         "/admin/components",
         "/admin/computers",
         "/admin/credentials",

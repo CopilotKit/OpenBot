@@ -1,0 +1,186 @@
+import { useId } from "react";
+import { HarnessMark } from "@/components/agents/harness-mark";
+import { IconCloud, IconCube } from "@/components/icons";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { providerById } from "@/lib/ai-connection/providers";
+import { markFor } from "@/lib/marks";
+import {
+  MANUAL_MODES,
+  type ManualMode,
+  type PickerMode,
+} from "@/lib/models/picker-mode";
+import type { CatalogueConnection, ModelOption } from "@/lib/models/queries";
+import { cn } from "@/lib/utils";
+
+/*
+ * What the model picker's modes share (model-picker.tsx, All models, and model-picker-simple.tsx,
+ * Auto and Simplified): the marks, the way back to the message box, the Auto switch and the choice
+ * between the ways to choose.
+ */
+
+/** The composer's message box around `inside`, if it is in one. */
+export function messageBox(inside: HTMLElement | null): HTMLElement | null {
+  return (
+    inside
+      ?.closest('[data-slot="composer"]')
+      ?.querySelector<HTMLElement>(
+        '[data-slot="composer-input"] [role="textbox"]',
+      ) ?? null
+  );
+}
+
+/**
+ * Which end of the trigger a popup opened from the composer lines up with: the end of the row the
+ * trigger sits nearer. The compact composer has the picker on the left, after the plus, and home's
+ * on the right, beside send, so the popup grows across the message box either way and never hangs
+ * past its side. Lined up with the trigger's far end, a trigger that names its model pushed the
+ * popup out past the box's left side on a wide window.
+ */
+export function composerAlign(trigger: HTMLElement | null): "start" | "end" {
+  const composer = trigger?.closest('[data-slot="composer"]');
+  if (!trigger || !composer) return "end";
+  const row = composer.getBoundingClientRect();
+  const at = trigger.getBoundingClientRect();
+  return at.left + at.width / 2 < row.left + row.width / 2 ? "start" : "end";
+}
+
+/**
+ * A model's mark, or a plain model icon where its maker has none vendored (a gateway's own alias,
+ * such as `fast`), so no row starts with an empty gap. The icon is the app's, never a stand-in
+ * drawn for somebody's brand; see `shared/marks/README.md`.
+ */
+export function ModelMark({
+  model,
+  className = "size-3.5",
+}: {
+  model: ModelOption;
+  className?: string;
+}) {
+  return markFor(model.vendor) ? (
+    <HarnessMark
+      className={className}
+      id={model.vendor ?? null}
+      name={model.label}
+    />
+  ) : (
+    <IconCube
+      aria-hidden
+      className={cn(className, "shrink-0 text-muted-foreground")}
+    />
+  );
+}
+
+/**
+ * A connection's mark: its provider's, or a cloud for a server of your own.
+ */
+export function ConnectionMark({
+  connection,
+}: {
+  connection: CatalogueConnection;
+}) {
+  const provider = providerById(connection.provider);
+  return provider?.mark && markFor(provider.mark) ? (
+    <HarnessMark className="size-4" id={provider.mark} name={provider.name} />
+  ) : (
+    <IconCloud aria-hidden className="size-4 text-muted-foreground" />
+  );
+}
+
+/** The modes, as the picker names them. */
+export const MODE_NAMES: Record<PickerMode, string> = {
+  auto: "Auto",
+  all: "All models",
+  simplified: "Simplified",
+};
+
+/** What Auto does, under its switch while it is on. */
+export const AUTO_SAYS = "OpenBot picks the model.";
+
+/**
+ * Auto, at the top of either popup: a switch. On, the popup is this row alone, with what Auto does
+ * under it; off, the ways to choose a model unfold beneath it. Pressing it doesn't take the focus from
+ * where it is (the search, in All models), so the keys keep working there.
+ */
+export function AutoRow({
+  on,
+  offered,
+  onAuto,
+  className,
+}: {
+  on: boolean;
+  /** Off where there is no default for Auto to follow: several connections and none the default. */
+  offered: boolean;
+  onAuto: (on: boolean) => void;
+  className?: string;
+}) {
+  const id = useId();
+  const said = useId();
+  return (
+    <div
+      className={cn("flex items-center justify-between gap-3", className)}
+      data-slot="model-picker-auto"
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <Label className="font-medium text-sm" htmlFor={id}>
+          {MODE_NAMES.auto}
+        </Label>
+        {on ? (
+          <p className="text-muted-foreground text-xs" id={said}>
+            {AUTO_SAYS}
+          </p>
+        ) : null}
+      </div>
+      <Switch
+        aria-describedby={on ? said : undefined}
+        checked={on}
+        disabled={!offered}
+        id={id}
+        onCheckedChange={onAuto}
+        onMouseDown={(event) => event.preventDefault()}
+      />
+    </div>
+  );
+}
+
+/**
+ * With Auto off, the way to choose: All models or Simplified, as words alone, the one in use
+ * underlined (the tabs' `line` look, no fill).
+ */
+export function ManualModeChoice({
+  mode,
+  onModeChange,
+  className,
+}: {
+  mode: ManualMode;
+  onModeChange: (mode: ManualMode) => void;
+  className?: string;
+}) {
+  return (
+    <Tabs
+      className={className}
+      data-slot="model-picker-mode"
+      onValueChange={(next) => {
+        if (next !== mode) onModeChange(next as ManualMode);
+      }}
+      value={mode}
+    >
+      <TabsList
+        aria-label="How to choose a model"
+        className="w-full"
+        variant="line"
+      >
+        {MANUAL_MODES.map((one) => (
+          <TabsTrigger
+            key={one}
+            onMouseDown={(event) => event.preventDefault()}
+            value={one}
+          >
+            {MODE_NAMES[one]}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
+  );
+}

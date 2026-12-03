@@ -6,15 +6,30 @@
  *
  * On a load the router finds it out instead (routes/_authed.tsx, lib/error-reporting.tsx).
  *
- * Imports nothing of the app, so the query client can call it.
+ * Imports nothing of the app but the embed settings (and, only when embedded and asked, the signed-out
+ * page), so the query client can call it.
  */
+import type { UseNavigateResult } from "@tanstack/react-router";
+import { embedConfig } from "@/lib/embed/config";
 
 /**
  * How the being-deleted page and the delete dialog leave for sign-in once the account is gone. A
  * test replaces it to see it asked.
+ *
+ * `openSignIn` loads the web sign-in screen. Embedded, the window is the host page's and is never
+ * sent anywhere: the app shows the page that says the person is signed out (`openSignedOutPage`).
  */
 export const accountDeletionDeps = {
-  openSignIn: () => window.location.assign("/sign"),
+  openSignIn: (navigate: UseNavigateResult<string>): void => {
+    if (!embedConfig()) {
+      window.location.assign("/sign");
+      return;
+    }
+    // Loaded on asking: the sign-out module reaches the query client, which imports this one.
+    void import("@/lib/auth/mutations").then(({ openSignedOutPage }) =>
+      openSignedOutPage(navigate),
+    );
+  },
 };
 
 /**

@@ -8,20 +8,29 @@
  * away again when the setting goes, so the source falls back to the pull secret or to none.
  *
  * Driven as the agent runs: its config read from a directory laid out as the chart mounts it, and
- * `Flux.ensure` speaking kubectl, whose calls are recorded.
+ * `Flux.ensure` against a Kubernetes API (fake-kube-api.ts) holding the objects.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAgent, type ReadyAgent } from "../src/config";
 import { Flux } from "../src/flux";
-import { CommandFailed, Kube } from "../src/kube";
+import { Kube } from "../src/kube";
+import { FakeKubeApi } from "./fake-kube-api";
+import { makePki, type TestPki } from "./fake-management-service";
 
 const directories: string[] = [];
+let pki: TestPki;
+const apis: FakeKubeApi[] = [];
+beforeAll(() => {
+  pki = makePki("0b7f4f2e-3a49-4f61-9d2c-6c1d5a7e8f90", ["127.0.0.1"]);
+});
 afterAll(() => {
+  for (const api of apis) api.stop();
   for (const directory of directories)
     rmSync(directory, { recursive: true, force: true });
+  rmSync(pki.directory, { recursive: true, force: true });
 });
 
 function agentWith(source: Record<string, unknown>) {
@@ -67,48 +76,27 @@ function agentWith(source: Record<string, unknown>) {
   return loadAgent(directory, directory) as ReadyAgent;
 }
 
-/** kubectl against a cluster where the two objects do (`existing`) or don't exist yet. */
-function recordingKube(existing: boolean) {
-  const created: Record<string, unknown>[] = [];
-  const patches: { resource: string; patch: Record<string, unknown> }[] = [];
-  const kube = new Kube(async (command, options = {}) => {
-    const args = command.slice(1);
-    if (args.includes("get")) {
-      if (!existing)
-        throw new CommandFailed(
-          [...command],
-          1,
-          'Error from server (NotFound): ocirepositories.source.toolkit.fluxcd.io "openbot" not found',
-        );
-      return JSON.stringify({ spec: {} });
-    }
-    if (args.includes("create")) {
-      created.push(JSON.parse(options.input ?? "{}"));
-      return "";
-    }
-    if (args.includes("patch")) {
-      const at = args.indexOf("--patch");
-      patches.push({
-        resource: args[args.indexOf("patch") + 1] ?? "",
-        patch: JSON.parse(args[at + 1] ?? "{}"),
-      });
-      return "";
-    }
-    return "{}";
-  });
-  return { kube, created, patches };
+/** A cluster where the product's OCIRepository does not exist yet, or does with `spec`. */
+async function cluster(spec?: Record<string, unknown>) {
+  const api = new FakeKubeApi(pki);
+  apis.push(api);
+  await api.start();
+  if (spec)
+    api.put({
+      apiVersion: "source.toolkit.fluxcd.io/v1",
+      kind: "OCIRepository",
+      metadata: { name: "openbot", namespace: "openbot-system" },
+      spec,
+    });
+  const source = () => api.object("OCIRepository", "openbot-system", "openbot");
+  return { api, kube: new Kube(api.kubeConfig()), source };
 }
-
-const ociRepository = (objects: Record<string, unknown>[]) =>
-  objects.find((object) => object.kind === "OCIRepository") as
-    | { spec: Record<string, unknown> }
-    | undefined;
 
 describe("the product's chart from the cloud's own registry", () => {
   test("a new OCIRepository names the cloud, and Flux signs in with its own identity", async () => {
-    const { kube, created } = recordingKube(false);
+    const { kube, source: stored } = await cluster();
     await new Flux(kube, agentWith({ provider: "aws" }).config).ensure();
-    const source = ociRepository(created);
+    const source = stored();
     expect(source?.spec.provider).toBe("aws");
     expect(source?.spec.url).toBe(
       "oci://123456789012.dkr.ecr.us-east-2.amazonaws.com/charts/openbot",
@@ -122,30 +110,31 @@ describe("the product's chart from the cloud's own registry", () => {
   });
 
   test("an existing OCIRepository is brought to it, and loses it when the setting goes", async () => {
-    const on = recordingKube(true);
+    const pinned = {
+      ref: { digest: `sha256:${"1".repeat(64)}` },
+      suspend: false,
+    };
+    const on = await cluster({ ...pinned });
     await new Flux(on.kube, agentWith({ provider: "gcp" }).config).ensure();
-    const set = on.patches.find((p) => p.resource.startsWith("ocirepositor"));
-    expect(set?.patch.spec).toMatchObject({ provider: "gcp" });
+    expect(on.source()?.spec).toMatchObject({ provider: "gcp", ...pinned });
 
-    const off = recordingKube(true);
+    const off = await cluster({ ...pinned, provider: "aws" });
     await new Flux(
       off.kube,
       agentWith({ pullSecret: "mirror-pull" }).config,
     ).ensure();
-    const cleared = off.patches.find((p) =>
-      p.resource.startsWith("ocirepositor"),
-    );
-    // null removes the field in a merge patch: the pull secret signs in instead.
-    expect(cleared?.patch.spec).toMatchObject({
-      provider: null,
+    // The merge patch's null removes the field: the pull secret signs in instead.
+    expect(off.source()?.spec).not.toHaveProperty("provider");
+    expect(off.source()?.spec).toMatchObject({
       secretRef: { name: "mirror-pull" },
+      ...pinned,
     });
   });
 
   test("without the setting a new OCIRepository has no provider, as before", async () => {
-    const { kube, created } = recordingKube(false);
+    const { kube, source } = await cluster();
     await new Flux(kube, agentWith({}).config).ensure();
-    expect(ociRepository(created)?.spec).not.toHaveProperty("provider");
+    expect(source()?.spec).not.toHaveProperty("provider");
   });
 
   test("only a cloud Flux knows is accepted", () => {

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "canonicalize": "5.1.0",
+    "jose": "6.2.10",
     "zod": "^4.4.3"
   },
   "devDependencies": {

@@ -24,7 +24,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_images, chatgpt_models, progress_updates
+from . import chatgpt_images, chatgpt_models, progress_updates, prompt_cache
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -366,20 +366,30 @@ async def answer(state: MessagesState):
         # Put in after the system turns are moved up, so a reminder stays where it was put.
         if form == progress_reminder.SYSTEM and places:
             model = progress_reminder.in_place(model)
-        try:
-            sent = progress_reminder.with_reminders(messages, places, form)
-            return {"messages": [await bind_tools(model).ainvoke(sent)]}
-        except Exception as error:
-            # A proxy that takes no system message mid-thread: reminded in the person's turn instead.
-            if not (
-                form == progress_reminder.SYSTEM
-                and places
-                and progress_reminder.refuses_system_reminder(error)
-            ):
+        for _ in range(3):
+            # On Claude, the tools, the instructions and the conversation so far are marked for
+            # Anthropic's prompt cache, so each step reads what the step before it wrote.
+            cache = prompt_cache.caches_prompt(model)
+            asked = prompt_cache.with_cached_instructions(messages) if cache else messages
+            try:
+                sent = progress_reminder.with_reminders(asked, places, form)
+                return {"messages": [await bind_tools(model, cache).ainvoke(sent)]}
+            except Exception as error:
+                # A proxy that takes no cache mark: asked again unmarked, for good.
+                if cache and prompt_cache.refuses_prompt_cache(error):
+                    prompt_cache.stop_prompt_cache(model)
+                    continue
+                # A proxy that takes no system message mid-thread: reminded in the person's turn.
+                if (
+                    form == progress_reminder.SYSTEM
+                    and places
+                    and progress_reminder.refuses_system_reminder(error)
+                ):
+                    progress_reminder.stop_system_reminders(model)
+                    form = progress_reminder.TURN
+                    continue
                 raise
-            progress_reminder.stop_system_reminders(model)
-            sent = progress_reminder.with_reminders(messages, places, progress_reminder.TURN)
-            return {"messages": [await bind_tools(model).ainvoke(sent)]}
+        raise RuntimeError("The model refused every way this Bot knows to ask it.")
     except (AuthenticationError, PermissionDeniedError, _ChatGPTOAuthRefreshError) as error:
         # Typed provider boundary only. A callback or harness 401 is a different credential. A
         # 403 for an account out of credit (xAI answers so) is not a sign-in problem at all.

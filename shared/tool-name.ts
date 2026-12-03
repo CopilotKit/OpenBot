@@ -1,3 +1,23 @@
+import {
+  ARTIFACT_COMMENT_REPLY_TOOL,
+  ARTIFACT_COMMENT_RESOLVE_TOOL,
+  ARTIFACT_COMMENTS_READ_TOOL,
+} from "./artifacts/comment-tools";
+import {
+  ARTIFACT_CREATE_TOOL,
+  ARTIFACT_EDIT_TOOL,
+  ARTIFACT_EXPORT_TOOL,
+  ARTIFACT_LIST_TOOL,
+  ARTIFACT_PATCH_TOOL,
+  ARTIFACT_READ_TOOL,
+  ARTIFACT_RENAME_TOOL,
+  ARTIFACT_RESTORE_TOOL,
+  ARTIFACT_REWRITE_TOOL,
+  ARTIFACT_SHARE_TOOL,
+  ARTIFACT_SHARE_TOOL_REF,
+  ARTIFACT_VERSIONS_TOOL,
+  artifactShareAsk,
+} from "./artifacts/tools";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GENERATE_IMAGE_TOOL } from "./generate-image";
@@ -8,12 +28,13 @@ import {
   REACT_TOOL,
   STOP_TOOL,
 } from "./orchestration";
+import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import { lowerFirst, nameInWords } from "./tool-name-words";
-import { SEARCH_TOOLS } from "./tool-search";
+import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
 
 /**
  * A tool call, named the way the person watching would name it.
@@ -368,6 +389,16 @@ function approvalParts(action: {
       joiner: "",
     };
   }
+  /*
+   * Sharing an artifact, by what it is and who it would reach: "share “Q4 launch plan” with anyone
+   * who has the link". The card's lines say exactly who is added and taken off.
+   */
+  if (action.toolRef === ARTIFACT_SHARE_TOOL_REF)
+    return {
+      action: artifactShareAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
   // Handing work to another Bot, by the Bot it goes to: "ask Pipeline Bot".
   if (action.toolRef === HANDOFF_TOOL_REF)
     return { action: "ask", place: action.scope, joiner: "" };
@@ -683,6 +714,14 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Looked for a tool",
     answersTheModel: true,
   },
+  // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.
+  [CALL_FOUND_TOOL]: {
+    running: "Using a tool it found",
+    done: "Used a tool it found",
+    attempted: "Use a tool it found",
+    failed: "Couldn't use a tool it found",
+    answersTheModel: true,
+  },
   [RECALL_EARLIER_RESULTS]: {
     running: "Rereading an earlier result",
     done: "Reread an earlier result",
@@ -718,6 +757,85 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
   // A voice conversation handing what was said to the Bot behind it.
   ask_agent: { running: "Asking the Bot", done: "Asked the Bot" },
+
+  // Artifacts: what a Bot makes for the person, changes, finds, exports and shares.
+  [ARTIFACT_CREATE_TOOL]: {
+    running: "Making an artifact",
+    done: "Made an artifact",
+    attempted: "Make an artifact",
+    failed: "Didn't make an artifact",
+  },
+  [ARTIFACT_EDIT_TOOL]: {
+    running: "Editing an artifact",
+    done: "Edited an artifact",
+    attempted: "Edit an artifact",
+    failed: "Didn't edit the artifact",
+  },
+  [ARTIFACT_REWRITE_TOOL]: {
+    running: "Rewriting an artifact",
+    done: "Rewrote an artifact",
+    attempted: "Rewrite an artifact",
+    failed: "Didn't rewrite the artifact",
+  },
+  [ARTIFACT_PATCH_TOOL]: {
+    running: "Updating an artifact",
+    done: "Updated an artifact",
+    attempted: "Update an artifact",
+    failed: "Didn't update the artifact",
+  },
+  [ARTIFACT_RENAME_TOOL]: {
+    running: "Renaming an artifact",
+    done: "Renamed an artifact",
+    attempted: "Rename an artifact",
+    failed: "Didn't rename the artifact",
+  },
+  [ARTIFACT_READ_TOOL]: {
+    running: "Reading an artifact",
+    done: "Read an artifact",
+  },
+  [ARTIFACT_LIST_TOOL]: {
+    running: "Looking through artifacts",
+    done: "Looked through artifacts",
+  },
+  [ARTIFACT_VERSIONS_TOOL]: {
+    running: "Checking an artifact's versions",
+    done: "Checked an artifact's versions",
+  },
+  [ARTIFACT_RESTORE_TOOL]: {
+    running: "Restoring a version",
+    done: "Restored a version",
+    attempted: "Restore a version",
+    failed: "Didn't restore the version",
+  },
+  [ARTIFACT_EXPORT_TOOL]: {
+    running: "Making a file",
+    done: "Made a file",
+    attempted: "Make a file",
+    failed: "Didn't make the file",
+  },
+  [ARTIFACT_SHARE_TOOL]: {
+    running: "Sharing an artifact",
+    done: "Shared an artifact",
+    attempted: "Share an artifact",
+    failed: "Didn't share the artifact",
+  },
+  // The comments people leave on an artifact.
+  [ARTIFACT_COMMENTS_READ_TOOL]: {
+    running: "Reading comments",
+    done: "Read comments",
+  },
+  [ARTIFACT_COMMENT_REPLY_TOOL]: {
+    running: "Replying to a comment",
+    done: "Replied to a comment",
+    attempted: "Reply to a comment",
+    failed: "Didn't reply to the comment",
+  },
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: {
+    running: "Resolving a comment",
+    done: "Resolved a comment",
+    attempted: "Resolve a comment",
+    failed: "Didn't resolve the comment",
+  },
 
   // Skills: the ones it learned, and the ones a person writes with it.
   copilotkit_load_skill: { running: "Using a skill", done: "Used a skill" },
@@ -887,6 +1005,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path",
+  },
+  // A Bot's checklist of a long job. The app draws it as one (plan-tool.tsx); where it does not, a
+  // line. Its answer is a note for the model.
+  [UPDATE_PLAN_TOOL]: {
+    running: "Updating the plan",
+    done: "Updated the plan",
+    answersTheModel: true,
   },
   [GENERATE_IMAGE_TOOL]: {
     running: "Making an image",

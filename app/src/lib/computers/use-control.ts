@@ -1,6 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { askWhoIsSignedIn } from "@/lib/auth/session-check";
+import {
+  type WindowAttention,
+  watchWindowAttention,
+  windowAttention,
+} from "@/lib/desktop/window-attention";
+import { type Hint, hintsSent, onHint } from "@/lib/live/hinted";
 import { queryClient } from "@/query-client";
 import {
   BOT_GONE,
@@ -8,8 +15,10 @@ import {
   cancelControl,
   readControlOrGone,
   releaseControl,
+  SIGNED_OUT,
   takeControl,
 } from "./control";
+import { nextReadIn, STEADY_READS } from "./poll-pace";
 
 type Action = "take" | "release" | "cancel";
 type Snapshot = {
@@ -27,21 +36,62 @@ type ControlStore = {
 const stores = new Map<string, ControlStore>();
 /** How many reads in a row may fail before input is paused: two, about two seconds. */
 const MISSED_READS_BEFORE_PAUSE = 2;
+/** The pace of the read while something is moving. See `nextReadIn` for when it slows. */
+const READ_EVERY_MS = 1000;
 
 /** One authoritative poll and mutation gate per visible Bot, shared by chat, sidebar and modal. */
 function createControlStore(computerId: string): ControlStore {
   let snapshot = EMPTY;
   let version = 0;
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let reading: AbortController | undefined;
   /** Reads in a row that could not reach the computer. See `refresh`. */
   let failures = 0;
-  /** The last read answered that the Bot is not this person's to use. See `refresh`. */
+  /** Reads in a row that answered what the one before did, which slows the next (`nextReadIn`). */
+  let unchanged = 0;
+  /** The last read answered that the Bot is not this person's to use, or that nobody is signed in. See `read`. */
   let gone = false;
+  let stopWatching: (() => void) | undefined;
   const listeners = new Set<() => void>();
   const publish = (next: Snapshot) => {
     snapshot = next;
     for (const listener of listeners) listener();
+  };
+  let attention: WindowAttention = windowAttention();
+  /**
+   * Ask again when the pace says (`nextReadIn`), in place of whatever was planned: nothing while the window is out of
+   * sight, rarely while OpenBot Desktop is behind another app, and less often the longer the answer stays the same.
+   * A wheel changing hands settles within a read or two, so that is watched at full pace.
+   */
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!listeners.size || gone) return;
+    /*
+     * READ AGAIN ON THE SERVER'S WORD. Who has the wheel, a request for a person, a hand-over finishing
+     * and the computer starting or sleeping are all announced (the `computers` hint, `lib/live`), so the
+     * wheel is read when one about this computer arrives (`onComputerHint`). It was read every second on
+     * every open conversation of a Bot with a computer, whether or not anybody looked at it: 60 requests
+     * a minute. From such a server only a read that did not come back, or a hand-over under way, is
+     * asked again on the pace below; a server that sends no such hint has it read on the pace, as before.
+     */
+    if (
+      hintsSent("computers") &&
+      failures === 0 &&
+      !snapshot.control?.transitioning
+    )
+      return;
+    const wait = nextReadIn(
+      attention,
+      snapshot.control?.transitioning ? 0 : unchanged,
+      READ_EVERY_MS,
+    );
+    if (wait === null) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      // A read or a change under way plans the next read when it is done.
+      if (!snapshot.busy && !reading) void refresh();
+    }, wait);
   };
   const refresh = async () => {
     const mine = version;
@@ -53,20 +103,32 @@ function createControlStore(computerId: string): ControlStore {
     );
     if (reading === abort) reading = undefined;
     if (abort.signal.aborted || mine !== version || snapshot.busy) return;
+    read(answer);
+    schedule();
+  };
+  const read = (answer: Awaited<ReturnType<typeof readControlOrGone>>) => {
     /*
      * The Bot is not one this person can use any more: it was deleted, or shared with a team they
      * were taken out of while this screen was open. Nothing is reconnecting, so nothing says so, and
      * the read is not asked again every second (it was, 55 times in one capture of an open
      * conversation). Coming back to the tab asks once more, in case the Bot is theirs again.
      */
-    gone = answer === BOT_GONE;
+    /*
+     * Nobody is signed in any more: signed out elsewhere, by an admin, or the session ran out. The
+     * same as a Bot that is gone, the read stops (it went on every second or two for hours, in a tab
+     * signed out since the afternoon), and the app is asked to find out who is signed in, which
+     * takes the tab to signing in again (`askWhoIsSignedIn`).
+     */
+    gone = answer === BOT_GONE || answer === SIGNED_OUT;
     if (gone) {
       failures = 0;
+      if (answer === SIGNED_OUT) void askWhoIsSignedIn(queryClient);
       if (snapshot.control || snapshot.problem)
         publish({ ...snapshot, control: null, problem: null });
       return;
     }
-    const control = answer === BOT_GONE ? null : answer;
+    const control =
+      answer === BOT_GONE || answer === SIGNED_OUT ? null : answer;
     /*
      * One read that did not come back is not news. It used to blank the control state at once, which
      * took the wheel off a person mid-sentence: their keyboard stopped being forwarded and every key
@@ -74,6 +136,8 @@ function createControlStore(computerId: string): ControlStore {
      * computer still refuses input from anybody not holding the wheel, whatever this shows.
      */
     failures = control ? 0 : failures + 1;
+    // A read that did not come back is not a wheel standing still: the next one is not put off.
+    if (!control) unchanged = 0;
     if (!control && failures < MISSED_READS_BEFORE_PAUSE && snapshot.control)
       return;
     const problem = control
@@ -86,8 +150,11 @@ function createControlStore(computerId: string): ControlStore {
     if (
       problem === snapshot.problem &&
       JSON.stringify(control) === JSON.stringify(snapshot.control)
-    )
+    ) {
+      if (control) unchanged += 1;
       return;
+    }
+    unchanged = 0;
     publish({ ...snapshot, control, problem });
   };
   // Keep the same store through Strict Mode resubscriptions and pending mutations.
@@ -139,33 +206,69 @@ function createControlStore(computerId: string): ControlStore {
       });
       return false;
     } finally {
+      // The person just acted: what follows is watched at full pace.
+      unchanged = 0;
+      schedule();
       disposeWhenUnused();
     }
   };
-  const refreshWhenShown = () => {
-    if (!document.hidden && !snapshot.busy && !reading) void refresh();
+  /*
+   * Looked at again (the tab shown, OpenBot Desktop back in front): read at once, at full pace from then on. Even a
+   * Bot that was gone is asked once more, in case it is theirs again. Out of sight, or behind another app: only the
+   * next read moves.
+   */
+  const onAttention = (next: WindowAttention) => {
+    const before = attention;
+    attention = next;
+    if (next === "hidden" || (next === "unfocused" && before === "shown")) {
+      schedule();
+      return;
+    }
+    unchanged = 0;
+    if (!snapshot.busy && !reading) void refresh();
   };
+  // Anything the person presses on the page: a read put off because nothing moved comes round within a second.
+  const onActivity = () => {
+    if (unchanged < STEADY_READS) return;
+    unchanged = 0;
+    schedule();
+  };
+  // A hint about this computer (or about every computer): read at once, unless nobody can see it.
+  const onComputerHint = (hint: Hint) => {
+    if (!hint.changed.includes("computers")) return;
+    if (hint.botId !== undefined && hint.botId !== computerId) return;
+    if (attention !== "hidden" && !snapshot.busy) void refresh();
+  };
+  let stopHearing: (() => void) | undefined;
   const store: ControlStore = {
     getSnapshot: () => snapshot,
-    refresh,
+    // Asked for by the person (Retry): as fresh as a change.
+    refresh: () => {
+      unchanged = 0;
+      return refresh();
+    },
     change,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
-      if (timer === undefined) {
+      if (!stopWatching) {
+        attention = windowAttention();
+        unchanged = 0;
+        stopWatching = watchWindowAttention({
+          attention: onAttention,
+          activity: onActivity,
+        });
         if (!snapshot.busy) void refresh();
-        // Not while the tab is hidden: nobody is looking, and it is read again the moment they are.
-        timer = setInterval(() => {
-          if (document.hidden || gone) return;
-          if (!snapshot.busy && !reading) void refresh();
-        }, 1000);
-        document.addEventListener("visibilitychange", refreshWhenShown);
+        stopHearing = onHint(onComputerHint);
       }
       return () => {
         listeners.delete(listener);
         if (listeners.size) return;
-        clearInterval(timer);
+        clearTimeout(timer);
         timer = undefined;
-        document.removeEventListener("visibilitychange", refreshWhenShown);
+        stopWatching?.();
+        stopWatching = undefined;
+        stopHearing?.();
+        stopHearing = undefined;
         reading?.abort();
         version++;
         disposeWhenUnused();

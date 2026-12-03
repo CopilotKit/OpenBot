@@ -14,9 +14,11 @@
  *     inside it, a copy of that release that is unsigned, then one signed with another key, is
  *     refused before anything is touched: no backup, no quiescing, Flux left on the accepted chart,
  *     and the heartbeat says why;
- *  3. inside the window: quiesce, a backup Job (backup.kind=command, pg_dump of the bundle's real
+ *  3. inside the window: a backup Job (backup.kind=command, pg_dump of the bundle's real
  *     PostgreSQL, verified with pg_restore) that finishes before Flux is pinned to the new chart
- *     digest, then verification through /release;
+ *     digest, then verification through /release. A release without downtime is never stopped:
+ *     the server's Service has a ready endpoint at every moment of the upgrade, backup and
+ *     migration included; one that declares downtime is quiesced first;
  *  4. a signed rollback is refused because the release's policy says restore-backup;
  *  5. a release whose image does not exist: backup, Flux fails the upgrade, recovery-required;
  *     then, as a person recovers (journal.json removed, the desired version set back to the
@@ -329,6 +331,80 @@ const backupJobs = () =>
   kubectl("-n", SYSTEM, "get", "jobs", "-o", "name")
     .split("\n")
     .filter((name) => name.includes("openbot-backup-"));
+const SERVER_SELECTOR =
+  "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server";
+/**
+ * The ready addresses behind the server's Service, as its EndpointSlices list them: what a load
+ * balancer sends requests to (the ALB's targets on OpenBot Cloud). None means every request fails.
+ */
+async function servingEndpoints() {
+  const services = (
+    JSON.parse(
+      await shAsync("kubectl", [
+        "-n",
+        PRODUCT,
+        "get",
+        "service",
+        "-l",
+        SERVER_SELECTOR,
+        "-o",
+        "json",
+      ]),
+    ) as { items: { metadata: { name: string } }[] }
+  ).items
+    .map((service) => service.metadata.name)
+    .filter((name) => !name.endsWith("-internal"));
+  const slices = (
+    JSON.parse(
+      await shAsync("kubectl", [
+        "-n",
+        PRODUCT,
+        "get",
+        "endpointslices.discovery.k8s.io",
+        "-o",
+        "json",
+      ]),
+    ) as {
+      items: {
+        metadata: { labels?: Record<string, string> };
+        endpoints?: { conditions?: { ready?: boolean } }[] | null;
+      }[];
+    }
+  ).items.filter((slice) =>
+    services.includes(
+      slice.metadata.labels?.["kubernetes.io/service-name"] ?? "",
+    ),
+  );
+  if (!services.length) throw new Error("no server Service");
+  return slices
+    .flatMap((slice) => slice.endpoints ?? [])
+    .filter((endpoint) => endpoint.conditions?.ready === true).length;
+}
+/** Samples `servingEndpoints` about every second until stopped. */
+function watchServing() {
+  const samples: { at: string; ready: number }[] = [];
+  let stopped = false;
+  const done = (async () => {
+    while (!stopped) {
+      try {
+        samples.push({
+          at: new Date().toISOString(),
+          ready: await servingEndpoints(),
+        });
+      } catch {
+        // A read that failed (the API server busy, say) is no sample; the next one is.
+      }
+      await Bun.sleep(1_000);
+    }
+  })();
+  return {
+    samples,
+    stop: async () => {
+      stopped = true;
+      await done;
+    },
+  };
+}
 /** How long Flux gives a product install or upgrade, through the agent chart's values. */
 const productTimeout = (value: string) =>
   shAsync("helm", [
@@ -750,7 +826,11 @@ run("management agent on a real cluster", () => {
     );
     expect(failed.error).toContain("failed");
     expect(failed.databaseMayHaveChanged).toBe(false);
-    // Writes are back: the server at its replicas, the CronJobs it suspended running again.
+    // Writes are back: the server at its replicas, the CronJobs it suspended running again. A
+    // release without downtime never stopped the server, so it records no replicas to put back.
+    expect(failed.previousReplicas === undefined).toBe(
+      !JSON.parse(to.manifest).upgrade.requiresDowntime,
+    );
     await until(
       "the server back at its replicas",
       () => {
@@ -767,9 +847,11 @@ run("management agent on a real cluster", () => {
           "-l",
           "app.kubernetes.io/instance=openbot,app.kubernetes.io/component=server",
         ).items[0];
+        const replicas = failed.previousReplicas ?? server?.spec.replicas ?? 1;
         return (
-          server?.spec.replicas === failed.previousReplicas &&
-          server.status.readyReplicas === failed.previousReplicas
+          replicas > 0 &&
+          server?.spec.replicas === replicas &&
+          server.status.readyReplicas === replicas
         );
       },
       10,
@@ -810,17 +892,27 @@ run("management agent on a real cluster", () => {
   });
 
   test("inside the window: backs up first, then upgrades and verifies", async () => {
+    // From before Flux moves until the new release is verified, how many ready addresses the
+    // server's Service has. The agent restarted at the end of the last test is still coming up.
+    const serving = watchServing();
+    await until("the first sample", () => serving.samples.length > 0, 2);
+    const pinnedAtStart = pinned();
     service.window = { weekday: 0, startUtc: "00:00", hours: 168 };
-    await until(
-      `${to.version} installed and verified`,
-      () => {
-        const last = latest();
-        return (
-          last?.openbot.version === to.version && last.upgrade.state === "idle"
-        );
-      },
-      40,
-    );
+    try {
+      await until(
+        `${to.version} installed and verified`,
+        () => {
+          const last = latest();
+          return (
+            last?.openbot.version === to.version &&
+            last.upgrade.state === "idle"
+          );
+        },
+        40,
+      );
+    } finally {
+      await serving.stop();
+    }
     expect(pinned()).toBe(to.digest);
 
     const state = json<{ data: Record<string, string> }>(
@@ -835,6 +927,22 @@ run("management agent on a real cluster", () => {
     expect(journal.fromVersion).toBe(from.version);
     expect(journal.toVersion).toBe(to.version);
     expect(journal.backupReference).toMatch(/^openbot-/);
+
+    // Without declared downtime the server is never stopped: not for the backup, not while the
+    // release migrates, not while the new pods replace the old. Sampling began before Flux moved.
+    const toManifest = JSON.parse(to.manifest);
+    const fromManifest = JSON.parse(from.manifest);
+    console.log(
+      `upgrade ${from.version} -> ${to.version}: database ${fromManifest.compatibility.database.to} -> ${toManifest.compatibility.database.to}, requiresDowntime ${toManifest.upgrade.requiresDowntime}, ${serving.samples.length} samples, fewest ready endpoints ${Math.min(...serving.samples.map((s) => s.ready))}`,
+    );
+    if (!toManifest.upgrade.requiresDowntime) {
+      expect(pinnedAtStart).toBe(from.digest);
+      expect(journal.previousReplicas).toBeUndefined();
+      expect(serving.samples.length).toBeGreaterThan(10);
+      expect(serving.samples.filter((sample) => sample.ready === 0)).toEqual(
+        [],
+      );
+    } else expect(journal.previousReplicas).toBeGreaterThan(0);
 
     const job = json<{
       status: { succeeded?: number; completionTime?: string };

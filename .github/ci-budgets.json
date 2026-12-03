@@ -7,7 +7,7 @@
       "API spec": 3,
       "native types": 3,
       "app (real browser)": 8,
-      "app (real browser, WebKit)": 12,
+      "app (real browser, WebKit) (shard N of N)": 15,
       "app (real browser, desktop setup window)": 12,
       "tests (shard N of N)": 7,
       "tests": 2,
@@ -33,6 +33,7 @@
       "build": 3,
       "component list": 1,
       "component dockerfile (*)": 10,
+      "release note": 1,
       "verify": 1
     }
   },

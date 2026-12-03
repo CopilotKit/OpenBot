@@ -1,18 +1,3 @@
-import {
-  IconBuilding,
-  IconChecklist,
-  IconCircleDashed,
-  IconDeviceDesktop,
-  IconFolder,
-  IconKey,
-  IconMessage,
-  IconPlug,
-  IconRobot,
-  IconTrash,
-  IconUser,
-  IconUserShield,
-  IconUsersGroup,
-} from "@/components/icons";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Fragment } from "react";
 import type { AuditEvent } from "@/components/audit/audit-cells";
@@ -20,6 +5,16 @@ import {
   type ReplayRow,
   ReplayRows,
 } from "@/components/boundaries/dry-run-changes";
+import {
+  IconChecklist,
+  IconDeviceDesktop,
+  IconFolder,
+  IconKey,
+  IconMessage,
+  IconPlug,
+  IconRobot,
+  IconTrash,
+} from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -28,7 +23,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -64,13 +58,6 @@ function scopeWords(change: CapabilityChange, teams: Teams): string {
   // A kind of scope a newer server names that this app doesn't know: its id alone.
   return change.scopeId;
 }
-
-const SCOPE_ICONS: Partial<Record<string, typeof IconBuilding>> = {
-  organization: IconBuilding,
-  role: IconUserShield,
-  team: IconUsersGroup,
-  group: IconUsersGroup,
-};
 
 /** What a switch is set to, in the overrides dialog's words: a team grants, the rest turn on or off. */
 function settingWords(change: CapabilityChange): {
@@ -116,7 +103,6 @@ export function ChangeRows({
       <PageRows>
         {changes.map((change, index) => {
           const row = index + 1;
-          const Icon = SCOPE_ICONS[change.scopeKind] ?? IconCircleDashed;
           const setting = settingWords(change);
           const title = titles[change.capability] ?? change.capability;
           const wrong = problems.filter((problem) => problem.change === row);
@@ -125,9 +111,6 @@ export function ChangeRows({
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             <Fragment key={index}>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <Icon />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{title}</ItemTitle>
                   <ItemDescription>{scopeWords(change, teams)}</ItemDescription>
@@ -335,12 +318,6 @@ export function PermissionsPreview({
               return (
                 <Fragment key={person.id}>
                   <Item size="sm">
-                    <ItemMedia
-                      className="translate-y-0.5 self-start"
-                      variant="icon"
-                    >
-                      <IconUser />
-                    </ItemMedia>
                     <ItemContent className="min-w-0">
                       <ItemTitle>{nameOf(person)}</ItemTitle>
                       <ItemDescription className="line-clamp-none">

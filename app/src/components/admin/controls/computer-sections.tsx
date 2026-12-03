@@ -1,16 +1,7 @@
-import {
-  IconAppWindow,
-  IconBrandWindows,
-  IconChevronRight,
-  IconDeviceDesktop,
-  IconNetwork,
-  IconPlus,
-  IconUsersGroup,
-  IconWorld,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useEdition } from "@/components/edition/for-a-team";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +25,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -49,6 +39,9 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { getPerson } from "@/lib/api/generated/people/people";
+import { organizationId } from "@/lib/api/request";
+import { useManagesWindowsComputers } from "@/lib/deployment/queries";
 import {
   removeNetworkPolicyMutationOptions,
   setNetworkPolicyMutationOptions,
@@ -67,6 +60,13 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
 import { type TeamSummary, teamListQueryOptions } from "@/lib/teams/queries";
+import {
+  createWindowsMachineMutationOptions,
+  forgetWindowsMachineMutationOptions,
+  removeWindowsMachineMutationOptions,
+  type WindowsComputerMachine,
+  windowsMachinesQueryOptions,
+} from "@/lib/windows-computer/machines";
 import { queryClient } from "@/query-client";
 import { ControlsSection } from "./controls-section";
 import {
@@ -135,9 +135,6 @@ export function InactiveComputersSection() {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconDeviceDesktop />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Stop inactive computers</ItemTitle>
                 <ItemDescription>
@@ -230,9 +227,6 @@ export function WindowsAllowlistSection() {
     <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconBrandWindows />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Only the programs listed here</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -258,9 +252,6 @@ export function WindowsAllowlistSection() {
               <div key={program}>
                 <Separator />
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconAppWindow />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle className="font-mono">{program}</ItemTitle>
                   </ItemContent>
@@ -298,9 +289,6 @@ export function WindowsAllowlistSection() {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconPlus />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Add a program</ItemTitle>
                 <ItemDescription>
@@ -382,6 +370,208 @@ export function WindowsAllowlistSection() {
   );
 }
 
+/**
+ * The Windows computers OpenBot made for people, with where each one is, and Retry and Remove.
+ *
+ * Drawn only in the team edition, and not where the list isn't there (404) or OpenBot can't make
+ * Windows computers here and made none. A list that can't be read says so in place, as the programs
+ * section above it does. Removing asks first: it deletes the VM and its disk. Where OpenBot can't
+ * make them anymore, the ones it made are listed with Forget instead, which leaves the VM in Azure.
+ */
+export function WindowsComputersSection() {
+  const edition = useEdition();
+  // Only where the server says it keeps them (the deployment's `managedWindowsComputers`): nothing
+  // is asked anywhere else.
+  const managed = useManagesWindowsComputers();
+  const machines = useQuery({
+    ...windowsMachinesQueryOptions(),
+    enabled: edition === "team" && managed,
+  });
+  if (edition !== "team" || !managed || machines.isPending) return null;
+  if (machines.error) {
+    return (
+      <PageSection title={WINDOWS_COMPUTERS_TITLE}>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            machines.error,
+            "Couldn't load the Windows computers. Try again in a moment.",
+          )}
+        </p>
+      </PageSection>
+    );
+  }
+  const available = machines.data.creation === "available";
+  // Nothing to say where OpenBot can't make them and made none.
+  if (!available && machines.data.machines.length === 0) return null;
+  return (
+    <PageSection
+      description={
+        available
+          ? "OpenBot creates each person's Windows computer on your Azure. Removing one deletes the VM and its disk."
+          : "OpenBot isn't set up to manage Windows computers on Azure anymore, so it can't create or delete them. Forgetting one leaves its VM in Azure."
+      }
+      title={WINDOWS_COMPUTERS_TITLE}
+    >
+      {machines.data.machines.length === 0 ? (
+        <p className="mt-4 text-muted-foreground text-sm">
+          No Windows computers yet. Create one for a person on People.
+        </p>
+      ) : (
+        <PageRows>
+          {machines.data.machines.map((machine, index) => (
+            <div data-person={machine.personId} key={machine.personId}>
+              {index > 0 ? <Separator /> : null}
+              <WindowsComputerRow available={available} machine={machine} />
+            </div>
+          ))}
+        </PageRows>
+      )}
+    </PageSection>
+  );
+}
+
+const WINDOWS_COMPUTERS_TITLE = "Windows computers";
+
+function machineState(machine: WindowsComputerMachine): string | null {
+  switch (machine.state) {
+    case "creating":
+      return "Creating. This takes a few minutes.";
+    case "ready":
+      return "Ready";
+    case "failed":
+      return machine.error
+        ? `Couldn't create it. ${machine.error}`
+        : "Couldn't create it.";
+    case "removing":
+      return machine.error
+        ? `Couldn't remove it. ${machine.error}`
+        : "Removing…";
+    default:
+      return null;
+  }
+}
+
+function WindowsComputerRow({
+  machine,
+  available,
+}: {
+  machine: WindowsComputerMachine;
+  /** Whether OpenBot can make and delete them here. Without it, the row offers Forget, not Remove. */
+  available: boolean;
+}) {
+  // The list names each machine's person. Only an OpenBot from before it did is asked, per row.
+  const person = useQuery({
+    queryKey: ["people", "one", machine.personId],
+    queryFn: ({ signal }) =>
+      getPerson(organizationId(), machine.personId, {
+        signal,
+        fallback: "Couldn't load the person.",
+      }),
+    enabled: !machine.person,
+  });
+  const named = machine.person ?? person.data?.person;
+  const name = named?.name || named?.email || "this person";
+  const retry = useMutation(createWindowsMachineMutationOptions(queryClient));
+  const remove = useMutation(removeWindowsMachineMutationOptions(queryClient));
+  const forget = useMutation(forgetWindowsMachineMutationOptions(queryClient));
+  const [removing, setRemoving] = useState(false);
+  const busy = retry.isPending || remove.isPending || forget.isPending;
+  const refusal = retry.error ?? remove.error ?? forget.error;
+  const state = machineState(machine);
+  return (
+    <>
+      <Item size="sm">
+        <ItemContent>
+          <ItemTitle>{name}</ItemTitle>
+          {state ? (
+            <ItemDescription className="line-clamp-none">
+              {state}
+            </ItemDescription>
+          ) : null}
+          {refusal ? (
+            <p className="text-destructive text-sm" role="alert">
+              {failureSaid(refusal)}
+            </p>
+          ) : null}
+        </ItemContent>
+        <ItemActions>
+          {available && machine.state === "failed" ? (
+            <Button
+              aria-label={`Retry ${name}'s Windows computer`}
+              disabled={busy}
+              onClick={() => {
+                remove.reset();
+                forget.reset();
+                retry.mutate(machine.personId);
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Retry
+            </Button>
+          ) : null}
+          {available &&
+          machine.state === "removing" &&
+          !machine.error ? null : (
+            <Button
+              aria-label={`${available ? "Remove" : "Forget"} ${name}'s Windows computer`}
+              disabled={busy}
+              onClick={() => {
+                retry.reset();
+                remove.reset();
+                forget.reset();
+                setRemoving(true);
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {available ? "Remove" : "Forget"}
+            </Button>
+          )}
+        </ItemActions>
+      </Item>
+      <Dialog onOpenChange={setRemoving} open={removing}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {available ? "Remove" : "Forget"} {name}'s Windows computer?
+            </DialogTitle>
+            <DialogDescription>
+              {available
+                ? "The VM and its disk are deleted. Anything on it is lost."
+                : "OpenBot can't delete the VM, so it stays in Azure and is still billed. OpenBot stops using it and disconnects it. Delete the VM in Azure yourself. Activity shows its name."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="mt-4">
+            <Button
+              onClick={() => setRemoving(false)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setRemoving(false);
+                if (available) remove.mutate(machine.personId);
+                else forget.mutate(machine.personId);
+              }}
+              size="sm"
+              type="button"
+              variant="destructive"
+            >
+              {available ? "Remove" : "Forget"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 /** Whose network policy a row or the dialog is about. An empty id with `team` is a new team policy. */
 type NetworkScope = { scopeKind: NetworkScopeKind; scopeId: string };
 
@@ -441,9 +631,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
           }
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconWorld />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Organization</ItemTitle>
             <ItemDescription>
@@ -471,13 +658,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                {policy.scopeKind === "team" ? (
-                  <IconUsersGroup />
-                ) : (
-                  <IconNetwork />
-                )}
-              </ItemMedia>
               <ItemContent>
                 {/* A long team name wraps, and the row is a button, whose words center unless told. */}
                 <ItemTitle className="text-left">{titleOf(policy)}</ItemTitle>

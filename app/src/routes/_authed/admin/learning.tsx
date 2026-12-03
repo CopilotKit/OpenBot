@@ -2,11 +2,6 @@ import type {
   LearningAutoAssignState,
   LearningTarget,
 } from "@openbot/shared/learning";
-import {
-  IconChevronRight,
-  IconHistory,
-  IconSparkles,
-} from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
@@ -17,6 +12,11 @@ import {
 } from "@/components/admin/controls/people-learning";
 import { SkillSharingSection } from "@/components/admin/controls/skill-sharing-section";
 import { TeamPage, YourOwnLearning } from "@/components/edition/for-a-team";
+import {
+  IconChevronRight,
+  IconHistory,
+  IconSparkles,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -33,7 +33,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -45,6 +44,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useBotListScope } from "@/lib/agents/list-scope";
+import { botLabels, inRowOrder } from "@/lib/agents/owners";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   containerIdFor,
@@ -73,7 +73,7 @@ import {
   learningRunsQueryOptions,
   learningSettingsQueryOptions,
 } from "@/lib/learning/queries";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationName } from "@/lib/organizations/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 
@@ -311,14 +311,19 @@ export function LearningPage() {
     setSaved(false);
     save.reset();
   }
+  /*
+   * By name, each name's copies together, yours first. A name more than one Bot has says whose each
+   * is (`botLabels`): every person has their own copy of the Bots OpenBot starts with, and their
+   * name alone drew "General Assistant" once per person.
+   */
   const botIds = [
     ...new Set([
-      ...roster.map((agent) => agent.id),
+      ...inRowOrder(roster).map((agent) => agent.id),
       ...Object.keys(settings?.bots ?? {}),
     ]),
   ];
-  const nameFor = (id: string) =>
-    roster.find((agent) => agent.id === id)?.name ?? id;
+  const labels = botLabels(roster);
+  const nameFor = (id: string) => labels.get(id) ?? id;
   const snapshot = overview.data;
 
   return (
@@ -743,9 +748,6 @@ function ProposedSkills({ agentId }: { agentId?: string }) {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconSparkles />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>
                     {skillTitle(proposal.title, proposal.description)}
@@ -893,9 +895,6 @@ function AnalysisRuns({ agentId }: { agentId?: string }) {
             <Fragment key={run.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconHistory />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{runTitle(run)}</ItemTitle>
                   {[runTimes(run), runCounts(run)]
@@ -950,9 +949,6 @@ function PublishedSkills({ agentId }: { agentId?: string }) {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconSparkles />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>
                     {skillTitle(skill.name, skill.description)}

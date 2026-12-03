@@ -49,6 +49,8 @@ type Run = {
   pinnedTag?: string;
   /** The checkout's docker-compose.yml. This checkout's own unless a test gives another. */
   composeFile?: string;
+  /** A sentence an earlier start's server left in `.openbot/refusal`. */
+  staleRefusal?: string;
 };
 
 async function runStart({
@@ -62,6 +64,7 @@ async function runStart({
   cli,
   pinnedTag = "sha-pinned-for-the-test",
   composeFile,
+  staleRefusal,
 }: Run = {}) {
   const root =
     await Bun.$`mktemp -d ${tmpdir()}/openbot-start-guard-XXXXXX`.text();
@@ -100,6 +103,10 @@ async function runStart({
     ...Object.entries(settings).map(([key, value]) => `${key}=${value}`),
   );
   await writeFile(join(directory, ".env"), `${environment.join("\n")}\n`);
+  if (staleRefusal !== undefined) {
+    await mkdir(join(directory, ".openbot"), { recursive: true });
+    await writeFile(join(directory, ".openbot", "refusal"), staleRefusal);
+  }
   await writeFile(
     join(scripts, "start.sh"),
     await readFile("scripts/start.sh"),
@@ -185,6 +192,8 @@ printf '%s\\n' "$args" >> "$CURL_LOG"
 for port in ${unavailableHealthPorts.join(" ")}; do
   if [[ "$args" == *"http://localhost:$port/health"* || "$args" == *"http://127.0.0.1:$port/health"* ]]; then exit 7; fi
 done
+if [[ "$args" == *"/api/copilotkit/info"* ]] && [ -n "\${TEST_SERVER_REFUSES:-}" ] && [ -f .openbot/refusal ]; then exit 7; fi
+if [[ "$args" == *"/api/copilotkit/info"* ]] && [ -f "$DOCKER_LOG.server-up" ]; then exit 7; fi
 if [[ "$args" == *"/api/copilotkit/info"* ]]; then
   printf '{"licenseStatus":"valid","mode":"test","agents":{"analyst":{}}}'
   exit 0
@@ -214,8 +223,18 @@ if [[ "$args" == *"up -d --no-deps"*"server"* ]]; then
     exit 1
   fi
 fi
+# What the engine says it is, when a test says what to say.
+if [[ "$args" == version* ]] && [ -n "\${TEST_DOCKER_VERSION:-}" ]; then printf '%s\\n' "$TEST_DOCKER_VERSION"; exit 0; fi
 # What the computer and the supervisor would be created with, kept for the test to read.
 if [[ "$args" == *"compose up -d --build"* ]]; then printf '%s' "$COMPUTER_LOOPBACK_RELAYS" > "$DOCKER_LOG.relays"; fi
+if [[ "$args" == *"compose up -d --build"* ]]; then printf 'supervisor=%s computer=%s' "\${SUPERVISOR_TOKEN-unset}" "\${COMPUTER_TOKEN-unset}" > "$DOCKER_LOG.tokens"; fi
+if [[ "$args" == *"compose up -d --build"* ]]; then printf '%s' "\${COMPOSE_FILE-unset}" > "$DOCKER_LOG.compose-file"; fi
+# A server that refuses to start writes why, as the real one does through its mount.
+if [[ "$args" == *"up -d --no-deps"*"server"* ]] && [ -n "\${TEST_SERVER_REFUSES:-}" ]; then printf 'No licence.\\n' > .openbot/refusal; fi
+# Or one that cannot write that file, as on Linux where the folder is another user's: the shell it
+# runs in says so in the log, after the server's own sentence.
+if [[ "$args" == *"up -d --no-deps"*"server"* ]] && [ -n "\${TEST_SERVER_REFUSES_IN_LOG:-}" ]; then touch "$DOCKER_LOG.server-up"; fi
+if [[ "$args" == *"compose logs --no-log-prefix --tail 2 server"* ]] && [ -f "$DOCKER_LOG.server-up" ]; then printf 'No licence, said in the log.\\nThe server refused to start (exit 78), for the reason above.\\n'; fi
 # The settings the server's container would be created with, kept for the test to read.
 if [[ "$args" == *"up -d --no-deps"*"server"* ]]; then cp "$OPENBOT_SERVER_ENV_FILE" "$SERVER_ENVIRONMENT"; fi
 # What docker-compose.yml would read for the server's way to the Intelligence gateway, kept too.
@@ -301,7 +320,19 @@ exit 0
       .text()
       .catch(() => undefined);
     const envFile = await Bun.file(join(directory, ".env")).text();
+    const composeTokens = await Bun.file(`${dockerLogPath}.tokens`)
+      .text()
+      .catch(() => undefined);
+    const composeFileSetting = await Bun.file(`${dockerLogPath}.compose-file`)
+      .text()
+      .catch(() => undefined);
+    const refusalLeft = await Bun.file(join(directory, ".openbot", "refusal"))
+      .text()
+      .catch(() => undefined);
     return {
+      composeTokens,
+      composeFileSetting,
+      refusalLeft,
       exitCode,
       stdout,
       stderr,
@@ -684,6 +715,156 @@ describe("start.sh runtime health", () => {
  * `.env` like the other secrets it generates, hands it to the server, sends it on its own checks of
  * the server, and opens a single-user OpenBot through the address that lets a browser in.
  */
+describe("start.sh and the computer and supervisor tokens", () => {
+  const minted = (envFile: string, name: string) =>
+    new RegExp(`^${name}=([0-9a-f]{64})$`, "m").exec(envFile)?.[1];
+
+  test("mints both once, writes them to .env and hands them to Compose", async () => {
+    const result = await runStart({
+      omitFromEnv: ["SUPERVISOR_TOKEN", "COMPUTER_TOKEN"],
+    });
+    expect(result.exitCode).toBe(0);
+    const supervisor = minted(result.envFile, "SUPERVISOR_TOKEN");
+    const computer = minted(result.envFile, "COMPUTER_TOKEN");
+    expect(supervisor).toBeDefined();
+    expect(computer).toBeDefined();
+    expect(supervisor).not.toBe(computer);
+    expect(result.composeTokens).toBe(
+      `supervisor=${supervisor} computer=${computer}`,
+    );
+    expect(result.stdout).toContain(
+      "a secret was generated this run, so the server is restarted",
+    );
+  });
+
+  test("replaces the fixed ones earlier releases published, in place", async () => {
+    const result = await runStart({
+      settings: {
+        SUPERVISOR_TOKEN: "openbot-dev-supervisor-token",
+        COMPUTER_TOKEN: "openbot-dev-computer-token",
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.envFile).not.toContain("openbot-dev-");
+    expect(result.envFile.match(/^SUPERVISOR_TOKEN=/gm)).toHaveLength(1);
+    expect(result.envFile.match(/^COMPUTER_TOKEN=/gm)).toHaveLength(1);
+    const supervisor = minted(result.envFile, "SUPERVISOR_TOKEN");
+    const computer = minted(result.envFile, "COMPUTER_TOKEN");
+    expect(result.composeTokens).toBe(
+      `supervisor=${supervisor} computer=${computer}`,
+    );
+    // The server is made again with them; the computer and the supervisor are, by Compose, because
+    // their settings changed.
+    expect(result.dockerLog).toMatch(/up -d --no-deps --force-recreate server/);
+  });
+
+  test("a published one in the environment is replaced too, not handed on", async () => {
+    const result = await runStart({
+      omitFromEnv: ["COMPUTER_TOKEN"],
+      processEnvironment: { COMPUTER_TOKEN: "openbot-dev-computer-token" },
+    });
+    expect(result.exitCode).toBe(0);
+    const computer = minted(result.envFile, "COMPUTER_TOKEN");
+    expect(computer).toBeDefined();
+    expect(result.composeTokens).toBe(
+      `supervisor=supervisor-token computer=${computer}`,
+    );
+  });
+
+  test("keeps the ones .env already has", async () => {
+    const result = await runStart();
+    expect(result.exitCode).toBe(0);
+    expect(result.composeTokens).toBe(
+      "supervisor=supervisor-token computer=computer-token",
+    );
+    expect(result.stdout).not.toContain("Generated SUPERVISOR_TOKEN");
+    expect(result.stdout).not.toContain("Generated COMPUTER_TOKEN");
+    expect(result.stdout).not.toContain("a secret was generated this run");
+  });
+});
+
+describe("start.sh and the health check cadence", () => {
+  const DOCKER_29 =
+    "1.52|Docker Engine - Community|Engine,containerd,runc,docker-init,";
+
+  test("lays docker-compose.healthchecks.yml over the project on an engine that runs start_interval", async () => {
+    const result = await runStart({
+      processEnvironment: { TEST_DOCKER_VERSION: DOCKER_29 },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.composeFileSetting).toBe(
+      "docker-compose.yml:docker-compose.healthchecks.yml",
+    );
+  });
+
+  test("not on Docker Engine 24, where Compose refuses start_interval", async () => {
+    const result = await runStart({
+      processEnvironment: {
+        TEST_DOCKER_VERSION:
+          "1.43|Docker Engine - Community|Engine,containerd,",
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.composeFileSetting).toBe("unset");
+  });
+
+  test("not on Podman, which ignores start_interval", async () => {
+    const result = await runStart({
+      processEnvironment: {
+        TEST_DOCKER_VERSION: "1.44|linux/amd64/fedora-43|Podman Engine,Conmon,",
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.composeFileSetting).toBe("unset");
+  });
+
+  test("not when the engine cannot be asked", async () => {
+    const result = await runStart();
+    expect(result.exitCode).toBe(0);
+    expect(result.composeFileSetting).toBe("unset");
+  });
+
+  test("leaves a COMPOSE_FILE somebody set as it is", async () => {
+    const result = await runStart({
+      settings: { COMPOSE_FILE: "docker-compose.yml:mine.yml" },
+      processEnvironment: { TEST_DOCKER_VERSION: DOCKER_29 },
+    });
+    expect(result.exitCode).toBe(0);
+    // Compose reads it from .env itself; this script exports nothing over it.
+    expect(result.composeFileSetting).toBe("unset");
+  });
+});
+
+describe("start.sh and a server that refuses to start", () => {
+  test("says the server's own sentence at once, rather than waiting out the tries", async () => {
+    const result = await runStart({
+      processEnvironment: { TEST_SERVER_REFUSES: "1" },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("The server refused to start: No licence.");
+    expect(result.stdout).not.toContain("never answered as OpenBot");
+  });
+
+  test("reads it from the log where the server could not write the file", async () => {
+    const result = await runStart({
+      processEnvironment: { TEST_SERVER_REFUSES_IN_LOG: "1" },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain(
+      "The server refused to start: No licence, said in the log.",
+    );
+    expect(result.stdout).not.toContain("never answered as OpenBot");
+  });
+
+  test("makes again a server that refused last time, and reads only this start's sentence", async () => {
+    const result = await runStart({ staleRefusal: "An old reason.\n" });
+    expect(result.exitCode).toBe(0);
+    expect(result.dockerLog).toMatch(/up -d --no-deps --force-recreate server/);
+    expect(result.stdout).not.toContain("An old reason.");
+    expect(result.refusalLeft).toBeUndefined();
+  });
+});
+
 describe("start.sh and the install's token", () => {
   test("mints it once, writes it to .env and hands it to the server", async () => {
     const result = await runStart({ omitFromEnv: ["OPENBOT_INSTALL_TOKEN"] });
@@ -833,7 +1014,7 @@ describe("start.sh one computer each", () => {
       stderr: "",
     });
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres agent-computer agent-langgraph-agui",
+      "compose up -d --build postgres object-storage agent-computer agent-langgraph-agui",
     );
     expect(result.dockerLog).not.toContain("supervisor");
   });
@@ -854,7 +1035,7 @@ describe("start.sh one computer each", () => {
 
       expect(result.exitCode).toBe(0);
       expect(result.dockerLog).toContain(
-        "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui",
+        "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui",
       );
     }
     // Two whole starts, one after the other.
@@ -929,7 +1110,7 @@ describe("start.sh and the managed Bot", () => {
       stderr: "",
     });
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts",
+      "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui agent-langgraph-ts",
     );
     expect(result.dockerLog).not.toMatch(
       /agent-bot|agent-langgraph(?!-agui|-ts)/,
@@ -974,12 +1155,12 @@ describe("start.sh and the TypeScript LangGraph engine", () => {
     [
       "the team edition",
       {},
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=",
+      "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=",
     ],
     [
       "the personal edition",
       { OPENBOT_EDITION: "personal", OPENBOT_ONE_COMPUTER_EACH: "false" },
-      "compose up -d --build postgres agent-computer agent-langgraph-ts tool=",
+      "compose up -d --build postgres object-storage agent-computer agent-langgraph-ts tool=",
     ],
   ])(
     "%s starts it and points the server at it",
@@ -1055,6 +1236,33 @@ describe("start.sh and the work the server does itself", () => {
   });
 
   /**
+   * The server is started with `--no-deps`, so the artifacts bucket set-up docker-compose.yml makes
+   * it wait for is not run for it. The start runs it itself, to its end, after the store is up and
+   * before the server starts, because the server checks the bucket is versioned as it starts.
+   */
+  test("sets up the artifacts bucket after the store is up and before the server starts", async () => {
+    const result = await runStart();
+
+    expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({
+      exitCode: 0,
+      stderr: "",
+    });
+    const calls = result.dockerLog.trim().split("\n");
+    const services = calls.findIndex((call) =>
+      call.startsWith("compose up -d --build postgres object-storage "),
+    );
+    const bucket = calls.findIndex((call) =>
+      call.startsWith("compose run --rm object-storage-init"),
+    );
+    const server = calls.findIndex((call) =>
+      call.startsWith("compose up -d --no-deps server"),
+    );
+    expect(services).toBeGreaterThanOrEqual(0);
+    expect(bucket).toBeGreaterThan(services);
+    expect(server).toBeGreaterThan(bucket);
+  });
+
+  /**
    * A checkout started before this had a `worker` container. Nothing starts that service now, as
    * docker-compose.yml says on its `x-openbot-scheduled-work` line, so the container would be left
    * running beside a server that does the same work. It is removed, found by this checkout's own
@@ -1120,7 +1328,7 @@ describe("start.sh and the OpenBot images", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.dockerLog).toContain(
-      "compose up -d --build postgres supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=http://server:3001/api/agent-tools/call network=openbot_default tag=",
+      "compose up -d --build postgres object-storage supervisor agent-computer agent-langgraph-agui agent-langgraph-ts tool=http://server:3001/api/agent-tools/call network=openbot_default tag=",
     );
   });
 
