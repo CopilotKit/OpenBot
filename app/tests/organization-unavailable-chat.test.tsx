@@ -798,6 +798,11 @@ describe.skipIf(!asked)(
             const page = await open(engine, look, server, "/bots-panel");
             try {
               await page.getByText("Risk Analyst").waitFor({ timeout: 15_000 });
+              // Every Bot starts closed: opening one reads its conversations, which the move holds.
+              await page
+                .locator('[data-slot="bot-row"] a', { hasText: "Risk Analyst" })
+                .first()
+                .click();
               await page
                 .getByText(MOVING, { exact: true })
                 .first()

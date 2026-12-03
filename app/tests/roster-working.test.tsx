@@ -266,6 +266,12 @@ async function open(
   });
   const search = new URLSearchParams({ screen, theme });
   await page.goto(`${ORIGIN}/?${search}`);
+  // Every Bot starts closed in the Bots panel: open this one, as a person would, for its list.
+  if (screen === "bots")
+    await page
+      .locator('[data-slot="bot-row"] a', { hasText: "Personal Assistant" })
+      .first()
+      .click();
   await page.getByText(FOLLOW_UPS).first().waitFor();
   await page.evaluate(() => document.fonts.ready);
   const opened = await Promise.race([
