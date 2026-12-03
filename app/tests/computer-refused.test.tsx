@@ -32,7 +32,7 @@ import { settleReactWork } from "./settle-react-work";
  *
  * OpenBot lets an admin, anybody on a public Bot, and the Bot's owner see its computer; nobody else. A teammate
  * on a private Bot chats with it, but every call about its computer, and its live screen and terminal sockets, are
- * answered 404 BOT_NOT_FOUND (the server's `canUseComputer`). The panel read those as a computer starting ("Starting
+ * answered 404 BOT_NOT_FOUND (api/openapi/computers.yaml). The panel read those as a computer starting ("Starting
  * Fernhill Guide's computer… The first start takes about a minute") for ever, "Checking who has control…" for ever,
  * and the terminal "Reconnecting…".
  *

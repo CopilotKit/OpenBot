@@ -6,7 +6,7 @@ import { ClientError } from "@/lib/client";
  * WHO MAY SEE A BOT'S COMPUTER. An admin, anybody on a public Bot, and its owner; nobody else. A teammate a private
  * Bot is shared with chats with it, and it still works for them, but its screen, terminal, wheel and activity are its
  * owner's signed-in computer, and the server answers every one of those calls, and the live screen and terminal, 404
- * BOT_NOT_FOUND. The rule is the server's (`canUseComputer`); the app never works it out for itself.
+ * BOT_NOT_FOUND. The rule is the server's; the app never works it out for itself.
  *
  * The Bot read says it up front (`Bot.computerAccess`), so the Computer panel opens nothing for such a person. A server
  * older than that field says it only by the 404, and every view of the computer reads that 404 as this same refusal,
