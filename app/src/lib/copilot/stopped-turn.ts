@@ -53,7 +53,10 @@ export function stoppedReason(reported: unknown): string {
     console.warn("A Bot's event stream broke AG-UI's rules.", said);
     return UNREADABLE_REPLY;
   }
-  if (CONNECTION_CUT.test(said.trim())) {
+  if (
+    CONNECTION_CUT.test(said.trim()) ||
+    BOT_CONNECTION_CUT.test(said.trim())
+  ) {
     console.warn("A Bot's connection was cut part way through a turn.", said);
     return CONNECTION_CUT_OFF;
   }
@@ -70,6 +73,20 @@ export function stoppedReason(reported: unknown): string {
  */
 const CONNECTION_CUT =
   /ECONNRESET|socket connection was closed unexpectedly|^socket hang up$|^other side closed$|^terminated$/i;
+
+/**
+ * Python's words for a connection cut part way, as a Bot in Python passes them on: the socket's
+ * "[Errno 54] Connection reset by peer" (httpx's `ReadError`, which the OpenAI and Anthropic SDKs
+ * read with), h11's "peer closed connection without sending complete message body (incomplete
+ * chunked read)" and "Server disconnected without sending a response.", and the OpenAI SDK's own
+ * "Connection error.", which it raises around the first of them. Never this browser's own, so only
+ * ever the Bot's connection, and never read as the backend's (`laterRunFailure`).
+ *
+ * FOUND ON OPENBOT CLOUD, 2026-12-03: a Bot's connection to its model was cut while it wrote a
+ * Google Slides deck. A Bot in Python whose connection is cut the same way showed these words.
+ */
+const BOT_CONNECTION_CUT =
+  /connection reset by peer|peer closed connection without sending complete message body|^server disconnected without sending a response\.?$|^connection error\.?$/i;
 
 /**
  * Whether the server ended the turn asking the person to have the Bot carry on: a reply that came

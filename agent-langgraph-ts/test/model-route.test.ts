@@ -637,3 +637,111 @@ test("Neither the run's token nor its forwardedProps reach the log, whatever fai
     "forwardedProps are never logged",
   );
 });
+
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-03. A Bot on GPT-6.1 Terra, on the gateway's /v1/responses, said
+ * "I'll make a short call deck…" and was writing the deck into a Google Slides call's arguments
+ * when OpenAI's stream broke, 44 seconds in. The engine's fetch read `TypeError: terminated` (read
+ * ECONNRESET), and the person read "The Bot stopped before it finished answering. Try again.", with
+ * no way on. The server tells a dropped connection as one, with Carry on, when the engine says so.
+ */
+const SLIDES_TOOL = {
+  name: "GOOGLESLIDES_CREATE_SLIDES_MARKDOWN",
+  description: "Create a Google Slides presentation from Markdown.",
+  parameters: {
+    type: "object",
+    properties: { title: { type: "string" }, markdown: { type: "string" } },
+    required: ["title", "markdown"],
+  },
+};
+
+const DECK = Array.from(
+  { length: 40 },
+  (_, slide) =>
+    `## Slide ${slide + 1}\n\n- Spotify's use case\n- The Java/ADK POC\n- Open question ${slide + 1}`,
+).join("\n\n---\n\n");
+
+test("A model's stream that breaks part way through a call on the gateway's /v1/responses ends the run saying the connection dropped, and carrying on answers", async () => {
+  if (live) return; // A broken stream is the fake provider's to script.
+  const cut: Responder = (request, index) =>
+    index === 0
+      ? {
+          text: "I'll make a short call deck around Spotify's use case and the Java/ADK POC.",
+          calls: [
+            {
+              id: "call_slides",
+              name: SLIDES_TOOL.name,
+              args: { title: "Spotify call", markdown: DECK },
+            },
+          ],
+          cut: true,
+        }
+      : pineapple(request, index);
+  await withGateway(
+    "openai",
+    async (gateway) => {
+      gateway.mint("run-token-cut");
+      const forwardedProps = {
+        openbotModel: { model: RESPONSES_MODEL, reasoningEffort: "low" },
+        openbotModelRoute: { via: "openai", token: "run-token-cut" },
+      };
+      const first = await withEngine({ env: engineEnv(gateway.url) }, (base) =>
+        run(base, ask({ tools: [SLIDES_TOOL], forwardedProps })),
+      );
+      assert.equal(
+        gateway.requests[0]!.path,
+        "/api/model-provider/v1/responses",
+      );
+      // What the person saw before it broke stays: the line and the call it was making.
+      assert.match(words(first.events), /short call deck/);
+      assert.ok(
+        first.events.some(
+          (event) =>
+            event.type === "TOOL_CALL_START" &&
+            (event as { toolCallName?: string }).toolCallName ===
+              SLIDES_TOOL.name,
+        ),
+        "the call it was writing was shown",
+      );
+      const errors = first.events.filter((event) => event.type === "RUN_ERROR");
+      assert.equal(errors.length, 1, inspect(first.events.at(-1)));
+      const error = first.events.at(-1) as unknown as {
+        type: string;
+        message: string;
+        code?: string;
+        metadata?: { errorCategory?: string };
+      };
+      assert.equal(error.type, "RUN_ERROR");
+      assert.equal(error.code, "OPENBOT_MODEL_REFUSED");
+      assert.equal(error.metadata?.errorCategory, "unknown");
+      // Behind the gateway the engine can't tell which OpenAI-compatible provider answers; the
+      // server, which can, names it in the sentence the person reads.
+      assert.equal(
+        error.message,
+        "Connection dropped (ECONNRESET) before your model provider finished answering.",
+      );
+
+      // Carry on: the next run on the same engine is answered.
+      gateway.mint("run-token-on");
+      const next = await withEngine({ env: engineEnv(gateway.url) }, (base) =>
+        run(
+          base,
+          ask({
+            runId: "run-2",
+            forwardedProps: {
+              ...forwardedProps,
+              openbotModelRoute: { via: "openai", token: "run-token-on" },
+            },
+          }),
+        ),
+      );
+      assert.equal(
+        next.events.at(-1)?.type,
+        "RUN_FINISHED",
+        inspect(next.events.at(-1)),
+      );
+      assert.match(words(next.events), /pineapple/i);
+    },
+    cut,
+  );
+});
