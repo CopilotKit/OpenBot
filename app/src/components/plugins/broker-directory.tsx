@@ -333,17 +333,21 @@ export function BrokerDirectory({
     >
       {discover && (
         <>
-          <AppsNavigation provider={provider} browsing />
+          <AppsNavigation
+            browsing
+            mayAdd={mode === "connect"}
+            provider={provider}
+          />
           <AppsToolbar
             ref={toolbar}
             search={search}
             onSearch={setSearch}
-            mayAdd={mode === "connect"}
+            mayAdd={false}
             placeholder="Search the app directory"
           >
             {/*
              * The chosen category is `secondary`, pressed: the filled main variant stays the
-             * toolbar's Add, the page's one filled button.
+             * tabs' Add custom MCP, the page's one filled button.
              */}
             <fieldset
               className="mt-2 flex flex-wrap gap-1.5"
