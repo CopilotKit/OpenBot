@@ -6619,7 +6619,7 @@ paths:
         - Apps
       operationId: replaceApp
       summary: Add or replace a server at a chosen id
-      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
       security:
         - webSession: []
         - appOAuth:
@@ -6640,6 +6640,14 @@ paths:
                   title: HR
                   url: https://hr.example.com/mcp
                   entraScope: api://hr-api/.default
+              hostApp:
+                summary: A server reached as the person the host app signed in.
+                value:
+                  title: Orders
+                  url: https://orders.example.com/mcp
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                    scope: orders:read
               key:
                 summary: A server reached with a vault credential.
                 value:
@@ -31940,6 +31948,9 @@ components:
         computerStepsByReference:
           type: boolean
           description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
+        runPartsByReference:
+          type: boolean
+          description: 'Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation (`/api/copilotkit/agent/{botId}/connect`), may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part''s `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A request naming a part the server doesn''t hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part''s value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400).'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -35643,6 +35654,8 @@ components:
         - dynamicClient
         - signIn
         - entraScope
+        - hostTokenEndpoint
+        - hostTokenScope
         - accountMode
         - sharedAccountConnected
         - sharedOnly
@@ -35709,6 +35722,16 @@ components:
             - string
             - 'null'
           description: The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.
+        hostTokenEndpoint:
+          type:
+            - string
+            - 'null'
+          description: 'The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn''t reached this way.'
+        hostTokenScope:
+          type:
+            - string
+            - 'null'
+          description: The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.
         accountMode:
           oneOf:
             - $ref: '#/components/schemas/AppAccountMode'
@@ -35869,6 +35892,27 @@ components:
               type: string
               minLength: 1
               description: The app already here.
+    AppHostToken:
+      type: object
+      additionalProperties: false
+      required:
+        - tokenEndpoint
+      description: Where OpenBot swaps an assertion about the signed-in person for an access token to the server, with the JWT bearer grant (RFC 7523).
+      properties:
+        tokenEndpoint:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          pattern: ^\S+$
+          description: 'The host app''s token endpoint: on the same origin as the deployment''s embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion''s audience. No user, password, fragment, backslash or space, spaces around it included: an endpoint with a space or newline before or after it is refused, not trimmed. Written in ASCII: an endpoint with any other character in it (a zero-width space, a soft hyphen, fullwidth letters, 。, an accented letter in the path) is refused, not rewritten; write an internationalized host in its xn-- form and percent-encode anything else. So is one whose host a URL parser would read as another host (percent-encoded, or a short IPv4 form like 127.1).'
+        scope:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 1024
+          pattern: ^[!#-\[\]-~]+( [!#-\[\]-~]+)*$
+          description: 'The scope to ask the token endpoint for, sent as scope: words of printable ASCII, with no quotes, backslashes or spaces in them, separated by single spaces (RFC 6749 §3.3). Null or absent asks for none.'
     ReplaceAppRequest:
       type: object
       additionalProperties: false
@@ -35902,6 +35946,11 @@ components:
           maxLength: 256
           pattern: ^\S+$
           description: One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.
+        hostToken:
+          oneOf:
+            - $ref: '#/components/schemas/AppHostToken'
+            - type: 'null'
+          description: 'Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app''s token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server''s own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment. Where the deployment no longer has embedded sign-in or OPENBOT_EMBED_HOST_TOKEN_KEY, a server already marked can still be replaced by sending hostToken as null.'
         tokenHeader:
           type:
             - string
@@ -59610,6 +59659,7 @@ components:
         isolatedBots: false
         botComputers: true
         computerStepsByReference: true
+        runPartsByReference: true
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
@@ -60740,6 +60790,8 @@ components:
             dynamicClient: false
             signIn: true
             entraScope: null
+            hostTokenEndpoint: null
+            hostTokenScope: null
             accountMode: null
             sharedAccountConnected: false
             sharedOnly: false
@@ -60766,6 +60818,8 @@ components:
             dynamicClient: false
             signIn: false
             entraScope: null
+            hostTokenEndpoint: null
+            hostTokenScope: null
             accountMode: null
             sharedAccountConnected: false
             sharedOnly: false
@@ -60802,6 +60856,8 @@ components:
         dynamicClient: false
         signIn: true
         entraScope: null
+        hostTokenEndpoint: null
+        hostTokenScope: null
         accountMode: null
         sharedAccountConnected: false
         sharedOnly: false
@@ -60861,6 +60917,8 @@ components:
         dynamicClient: false
         signIn: false
         entraScope: null
+        hostTokenEndpoint: null
+        hostTokenScope: null
         accountMode: null
         sharedAccountConnected: false
         sharedOnly: false

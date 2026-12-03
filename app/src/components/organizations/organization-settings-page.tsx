@@ -234,42 +234,34 @@ function PlanRow() {
               </ItemDescription>
             ) : null}
             {/*
-             * An employee admin can pay for the members who aren't employees. Under the bar, not
-             * beside it, so the bar keeps its width in a narrow window.
+             * An employee admin can pay for the members who aren't employees. Whole on a phone
+             * too: a row's description stops at two lines.
              */}
             {employeePaysForOthers(plan) && plan.addCardUrl ? (
-              <>
-                {/* Whole on a phone too: a row's description stops at two lines. */}
-                <ItemDescription className="mt-1.5 line-clamp-none">
-                  {OTHERS_NEED_A_CARD}
-                </ItemDescription>
-                <a
-                  className={cn(
-                    buttonVariants({ size: "sm", variant: "outline" }),
-                    "mt-2 self-start",
-                  )}
-                  href={plan.addCardUrl}
-                >
-                  {cardAction(plan)}
-                </a>
-              </>
+              <ItemDescription className="mt-1.5 line-clamp-none">
+                {OTHERS_NEED_A_CARD}
+              </ItemDescription>
             ) : null}
-            {/*
-             * Once most of it is used, where the server sent the way to add a card. Under the bar,
-             * as the employee's button is, so the bar keeps its width in a narrow window.
-             */}
-            {trialRunningLow(plan) && plan.addCardUrl ? (
+          </ItemContent>
+          {/*
+           * The way to add a card, where the server sent one: once most of the trial is used, or
+           * for an employee admin, who can pay for the members who aren't employees. In the row's
+           * actions, on the right, on a line of their own under the bar, so the bar keeps its width
+           * in a narrow window.
+           */}
+          {(employeePaysForOthers(plan) || trialRunningLow(plan)) &&
+          plan.addCardUrl ? (
+            <ItemActions className="basis-full justify-end">
               <a
                 className={cn(
                   buttonVariants({ size: "sm", variant: "outline" }),
-                  "mt-2 self-start",
                 )}
                 href={plan.addCardUrl}
               >
                 {cardAction(plan)}
               </a>
-            ) : null}
-          </ItemContent>
+            </ItemActions>
+          ) : null}
         </Item>
       </>
     );

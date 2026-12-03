@@ -1,19 +1,19 @@
 import type { LearningProposal } from "@openbot/shared/learning";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { IconChevronRight, IconSparkles } from "@/components/icons";
 import {
-  PageEmpty,
-  PageRows,
-  PageSection,
-} from "@/components/layout/page-shell";
+  IconChevronRight,
+  IconMessageCircle,
+  IconVideo,
+} from "@/components/icons";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -221,6 +221,7 @@ export function LearningReview({
   const unavailable = sources.some((source) => source.unavailable);
   // Sources that share a label are one group: the same words to the person, one Learn now.
   const groups: {
+    kind: "recordings" | "conversations";
     label: string;
     containers: string[];
     latestRun: LearningRunSummary | null;
@@ -230,6 +231,7 @@ export function LearningReview({
     let group = groups.find((candidate) => candidate.label === source.label);
     if (!group) {
       group = {
+        kind: source.kind,
         label: source.label,
         containers: [],
         latestRun: null,
@@ -248,22 +250,9 @@ export function LearningReview({
       if (proposal.status === "pending_review")
         group.waiting.push({ container: source.containerId, proposal });
   }
-  const anyWaiting = groups.some((group) => group.waiting.length > 0);
-  // With automatic approval on, an empty list says nothing the switch doesn't.
-  const showList = autoApproveOn !== true || anyWaiting;
-  // The heading says something waits only when a skill does: not while Learning runs, and not with nothing left to approve.
-  const heading = !anyWaiting
-    ? { title: "New skills", description: undefined }
-    : canReview
-      ? {
-          title: "Waiting for your review",
-          description: "Approve a skill to publish it to your Bots.",
-        }
-      : {
-          title: "Waiting for an admin",
-          description:
-            "An admin reviews these. You can read what Learning proposes here.",
-        };
+  const description = canReview
+    ? "Approve a skill to publish it to your Bots."
+    : "An admin reviews these. You can read what Learning proposes here.";
   const learnNowFor = async (group: {
     label: string;
     containers: string[];
@@ -295,13 +284,101 @@ export function LearningReview({
     }));
   };
 
+  const waiting = groups.flatMap((group) => group.waiting);
   return (
-    <PageSection title={heading.title} description={heading.description}>
-      {stale ? (
-        <p className="mt-4 text-muted-foreground text-sm" role="status">
-          {stale}
-        </p>
-      ) : null}
+    <>
+      {canReview && groups.length > 0 && (
+        <PageRows>
+          {groups.map((group, index) => {
+            const title =
+              group.kind === "recordings"
+                ? "Learn from saved recordings"
+                : "Learn from finished conversations";
+            const busy = learningInProgress(group, starting[group.label]);
+            const needsLabel = groups.some(
+              (other) =>
+                other.kind === group.kind && other.label !== group.label,
+            );
+            return (
+              <Fragment key={group.label}>
+                {index > 0 && <Separator />}
+                <Item
+                  className="cursor-pointer text-left hover:bg-muted focus-visible:bg-muted"
+                  size="sm"
+                  render={
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => learnNowFor(group)}
+                    />
+                  }
+                >
+                  <ItemMedia variant="icon">
+                    {group.kind === "recordings" ? (
+                      <IconVideo />
+                    ) : (
+                      <IconMessageCircle />
+                    )}
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>
+                      {title}
+                      {needsLabel && ` · ${group.label}`}
+                    </ItemTitle>
+                    <ItemDescription>
+                      {group.kind === "recordings"
+                        ? "Check tasks you’ve already recorded for reusable skills."
+                        : "Check completed chats for reusable skills."}
+                      {busy && (
+                        <span className="block">Learning in progress…</span>
+                      )}
+                      {group.latestRun && (
+                        <span className="block">
+                          {latestRunLine(group.latestRun)}
+                        </span>
+                      )}
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+                <GroupError state={starting[group.label]} />
+              </Fragment>
+            );
+          })}
+        </PageRows>
+      )}
+      {waiting.length > 0 && (
+        <PageSection title="Proposed skills" description={description}>
+          <PageRows>
+            {waiting.map(({ container, proposal }, index) => (
+              <Fragment key={`${container}:${proposal.id}`}>
+                {index > 0 && <Separator />}
+                <Item
+                  render={
+                    <button
+                      onClick={() => setOpen({ container, id: proposal.id })}
+                      type="button"
+                    />
+                  }
+                  size="sm"
+                >
+                  <ItemContent>
+                    <ItemTitle>
+                      {skillTitle(proposal.title, proposal.description)}
+                    </ItemTitle>
+                    <ItemDescription>{proposal.description}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <span className="text-muted-foreground text-sm">
+                      {operationLabel(proposal)}
+                    </span>
+                    <IconChevronRight className="size-4 text-muted-foreground" />
+                  </ItemActions>
+                </Item>
+              </Fragment>
+            ))}
+          </PageRows>
+        </PageSection>
+      )}
       {autoApproveOn !== null && (
         <PageRows>
           <Item size="sm">
@@ -322,79 +399,11 @@ export function LearningReview({
           </Item>
         </PageRows>
       )}
-      {groups
-        .filter((group) => canReview || group.waiting.length > 0)
-        .map((group) => (
-          <Fragment key={group.label}>
-            <PageRows>
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle>{group.label}</ItemTitle>
-                  {canReview && (
-                    <ItemDescription>
-                      {group.latestRun
-                        ? latestRunLine(group.latestRun)
-                        : "No run yet."}
-                    </ItemDescription>
-                  )}
-                </ItemContent>
-                {canReview && (
-                  <ItemActions>
-                    <Button
-                      disabled={learningInProgress(
-                        group,
-                        starting[group.label],
-                      )}
-                      onClick={() => learnNowFor(group)}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                    >
-                      {learningInProgress(group, starting[group.label])
-                        ? "Learning in progress…"
-                        : "Learn now"}
-                    </Button>
-                  </ItemActions>
-                )}
-              </Item>
-              {group.waiting.map(({ container, proposal }) => (
-                <Fragment key={`${container}:${proposal.id}`}>
-                  <Separator />
-                  <Item
-                    render={
-                      <button
-                        onClick={() => setOpen({ container, id: proposal.id })}
-                        type="button"
-                      />
-                    }
-                    size="sm"
-                  >
-                    <ItemContent>
-                      <ItemTitle>
-                        {skillTitle(proposal.title, proposal.description)}
-                      </ItemTitle>
-                      <ItemDescription>{proposal.description}</ItemDescription>
-                    </ItemContent>
-                    <ItemActions>
-                      <span className="text-muted-foreground text-sm">
-                        {operationLabel(proposal)}
-                      </span>
-                      <IconChevronRight className="size-4 text-muted-foreground" />
-                    </ItemActions>
-                  </Item>
-                </Fragment>
-              ))}
-            </PageRows>
-            {canReview && <GroupError state={starting[group.label]} />}
-          </Fragment>
-        ))}
-      {showList && !anyWaiting && !unreadable && !unavailable && (
-        <PageEmpty icon={IconSparkles} title="Nothing to review">
-          {autoApprove !== null
-            ? "New proposals show up here after Learning analyses your recordings and conversations."
-            : "New proposals show up here after Learning analyses your recordings."}
-        </PageEmpty>
-      )}
+      {stale ? (
+        <p className="mt-4 text-muted-foreground text-sm" role="status">
+          {stale}
+        </p>
+      ) : null}
       {saveAutoApprove.error && (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {failureSaid(saveAutoApprove.error)}
@@ -445,6 +454,6 @@ export function LearningReview({
           publishedNote="Published. Your Bots use it from their next conversation."
         />
       )}
-    </PageSection>
+    </>
   );
 }

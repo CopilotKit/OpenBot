@@ -98,6 +98,12 @@ export type DeploymentCapabilities = {
    * conversation.
    */
   computerStepsByReference?: boolean;
+  /**
+   * Whether a run may carry its tools, its context and its generative UI catalog by reference,
+   * each named by its hash once the server holds it (`lib/copilot/run-parts.ts`). False from a
+   * server that doesn't say, which takes only whole runs.
+   */
+  runPartsByReference?: boolean;
 };
 
 /**
@@ -326,6 +332,7 @@ export function deploymentCapabilitiesQueryOptions() {
         botComputers: body.botComputers !== false,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
+        runPartsByReference: body.runPartsByReference === true,
       };
     },
   });

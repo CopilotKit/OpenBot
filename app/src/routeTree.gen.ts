@@ -161,6 +161,7 @@ import { Route as AuthedAppBotsAgentIdSetupFieldRouteImport } from './routes/_au
 import { Route as AuthedAppBotsAgentIdSetupKeyRouteImport } from './routes/_authed/_app/bots.$agentId.setup_.key'
 import { Route as AuthedAppConnectionsKeyBotsAgentIdRouteImport } from './routes/_authed/_app/connections.$key_.bots.$agentId'
 import { Route as AuthedAppConnectionsKeyToolsToolRouteImport } from './routes/_authed/_app/connections.$key_.tools.$tool'
+import { Route as AuthedAppRoutinesSchedulesRoutineIdEditRouteImport } from './routes/_authed/_app/routines_.schedules.$routineId_.edit'
 import { Route as AuthedAdminPluginsKeyBotsAgentIdRouteImport } from './routes/_authed/admin/plugins/$key_.bots.$agentId'
 import { Route as AuthedAdminPluginsKeyToolsToolRouteImport } from './routes/_authed/admin/plugins/$key_.tools.$tool'
 
@@ -989,6 +990,12 @@ const AuthedAppConnectionsKeyToolsToolRoute =
     path: '/connections/$key/tools/$tool',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppRoutinesSchedulesRoutineIdEditRoute =
+  AuthedAppRoutinesSchedulesRoutineIdEditRouteImport.update({
+    id: '/routines_/schedules/$routineId_/edit',
+    path: '/routines/schedules/$routineId/edit',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAdminPluginsKeyBotsAgentIdRoute =
   AuthedAdminPluginsKeyBotsAgentIdRouteImport.update({
     id: '/plugins/$key_/bots/$agentId',
@@ -1152,6 +1159,7 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
+  '/routines/schedules/$routineId/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/admin/plugins/$key/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
 }
@@ -1303,6 +1311,7 @@ export interface FileRoutesByTo {
   '/bots/$agentId/setup/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/connections/$key/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/connections/$key/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
+  '/routines/schedules/$routineId/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
   '/admin/plugins/$key/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/admin/plugins/$key/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
 }
@@ -1460,6 +1469,7 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/setup_/key': typeof AuthedAppBotsAgentIdSetupKeyRoute
   '/_authed/_app/connections/$key_/bots/$agentId': typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   '/_authed/_app/connections/$key_/tools/$tool': typeof AuthedAppConnectionsKeyToolsToolRoute
+  '/_authed/_app/routines_/schedules/$routineId_/edit': typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
   '/_authed/admin/plugins/$key_/bots/$agentId': typeof AuthedAdminPluginsKeyBotsAgentIdRoute
   '/_authed/admin/plugins/$key_/tools/$tool': typeof AuthedAdminPluginsKeyToolsToolRoute
 }
@@ -1615,6 +1625,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
+    | '/routines/schedules/$routineId/edit'
     | '/admin/plugins/$key/bots/$agentId'
     | '/admin/plugins/$key/tools/$tool'
   fileRoutesByTo: FileRoutesByTo
@@ -1766,6 +1777,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/setup/key'
     | '/connections/$key/bots/$agentId'
     | '/connections/$key/tools/$tool'
+    | '/routines/schedules/$routineId/edit'
     | '/admin/plugins/$key/bots/$agentId'
     | '/admin/plugins/$key/tools/$tool'
   id:
@@ -1922,6 +1934,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/setup_/key'
     | '/_authed/_app/connections/$key_/bots/$agentId'
     | '/_authed/_app/connections/$key_/tools/$tool'
+    | '/_authed/_app/routines_/schedules/$routineId_/edit'
     | '/_authed/admin/plugins/$key_/bots/$agentId'
     | '/_authed/admin/plugins/$key_/tools/$tool'
   fileRoutesById: FileRoutesById
@@ -3002,6 +3015,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppConnectionsKeyToolsToolRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/routines_/schedules/$routineId_/edit': {
+      id: '/_authed/_app/routines_/schedules/$routineId_/edit'
+      path: '/routines/schedules/$routineId/edit'
+      fullPath: '/routines/schedules/$routineId/edit'
+      preLoaderRoute: typeof AuthedAppRoutinesSchedulesRoutineIdEditRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/admin/plugins/$key_/bots/$agentId': {
       id: '/_authed/admin/plugins/$key_/bots/$agentId'
       path: '/plugins/$key/bots/$agentId'
@@ -3276,6 +3296,7 @@ interface AuthedAppRouteChildren {
   AuthedAppBotsAgentIdSetupKeyRoute: typeof AuthedAppBotsAgentIdSetupKeyRoute
   AuthedAppConnectionsKeyBotsAgentIdRoute: typeof AuthedAppConnectionsKeyBotsAgentIdRoute
   AuthedAppConnectionsKeyToolsToolRoute: typeof AuthedAppConnectionsKeyToolsToolRoute
+  AuthedAppRoutinesSchedulesRoutineIdEditRoute: typeof AuthedAppRoutinesSchedulesRoutineIdEditRoute
 }
 
 const AuthedAppRouteChildren: AuthedAppRouteChildren = {
@@ -3348,6 +3369,8 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppConnectionsKeyBotsAgentIdRoute:
     AuthedAppConnectionsKeyBotsAgentIdRoute,
   AuthedAppConnectionsKeyToolsToolRoute: AuthedAppConnectionsKeyToolsToolRoute,
+  AuthedAppRoutinesSchedulesRoutineIdEditRoute:
+    AuthedAppRoutinesSchedulesRoutineIdEditRoute,
 }
 
 const AuthedAppRouteWithChildren = AuthedAppRoute._addFileChildren(

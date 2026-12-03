@@ -9,6 +9,7 @@ import { ClientVersionGate } from "@/components/layout/client-version-gate";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useDesktopDownloads } from "@/lib/desktop/downloads";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import { useNativeShellRouteReports } from "@/lib/native-shell/route-reports";
 import { useTabNavigation } from "@/lib/native-shell/use-tab-navigation";
@@ -128,6 +129,8 @@ function RootComponent() {
   // OpenBot Desktop opens a notice's page here, as a route change, and the phone app's native shell
   // a tab's page. See `lib/desktop/open-requests.ts`.
   useDesktopOpenRequests();
+  // And says where a file downloaded in OpenBot Desktop went. See `lib/desktop/downloads.ts`.
+  useDesktopDownloads();
   // The phone app's native shell is told where the page is. See `lib/native-shell/route-reports.ts`.
   useNativeShellRouteReports();
   useTabNavigation();

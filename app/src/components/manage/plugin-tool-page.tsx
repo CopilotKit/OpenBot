@@ -8,13 +8,17 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import {
+  BotRows,
+  switchedOn,
+  useBotCalled,
+} from "@/components/manage/bot-switch-rows";
+import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
-import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { grantRoster } from "@/lib/agents/grant-roster";
 import { useBotListScope } from "@/lib/agents/list-scope";
@@ -88,6 +92,7 @@ export function PluginToolPage({
   };
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
+  const called = useBotCalled();
 
   const setGrant = useMutation({
     ...setPluginGrantMutationOptions(queryClient),
@@ -158,11 +163,7 @@ export function PluginToolPage({
     roster: agents ?? [],
     hidden: hiddenAgents ?? [],
     holders: tool.grantedTo,
-  }).map((agent) => ({
-    id: agent.id,
-    name: agent.name,
-    hidden: agent.hidden,
-  }));
+  });
 
   return (
     <PageShell
@@ -233,60 +234,60 @@ export function PluginToolPage({
             </PageEmpty>
           )
         ) : (
-          <PageRows>
-            {bots.map((bot, index) => {
+          /*
+           * A row per Bot saying whose it is, each person's copy of one Bot gathered under one row
+           * (`BotRows`): under Admin this is every Bot in the organization, and a list of names
+           * alone drew "General Assistant" once per person.
+           */
+          <BotRows
+            bots={bots}
+            copies={(group) =>
+              alwaysOn
+                ? null
+                : switchedOn(group, (bot) => tool.grantedTo.includes(bot.id))
+            }
+            row={(bot) => {
               const held = tool.grantedTo.includes(bot.id);
-              return (
-                <div key={bot.id}>
-                  <Item size="sm">
-                    <ItemContent>
-                      <ItemTitle>{bot.name}</ItemTitle>
-                      <ItemDescription>
-                        {bot.hidden ? "Hidden from your roster. " : ""}
-                        {held
-                          ? `Can call this tool. Every call is still checked against boundaries and logged in ${paths.auditLabel}.${
-                              mayNeedKey(bot) ? ` ${KEY_FOR_OWN_CALLS}` : ""
-                            }`
-                          : "Can't call this tool. The Bot never sees it."}
-                      </ItemDescription>
-                    </ItemContent>
-                    <ItemActions>
-                      {/*
-                       * Binary and immediate, which is what a Switch is for: it takes effect when
-                       * switched and there is no save. Disabled only while its own write is in
-                       * flight, so switching one Bot does not freeze the rest of the list.
-                       */}
-                      {alwaysOn ? (
-                        // Refused one Bot at a time by the server: Routines is every Bot's.
-                        <span className="text-muted-foreground text-xs">
-                          Always on
-                        </span>
-                      ) : (
-                        <Switch
-                          aria-label={`Let ${bot.name} call ${toolName}`}
-                          checked={held}
-                          disabled={
-                            setGrant.isPending &&
-                            setGrant.variables?.agentId === bot.id
-                          }
-                          onCheckedChange={(next) => {
-                            setError(null);
-                            setGrant.mutate({
-                              agentId: bot.id,
-                              granted: next,
-                              kind: "mcp",
-                              ref: tool.ref,
-                            });
-                          }}
-                        />
-                      )}
-                    </ItemActions>
-                  </Item>
-                  {index !== bots.length - 1 && <Separator />}
-                </div>
-              );
-            })}
-          </PageRows>
+              return {
+                note: `${bot.hidden ? "Hidden from your roster. " : ""}${
+                  held
+                    ? `Can call this tool. Every call is still checked against boundaries and logged in ${paths.auditLabel}.${
+                        mayNeedKey(bot) ? ` ${KEY_FOR_OWN_CALLS}` : ""
+                      }`
+                    : "Can't call this tool. The Bot never sees it."
+                }`,
+                /*
+                 * Binary and immediate, which is what a Switch is for: it takes effect when switched
+                 * and there is no save. Disabled only while its own write is in flight, so switching
+                 * one Bot does not freeze the rest of the list.
+                 */
+                action: alwaysOn ? (
+                  // Refused one Bot at a time by the server: Routines is every Bot's.
+                  <span className="text-muted-foreground text-xs">
+                    Always on
+                  </span>
+                ) : (
+                  <Switch
+                    aria-label={`Let ${called(bot)} call ${toolName}`}
+                    checked={held}
+                    disabled={
+                      setGrant.isPending &&
+                      setGrant.variables?.agentId === bot.id
+                    }
+                    onCheckedChange={(next) => {
+                      setError(null);
+                      setGrant.mutate({
+                        agentId: bot.id,
+                        granted: next,
+                        kind: "mcp",
+                        ref: tool.ref,
+                      });
+                    }}
+                  />
+                ),
+              };
+            }}
+          />
         )}
       </PageSection>
     </PageShell>

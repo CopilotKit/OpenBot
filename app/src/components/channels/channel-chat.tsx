@@ -1952,6 +1952,8 @@ export function ChannelChat({
   );
   const carriedByServerRef = useRef(carriedByServer);
   carriedByServerRef.current = carriedByServer;
+  // The last of the server's runs this conversation followed, which says how its carried turn ended.
+  const lastCarriedRun = useRef<string | null>(null);
   useEffect(() => {
     if (!carriedByServer || !isReady) return;
     let current = true;
@@ -1976,7 +1978,10 @@ export function ChannelChat({
               stopped: () =>
                 !current || !carriedByServerRef.current || turnsRef.current > 0,
             });
-        if (followed !== null) continue;
+        if (followed !== null) {
+          lastCarriedRun.current = followed;
+          continue;
+        }
         // Nothing going yet: asked again when the conversation's work next changes, or after a while.
         await nextRosterChange(quietRunPeriod.ms);
       }
@@ -1987,6 +1992,30 @@ export function ChannelChat({
       current = false;
     };
   }, [carriedByServer, isReady, channel.id, copilotkit, joinedPromise]);
+  /*
+   * A TURN CUT OFF HERE THAT THE SERVER CARRIED TO ITS ANSWER NO LONGER SAYS IT STOPPED. Its notice
+   * is put away while the server works (`stoppedTurn`), and comes back once the server is done only
+   * when the last of its runs followed here did not finish, with its Carry on.
+   */
+  const wasCarriedByServer = useRef(carriedByServer);
+  useEffect(() => {
+    const was = wasCarriedByServer.current;
+    wasCarriedByServer.current = carriedByServer;
+    if (!was || carriedByServer) return;
+    const last = lastCarriedRun.current;
+    lastCarriedRun.current = null;
+    if (last === null) return;
+    let current = true;
+    void askRunEnding(channel.id, last).then((ending) => {
+      if (current && ending === "finished")
+        setRunError((shown) =>
+          shown !== null && carriesOn(shown.message) ? null : shown,
+        );
+    });
+    return () => {
+      current = false;
+    };
+  }, [carriedByServer, channel.id]);
 
   /**
    * Tell the roster what was just said. Failures here must not block the conversation.
@@ -3102,7 +3131,7 @@ export function ChannelChat({
    * is still holding, and the failed turn is already reported by `runError` under the transcript.
    */
   const askFromComponent = useCallback((text: string) => {
-    // Carry on, or a button a Bot drew: Bots can't run until a card is added, and the dialog says why.
+    // A button a Bot drew: Bots can't run until a card is added, and the dialog says why.
     if (stopIfNeedsCard()) return;
     void sayRef.current(text).catch(() => undefined);
   }, []);
@@ -3187,8 +3216,19 @@ export function ChannelChat({
    * Why the last turn stopped: what ended a run of it, or, with nothing going and nothing said since,
    * the server having given up carrying it on after a decision (`leftCalls`).
    */
+  /*
+   * NOT A TURN CUT OFF HERE WHILE THE SERVER CARRIES IT ON. Found on OpenBot Cloud: the server
+   * running a turn went away, this page said "The Bot stopped before it finished because OpenBot's
+   * backend stopped answering", and another server took the turn up. The notice stayed over the
+   * working conversation, and its Carry on, sent while the server had the turn, did nothing. So
+   * while the server works the conversation reads as working, with no Carry on, and the notice comes
+   * back only if the turn ends without finishing (`lastCarriedRun`). Any other notice stays: a Stop
+   * the server refused is about this moment.
+   */
+  const cutOffWhileCarried =
+    runError !== null && carriedByServer && carriesOn(runError.message);
   const stoppedTurn =
-    runError ??
+    (cutOffWhileCarried ? null : runError) ??
     (!workingRef.current && stoppedOnLeft(shown.messages, leftCalls)
       ? LEFT_STOPPED
       : null);
@@ -3505,11 +3545,12 @@ export function ChannelChat({
              * stream broke, or the server says its reply came back incomplete or its model's
              * connection dropped and asks for the Bot to carry on) is carried on with one press: a
              * short message, as the person, so the Bot picks the work up with everything it did in
-             * front of it.
+             * front of it. Sent as a message typed here is, so one pressed while the Bot still has
+             * the turn waits, drawn as queued, and goes once the turn is over.
              */
-            onCarryOn={
+            carryOn={
               stoppedTurn !== null && carriesOn(stoppedTurn.message)
-                ? () => askFromComponent(CARRY_ON)
+                ? CARRY_ON
                 : undefined
             }
             stoppedDismissed={stoppedDismissal.dismissed}

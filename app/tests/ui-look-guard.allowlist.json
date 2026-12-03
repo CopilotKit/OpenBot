@@ -248,8 +248,7 @@
     "text": 1
   },
   "components/what-if/what-if-result.tsx": {
-    "cornerStep": 1,
-    "darkColor": 1
+    "cornerStep": 1
   },
   "lib/copilot/a2ui-breakdown.tsx": {
     "corner": 2,
