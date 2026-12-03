@@ -5,6 +5,7 @@ import {
 } from "@/lib/api/generated/computers/computers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { isComputerRefusal } from "./access";
 import type { ComputerState } from "./queries";
 import { settledRefusal } from "./refusal";
 
@@ -35,6 +36,11 @@ export type ScreenshotRead = {
   frame?: Screenshot;
   error?: string;
   notReady?: { state: ComputerState; reason?: string };
+  /**
+   * This person may not see the Bot's computer (lib/computers/access.ts). Not a computer on its way up, and not
+   * a failure that may pass: asking again gets the same answer, so the caller stops asking and says so.
+   */
+  refused?: true;
 };
 
 const COMPUTER_STATES: readonly ComputerState[] = [
@@ -66,6 +72,7 @@ export async function readScreenshot(
     if (notReady) return { notReady };
     return parseScreenshot(body);
   } catch (error) {
+    if (isComputerRefusal(error)) return { refused: true };
     // The server's own sentence when it said why; otherwise the screen is simply not there.
     return {
       error: error instanceof ClientError ? error.message : unavailable,

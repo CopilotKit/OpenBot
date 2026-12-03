@@ -30,6 +30,10 @@ import {
 } from "@/lib/bot-browser/queries";
 import type { ClientError } from "@/lib/client";
 import {
+  COMPUTER_REFUSED_LINE,
+  isComputerRefusal,
+} from "@/lib/computers/access";
+import {
   botsReason,
   passkeyNotice,
   supplySecret,
@@ -520,7 +524,10 @@ export function ComputerView({
     refresh: refreshControl,
     problem: controlProblem,
     someoneElse,
+    refused: controlRefused,
   } = useComputerControl(computerId, !settled);
+  /** The screenshot was refused: this person may not see the Bot's computer (lib/computers/access.ts). */
+  const [screenRefused, setScreenRefused] = useState(false);
   /** Held only until it is sent. Never lifted into a URL, a log, or anything that outlives this form. */
   const [secret, setSecret] = useState("");
   // The refusal kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
@@ -561,7 +568,9 @@ export function ComputerView({
     expanded &&
     !settled &&
     (driving || (shot !== null && !isBlankBrowser(shot)));
-  const polling = visualVisible && !liveStreamOpen;
+  // Never for a computer this person may not see: asking again gets the same refusal.
+  const polling =
+    visualVisible && !liveStreamOpen && !screenRefused && !controlRefused;
 
   /*
    * The frame this turn's page was showing, fetched once and then kept.
@@ -623,9 +632,21 @@ export function ComputerView({
     // Always fetch at least one frame; only repeated refreshes are conditional.
     const tick = async () => {
       try {
-        const { frame, error, notReady } = await readScreenshot(computerId);
+        const { frame, error, notReady, refused } =
+          await readScreenshot(computerId);
         if (generation.current !== mine) return;
 
+        if (refused) {
+          /*
+           * Not this person's to see. It used to be held as a failed screenshot, which a computer not known to be
+           * ready reads as one still coming up: "Starting the Bot's computer…" for ever. Asked again it says the
+           * same, so it is not asked again.
+           */
+          setScreenRefused(true);
+          setProblem(null);
+          setShot(null);
+          return;
+        }
         if (notReady) {
           /*
            * Asleep or starting, said by the server without waking the computer. Not a problem:
@@ -682,10 +703,24 @@ export function ComputerView({
    */
   const status = useQuery({
     ...computerStatusQueryOptions(computerId),
-    enabled: !settled && visualVisible && shot === null && polledState === null,
-    refetchInterval: STATUS_POLL_MS,
+    enabled:
+      !settled &&
+      visualVisible &&
+      shot === null &&
+      polledState === null &&
+      !screenRefused &&
+      !controlRefused,
+    refetchInterval: (query) =>
+      isComputerRefusal(query.state.error) ? false : STATUS_POLL_MS,
     retry: false,
   });
+  /**
+   * This person may not see the Bot's computer: any of the reads said so (lib/computers/access.ts). Nothing is read
+   * again, nothing is started, and the screen says so in place of a computer starting or a wheel being checked.
+   */
+  const refused =
+    !settled &&
+    (screenRefused || controlRefused || isComputerRefusal(status.error));
   /**
    * The fresher of the two answers: the poll that just ran, else the status read. A state a newer
    * server sends that this app doesn't know is none of the ones below: the screen waits for a frame.
@@ -711,7 +746,7 @@ export function ComputerView({
   // A picture is a computer that is up, whatever the state reads have or have not said yet.
   const hasFrame = shot !== null;
   useEffect(() => {
-    if (toolCallId || settled || !visualVisible) return;
+    if (toolCallId || settled || !visualVisible || refused) return;
     if (!computerState && !hasFrame) return;
     if (openedOn.current === computerId) return;
     openedOn.current = computerId;
@@ -724,7 +759,15 @@ export function ComputerView({
       if (state === "starting" || state === "ready") setStartAsked(true);
       if (refused) setStartBlocked(refused);
     });
-  }, [computerId, computerState, hasFrame, settled, toolCallId, visualVisible]);
+  }, [
+    computerId,
+    computerState,
+    hasFrame,
+    refused,
+    settled,
+    toolCallId,
+    visualVisible,
+  ]);
   useEffect(() => {
     // Up, or on its way: what the server says is the news again, and a later "off" is one.
     if (computerState && computerState !== "absent") {
@@ -738,7 +781,8 @@ export function ComputerView({
    */
   const asleep = computerState === "absent" && !toolCallId && !startAsked;
   /** Waiting for a first frame, for a reason that can end. A computer that is off waits for the Bot. */
-  const waitingForFrame = !settled && visualVisible && shot === null && !asleep;
+  const waitingForFrame =
+    !settled && visualVisible && shot === null && !asleep && !refused;
 
   /** Each Try again starts the wait for a first frame over. */
   const [attempt, setAttempt] = useState(0);
@@ -803,7 +847,7 @@ export function ComputerView({
   const botBrowser = useQuery({
     ...botBrowserStateQueryOptions(computerId),
     // Not for a computer refused a start, which has no browser to read.
-    enabled: expanded && !settled && !startBlocked,
+    enabled: expanded && !settled && !startBlocked && !refused,
   });
   /*
    * Read again the moment the wheel changes hands, rather than up to a second later: the bar and Record go live, or
@@ -1124,6 +1168,24 @@ export function ComputerView({
    */
   const nothingOpened = settled && !knownPage?.url && keptFrame === null;
   if (nothingOpened) return null;
+
+  /*
+   * A COMPUTER THIS PERSON MAY NOT SEE: the frame, at the screen's shape, and the one sentence that says so. No
+   * picture to open full size, no wheel to take, nothing starting (lib/computers/access.ts).
+   */
+  if (refused)
+    return (
+      <figure className="overflow-hidden rounded-2xl border bg-background">
+        <div className="relative bg-muted" style={frameStyle}>
+          <span
+            className="absolute inset-0 flex items-center justify-center p-4 text-center text-muted-foreground text-sm"
+            role="status"
+          >
+            {COMPUTER_REFUSED_LINE}
+          </span>
+        </div>
+      </figure>
+    );
 
   return (
     <>

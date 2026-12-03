@@ -128,6 +128,12 @@ export const ListBotsResponse = zod.object({
           .describe(
             "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
           ),
+        computerAccess: zod
+          .string()
+          .optional()
+          .describe(
+            "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+          ),
         instructions: zod
           .string()
           .optional()
@@ -476,6 +482,12 @@ export const CreateBotResponse = zod.object({
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
         ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+        ),
       instructions: zod
         .string()
         .optional()
@@ -665,6 +677,12 @@ export const GetBotResponse = zod.object({
         .optional()
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -990,6 +1008,12 @@ export const UpdateBotResponse = zod.object({
         .optional()
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -1323,6 +1347,12 @@ export const DuplicateBotResponse = zod.object({
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
         ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+        ),
       instructions: zod
         .string()
         .optional()
@@ -1524,6 +1554,12 @@ export const HideBotResponse = zod.object({
         .optional()
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -1727,6 +1763,12 @@ export const UnhideBotResponse = zod.object({
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
         ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+        ),
       instructions: zod
         .string()
         .optional()
@@ -1929,6 +1971,12 @@ export const PinBotResponse = zod.object({
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
         ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+        ),
       instructions: zod
         .string()
         .optional()
@@ -2130,6 +2178,12 @@ export const UnpinBotResponse = zod.object({
         .optional()
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
@@ -2375,6 +2429,12 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
         ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
+        ),
       instructions: zod
         .string()
         .optional()
@@ -2576,6 +2636,12 @@ export const RemoveBotKeyResponse = zod.object({
         .optional()
         .describe(
           "The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental.",
+        ),
+      computerAccess: zod
+        .string()
+        .optional()
+        .describe(
+          "Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed.",
         ),
       instructions: zod
         .string()
