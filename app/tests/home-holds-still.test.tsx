@@ -47,8 +47,7 @@ const ANSWER_AFTER_MS = 400;
 /** How long a test waits for the page to ask for both lists and have them answered. */
 const ANSWERED_WITHIN_MS = 10_000;
 /** The person the fixture signs in, and what Home says to them before their first conversation. */
-const FIRST_CONVERSATION_GREETING =
-  "Hi Sam Rivera, what would you like to work on?";
+const FIRST_CONVERSATION_GREETING = "Hi Sam, what would you like to work on?";
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
@@ -542,7 +541,7 @@ describe.skipIf(!asked)("Home while it loads", () => {
         }
 
   for (const engine of engines) {
-    test(`a conversation list that fails leaves the plain greeting, drawn once, in ${engine}`, async () => {
+    test(`a conversation list that fails leaves the returning greeting, drawn once, in ${engine}`, async () => {
       const { page, frames } = await loaded(
         engine,
         "light",
@@ -551,7 +550,7 @@ describe.skipIf(!asked)("Home while it loads", () => {
         { bots: false, conversations: false, conversationsFail: true },
       );
       try {
-        expect(greetingsOf(frames)).toEqual(["Start a conversation"]);
+        expect(greetingsOf(frames)).toEqual(["Welcome back, Sam"]);
       } finally {
         await page.close();
       }

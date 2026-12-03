@@ -571,14 +571,20 @@ function Picker({
                   aria-hidden
                   className="size-4 shrink-0 text-destructive"
                 />
-              ) : (
+              ) : showValue ? (
                 <IconCpu aria-hidden className="size-4 shrink-0" />
-              )}
-              {showValue ? (
-                <span className="min-w-0 flex-1 truncate text-left">
-                  {shown}
-                </span>
               ) : null}
+              {/* In the message box, the model by its name, cut short when long: a chip icon
+                  alone didn't say which model the next message goes to. The thinking setting is
+                  in the name a screen reader hears and in the tooltip. */}
+              <span
+                className={cn(
+                  "min-w-0 truncate text-left",
+                  showValue ? "flex-1" : "max-w-28",
+                )}
+              >
+                {showValue ? shown : (selected?.label ?? "Model")}
+              </span>
               <IconChevronDown aria-hidden className="size-3.5 shrink-0" />
             </ComboboxPrimitive.Trigger>
           }

@@ -160,14 +160,9 @@ function stagedMimeType(attachment: Attachment): string {
 
 const MAX_HEIGHT_PX = 220;
 /**
- * Two lines: the compact composer's message box opens two lines tall and grows from there. 22.5px
- * lines at 15px; 24px lines at the 16px a touch screen gets (see `inputClassName`).
- */
-const COMPACT_MIN_HEIGHT_PX = 45;
-const COMPACT_TOUCH_MIN_HEIGHT_PX = 48;
-/**
- * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
- * minimum (80px) is an inline style no class can beat.
+ * One 24px line: a one-line box opens at this height, the compact composer's included, and grows
+ * as the words wrap. Given to PromptArea itself, whose own minimum (80px) is an inline style no
+ * class can beat.
  */
 const ONE_LINE_HEIGHT_PX = 24;
 const COMPACT_MAX_HEIGHT_PX = 160;
@@ -350,7 +345,7 @@ export type ComposerProps = {
   spinsWhileSending?: boolean;
   /**
    * True draws the words and the controls in one row, so the empty box is one line tall and grows
-   * as the words wrap (Routines). Only the full-size box has it; a compact box keeps its two rows.
+   * as the words wrap (Routines). A compact box is always one row.
    */
   oneLine?: boolean;
 };
@@ -2032,10 +2027,10 @@ export function Composer({
              * internally at COMPACT_MAX_HEIGHT_PX: padding inside that box would scroll away with
              * the text, so the first visible line would touch the top edge on a long message.
              *
-             * A column: the attachment strip across the top, the message box under it, and the
-             * controls row at the bottom.
+             * A column: the attachment strip across the top, then one row of the controls and the
+             * words between them.
              */
-            "flex flex-col px-3 py-3",
+            "flex flex-col p-2",
             MESSAGE_BOX_FRAME,
             className,
           )}
@@ -2049,54 +2044,55 @@ export function Composer({
               onRemove={discardAttachment}
             />
             {/*
-             * TWO ROWS: the message box across the full width, then the controls under it. Attach
-             * and the model on the left, the microphone and send on the right, so the controls
-             * keep their place however long the message grows.
+             * ONE ROW: Attach on the left, the words in the middle, the model, the microphone and
+             * Send on the right. Empty, the box is one line tall, as tall as its buttons. The words
+             * grow upward as they wrap, and the controls stay on the bottom line, where they were.
              */}
-            <div className="min-w-0" data-slot="composer-input">
-              <PromptArea
-                aria-label={label}
-                className={inputClassName}
-                disabled={disabled}
-                maxHeight={COMPACT_MAX_HEIGHT_PX}
-                minHeight={
-                  touchTyping
-                    ? COMPACT_TOUCH_MIN_HEIGHT_PX
-                    : COMPACT_MIN_HEIGHT_PX
-                }
-                onChange={handleChange}
-                onImagePaste={canAttach ? stagePastedImage : undefined}
-                onKeyDown={handleEditorKeyDown}
-                onSubmit={submitDraft}
-                placeholder={placeholder}
-                ref={promptAreaRef}
-                submitOnEnter={!touchTyping}
-                triggers={triggers}
-                value={value}
-              />
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1">
-                {attachmentsEnabled ? (
-                  <Button
-                    aria-label="Attach a file"
-                    data-slot="composer-attach"
-                    // The button stays, and stays labelled: a conversation that cannot take another
-                    // message has not lost the ability to attach, it has lost the message.
-                    disabled={disabled}
-                    onClick={() => fileInputRef.current?.click()}
-                    size="icon"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <IconPlus className="size-5" />
-                  </Button>
-                ) : null}
-                {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
-                    explained nothing read as broken. */}
-                {modelPicker}
+            <div className="flex items-end gap-1">
+              {attachmentsEnabled ? (
+                <Button
+                  aria-label="Attach a file"
+                  data-slot="composer-attach"
+                  // The button stays, and stays labelled: a conversation that cannot take another
+                  // message has not lost the ability to attach, it has lost the message.
+                  disabled={disabled}
+                  onClick={() => fileInputRef.current?.click()}
+                  size="icon"
+                  type="button"
+                  variant="ghost"
+                >
+                  <IconPlus className="size-5" />
+                </Button>
+              ) : null}
+              {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
+                  explained nothing read as broken. */}
+              {/* The 4px above and below a 24px line make it as tall as the 32px buttons beside it. */}
+              <div
+                className={cn(
+                  "min-w-0 grow py-1",
+                  !attachmentsEnabled && "pl-1",
+                )}
+                data-slot="composer-input"
+              >
+                <PromptArea
+                  aria-label={label}
+                  className={inputClassName}
+                  disabled={disabled}
+                  maxHeight={COMPACT_MAX_HEIGHT_PX}
+                  minHeight={ONE_LINE_HEIGHT_PX}
+                  onChange={handleChange}
+                  onImagePaste={canAttach ? stagePastedImage : undefined}
+                  onKeyDown={handleEditorKeyDown}
+                  onSubmit={submitDraft}
+                  placeholder={placeholder}
+                  ref={promptAreaRef}
+                  submitOnEnter={!touchTyping}
+                  triggers={triggers}
+                  value={value}
+                />
               </div>
               <div className="flex shrink-0 items-center gap-1">
+                {modelPicker}
                 {dictates ? (
                   <DictationButton
                     dictation={dictation}
