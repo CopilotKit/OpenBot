@@ -2237,14 +2237,17 @@ paths:
       tags:
         - Conversations
       operationId: addConversationBot
-      summary: Add a Bot to a shared conversation
+      summary: Add a Bot to a shared or group conversation
       description: >-
-        Add a Bot the caller may use to a shared conversation they are in.
-        Once it is in, everyone in the conversation can ask it there,
-        including people who could not otherwise see it. Adding a Bot already
-        in it changes nothing. Only for a shared conversation the caller is
-        in, and only for a request that names the shared-conversations
-        capability; any other conversation is not found.
+        Add a Bot the caller may use to a shared conversation or a group
+        conversation they are in. In a shared conversation, everyone in it
+        can ask the Bot there from then on, including people who could not
+        otherwise see it. A group conversation stays a group, and each person
+        in it asks the Bots they may use, as with the Bots it started with.
+        Adding a Bot already in it changes nothing. A shared conversation
+        answers only a request that names the shared-conversations
+        capability. A conversation with one Bot, or one the caller is not in,
+        is not found.
       security:
         - webSession: []
         - appOAuth:
@@ -2294,13 +2297,14 @@ paths:
       tags:
         - Conversations
       operationId: removeConversationBot
-      summary: Take a Bot out of a shared conversation
+      summary: Take a Bot out of a shared or group conversation
       description: >-
-        Take a Bot out of a shared conversation. Only the person who started
-        the conversation, or the Bot's owner, may. The last Bot cannot be
-        taken out. Only for a shared conversation the caller is in, and only
-        for a request that names the shared-conversations capability; any
-        other conversation is not found.
+        Take a Bot out of a shared conversation or a group conversation. Only
+        the person who started the conversation, or the Bot's owner, may. A
+        shared conversation keeps at least one Bot, and a group conversation
+        at least two. A shared conversation answers only a request that names
+        the shared-conversations capability. A conversation the caller is not
+        in is not found.
       security:
         - webSession: []
         - appOAuth:

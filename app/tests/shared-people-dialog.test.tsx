@@ -46,7 +46,13 @@ type VisibleBot = {
 const VISIBLE: VisibleBot[] = [
   { id: "ada", name: "Ada", avatarSeed: "ada" },
   { id: "grace", name: "Grace", avatarSeed: "grace" },
+  { id: "hopper", name: "Hopper", avatarSeed: "hopper" },
 ];
+const NAMES: Record<string, string> = {
+  ada: "Ada",
+  grace: "Grace",
+  hopper: "Hopper",
+};
 let visible = VISIBLE;
 const writes: [string, string][] = [];
 let group: GroupFixture;
@@ -108,7 +114,7 @@ afterAll(async () => {
 });
 
 const withBots = (ids: string[]): GroupFixture => ({
-  bots: ids.map((id) => ({ id, name: id === "ada" ? "Ada" : "Grace" })),
+  bots: ids.map((id) => ({ id, name: NAMES[id] ?? id })),
   people: [PRIYA, MARCUS],
   messages: [],
 });
@@ -239,10 +245,43 @@ test("a group that is not shared takes a person directly, and says it becomes a 
   expect(await view.findByRole("combobox")).not.toBeNull();
   expect(
     view.getByText(
-      "Adding someone makes this a shared conversation. Its Bots will work for everyone here, without your own accounts or memory.",
+      "Adding a person makes this a shared conversation. Its Bots will work for everyone here, without your own accounts or memory.",
     ),
   ).not.toBeNull();
   expect(view.queryByText("Start shared conversation")).toBeNull();
+});
+
+test("a group that is not shared takes a Bot too, without saying everyone here can ask it", async () => {
+  group = withBots(["ada", "grace"]);
+  const view = await openDialog(false);
+  await pick(view, "ho", /Hopper/);
+  expect(
+    view.queryByText(
+      "Everyone in this conversation will be able to ask Hopper here.",
+    ),
+  ).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Invite" }));
+  await waitFor(() =>
+    expect(writes).toContainEqual([
+      "POST",
+      `/api/v2/organizations/default/conversations/${CHANNEL}/bots`,
+    ]),
+  );
+  expect(await view.findByText("Hopper was added.")).not.toBeNull();
+});
+
+test("the person who started a group takes a Bot out, as long as two stay", async () => {
+  group = withBots(["ada", "grace", "hopper"]);
+  const three = await openDialog(false);
+  expect(
+    await three.findByRole("button", { name: "Remove Hopper" }),
+  ).not.toBeNull();
+  cleanup();
+  queryClient.clear();
+  group = withBots(["ada", "grace"]);
+  const two = await openDialog(false);
+  await two.findByText("Grace");
+  expect(two.queryByRole("button", { name: "Remove Grace" })).toBeNull();
 });
 
 test("without shared conversations the dialog is unchanged", async () => {

@@ -169,7 +169,7 @@ test("adding someone finds them among the organization's members as they type, a
   const user = userEvent.setup({ document });
   await user.type(
     await view.findByRole("combobox", {
-      name: "Add a person by name or email",
+      name: "Add a person or a Bot",
     }),
     "a",
   );

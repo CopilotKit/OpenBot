@@ -39,15 +39,16 @@ import { personName } from "@/lib/organizations/words";
  * Who is in a group, from its top bar: how many people, and a dialog listing everyone in it, people
  * and then Bots, with one box under the list to invite more, as a chat app's member list does. The
  * creator can take someone out and anyone else can leave. Anyone in it invites a member of the
- * organization, found by name or address as they type; in a shared conversation, one of their own
- * Bots too. Everyone added sees the whole conversation.
+ * organization, found by name or address as they type, or one of their own Bots. Everyone added sees
+ * the whole conversation. A person added to a group makes it a shared conversation; a Bot added to
+ * one leaves it a group.
  */
 export function GroupPeopleButton({
   channelId,
   shared = false,
 }: {
   channelId: string;
-  /** A shared conversation: its Bots are listed too, and any member can add one they may use. */
+  /** A shared conversation: its Bots work for everyone in it, not for each person on their own. */
   shared?: boolean;
 }) {
   const queryClient = useQueryClient();
@@ -89,14 +90,13 @@ export function GroupPeopleButton({
   const count = `${people.length} ${people.length === 1 ? "person" : "people"}`;
   const bots = group.data.bots;
   const inIt = new Set(bots.map((bot) => bot.id));
-  // A Bot is invited only into a shared conversation; a group takes people, and becomes shared.
-  const invitable = shared ? mine.filter((bot) => !inIt.has(bot.id)) : [];
+  const invitable = mine.filter((bot) => !inIt.has(bot.id));
   const seedOf = (botId: string) =>
     mine.find((bot) => bot.id === botId)?.avatarSeed ?? botId;
   const mayRemoveBot = (botId: string) =>
-    // The person who started it, or the Bot's owner (the server's own rule), and never the last.
-    shared &&
-    bots.length > 1 &&
+    // The person who started it, or the Bot's owner (the server's own rule). A shared conversation
+    // keeps one Bot, and a group two, since a group is two or more.
+    bots.length > (shared ? 1 : 2) &&
     (iCreated || mine.some((bot) => bot.id === botId && bot.mine));
   const error = add.error ?? remove.error ?? addBot.error ?? removeBot.error;
 
@@ -210,7 +210,9 @@ export function GroupPeopleButton({
                     addBot.mutate(bot.id, {
                       onSuccess: () =>
                         setAdded(
-                          `${bot.name} was added. Everyone here can ask it now.`,
+                          shared
+                            ? `${bot.name} was added. Everyone here can ask it now.`
+                            : `${bot.name} was added.`,
                         ),
                     });
                     return;
@@ -228,11 +230,8 @@ export function GroupPeopleButton({
                   });
                 }}
                 pending={add.isPending || addBot.isPending}
-                placeholder={
-                  shared
-                    ? "Add a person or a Bot"
-                    : "Add a person by name or email"
-                }
+                placeholder="Add a person or a Bot"
+                sharesBots={shared}
                 unavailable={(person) =>
                   inGroup.has(person.id) ||
                   inGroup.has(person.email.toLowerCase()) ||
@@ -247,8 +246,9 @@ export function GroupPeopleButton({
               />
               {!shared && offersShared ? (
                 <p className="text-sm text-muted-foreground">
-                  Adding someone makes this a shared conversation. Its Bots will
-                  work for everyone here, without your own accounts or memory.
+                  Adding a person makes this a shared conversation. Its Bots
+                  will work for everyone here, without your own accounts or
+                  memory.
                 </p>
               ) : null}
               {added ? (

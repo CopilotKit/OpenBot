@@ -3855,8 +3855,8 @@ export const getRemoveConversationBotUrl = (
 };
 
 /**
- * Take a Bot out of a shared conversation. Only the person who started the conversation, or the Bot's owner, may. The last Bot cannot be taken out. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
- * @summary Take a Bot out of a shared conversation
+ * Take a Bot out of a shared conversation or a group conversation. Only the person who started the conversation, or the Bot's owner, may. A shared conversation keeps at least one Bot, and a group conversation at least two. A shared conversation answers only a request that names the shared-conversations capability. A conversation the caller is not in is not found.
+ * @summary Take a Bot out of a shared or group conversation
  */
 export const removeConversationBot = async (
   organizationId: string,
@@ -3972,7 +3972,7 @@ export type RemoveConversationBotMutationVariables = {
 };
 
 /**
- * @summary Take a Bot out of a shared conversation
+ * @summary Take a Bot out of a shared or group conversation
  */
 export const useRemoveConversationBot = <
   TError =
@@ -4015,8 +4015,8 @@ export const getAddConversationBotUrl = (
 };
 
 /**
- * Add a Bot the caller may use to a shared conversation they are in. Once it is in, everyone in the conversation can ask it there, including people who could not otherwise see it. Adding a Bot already in it changes nothing. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
- * @summary Add a Bot to a shared conversation
+ * Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found.
+ * @summary Add a Bot to a shared or group conversation
  */
 export const addConversationBot = async (
   organizationId: string,
@@ -4135,7 +4135,7 @@ export type AddConversationBotMutationVariables = {
 };
 
 /**
- * @summary Add a Bot to a shared conversation
+ * @summary Add a Bot to a shared or group conversation
  */
 export const useAddConversationBot = <
   TError =

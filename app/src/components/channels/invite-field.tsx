@@ -53,8 +53,8 @@ const labelOf = (choice: InviteChoice) =>
  * One box and an Invite button under a conversation's member list, for bringing in a person or a
  * Bot, the way a chat app's "Add people" works. Typing searches the organization's people (the
  * server's search, so nobody outside it is found) and the person's own Bots that are not in it yet.
- * Picking one fills the box; Invite brings them in. A Bot picked says first that everyone here will
- * be able to ask it, since inviting it shares it with them.
+ * Picking one fills the box; Invite brings them in. In a shared conversation, a Bot picked says first
+ * that everyone here will be able to ask it, since inviting it shares it with them.
  */
 export function InviteField({
   bots,
@@ -62,6 +62,7 @@ export function InviteField({
   onInvite,
   pending,
   placeholder,
+  sharesBots,
 }: {
   /** The person's own Bots that may be invited, none when Bots can't be added here. */
   bots: readonly InvitableBot[];
@@ -70,6 +71,8 @@ export function InviteField({
   onInvite: (choice: InviteChoice) => void;
   pending: boolean;
   placeholder: string;
+  /** A shared conversation: a Bot brought in works for everyone in it, and the box says so first. */
+  sharesBots: boolean;
 }) {
   const [typed, setTyped] = useState("");
   const [chosen, setChosen] = useState<InviteChoice | null>(null);
@@ -181,7 +184,7 @@ export function InviteField({
           Invite
         </Button>
       </div>
-      {chosen?.kind === "bot" ? (
+      {sharesBots && chosen?.kind === "bot" ? (
         <div className="grid gap-1 text-sm text-muted-foreground">
           <p>
             Everyone in this conversation will be able to ask {chosen.bot.name}{" "}
