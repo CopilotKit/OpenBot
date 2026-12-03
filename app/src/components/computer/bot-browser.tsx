@@ -143,8 +143,10 @@ export function BotBrowserBar({
         <div className="flex min-w-0 flex-wrap items-center gap-2 border-border border-b bg-sidebar px-2 py-1.5">
           {start}
           <span className="min-w-0 flex-1" />
-          {actions}
-          {end}
+          <span className="relative z-20 flex items-center gap-2">
+            {actions}
+            {end}
+          </span>
         </div>
       )}
       {/* Not min-h-0: the screen inside keeps its floor, and the window grows past it rather than clip it. */}
@@ -381,7 +383,8 @@ function BotToolbar({
     <>
       <div className="flex flex-wrap items-center gap-x-2 border-border border-b bg-background pr-3">
         {address}
-        <div className="ml-auto flex items-center gap-2 py-1.5 pl-2">
+        {/* Record and Take control work without the wheel: above the layer that offers it (computer-view.tsx). */}
+        <div className="relative z-20 ml-auto flex items-center gap-2 py-1.5 pl-2">
           {/* Where the Bots share one computer, so another Bot could read the person's Recorder connection. */}
           {state.recordRefused ? (
             <RecordRefused reason={state.recordRefused} />

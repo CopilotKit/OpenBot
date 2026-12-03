@@ -316,6 +316,7 @@ function BrowserWindow({
   end,
   actions,
   notice,
+  offer,
   children,
 }: {
   live: boolean;
@@ -326,6 +327,12 @@ function BrowserWindow({
   aspectRatio: number;
   /** An address typed in the bar went: the keyboard goes back to the page. */
   onNavigated: () => void;
+  /**
+   * The Bot drives its browser, and the person may take over: a press or the wheel anywhere on the browser asks
+   * whether to. A layer over the window takes them, since its controls are disabled and a disabled button hears no
+   * press; the window's own controls that work without the wheel are drawn above it (`ABOVE_THE_OFFER`).
+   */
+  offer?: () => void;
   /** The window's own controls, in the browser's frame (`BotBrowserBar`). */
   start?: ReactNode;
   end?: ReactNode;
@@ -368,9 +375,21 @@ function BrowserWindow({
       {/* The window over the app: the browser's frame, lifted off the dimmed page under it. */}
       <div
         ref={frame}
-        className="pointer-events-auto flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
+        className="pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
         style={width === undefined ? undefined : { width }}
       >
+        {offer ? (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 z-10"
+            data-slot="offer-control"
+            onPointerDown={(event) => {
+              event.preventDefault();
+              offer();
+            }}
+            onWheel={offer}
+          />
+        ) : null}
         <BotBrowserBar
           actions={actions}
           botId={botId}
@@ -387,6 +406,9 @@ function BrowserWindow({
     </div>
   );
 }
+
+/** A control of the window's own that works without the wheel, drawn above the layer that offers it (`offer`). */
+export const ABOVE_THE_OFFER = "relative z-20";
 
 type Props = {
   /** Which computer to watch. One shared computer unless each Bot has been given its own. */
@@ -453,6 +475,8 @@ export function ComputerView({
   const [expanded, setExpanded] = useState(false);
   /** Leaving while holding the wheel: asked first whether to hand it back (`leavePrompt`). */
   const [leaving, setLeaving] = useState(false);
+  /** The browser touched while the Bot drives it: asked whether to take the wheel (`offerPrompt`). */
+  const [offering, setOffering] = useState(false);
   /** The full-size view's live screen, which the bar hands the keyboard back to once an address goes. */
   const screen = useRef<LiveScreenHandle>(null);
   const [streamProblem, setStreamProblem] = useState<string | null>(null);
@@ -958,6 +982,61 @@ export function ComputerView({
   );
 
   /**
+   * Touching the Bot's browser while the Bot drives it: a press anywhere on it (its page, its address, back, forward, a
+   * tab, +) or the wheel turned over it. Nothing there can act, and a person who tried took it for broken, so it asks
+   * whether to take the wheel instead (`offerPrompt`, through `BrowserWindow`'s `offer`). Not while someone else holds
+   * it (theirs to hand back), nor while it changes hands. The window's own controls that work without the wheel
+   * (Close, Record, Take control) are above it and keep doing what they do.
+   */
+  const canOffer =
+    !settled &&
+    !startBlocked &&
+    !wheelHere &&
+    !someoneElse &&
+    Boolean(control) &&
+    !control?.transitioning;
+  const offer = canOffer ? () => setOffering(true) : undefined;
+
+  /** Asked when the browser is touched while the Bot drives it: take the wheel, or leave it with the Bot. */
+  const offerPrompt = (
+    <Dialog open={offering && canOffer} onOpenChange={setOffering}>
+      <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
+        <DialogHeader>
+          <DialogTitle>Take control?</DialogTitle>
+          <DialogDescription>
+            {`${name ?? "The Bot"} has control of its browser right now. Take control to click, type and scroll in it. ${name ?? "The Bot"} waits until you hand it back.`}
+          </DialogDescription>
+        </DialogHeader>
+        {controlProblem ? (
+          <DialogBody className="mt-4">
+            <p className="text-destructive text-sm" role="alert">
+              {controlProblem}
+            </p>
+          </DialogBody>
+        ) : null}
+        <DialogFooter className="mt-4">
+          <Button
+            onClick={() => setOffering(false)}
+            size="sm"
+            variant="outline"
+          >
+            Not now
+          </Button>
+          <Button
+            disabled={changingControl}
+            onClick={async () => {
+              if (await changeControl?.("take")) setOffering(false);
+            }}
+            size="sm"
+          >
+            Take control
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+
+  /**
    * The way back to the conversation: at the far end of the browser's tabs, where a window keeps its own, in a live
    * view; over the picture of a turn that is over. The backdrop around a live view does nothing while the person is
    * driving, and without this, Escape was the only way out and nothing on screen said so.
@@ -1420,7 +1499,7 @@ export function ComputerView({
                     </span>
                   ) : null
                 }
-                end={closeControl}
+                end={<span className={ABOVE_THE_OFFER}>{closeControl}</span>}
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
                   startBlocked ? null : (
@@ -1428,6 +1507,7 @@ export function ComputerView({
                   )
                 }
                 notice={wheelNotice}
+                offer={offer}
               >
                 {/*
                   Overlay uses the live socket; the inline card keeps low-cost polling. With no page
@@ -1536,6 +1616,7 @@ export function ComputerView({
             </div>
             {/* Over the Bot's screen, which is a dialog itself. */}
             {leavePrompt}
+            {offerPrompt}
           </DialogPrimitive.Popup>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>

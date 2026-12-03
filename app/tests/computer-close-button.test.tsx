@@ -104,6 +104,9 @@ const frame = () =>
 /** What handing the wheel back sent, as `METHOD path`. */
 let released: string[] = [];
 
+/** What taking the wheel sent, as `METHOD path`. */
+let taken: string[] = [];
+
 /** The person's own take of the wheel, which handing it back names. */
 const TAKEN = {
   id: "request-1",
@@ -115,10 +118,11 @@ const TAKEN = {
   expiresAt: new Date(60_000).toISOString(),
 };
 
-/** A server holding the wheel where `holder` says, with a screen to show, that takes the wheel back when asked. */
+/** A server holding the wheel where `holder` says, with a screen to show, that hands the wheel over when asked. */
 function serve(start: "bot" | "human") {
   let holder = start;
   released = [];
+  taken = [];
   globalThis.fetch = (async (input, init) => {
     const path = String(input);
     if (path.endsWith("/screenshot")) return frame();
@@ -126,7 +130,24 @@ function serve(start: "bot" | "human") {
       released.push(`${init?.method ?? "GET"} ${path}`);
       holder = "bot";
     }
-    if (path.endsWith("/control") || path.endsWith("/control/release")) {
+    // A take asks first, and takes by the asking's id.
+    if (path.endsWith("/control/request")) {
+      return Response.json({
+        holder,
+        since: new Date(0).toISOString(),
+        requested: false,
+        request: { ...TAKEN, status: "pending" },
+      });
+    }
+    if (path.endsWith("/control/take")) {
+      taken.push(`${init?.method ?? "GET"} ${path}`);
+      holder = "human";
+    }
+    if (
+      path.endsWith("/control") ||
+      path.endsWith("/control/release") ||
+      path.endsWith("/control/take")
+    ) {
       return Response.json({
         holder,
         since: new Date(0).toISOString(),
@@ -245,4 +266,49 @@ test("Stay keeps the person in the Bot's screen with the wheel", async () => {
   );
   expect(view.getByRole("dialog", { name: "The Bot's screen" })).toBeDefined();
   expect(released).toEqual([]);
+});
+
+/** The layer over the Bot's browser that catches a press while the Bot drives it. */
+function botsBrowser() {
+  const layer = document.querySelector('[data-slot="offer-control"]');
+  if (!layer)
+    throw new Error("Nothing over the Bot's browser to catch a press");
+  return layer;
+}
+
+test("watching a Bot work, a press on its browser asks to take control, and Not now leaves it with the Bot", async () => {
+  serve("bot");
+  const view = await openFullSize();
+  await waitFor(() => botsBrowser());
+
+  fireEvent.pointerDown(botsBrowser());
+
+  await view.findByRole("dialog", { name: "Take control?" });
+  fireEvent.click(view.getByRole("button", { name: "Not now" }));
+
+  await waitFor(() =>
+    expect(view.queryByRole("dialog", { name: "Take control?" })).toBeNull(),
+  );
+  // Still open on the Bot's screen, still the Bot's to drive.
+  expect(view.getByRole("dialog", { name: "The Bot's screen" })).toBeDefined();
+  expect(taken).toEqual([]);
+});
+
+test("watching a Bot work, the wheel turned over its browser asks too, and Take control takes it", async () => {
+  serve("bot");
+  const view = await openFullSize();
+  await waitFor(() => botsBrowser());
+
+  fireEvent.wheel(botsBrowser());
+  await view.findByRole("dialog", { name: "Take control?" });
+  fireEvent.click(view.getByRole("button", { name: "Take control" }));
+
+  await waitFor(() =>
+    expect(view.queryByRole("dialog", { name: "Take control?" })).toBeNull(),
+  );
+  expect(taken).toHaveLength(1);
+  expect(taken[0]).toStartWith("POST ");
+  // With the wheel theirs, the browser takes their presses and nothing is over it.
+  await view.findAllByText(/You have control/);
+  expect(document.querySelector('[data-slot="offer-control"]')).toBeNull();
 });
