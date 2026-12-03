@@ -10,6 +10,7 @@ import {
   type CapabilityKey,
   myCapabilitiesQueryOptions,
 } from "@/lib/enterprise/queries";
+import { sendPartsByReference } from "@/lib/copilot/run-parts";
 import { agentSkillsQueryOptions } from "@/lib/plugins/queries";
 
 /**
@@ -239,6 +240,8 @@ export function offerItsOwnTools(
       }),
     );
   });
+  // After the narrowing, so the list sent by its hash is the one this Bot is offered.
+  sendPartsByReference(agent, queries);
 }
 
 /**
