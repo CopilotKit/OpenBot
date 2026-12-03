@@ -59,7 +59,8 @@ export function DictationButton({
 /**
  * LIVE DICTATION'S ONE BUTTON. The microphone starts it, and while it listens the same button is Stop,
  * in the same place and size, so the way out is where the way in was. Stopping keeps every word in
- * the box and sends nothing; Enter in the box does the same.
+ * the box and sends nothing; Enter in the box does the same. Send stops it too, waits for the last
+ * words, and sends them, in one press.
  */
 function LiveDictationButton({
   dictation,
@@ -99,7 +100,7 @@ function LiveDictationButton({
       title="Stop dictation"
       className="relative size-8 shrink-0 self-end rounded-full bg-muted text-foreground hover:bg-muted"
       disabled={stopping}
-      onClick={session.stop}
+      onClick={() => void session.stop()}
       size="icon"
       type="button"
       variant="ghost"

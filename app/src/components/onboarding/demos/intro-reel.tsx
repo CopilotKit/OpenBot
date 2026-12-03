@@ -8,7 +8,7 @@ import {
   IconPlayerStopFilled,
   IconPlus,
 } from "@/components/icons";
-import type { OrbName } from "@/lib/orb-look";
+import type { OrbName } from "@/lib/orb-palette";
 import { cn } from "@/lib/utils";
 import {
   easeIn,

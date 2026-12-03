@@ -577,7 +577,7 @@ export const getListConversationMessagesUrl = (
 };
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
  * @summary List the messages in a conversation
  */
 export const listConversationMessages = async (
@@ -861,6 +861,33 @@ export const getConversationRun = async (
     {
       ...options,
       method: "GET",
+    },
+  );
+};
+
+export const getStopConversationRunUrl = (
+  organizationId: string,
+  conversationId: string,
+  runId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/runs/${encodeURIComponent(String(runId))}/stop`;
+};
+
+/**
+ * Stop one of a Bot's runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.
+ * @summary Stop a Bot's run in a conversation
+ */
+export const stopConversationRun = async (
+  organizationId: string,
+  conversationId: string,
+  runId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationRunResponse> => {
+  return apiRequest<ConversationRunResponse>(
+    getStopConversationRunUrl(organizationId, conversationId, runId),
+    {
+      ...options,
+      method: "POST",
     },
   );
 };

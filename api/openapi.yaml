@@ -147,6 +147,8 @@ tags:
     description: Who has an artifact open right now, shown as their pictures in the viewer. An admin can turn it off.
   - name: Artifact pages
     description: 'What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are.'
+  - name: Bug reports
+    description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -210,7 +212,7 @@ paths:
         - Bots
       operationId: listBots
       summary: List Bots
-      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -249,6 +251,8 @@ paths:
               examples:
                 lastPage:
                   $ref: '#/components/examples/BotPageLast'
+                organization:
+                  $ref: '#/components/examples/BotPageOrganization'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -927,7 +931,7 @@ paths:
         - People
       operationId: revokePersonAccess
       summary: Remove a person's access
-      description: 'Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can''t sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and never to the organization''s owner. Removing somebody already removed retires anything left and records nothing new.'
+      description: 'Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can''t sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and never to the organization''s owner. While OpenBot has made a Windows computer for the person here, removing them is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first, so no billed machine is left without its owner. Removing somebody already removed retires anything left and records nothing new.'
       security:
         - webSession: []
         - appOAuth:
@@ -959,7 +963,7 @@ paths:
         '404':
           $ref: '#/components/responses/PersonNotFound'
         '409':
-          $ref: '#/components/responses/PersonConflict'
+          $ref: '#/components/responses/PersonRemovalConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -2062,7 +2066,7 @@ paths:
         - People
       operationId: createCompanySignInTicket
       summary: Get a ticket to link a company account from an app
-      description: 'Return an address for a browser to link the person''s company account at one of the organization''s identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to the phone app once the account is linked. The address carries a ticket, never the app''s own sign-in. The ticket is the person''s, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser''s sign-in does: the provider must give the person''s own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.'
+      description: 'Return an address for a browser to link the person''s company account at one of the organization''s identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to OpenBot Mobile once the account is linked. The address carries a ticket, never the app''s own sign-in. The ticket is the person''s, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser''s sign-in does: the provider must give the person''s own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -3949,7 +3953,7 @@ paths:
         - Conversations
       operationId: listConversationMessages
       summary: List the messages in a conversation
-      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list.
+      description: Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
       security:
         - webSession: []
         - appOAuth:
@@ -3963,6 +3967,13 @@ paths:
             type: string
             minLength: 1
             maxLength: 200
+        - name: after
+          in: query
+          description: 'A message''s id. Only the messages said after it come back, newest first, and nextCursor pages back no further than it. Give the newest message held whose status is completed or failed: a reply still being written changes, so it is asked for again. An id that is not in the conversation, or no longer is, is refused with 400, and the client reads the conversation again without after.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
         - $ref: '#/components/parameters/ConversationLimit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -4562,13 +4573,24 @@ paths:
         - Tasks
       operationId: listTasks
       summary: List tasks
-      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task''s status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot''s wait on the person, with no list, is listBotAttention.'
       security:
         - webSession: []
         - appOAuth:
             - tasks:read
         - apiKey: []
       parameters:
+        - name: status
+          in: query
+          description: 'Only the tasks that stand at one of these. Repeat it for several: status=needs_input&status=ready_for_review&status=failed is what waits on the person. Every task when absent.'
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items:
+              $ref: '#/components/schemas/TaskStatusFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -6597,7 +6619,7 @@ paths:
         - Apps
       operationId: replaceApp
       summary: Add or replace a server at a chosen id
-      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+      description: Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
       security:
         - webSession: []
         - appOAuth:
@@ -6618,6 +6640,14 @@ paths:
                   title: HR
                   url: https://hr.example.com/mcp
                   entraScope: api://hr-api/.default
+              hostApp:
+                summary: A server reached as the person the host app signed in.
+                value:
+                  title: Orders
+                  url: https://orders.example.com/mcp
+                  hostToken:
+                    tokenEndpoint: https://auth.example.com/oauth/token
+                    scope: orders:read
               key:
                 summary: A server reached with a vault credential.
                 value:
@@ -8505,7 +8535,7 @@ paths:
           in: query
           deprecated: true
           x-deprecation-date: '2026-12-01'
-          x-sunset: '2027-12-01'
+          x-sunset: '2027-12-02'
           description: 'Deprecated: send the actions in a body with readBotApp (POST /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read) instead. Fifty actions of 300 characters make an address longer than proxies carry. Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn''t offer is left out.'
           style: form
           explode: false
@@ -10947,7 +10977,7 @@ paths:
         - Notification settings
       operationId: listNotificationTransports
       summary: List the ways OpenBot can reach people here
-      description: 'Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once the OpenBot phone app''s project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person''s settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once OpenBot Mobile''s project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person''s settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -10993,13 +11023,14 @@ paths:
         - Routines
       operationId: listRoutines
       summary: List routines
-      description: Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
       security:
         - webSession: []
         - appOAuth:
             - routines:read
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/BotFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -11190,6 +11221,46 @@ paths:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
       - $ref: '#/components/parameters/RoutineId'
+    get:
+      tags:
+        - Routines
+      operationId: getRoutine
+      summary: Get a routine
+      description: Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - routines:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The routine.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoutineResponse'
+              examples:
+                answer:
+                  $ref: '#/components/examples/RoutineResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/RoutineNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
     patch:
       tags:
         - Routines
@@ -11734,13 +11805,14 @@ paths:
         - Check-ins
       operationId: listCheckInItems
       summary: List what check-ins found
-      description: 'Return one page of the open items the caller''s Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the open items the caller''s Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot''s, so a client keeps its own check on each item''s botId. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
             - check-ins:read
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/BotFilter'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -13231,7 +13303,7 @@ paths:
         - Organizations
       operationId: deleteOrganization
       summary: Delete an organization
-      description: 'Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member''s list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person''s own organization and `default` stay, and are refused. A repeated request with the same Idempotency-Key returns the first result.'
+      description: 'Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member''s list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person''s own organization and `default` stay, and are refused. So is one where OpenBot has made a Windows computer for somebody, with 409, until an admin removes or forgets it: OpenBot would otherwise lose track of a VM that goes on running. A repeated request with the same Idempotency-Key returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -13328,7 +13400,7 @@ paths:
         - Organizations
       operationId: removeOrganizationMember
       summary: Remove a member, or leave an organization
-      description: End somebody's membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot's settings keep as an admin of it. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.
+      description: 'End somebody''s membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot''s settings keep as an admin of it. While OpenBot has made a Windows computer for the person in the organization, ending their membership, or leaving, is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.'
       security:
         - webSession: []
         - appOAuth:
@@ -13353,7 +13425,7 @@ paths:
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
-          $ref: '#/components/responses/OwnerStays'
+          $ref: '#/components/responses/MemberStays'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -13523,7 +13595,7 @@ paths:
       operationId: getOrganizationPlan
       x-openbot-singleton: true
       summary: Read an organization's plan
-      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent is the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.'
+      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.'
       security:
         - webSession: []
         - appOAuth:
@@ -13744,7 +13816,7 @@ paths:
         - People
       operationId: getAccountDeletion
       summary: Read what stops the caller's account being deleted
-      description: 'Return what stops the caller''s account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization''s address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot''s one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person''s own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.'
+      description: 'Return what stops the caller''s account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization''s address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot''s one organization is run), where they make another member an admin. An organization where OpenBot made the person a Windows computer, or their own organization when it holds one made for somebody who has left it, is listed too (windows_computer), until an admin removes or forgets it. Other memberships end with the account and block nothing; so does the person''s own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -13784,7 +13856,7 @@ paths:
         - People
       operationId: requestAccountDeletion
       summary: Delete the caller's account
-      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
+      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
       security:
         - webSession: []
         - appOAuth:
@@ -15093,7 +15165,7 @@ paths:
         - Approvals
       operationId: runComputerStep
       summary: Take a step on a Bot's computer, asking first when it must
-      description: 'Run one computer action a Bot called from the person''s open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run''s result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.'
+      description: 'Run one computer action a Bot called from the person''s open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run''s result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.'
       security:
         - webSession: []
         - appOAuth:
@@ -15131,6 +15203,17 @@ paths:
                               name: computer_click
                               arguments: '{"ref":"e12"}'
                     context: []
+              byReference:
+                summary: The same click, by reference
+                value:
+                  botId: research-assistant
+                  conversation:
+                    runId: run_41c7
+                    threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+                    toolCallId: call_8c1f
+                    toolName: computer_click
+                    args:
+                      ref: e12
       responses:
         '200':
           description: What came of the step.
@@ -15163,7 +15246,7 @@ paths:
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/ComputerStepConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -18534,13 +18617,21 @@ paths:
         - Computers
       operationId: getComputerScreenshot
       summary: Read one frame of a Bot's screen
-      description: 'Return a picture of the Bot''s screen as it is now, as a base64 PNG in JSON. A computer that is asleep or starting is not woken: the answer is ready false with its state.'
+      description: 'Return a picture of the Bot''s screen as it is now, in base64 in JSON: a PNG at the screen''s own size unless format or maxWidth ask for less. A computer that is asleep or starting is not woken: the answer is ready false with its state. getComputerScreenshotImage answers the same picture as bytes, without base64, which is what a client that draws the screen again and again should read.'
       x-openbot-singleton: true
       security:
         - webSession: []
         - appOAuth:
             - computers:read
         - apiKey: []
+      parameters:
+        - name: format
+          in: query
+          description: 'What kind of picture: png, the default, or jpeg or webp, which are several times smaller. mediaType in the answer says which it is.'
+          schema:
+            $ref: '#/components/schemas/ScreenshotFormat'
+        - $ref: '#/components/parameters/ScreenshotQuality'
+        - $ref: '#/components/parameters/ScreenshotMaxWidth'
       responses:
         '200':
           description: The frame, or the state of a computer that is not ready.
@@ -18564,6 +18655,84 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/ComputerBotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ComputerUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/computers/{botId}/screenshot/image:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Computers
+      operationId: getComputerScreenshotImage
+      summary: Read one frame of a Bot's screen as a picture
+      description: 'Return a picture of the Bot''s screen as it is now, as the picture''s own bytes: a JPEG unless format asks for another, no wider than maxWidth when it is given. The screen''s own size, which a tap on the picture is scaled back to, is in X-Screen-Width and X-Screen-Height. A computer that is asleep or starting is not woken: there is no picture to answer, so it is refused with 409 COMPUTER_NOT_READY, whose state says which, and the client keeps the last picture it drew. An image view can load the address as it is, with the request''s own sign-in.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - computers:read
+        - apiKey: []
+      parameters:
+        - name: format
+          in: query
+          description: 'What kind of picture: jpeg, the default, webp, or png, which is the largest.'
+          schema:
+            $ref: '#/components/schemas/ScreenshotImageFormat'
+        - $ref: '#/components/parameters/ScreenshotQuality'
+        - $ref: '#/components/parameters/ScreenshotMaxWidth'
+      responses:
+        '200':
+          description: The frame.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            X-Screen-Width:
+              description: The screen's width, in the page's own pixels.
+              schema:
+                type: integer
+                minimum: 1
+            X-Screen-Height:
+              description: The screen's height, in the page's own pixels.
+              schema:
+                type: integer
+                minimum: 1
+            X-Captured-At:
+              description: When it was taken.
+              schema:
+                type: string
+                format: date-time
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ComputerBotNotFound'
+        '409':
+          $ref: '#/components/responses/ComputerNotReadyForPicture'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -20860,7 +21029,7 @@ paths:
         - Windows computer
       operationId: createWindowsComputerEnrollmentCode
       summary: Make a code that connects a Windows computer
-      description: 'Make a one-time code that connects a Windows computer to the caller: OpenBot''s program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer''s network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once.'
+      description: 'Make a one-time code that connects a Windows computer to the caller: OpenBot''s program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer''s network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once. While OpenBot has made a Windows computer for the caller, whatever its state, it is refused with WINDOWS_COMPUTER_MANAGED: a person has one Windows computer in an organization. One that failed is made again or removed by an admin; once it is removed (or forgotten), the caller may connect their own.'
       security:
         - webSession: []
         - appOAuth:
@@ -20943,6 +21112,189 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computers:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Windows computer
+      operationId: listWindowsComputers
+      summary: List the Windows computers OpenBot manages
+      description: Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Windows computers.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachinePage'
+              examples:
+                page:
+                  $ref: '#/components/examples/WindowsComputerMachinePageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputersNotManaged'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Windows computer
+      operationId: createPersonWindowsComputer
+      summary: Create a person's Windows computer
+      description: 'Have OpenBot make the Windows computer of one person, so it connects by itself. It is made in the background: the answer, 202, says it is being created (state creating), and listWindowsComputers shows it become ready or fail. One that failed is made again in place, under the same names. A person has one: PERSON_NOT_FOUND when nobody with that id is in the organization, PERSON_ACCOUNT_BEING_DELETED while a deletion of their account that stopped partway is still finishing (a machine would stop it), WINDOWS_COMPUTER_EXISTS when they have one that has not failed, WINDOWS_COMPUTER_CONNECTED_BY_HAND when they connected their own with an enrollment code, and WINDOWS_COMPUTER_LIMIT when OpenBot is at its limit. Where OpenBot can''t make Windows computers now, it is WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The Windows computer is being created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                creating:
+                  $ref: '#/components/examples/WindowsComputerMachineCreatingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputersNotManaged'
+        '409':
+          $ref: '#/components/responses/WindowsComputerCreateConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerCreationUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Windows computer
+      operationId: removePersonWindowsComputer
+      summary: Remove a person's Windows computer
+      description: 'Have OpenBot remove the Windows computer it made for one person. It is removed in the background: the answer, 202, says it is being removed (state removing): its VM, disk and NIC are deleted, its credentials revoked and the person''s unused enrollment codes cancelled. Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete the VM, and this is refused with WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE: forget it instead (forgetPersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The Windows computer is being removed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                removing:
+                  $ref: '#/components/examples/WindowsComputerMachineRemovingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputerMachineNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerRemovalUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer/forget:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Windows computer
+      operationId: forgetPersonWindowsComputer
+      summary: Forget a person's Windows computer
+      description: 'Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete a Windows computer''s VM, so OpenBot forgets it instead: its credentials are revoked, the codes the person has not used are cancelled, and it is gone from the list at once. The VM stays in the cloud and is still billed there, named on the audit trail (computer.windows_removed, outcome forgotten) so it can be deleted there. Apps ask the admin to confirm that first. Where OpenBot can delete the VM, this is refused with WINDOWS_COMPUTER_REMOVABLE: remove it instead (removePersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Forgotten. The VM stays in the cloud.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputerMachineNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerForgetConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -23012,7 +23364,7 @@ paths:
       summary: Read the titles of a person's recordings (deprecated)
       deprecated: true
       x-deprecation-date: '2026-12-01'
-      x-sunset: '2027-12-01'
+      x-sunset: '2027-12-02'
       description: 'Deprecated: send the ids in a body with readRecordingTitles (POST /api/v2/organizations/{organizationId}/people/{personId}/recording-titles/read) instead, so no list of ids rides in the address. Return the title of each recording named, by the id the backend gives it, so a proposal''s evidence can name the recordings it was learned from. A recording that isn''t the person''s is left out. The person themselves or an administrator may read them.'
       x-openbot-singleton: true
       security:
@@ -25577,6 +25929,67 @@ paths:
               examples:
                 finished:
                   $ref: '#/components/examples/ConversationRunResponseExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationRunNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ConversationRunId'
+    post:
+      tags:
+        - Conversations
+      operationId: stopConversationRun
+      summary: Stop a Bot's run in a conversation
+      description: 'Stop one of a Bot''s runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The run had ended already, and how it ended.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunResponse'
+              examples:
+                finished:
+                  $ref: '#/components/examples/ConversationRunResponseExample'
+        '202':
+          description: The run is being stopped. Its outcome is null until it ends.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunResponse'
+              examples:
+                stopping:
+                  $ref: '#/components/examples/ConversationRunStoppingExample'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -28869,6 +29282,233 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bug-reports:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Bug reports
+      operationId: createBugReport
+      summary: Report a bug
+      description: |-
+        Report something that went wrong. The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is stored without its metadata (EXIF, GPS and the like).
+
+        The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version, the person's runs in the last 30 minutes and how each ended, and the organization's admins. None of it is answered back, here or by getBugReport: it is for the people who look into the report. Nothing secret and nothing anybody wrote in a conversation is kept with it.
+
+        A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED. The report starts as received.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bug-reports:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreateBugReportRequest'
+            encoding:
+              client:
+                contentType: application/json
+      responses:
+        '201':
+          description: The report, received.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            Location:
+              description: The report's address (getBugReport).
+              schema:
+                type: string
+              example: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugReport'
+              examples:
+                received:
+                  $ref: '#/components/examples/BugReportReceived'
+        '400':
+          $ref: '#/components/responses/InvalidBugReport'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/BugReportAttachmentType'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    get:
+      tags:
+        - Bug reports
+      operationId: listBugReports
+      summary: List bug reports
+      description: The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bug-reports:read
+        - apiKey: []
+      parameters:
+        - name: scope
+          in: query
+          description: mine (the default) for the caller's own reports; organization for everybody's, for an admin.
+          schema:
+            type: string
+            enum:
+              - mine
+              - organization
+            default: mine
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of reports.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugReportPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BugReportPageLast'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bug-reports/{reportId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BugReportId'
+    get:
+      tags:
+        - Bug reports
+      operationId: getBugReport
+      summary: Read a bug report
+      description: 'One report: what the person wrote, its status and its files. Only the person who made it and the organization''s admins can read it; to anybody else it is not found, the same answer as a report that does not exist.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bug-reports:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The report.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugReport'
+              examples:
+                received:
+                  $ref: '#/components/examples/BugReportReceived'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BugReportNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bug-reports/{reportId}/attachments/{attachmentId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BugReportId'
+      - $ref: '#/components/parameters/BugReportAttachmentId'
+    get:
+      tags:
+        - Bug reports
+      operationId: downloadBugReportAttachment
+      summary: Download a file of a bug report
+      description: 'The bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization''s admins can download it; to anybody else it is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bug-reports:read
+        - apiKey: []
+      responses:
+        '200':
+          description: The file's bytes.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            Content-Disposition:
+              description: Always attachment, with the file's name.
+              schema:
+                type: string
+              example: attachment; filename="screenshot.png"
+            X-Content-Type-Options:
+              description: Always nosniff.
+              schema:
+                type: string
+                const: nosniff
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BugReportNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -28998,6 +29638,8 @@ components:
             artifact-comments:write: Comment on artifacts the signed-in person may view, resolve and reopen threads, send them to a Bot, and say the person has an artifact open.
             artifact-pages:read: Read what page artifacts may use for the signed-in person, and the data, apps and identity they allowed a page.
             artifact-pages:write: Allow or refuse page artifacts a capability, and write page data, ask the model and run app actions for a page, as the signed-in person.
+            bug-reports:read: Read the signed-in person's bug reports and download their files, and for an administrator every bug report in the organization.
+            bug-reports:write: Report a bug as the signed-in person.
     apiKey:
       type: http
       scheme: bearer
@@ -29413,6 +30055,15 @@ components:
         minLength: 1
         maxLength: 200
         pattern: \S
+    BotFilter:
+      name: botId
+      in: query
+      description: Only this Bot's. Every Bot's when absent.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
     RoutineId:
       name: routineId
       in: path
@@ -29617,6 +30268,23 @@ components:
         maxLength: 200
         pattern: \S
       example: finance
+    ScreenshotQuality:
+      name: quality
+      in: query
+      description: How good a jpeg or webp picture is, from 1 to 100. Higher is sharper and larger. A png ignores it.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 75
+    ScreenshotMaxWidth:
+      name: maxWidth
+      in: query
+      description: The widest the picture may be, in pixels. A wider screen is scaled down to it, keeping its shape; a narrower one is never scaled up. The screen's own size when absent.
+      schema:
+        type: integer
+        minimum: 64
+        maximum: 4096
     ComputerToolCallId:
       name: toolCallId
       in: path
@@ -30020,6 +30688,24 @@ components:
         maxLength: 200
         pattern: ^[A-Za-z0-9._:-]+$
       example: votes:ana
+    BugReportId:
+      name: reportId
+      in: path
+      required: true
+      description: The report's id.
+      schema:
+        type: string
+        format: uuid
+      example: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+    BugReportAttachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      description: The attachment's id, from the report's attachments.
+      schema:
+        type: string
+        format: uuid
+      example: 5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -30172,9 +30858,13 @@ components:
         mine:
           type: boolean
           description: Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots.
+        owner:
+          $ref: '#/components/schemas/BotOwner'
+          readOnly: true
+          description: The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed.
         withheld:
           type: boolean
-          description: 'Whether it is somebody else''s private Bot, listed for an admin''s screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller''s own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.'
+          description: 'Whether it is somebody else''s private Bot, listed for an admin''s screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller''s own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot.'
         assignedToMe:
           type: boolean
           description: Whether an administrator assigned this Bot to the caller.
@@ -31468,6 +32158,12 @@ components:
         voice:
           type: boolean
           description: Whether a person can talk to a Bot.
+        runStop:
+          type: boolean
+          description: Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.
+        mobileConnections:
+          type: boolean
+          description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -31499,6 +32195,18 @@ components:
         botComputers:
           type: boolean
           description: 'Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false).'
+        computerStepsByReference:
+          type: boolean
+          description: 'Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call''s arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.'
+        runPartsByReference:
+          type: boolean
+          description: 'Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation (`/api/copilotkit/agent/{botId}/connect`), may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part''s `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A request naming a part the server doesn''t hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part''s value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400).'
+        runStateByReference:
+          type: boolean
+          description: 'Whether, where `runPartsByReference` is true, a run or a join of a conversation may also send the large pieces of its `state` by reference: each one under `openbotRunParts.state`, a list of `{ "path", "hash", "value"? }` where `path` is the keys that lead to the piece from the top of `state` (none for the whole state) and `hash` is the SHA-256, in hex, of the piece''s JSON, with `null` sent in `state` where each piece sits. Which pieces go is the shared rule in `shared/run-parts.ts` (`stateParts`). The server keeps the state every run ends on, so the pieces of a state the server''s own runs left may be named by hash from the next run on; it puts each piece back where it sat before the run goes anywhere, so the state each Bot is sent is the state as it would have been sent whole. A piece it doesn''t hold is refused like any part, 409 RUN_PARTS_NEEDED, and nothing runs: send the run again with every value. Absent or false, send `state` whole, as an OpenBot from before this refuses a run that names its state''s pieces (400).'
+        managedWindowsComputers:
+          type: boolean
+          description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -33166,6 +33874,31 @@ components:
                 minLength: 1
                 maxLength: 320
                 pattern: \S
+    BotOwner:
+      type: object
+      description: 'The person a Bot belongs to, as an admin''s screens name them: what OpenBot calls them, the address they sign in with, and their picture.'
+      required:
+        - id
+        - name
+        - email
+        - image
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type:
+            - string
+            - 'null'
+          description: What OpenBot calls them. Null when nothing has named them.
+        email:
+          type: string
+          description: The address they sign in with.
+        image:
+          type:
+            - string
+            - 'null'
+          description: The picture their identity provider gave, when it gave one.
     BotName:
       type: string
       minLength: 1
@@ -33342,7 +34075,7 @@ components:
           type: string
           enum:
             - app
-          description: 'app when the phone app asks: once the company account is linked, the browser is sent back to the app at openbotmobile://company-sign-in/linked, which ends its sign-in session. Without it the browser stays on a page saying the account is linked. Nothing else is a place to go back to.'
+          description: 'app when OpenBot Mobile asks: once the company account is linked, the browser is sent back to the app at openbotmobile://company-sign-in/linked, which ends its sign-in session. Without it the browser stays on a page saying the account is linked. Nothing else is a place to go back to.'
     CompanySignInTicket:
       type: object
       required:
@@ -33819,6 +34552,27 @@ components:
         personId:
           type: string
           description: The person who is now in the conversation.
+    DrawnComponent:
+      type: object
+      description: One gallery component a Bot drew in a message.
+      required:
+        - toolCallId
+        - name
+        - arguments
+      properties:
+        toolCallId:
+          type: string
+          minLength: 1
+          description: The tool call that drew it, as the run's TOOL_CALL events name it.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'The component, as listComponents names it: showBarChart, showTable, askChoice and so on.'
+        arguments:
+          type: object
+          additionalProperties: true
+          description: What the Bot gave the component, as it sent it. An object the Bot's arguments could not be read into is empty.
     Attachment:
       type: object
       description: A file held for a message, or sent with one.
@@ -33915,6 +34669,12 @@ components:
           type: integer
           minimum: 0
           description: How many tools the Bot called in this message, when it called any.
+        components:
+          type: array
+          maxItems: 50
+          description: 'The gallery components the Bot drew in this message (a chart, a table, a card, a question), in the order it drew them. Each is one of the Bot''s tool calls, named as listComponents names a component, with the arguments the Bot gave it, so a client draws it again with its own renderer for that name. A client skips a name it does not know, and draws a component''s arguments only as far as it can read them: they are the Bot''s, and may be partial. Absent when the Bot drew none, and from a server older than this field.'
+          items:
+            $ref: '#/components/schemas/DrawnComponent'
         files:
           type: array
           maxItems: 20
@@ -34290,6 +35050,15 @@ components:
         liveThreadId:
           type: string
           description: The id that live updates about this thread carry. Compare an incoming update with this one, and use threadId everywhere else. It is threadId itself in the organization default. Left out by a server that names threads one way only, where it is threadId.
+    TaskStatusFilter:
+      type: string
+      enum:
+        - needs_input
+        - working
+        - resolved
+        - failed
+        - ready_for_review
+      description: A status listTasks is asked for, one of the values TaskStatus answers.
     TaskStatus:
       type: string
       x-extensible-enum:
@@ -35168,6 +35937,8 @@ components:
         - dynamicClient
         - signIn
         - entraScope
+        - hostTokenEndpoint
+        - hostTokenScope
         - accountMode
         - sharedAccountConnected
         - sharedOnly
@@ -35234,6 +36005,16 @@ components:
             - string
             - 'null'
           description: The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.
+        hostTokenEndpoint:
+          type:
+            - string
+            - 'null'
+          description: 'The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn''t reached this way.'
+        hostTokenScope:
+          type:
+            - string
+            - 'null'
+          description: The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.
         accountMode:
           oneOf:
             - $ref: '#/components/schemas/AppAccountMode'
@@ -35394,6 +36175,27 @@ components:
               type: string
               minLength: 1
               description: The app already here.
+    AppHostToken:
+      type: object
+      additionalProperties: false
+      required:
+        - tokenEndpoint
+      description: Where OpenBot swaps an assertion about the signed-in person for an access token to the server, with the JWT bearer grant (RFC 7523).
+      properties:
+        tokenEndpoint:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          pattern: ^\S+$
+          description: 'The host app''s token endpoint: on the same origin as the deployment''s embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion''s audience. No user, password, fragment, backslash or space, spaces around it included: an endpoint with a space or newline before or after it is refused, not trimmed. Written in ASCII: an endpoint with any other character in it (a zero-width space, a soft hyphen, fullwidth letters, 。, an accented letter in the path) is refused, not rewritten; write an internationalized host in its xn-- form and percent-encode anything else. So is one whose host a URL parser would read as another host (percent-encoded, or a short IPv4 form like 127.1).'
+        scope:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 1024
+          pattern: ^[!#-\[\]-~]+( [!#-\[\]-~]+)*$
+          description: 'The scope to ask the token endpoint for, sent as scope: words of printable ASCII, with no quotes, backslashes or spaces in them, separated by single spaces (RFC 6749 §3.3). Null or absent asks for none.'
     ReplaceAppRequest:
       type: object
       additionalProperties: false
@@ -35427,6 +36229,11 @@ components:
           maxLength: 256
           pattern: ^\S+$
           description: One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.
+        hostToken:
+          oneOf:
+            - $ref: '#/components/schemas/AppHostToken'
+            - type: 'null'
+          description: 'Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app''s token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server''s own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment. Where the deployment no longer has embedded sign-in or OPENBOT_EMBED_HOST_TOKEN_KEY, a server already marked can still be replaced by sending hostToken as null.'
         tokenHeader:
           type:
             - string
@@ -35844,8 +36651,9 @@ components:
         - connections
         - apps
         - desktop
+        - mobile
       default: connections
-      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop. Never an address.'
+      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection. Never an address. A client sends mobile only where getDeployment says mobileConnections.'
     ConnectionValues:
       type: object
       description: What the person typed into the boxes a form answer asked for, by each box's name. Sent once to the app and never logged or kept here.
@@ -39222,6 +40030,9 @@ components:
             - string
             - 'null'
           description: What its newest run said, or null.
+        running:
+          type: boolean
+          description: Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.
         subscriptions:
           type: array
           items:
@@ -40160,7 +40971,15 @@ components:
           type: integer
           minimum: 0
           maximum: 100
-          description: How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count of runs is never sent.
+          description: How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.
+        freeRunsUsed:
+          type: integer
+          minimum: 0
+          description: 'How many of the reading person''s free runs are used: the same count that decides when their runs need the plan, across every organization they are in. Never more than freeRunsLimit. Present exactly when freeRunsUsedPercent is; absent otherwise, and absent from a server that predates it.'
+        freeRunsLimit:
+          type: integer
+          minimum: 1
+          description: How many free runs each person gets, the number freeRunsUsed counts up to. Once freeRunsUsed reaches it, the person's runs need the organization to be on the plan. Present exactly when freeRunsUsed is, while runs are left too; absent otherwise. freeRunsAllowance keeps its own narrower rule.
         freeRunsAllowance:
           type: integer
           minimum: 1
@@ -40291,7 +41110,8 @@ components:
             - only_owner
             - owner_must_leave
             - only_admin
-          description: 'only_owner: the person is its only owner, so they make another member an owner or delete the organization. owner_must_leave: it has other owners, so the person leaves it. only_admin: it has no owner and the person is its only admin, so they make another member an admin. A later OpenBot may add a reason; read one you don''t know as having to leave it.'
+            - windows_computer
+          description: 'only_owner: the person is its only owner, so they make another member an owner or delete the organization. owner_must_leave: it has other owners, so the person leaves it. only_admin: it has no owner and the person is its only admin, so they make another member an admin. windows_computer: OpenBot made a Windows computer there for the person, or, in the person''s own organization, for somebody who has left it, so an admin of it removes or forgets the computer first; leaving doesn''t settle it. A later OpenBot may add a reason; read one you don''t know as having to leave it.'
     AccountDeletion:
       type: object
       description: Where deleting the caller's account stands. blockers is the server's verdict; a client renders it and never recomputes it.
@@ -41116,14 +41936,12 @@ components:
     ComputerStepConversation:
       type: object
       additionalProperties: false
-      description: 'The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI''s own, so each one is an open object here and is checked as AG-UI checks it.'
+      description: 'The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI''s own, so each one is an open object here and is checked as AG-UI checks it. Or, where the deployment answer says computerStepsByReference, by reference: the run, the call and its arguments, with no messages, state, context or forwardedProps. The server then reads the conversation from what it kept of the run as it ended (its messages, state, context and forwardedProps) and adds the answers sent. Sent with messages, it needs context too, as always.'
       required:
         - runId
         - threadId
         - toolCallId
         - toolName
-        - messages
-        - context
       properties:
         runId:
           type: string
@@ -41143,20 +41961,29 @@ components:
           description: The call's arguments, equal to the ones the call in the messages carries. Any JSON value.
         messages:
           type: array
+          description: The conversation's messages, as the client holds them. Left out, with state, context and forwardedProps, the step is sent by reference.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI message.
         state:
-          description: The run's state. Any JSON value.
+          description: The run's state. Any JSON value. Not sent by reference.
         context:
           type: array
+          description: The run's context. Sent with messages, and only with them.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI context entry.
         forwardedProps:
-          description: What the client forwards to the run. Any JSON value.
+          description: What the client forwards to the run. Any JSON value. Not sent by reference.
+        answers:
+          type: array
+          description: 'Only by reference: the answers the client gave, since the run ended, to the run''s other calls (the steps before this one in the same breath), as AG-UI tool messages in the order it gave them. Each one answers a call the run made. One the server already holds is left as the server holds it.'
+          items:
+            type: object
+            additionalProperties: true
+            description: An AG-UI tool message.
     ComputerStepRequest:
       type: object
       additionalProperties: false
@@ -43702,6 +44529,14 @@ components:
           type: string
         keepsPage:
           type: boolean
+    ComputerState:
+      type: string
+      x-extensible-enum:
+        - absent
+        - starting
+        - ready
+        - unreachable
+      description: 'Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot''s next action. starting is on its way up. unreachable is the only one that is something wrong.'
     ComputerProblem:
       description: 'A problem from a Bot''s computer: the shared problem details, with what a Bot or the app needs to carry on when an action was refused or could not finish.'
       allOf:
@@ -43724,6 +44559,8 @@ components:
             unfinished:
               type: string
               description: Why an action on an element that is there did not finish, as the computer named it (COMPUTER_ACTION_UNFINISHED).
+            computerState:
+              $ref: '#/components/schemas/ComputerState'
     ComputerTarget:
       type: object
       additionalProperties: false
@@ -43773,14 +44610,6 @@ components:
         to:
           type: string
           description: The image it runs now.
-    ComputerState:
-      type: string
-      x-extensible-enum:
-        - absent
-        - starting
-        - ready
-        - unreachable
-      description: 'Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot''s next action. starting is on its way up. unreachable is the only one that is something wrong.'
     ComputerStatus:
       type: object
       required:
@@ -43915,6 +44744,14 @@ components:
           maxLength: 300
           pattern: ^(person|bot):\S+$
           description: Whose computer, as person:<id> or bot:<id>. Absent, the one this Bot runs on for the caller.
+    ScreenshotFormat:
+      type: string
+      enum:
+        - png
+        - jpeg
+        - webp
+      default: png
+      description: What kind of picture getComputerScreenshot answers.
     ComputerFrame:
       type: object
       description: One picture of the screen.
@@ -43926,11 +44763,20 @@ components:
       properties:
         base64:
           type: string
-          description: The picture, a PNG in base64.
+          description: 'The picture in base64: a PNG unless format asked for another kind, which mediaType names.'
+        mediaType:
+          type: string
+          x-extensible-enum:
+            - image/png
+            - image/jpeg
+            - image/webp
+          description: What kind of picture base64 holds. Absent from a server that answers only PNG.
         width:
           type: number
+          description: The screen's width in the page's own pixels, which a tap on the picture is scaled back to. The picture itself may be narrower when maxWidth was given.
         height:
           type: number
+          description: The screen's height in the page's own pixels.
         capturedAt:
           type: string
           description: When it was taken.
@@ -43956,6 +44802,14 @@ components:
       oneOf:
         - $ref: '#/components/schemas/ComputerFrame'
         - $ref: '#/components/schemas/ComputerNotReady'
+    ScreenshotImageFormat:
+      type: string
+      enum:
+        - jpeg
+        - webp
+        - png
+      default: jpeg
+      description: What kind of picture getComputerScreenshotImage answers.
     ComputerPageFrame:
       type: object
       description: The picture kept when a tool call opened its page.
@@ -45187,6 +46041,35 @@ components:
             - type: 'null'
         recording:
           $ref: '#/components/schemas/WindowsComputerRecording'
+        machine:
+          description: The Windows computer OpenBot manages for the caller, when it does. Null when none is managed, as when the caller connected their own.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - provider
+                - state
+                - error
+              properties:
+                provider:
+                  type: string
+                  x-extensible-enum:
+                    - azure
+                  description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+                state:
+                  type: string
+                  x-extensible-enum:
+                    - creating
+                    - ready
+                    - failed
+                    - removing
+                  description: 'Where it is: being created, ready, failed or being removed.'
+                error:
+                  type:
+                    - string
+                    - 'null'
+                  description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
+            - type: 'null'
     WindowsComputerRecordingStart:
       type: object
       additionalProperties: false
@@ -45274,6 +46157,94 @@ components:
         organizationId:
           type: string
           description: The organization it is connected in, the one the code was made in.
+    WindowsComputerMachine:
+      type: object
+      additionalProperties: false
+      description: A Windows computer OpenBot manages for one person.
+      required:
+        - personId
+        - provider
+        - state
+        - stateSince
+        - error
+        - createdAt
+        - createdBy
+      properties:
+        personId:
+          type: string
+          description: The person it is for.
+        provider:
+          type: string
+          x-extensible-enum:
+            - azure
+          description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+        state:
+          type: string
+          x-extensible-enum:
+            - creating
+            - ready
+            - failed
+            - removing
+          description: 'Where it is: being created, ready, failed or being removed.'
+        stateSince:
+          type: string
+          format: date-time
+          description: When it came to this state.
+        error:
+          type:
+            - string
+            - 'null'
+          description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type:
+            - string
+            - 'null'
+          description: The administrator who asked for it. Null when it was not asked for by a person.
+        person:
+          type: object
+          additionalProperties: false
+          required:
+            - email
+            - name
+          description: 'Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.'
+          properties:
+            email:
+              type: string
+              description: The address they sign in with.
+            name:
+              type:
+                - string
+                - 'null'
+              description: What OpenBot calls them. Null when nothing has named them.
+    WindowsComputerMachinePage:
+      type: object
+      additionalProperties: false
+      required:
+        - machines
+        - nextCursor
+        - creation
+      properties:
+        machines:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/WindowsComputerMachine'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+        creation:
+          type: string
+          x-extensible-enum:
+            - available
+            - unavailable
+          description: Whether this OpenBot can make Windows computers (it is set up to). The limit is said when one is created.
     SignInStatus:
       type: string
       x-extensible-enum:
@@ -50159,6 +51130,209 @@ components:
         isOwner:
           type: boolean
           description: Whether the viewer owns the artifact.
+    BugReportStatus:
+      type: string
+      description: 'Where a report stands: received (it arrived and nobody has looked at it yet), looked-at (somebody is looking into it), fixed (a fix is made) or closed (nothing more will be done). A later OpenBot may add a status; read one you don''t know as received.'
+      x-extensible-enum:
+        - received
+        - looked-at
+        - fixed
+        - closed
+    BugReportReporter:
+      type: object
+      description: The person who made the report.
+      required:
+        - id
+        - name
+        - email
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type:
+            - string
+            - 'null'
+        email:
+          type:
+            - string
+            - 'null'
+    BugReportAttachment:
+      type: object
+      description: A file added to a report.
+      required:
+        - id
+        - name
+        - contentType
+        - bytes
+        - url
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The file's name as it was sent, without any folders.
+        contentType:
+          type: string
+          minLength: 1
+          description: The type read from its bytes, such as image/png.
+        bytes:
+          type: integer
+          minimum: 0
+          description: Its size as stored.
+        url:
+          type: string
+          description: Where to download it (downloadBugReportAttachment).
+    BugReport:
+      type: object
+      description: A bug report as the person who made it, and the organization's admins, read it. What the server captured with it is never answered.
+      required:
+        - id
+        - number
+        - status
+        - whatHappened
+        - expected
+        - pageUrl
+        - reporter
+        - attachments
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          minimum: 1
+          description: The report's number, counted up across this OpenBot, the one to quote when talking about it.
+        status:
+          $ref: '#/components/schemas/BugReportStatus'
+        whatHappened:
+          type: string
+          minLength: 1
+        expected:
+          type:
+            - string
+            - 'null'
+        pageUrl:
+          type:
+            - string
+            - 'null'
+        reporter:
+          $ref: '#/components/schemas/BugReportReporter'
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/BugReportAttachment'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: When its status last changed, or when it was made.
+    BugReportPage:
+      type: object
+      required:
+        - bugReports
+        - nextCursor
+      properties:
+        bugReports:
+          type: array
+          items:
+            $ref: '#/components/schemas/BugReport'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+    BugReportClientFailure:
+      type: object
+      description: One request of the app's that failed.
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When it failed.
+        method:
+          type: string
+          maxLength: 16
+          description: The request's method, such as POST.
+        path:
+          type: string
+          maxLength: 2048
+          description: The request's path, with no query.
+        status:
+          type: integer
+          minimum: 0
+          maximum: 599
+          description: The status it was answered with; 0 when it was never answered.
+        requestId:
+          type: string
+          maxLength: 128
+          description: The X-Request-Id it was answered with, or its problem's requestId.
+        code:
+          type: string
+          maxLength: 128
+          description: Its problem's code, where it had one.
+    BugReportClient:
+      type: object
+      description: What the app knows of itself, sent as JSON in the client part. Everything in it is optional, and a field the server doesn't know is ignored.
+      properties:
+        appVersion:
+          type: string
+          maxLength: 64
+          description: The app's own version, such as 1.2.8.
+        platform:
+          type: string
+          enum:
+            - web
+            - desktop
+          description: web for the web app in a browser, desktop for OpenBot Desktop.
+        userAgent:
+          type: string
+          maxLength: 512
+          description: The browser's user agent.
+        recentFailures:
+          type: array
+          maxItems: 20
+          description: The app's requests to OpenBot that failed in the last few minutes, newest first. The server matches each to its own record by requestId.
+          items:
+            $ref: '#/components/schemas/BugReportClientFailure'
+    CreateBugReportRequest:
+      type: object
+      required:
+        - whatHappened
+      properties:
+        whatHappened:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          pattern: \S
+          description: What went wrong, in the person's words.
+        expected:
+          type: string
+          maxLength: 4000
+          description: What they expected to happen instead. Optional.
+        pageUrl:
+          type: string
+          maxLength: 2048
+          pattern: ^/[^?#]*$
+          description: 'The page of the app the person was on: its path alone, such as /bots/b_123/conversations/c_456, with no query and no fragment.'
+        client:
+          $ref: '#/components/schemas/BugReportClient'
+        attachments:
+          type: array
+          maxItems: 3
+          description: 'Up to 3 files, each up to 10 MB and 25 MB together: PNG, JPEG, WebP, GIF, PDF, plain text, a log or JSON, read from their bytes.'
+          items:
+            type: string
+            format: binary
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -51428,6 +52602,49 @@ components:
                 code: APP_SERVICE_FAILED
                 category: dependency
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+    PersonRemovalConflict:
+      description: 'The removal would leave the organization without a way back in: an administrator removing their own access, or somebody the deployment''s configuration names as an administrator. Or OpenBot has made a Windows computer for the person here, which an admin removes or forgets first (WINDOWS_COMPUTER_STILL_THERE). Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ownAccess:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can't remove your own access.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: OpenBot made Ada Lovelace a Windows computer here. Remove or forget it under Computers first.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
     ServiceTermsConflict:
@@ -53839,7 +55056,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     OrganizationStays:
-      description: 'The organization can''t be deleted: it is a person''s own organization, or it is `default`. Or the Idempotency-Key was used for a different request.'
+      description: 'The organization can''t be deleted: it is a person''s own organization, or it is `default`, or OpenBot has made a Windows computer in it that an admin has not removed or forgotten yet. Or the Idempotency-Key was used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -53848,6 +55065,17 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           examples:
+            windowsComputers:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This organization still has Windows computers OpenBot made. Remove or forget them under Computers first.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             personal:
               value:
                 type: https://open.bot/errors/conflict
@@ -53900,6 +55128,38 @@ components:
                 code: SERVICE_UNAVAILABLE
                 category: dependency
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+    MemberStays:
+      description: 'The person stays in the organization: they own it, or this OpenBot''s settings keep them as an admin of it (CONFLICT). The members list says who, as removable. Or OpenBot has made a Windows computer for them here, which an admin removes or forgets first (WINDOWS_COMPUTER_STILL_THERE).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            owner:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: They own this organization, so they stay a member of it.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: OpenBot made Ada Lovelace a Windows computer in Acme. An admin removes or forgets it under Computers first.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
     OwnerStays:
@@ -54148,7 +55408,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AccountDeletionConflict:
-      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
+      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person''s own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE): blockers lists each such organization with the reason windows_computer, as getAccountDeletion does. Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -54183,6 +55443,36 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                blockers:
+                  - organizationId: org_acme
+                    organizationName: Acme
+                    reason: windows_computer
+            windowsComputerLeftBehind:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: Acme still has a Windows computer OpenBot made for somebody who has left it. Remove or forget it under Computers, then delete your account.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                blockers:
+                  - organizationId: org_acme
+                    organizationName: Acme
+                    reason: windows_computer
             reused:
               value:
                 type: https://open.bot/errors/idempotency-key-conflict
@@ -54718,6 +56008,38 @@ components:
                 detail: This approval could not be found.
                 code: CONVERSATION_GRANT_NOT_FOUND
                 category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ComputerStepConflict:
+      description: 'The Idempotency-Key was used for a different request, or the step was sent by reference and the server kept nothing of its run (COMPUTER_STEP_CONVERSATION_NEEDED): nothing was done, and the step goes again with the whole conversation.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            conversationNeeded:
+              value:
+                type: https://open.bot/errors/computer-step-conversation-needed
+                title: Send this step with its conversation.
+                status: 409
+                detail: OpenBot kept nothing of the run this step belongs to. Send it again with the whole conversation.
+                code: COMPUTER_STEP_CONVERSATION_NEEDED
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -55414,6 +56736,28 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    ComputerNotReadyForPicture:
+      description: The computer is asleep or starting and was not woken, so there is no picture of its screen yet. computerState says which.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ComputerProblem'
+          examples:
+            asleep:
+              value:
+                type: https://open.bot/errors/computer-not-ready
+                title: The computer is not ready.
+                status: 409
+                detail: This Bot's computer is asleep. It starts on the Bot's next action.
+                code: COMPUTER_NOT_READY
+                category: conflict
+                retryable: true
+                computerState: absent
+                requestId: req_example
+                traceId: trace_example
     ComputerActionConflict:
       description: 'Nothing is broken, and the caller has something else to do first: take a new snapshot, wait for the person driving, clear what is in the way, or send the call through its conversation. Or the Idempotency-Key was already used for a different request. Or the call named a step, by threadId and toolCallId, that the server is running now (COMPUTER_STEP_RUNNING: ask again with the same ids for its result) or that was cut off before it answered (COMPUTER_STEP_OUTCOME_UNKNOWN: check before doing it again).'
       headers:
@@ -55910,7 +57254,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerConflict:
-      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused. Or the Idempotency-Key was already used for a different request.'
+      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -55926,6 +57270,28 @@ components:
                 status: 409
                 detail: A recording is already running on the Windows computer. Stop it first.
                 code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            managed:
+              value:
+                type: https://open.bot/errors/windows-computer-managed
+                title: OpenBot manages the Windows computer.
+                status: 409
+                detail: OpenBot manages your Windows computer, so it connects by itself.
+                code: WINDOWS_COMPUTER_MANAGED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            managedFailed:
+              value:
+                type: https://open.bot/errors/windows-computer-managed
+                title: OpenBot manages the Windows computer.
+                status: 409
+                detail: Your Windows computer couldn't be created. Ask an admin to try again or remove it.
+                code: WINDOWS_COMPUTER_MANAGED
                 category: conflict
                 retryable: false
                 requestId: req_example
@@ -56012,6 +57378,212 @@ components:
                 detail: This code has expired or was already used. Make a new one in OpenBot.
                 code: VALIDATION_ERROR
                 category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputersNotManaged:
+      description: 'OpenBot manages no Windows computers here: the address is not there at all, and the answer is the one any unknown address gets (code NOT_FOUND). A client reads it as nothing to show. Or the organization or the person does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notManaged:
+              summary: OpenBot manages no Windows computers here.
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Not found.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            organization:
+              summary: The organization does not exist.
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            person:
+              summary: Nobody with that id is here.
+              value:
+                type: https://open.bot/errors/person-not-found
+                title: Person not found.
+                status: 404
+                detail: That person is not here.
+                code: PERSON_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreateConflict:
+      description: The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            exists:
+              value:
+                type: https://open.bot/errors/windows-computer-exists
+                title: The person already has a Windows computer.
+                status: 409
+                detail: This person already has a Windows computer.
+                code: WINDOWS_COMPUTER_EXISTS
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            connectedByHand:
+              value:
+                type: https://open.bot/errors/windows-computer-connected-by-hand
+                title: The Windows computer was connected by hand.
+                status: 409
+                detail: This person connected a Windows computer by hand. Disconnect it first.
+                code: WINDOWS_COMPUTER_CONNECTED_BY_HAND
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            accountBeingDeleted:
+              value:
+                type: https://open.bot/errors/person-account-being-deleted
+                title: The person's account is being deleted.
+                status: 409
+                detail: This person's account is being deleted, so OpenBot won't make them a Windows computer.
+                code: PERSON_ACCOUNT_BEING_DELETED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            limit:
+              value:
+                type: https://open.bot/errors/windows-computer-limit
+                title: The Windows computer limit has been reached.
+                status: 409
+                detail: This OpenBot allows 10 Windows computers, and has that many.
+                code: WINDOWS_COMPUTER_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreationUnavailable:
+      description: OpenBot can't make Windows computers now. Nothing was done.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-creation-unavailable
+                title: Windows computer creation is unavailable.
+                status: 503
+                detail: This OpenBot isn't set up to create Windows computers.
+                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerMachineNotFound:
+      description: 'OpenBot made no Windows computer for that person, or nobody with that id is here. Or OpenBot manages no Windows computers here: then the address is not there at all and the answer is the one any unknown address gets (code NOT_FOUND).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/windows-computer-not-found
+                title: Windows computer not found.
+                status: 404
+                detail: OpenBot doesn't manage a Windows computer for this person.
+                code: WINDOWS_COMPUTER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerRemovalUnavailable:
+      description: 'OpenBot can''t delete the Windows computer''s VM here: it can no longer make Windows computers. Nothing was done. Forget it instead.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-removal-unavailable
+                title: Windows computer removal is unavailable.
+                status: 503
+                detail: OpenBot can't delete this Windows computer's VM here. Forget it instead.
+                code: WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerForgetConflict:
+      description: 'OpenBot can delete the Windows computer''s VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            removable:
+              value:
+                type: https://open.bot/errors/windows-computer-removable
+                title: OpenBot can remove the Windows computer.
+                status: 409
+                detail: OpenBot can delete this Windows computer's VM. Remove it instead.
+                code: WINDOWS_COMPUTER_REMOVABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -58340,6 +59912,101 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    BugReportsUnavailable:
+      description: OpenBot can't keep or read bug reports just now, such as while its file storage is unreachable.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/bug-reports-unavailable
+                title: Bug reports aren't available right now.
+                status: 503
+                detail: Couldn't send your bug report just now. Try again in a moment.
+                code: BUG_REPORTS_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+    InvalidBugReport:
+      description: A field is missing or malformed (VALIDATION_ERROR), or more than 3 files were sent (BUG_REPORT_TOO_MANY_ATTACHMENTS).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            noWhatHappened:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Say what went wrong.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            tooManyFiles:
+              value:
+                type: https://open.bot/errors/bug-report-too-many-attachments
+                title: Too many files.
+                status: 400
+                detail: You can add up to 3 files to a bug report.
+                code: BUG_REPORT_TOO_MANY_ATTACHMENTS
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BugReportAttachmentType:
+      description: 'A file is not a type a bug report takes, read from its bytes: PNG, JPEG, WebP, GIF, PDF, plain text, a log or JSON.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notAllowed:
+              value:
+                type: https://open.bot/errors/bug-report-attachment-type
+                title: That type of file can't be added.
+                status: 415
+                detail: setup.png isn't a picture, a PDF or a text file. Add a screenshot (PNG, JPEG, WebP or GIF), a PDF, or a text, log or JSON file.
+                code: BUG_REPORT_ATTACHMENT_TYPE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BugReportNotFound:
+      description: No report has that id in this organization, or the caller is neither the person who made it nor an admin, or the report has no such file.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/bug-report-not-found
+                title: Bug report not found.
+                status: 404
+                detail: Couldn't find that bug report.
+                code: BUG_REPORT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -58745,6 +60412,10 @@ components:
         builtInBots: true
         isolatedBots: false
         botComputers: true
+        computerStepsByReference: true
+        runPartsByReference: true
+        runStateByReference: true
+        managedWindowsComputers: false
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
@@ -59127,6 +60798,67 @@ components:
       value:
         model: gpt-6.1-pro
         effort: xhigh
+    BotPageOrganization:
+      summary: 'Every Bot in the organization, for an admin: two people''s own copies of the same Bot, each named with its owner.'
+      value:
+        bots:
+          - id: 7c1e2a90-5d3b-4f6e-9a18-2b4c6d8e0f13
+            name: General Assistant
+            title: Everyday Work
+            roleDescription: Help with everyday work using clear, concise, and accurate answers.
+            avatarSeed: general-assistant
+            visibility: private
+            hidden: false
+            pinned: false
+            systemOwned: false
+            packageBotId: general-assistant
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            framework: OpenBot
+            canManage: true
+            mine: true
+            owner:
+              id: user_2b8kq4
+              name: Ada Okafor
+              email: ada@example.com
+              image: null
+            assignedToMe: false
+            builtIn: true
+            runsOnOpenBotModel: true
+            keyFromOpenBot: true
+            isolationActive: false
+            isolationOffReason: null
+          - id: 3f9d4b21-8e6a-4c07-b2d5-91a7e3c0f468
+            name: General Assistant
+            title: ''
+            roleDescription: ''
+            avatarSeed: general-assistant
+            visibility: private
+            hidden: false
+            pinned: false
+            systemOwned: false
+            packageBotId: null
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            canManage: false
+            mine: false
+            withheld: true
+            owner:
+              id: user_7h3mz1
+              name: Sam Rivera
+              email: sam@example.com
+              image: https://images.example.com/sam.png
+            assignedToMe: false
+            builtIn: false
+            runsOnOpenBotModel: false
+            keyFromOpenBot: false
+            isolationActive: false
+            isolationOffReason: null
+        nextCursor: null
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:
@@ -59814,6 +61546,8 @@ components:
             dynamicClient: false
             signIn: true
             entraScope: null
+            hostTokenEndpoint: null
+            hostTokenScope: null
             accountMode: null
             sharedAccountConnected: false
             sharedOnly: false
@@ -59840,6 +61574,8 @@ components:
             dynamicClient: false
             signIn: false
             entraScope: null
+            hostTokenEndpoint: null
+            hostTokenScope: null
             accountMode: null
             sharedAccountConnected: false
             sharedOnly: false
@@ -59876,6 +61612,8 @@ components:
         dynamicClient: false
         signIn: true
         entraScope: null
+        hostTokenEndpoint: null
+        hostTokenScope: null
         accountMode: null
         sharedAccountConnected: false
         sharedOnly: false
@@ -59935,6 +61673,8 @@ components:
         dynamicClient: false
         signIn: false
         entraScope: null
+        hostTokenEndpoint: null
+        hostTokenScope: null
         accountMode: null
         sharedAccountConnected: false
         sharedOnly: false
@@ -61073,6 +62813,7 @@ components:
             status: active
             progress: ''
             lastResult: null
+            running: false
             subscriptions: []
             recurring: true
             endsWhenMet: false
@@ -61094,6 +62835,7 @@ components:
           status: active
           progress: ''
           lastResult: null
+          running: false
           subscriptions: []
           recurring: true
           endsWhenMet: false
@@ -61318,6 +63060,8 @@ components:
         required: true
         status: free
         freeRunsUsedPercent: 42
+        freeRunsUsed: 212
+        freeRunsLimit: 500
         trialEndsAt: null
         renewsAt: null
         addCardUrl: null
@@ -61327,6 +63071,8 @@ components:
         required: true
         status: none
         freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
         freeRunsAllowance: 500
         trialEndsAt: null
         renewsAt: null
@@ -61337,6 +63083,8 @@ components:
         required: true
         status: free
         freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
         freeRunsAllowance: 500
         copilotKitEmployee: true
         trialEndsAt: null
@@ -62600,6 +64348,36 @@ components:
         credential: obwc_Zk1-EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEX0
         computerId: 6f1d2c3b-4a5e-4f60-8b7a-9c0d1e2f3a4b
         organizationId: default
+    WindowsComputerMachinePageExample:
+      value:
+        machines:
+          - personId: person_example
+            provider: azure
+            state: ready
+            stateSince: '2026-11-20T09:20:00.000Z'
+            error: null
+            createdAt: '2026-11-20T09:12:00.000Z'
+            createdBy: person_admin_example
+        nextCursor: null
+        creation: available
+    WindowsComputerMachineCreatingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: creating
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_admin_example
+    WindowsComputerMachineRemovingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: removing
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_admin_example
     SignInRequestPageLast:
       summary: One open request.
       value:
@@ -63469,6 +65247,13 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: succeeded
           endedAt: '2026-11-14T12:04:10.000Z'
+    ConversationRunStoppingExample:
+      summary: A run being stopped
+      value:
+        run:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
     ConversationApprovalPageExample:
       summary: One conversation's only approval, answered, on the last page.
       value:
@@ -64056,3 +65841,40 @@ components:
                 - query
             effect: read
         nextCursor: null
+    BugReportPageLast:
+      value:
+        bugReports:
+          - id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+            number: 42
+            status: looked-at
+            whatHappened: The Bot stopped answering halfway through and the page showed a red error.
+            expected: null
+            pageUrl: /bots/b_123/conversations/c_456
+            reporter:
+              id: usr_8d2f
+              name: Travis Example
+              email: travis@example.com
+            attachments: []
+            createdAt: '2026-12-02T18:04:11.000Z'
+            updatedAt: '2026-12-02T19:30:00.000Z'
+        nextCursor: null
+    BugReportReceived:
+      value:
+        id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+        number: 42
+        status: received
+        whatHappened: The Bot stopped answering halfway through and the page showed a red error.
+        expected: The Bot finishes its answer.
+        pageUrl: /bots/b_123/conversations/c_456
+        reporter:
+          id: usr_8d2f
+          name: Travis Example
+          email: travis@example.com
+        attachments:
+          - id: 5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
+            name: screenshot.png
+            contentType: image/png
+            bytes: 184320
+            url: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f/attachments/5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
+        createdAt: '2026-12-02T18:04:11.000Z'
+        updatedAt: '2026-12-02T18:04:11.000Z'

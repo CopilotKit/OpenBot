@@ -123,9 +123,8 @@ export function CheckInRoutePage({
 }
 
 /**
- * Everything about one check-in: whether it is on (on the title's line), running it now, how often
- * it looks, and removing it. Each takes effect at once; Remove, in its own section at the bottom,
- * asks first, then returns to the list.
+ * Everything about one check-in: whether it is on, running it now, how often it looks, and removing
+ * it. Each takes effect at once; Remove, the last row, asks first, then returns to the list.
  */
 export function CheckInPage({
   setting,
@@ -162,33 +161,13 @@ export function CheckInPage({
 
   return (
     <PageShell
-      action={
-        <div className="flex shrink-0 items-center gap-2">
-          {/* Binary and immediate: it takes effect when switched, there is no save. */}
-          <Switch
-            aria-label="Check-ins on"
-            checked={setting.enabled}
-            disabled={change.isPending}
-            onCheckedChange={(next) => {
-              if (next !== setting.enabled)
-                change.mutate({ setting, change: { kind: "toggle" } });
-            }}
-          />
-          <span
-            aria-hidden="true"
-            className="-order-1 w-12 text-right text-muted-foreground text-sm"
-          >
-            {setting.enabled ? "On" : "Paused"}
-          </span>
-        </div>
-      }
       backButton={{ label: "Routines", linkProps: back }}
       description={[setting.subject ? botName : null, setting.focus]
         .filter(Boolean)
         .join(" · ")}
       title={setting.subject || `${botName}'s check-ins`}
     >
-      {/* Where it stands and how often it looks. The page title names it, so this section has no heading. */}
+      {/* What can be done to it now. The page title names it, so this section has no heading. */}
       <PageSection>
         <PageRows>
           <Item size="sm">
@@ -209,6 +188,29 @@ export function CheckInPage({
                 </ItemDescription>
               ) : null}
             </ItemContent>
+          </Item>
+          <Separator />
+          <Item size="sm">
+            <ItemContent>
+              <ItemTitle>On</ItemTitle>
+              <ItemDescription>
+                {setting.enabled
+                  ? "It looks on its own, and tells you when something needs you."
+                  : "Paused. It won't look until you turn it on."}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              {/* Binary and immediate: it takes effect when switched, there is no save. */}
+              <Switch
+                aria-label="Check-ins on"
+                checked={setting.enabled}
+                disabled={change.isPending}
+                onCheckedChange={(next) => {
+                  if (next !== setting.enabled)
+                    change.mutate({ setting, change: { kind: "toggle" } });
+                }}
+              />
+            </ItemActions>
           </Item>
           <Separator />
           <Item
@@ -272,17 +274,7 @@ export function CheckInPage({
               </Select>
             </ItemActions>
           </Item>
-        </PageRows>
-        {change.error && !confirming ? (
-          <p className="mt-3 text-destructive text-sm" role="alert">
-            {failureSaid(change.error)}
-          </p>
-        ) : null}
-      </PageSection>
-
-      {/* Away from the everyday controls, at the bottom. */}
-      <PageSection>
-        <PageRows>
+          <Separator />
           <DeleteRow
             description={`${botName} stops looking at this for good.`}
             onClick={() => {
@@ -292,6 +284,11 @@ export function CheckInPage({
             title="Remove check-in"
           />
         </PageRows>
+        {change.error && !confirming ? (
+          <p className="mt-3 text-destructive text-sm" role="alert">
+            {failureSaid(change.error)}
+          </p>
+        ) : null}
       </PageSection>
 
       <Dialog onOpenChange={setConfirming} open={confirming}>

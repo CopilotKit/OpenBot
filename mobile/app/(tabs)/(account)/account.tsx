@@ -1,0 +1,173 @@
+import { type Href, router } from "expo-router";
+import { useState } from "react";
+import { View } from "react-native";
+import { getAccountDeletion } from "../../../src/api/generated/people/people";
+import { authClient, serverUrl } from "../../../src/auth";
+import {
+  ListHeading,
+  Notice,
+  PersonAvatar,
+  ScrollScreen,
+  SettingRow,
+  Text,
+} from "../../../src/components";
+import {
+  IconBell,
+  IconBook,
+  IconBrain,
+  IconBug,
+  IconBuilding,
+  IconChecks,
+  IconClock,
+  IconLogout,
+  IconPlug,
+  IconSettings,
+  IconSparkles,
+  IconTrash,
+  type TablerIcon,
+} from "../../../src/icons";
+import { unregisterPush } from "../../../src/notifications";
+import { queries } from "../../../src/queries";
+import { useShareDetails } from "../../../src/share-details";
+import { useFocusRefresh } from "../../../src/use-focus-refresh";
+import { useLoad } from "../../../src/use-load";
+
+/** A part of Account's list: its glyph, its name, and the screen it opens over the tabs. */
+type Part = { icon: TablerIcon; title: string; href: Href };
+
+/** What is the person's own, as the web app's settings group it under "You". Organization follows, from the list. */
+const YOU: Part[] = [
+  { icon: IconSettings, title: "General", href: "/general" },
+  { icon: IconBell, title: "Notifications", href: "/notification-settings" },
+];
+
+/** What every one of the person's Bots works with, as the web app's settings group it under "Every Bot". */
+const EVERY_BOT: Part[] = [
+  { icon: IconSparkles, title: "AI providers", href: "/setup/ai" },
+  { icon: IconChecks, title: "Approvals", href: "/rules" },
+  { icon: IconClock, title: "Routines", href: "/routines" },
+  { icon: IconBrain, title: "Memory", href: "/memory" },
+  { icon: IconBook, title: "Skills", href: "/skills" },
+  { icon: IconPlug, title: "Connections", href: "/connections" },
+];
+
+/**
+ * Your account, a tab of its own, and everything a person sets: the web app's settings, as the phone's own
+ * Settings draws a list. Who is signed in heads it. Under them, in two groups, what is theirs (General,
+ * Notifications, the organization they work in) and what every one of their Bots works with (AI providers,
+ * Approvals, Routines, Memory, Skills, Connections), each a row that opens its screen. Sign out and Delete account
+ * are the last rows, in red, and which OpenBot this is under them.
+ *
+ * What only a computer has (the computer itself, the setup checklist, troubleshooting logs) and an admin's
+ * consoles stay on the web app.
+ */
+export default function Account() {
+  const { data: session } = authClient.useSession();
+  const [busy, setBusy] = useState(false);
+  const shareDetails = useShareDetails();
+  const [error, setError] = useState("");
+  // The organization worked in, said on its row.
+  const organizations = useLoad(queries.organizations(), Boolean(session));
+  // Deleting the account is offered where this OpenBot has it: one that answers where the deletion stands.
+  const deletion = useLoad(
+    { queryKey: ["accountDeletion"], queryFn: () => getAccountDeletion() },
+    Boolean(session),
+  );
+  // Read again each time the tab comes back: the organization may have changed on the screen over it.
+  useFocusRefresh(organizations.refresh);
+  async function signOut() {
+    setBusy(true);
+    setError("");
+    try {
+      await unregisterPush();
+      await authClient.signOut();
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Couldn't sign out. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const person = session?.user.name || session?.user.email || "";
+  const listed = organizations.data?.organizations ?? [];
+  const current = listed.find(
+    (organization) => organization.id === organizations.data?.currentId,
+  );
+  const row = (part: Part) => (
+    <SettingRow
+      key={part.title}
+      icon={part.icon}
+      title={part.title}
+      onPress={() => router.push(part.href)}
+    />
+  );
+  // The OpenBot this phone is signed in to, as its address reads without the scheme.
+  const server = serverUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
+  return (
+    <ScrollScreen className="gap-0 px-0 pt-5">
+      <View className="flex-row items-center gap-4 px-4 pb-2">
+        <PersonAvatar name={person} size={60} />
+        <View className="flex-1 gap-0.5">
+          <Text variant="heading" numberOfLines={1} className="text-xl">
+            {person}
+          </Text>
+          {session?.user.name && session.user.email ? (
+            <Text tone="muted" numberOfLines={1}>
+              {session.user.email}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      {error ? (
+        <View className="px-4 pt-4">
+          <Notice message={error} />
+        </View>
+      ) : null}
+      <ListHeading>You</ListHeading>
+      {YOU.map(row)}
+      {listed.length > 0 ? (
+        <SettingRow
+          icon={IconBuilding}
+          title={listed.length > 1 ? "Organizations" : "Organization"}
+          value={current?.name ?? undefined}
+          onPress={() => router.push("/organizations")}
+        />
+      ) : null}
+      <ListHeading>Every Bot</ListHeading>
+      {EVERY_BOT.map(row)}
+      <View className="pt-7">
+        {/* A problem that showed no error: the app and the phone, to paste into a bug report. */}
+        <SettingRow
+          icon={IconBug}
+          title="Report a problem"
+          value="Share this app's details with your report"
+          chevron={false}
+          onPress={() => shareDetails()}
+        />
+        <SettingRow
+          icon={IconLogout}
+          title={busy ? "Signing out…" : "Sign out"}
+          tone="danger"
+          chevron={false}
+          disabled={busy}
+          onPress={() => void signOut()}
+        />
+        {deletion.data ? (
+          <SettingRow
+            icon={IconTrash}
+            title="Delete account"
+            tone="danger"
+            disabled={busy}
+            onPress={() => router.push("/delete-account")}
+          />
+        ) : null}
+      </View>
+      <Text variant="caption" tone="muted" className="pt-6 text-center">
+        {`Signed in to ${server}`}
+      </Text>
+    </ScrollScreen>
+  );
+}

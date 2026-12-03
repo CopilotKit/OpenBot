@@ -599,29 +599,21 @@
 /*
  * A Bot's orb (`BotOrb` in components/agents/bot-orb.tsx), drawn in SVG from its seed. It stands
  * still at rest and while it waits on someone. While its Bot works it is live: it breathes, a slow,
- * shallow swell, and its folds drift a little from side to side, so it reads as busy without
- * pulling the eye. In the folds' own units, the orb being 100 across. Nothing moves with less motion
+ * shallow ebb, so it reads as busy without pulling the eye. Only the whole orb's transform moves,
+ * which the browser does without drawing the orb again: moving its folds inside the drawing
+ * redrew every blur on every frame, and a page of working orbs fell to 12 frames a second. It
+ * breathes inward, from its full size, so it never draws past its own box, where a sticky header or
+ * a scroller's edge would cut it (conversation-intro-halo.test.tsx). Nothing moves with less motion
  * asked for.
  */
 @keyframes bot-orb-breathe {
   50% {
-    transform: scale(1.035);
-  }
-}
-@keyframes bot-orb-drift {
-  from {
-    transform: translateX(-5px);
-  }
-  to {
-    transform: translateX(5px);
+    transform: scale(0.966);
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   .bot-orb[data-variant="live"] {
     animation: bot-orb-breathe 5.5s ease-in-out infinite;
-  }
-  .bot-orb[data-variant="live"] .bot-orb-folds {
-    animation: bot-orb-drift 7s ease-in-out infinite alternate;
   }
 }
 

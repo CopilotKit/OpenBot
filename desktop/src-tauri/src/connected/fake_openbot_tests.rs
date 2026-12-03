@@ -219,6 +219,14 @@ struct State {
     homes: Vec<Option<String>>,
     /// Whether the home page, signed in, signs the person out (`sign_out_at_home`).
     sign_out_at_home: bool,
+    /// Whether the home page, signed in, downloads an artifact's file (`download_at_home`).
+    download_at_home: bool,
+    /// Each request for that file, in order: the session it came with, if one worked.
+    downloads_served: Vec<Option<String>>,
+    /// What the download page heard from the desktop about its download, as it reported it.
+    heard: Vec<serde_json::Value>,
+    /// The promises the download page left unhandled, as it reported them.
+    page_rejections: Vec<serde_json::Value>,
     /// The scope a token answer says it granted, when a test set one (`grants`); otherwise
     /// `GRANTED_SCOPE`.
     granted: Option<String>,
@@ -282,6 +290,69 @@ setTimeout(async () => {
   await window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|sign_out");
 }, 500);
 </script>"#;
+/// Where the stand-in serves an artifact's exported file, as OpenBot's `downloadArtifactExport`.
+pub const EXPORT_PATH: &str =
+    "/api/v2/organizations/default/artifacts/q7JvXh2cR0aW9mBkTn4sLe/exports/v3-pptx/file";
+/// The file's name, as OpenBot's Content-Disposition gives it and the page's link asks for it.
+pub const EXPORT_FILE_NAME: &str = "Q3 launch plan.pptx";
+/// The file's bytes.
+pub const EXPORT_BYTES: &[u8] = b"PK\x03\x04 a deck, as OpenBot exports it";
+/// Where the download page reports what it heard.
+const HEARD_PATH: &str = "/test/heard";
+
+/// A document a Bot links to, on another site: a reply's link opens in a new tab.
+pub const OUTSIDE_DOCUMENT: &str = "https://docs.example.com/document/d/q3-plan";
+
+/// The window's home page signed in, when it downloads (`download_at_home`): an artifact's file
+/// handed to the window exactly as the web app's Download menu hands it over (`saveReadyExport` in
+/// app/src/lib/artifacts/exports.ts), a link with `download` on the window's own origin, pressed.
+/// Once the desktop has said what became of it (`openbot:download`), a link to a document on another
+/// site is pressed, as a Bot's reply draws one (`target="_blank"`). What the desktop said, and every
+/// promise the page left unhandled, is reported back; then the page quits, after ten seconds whether
+/// or not the desktop said anything.
+const HOME_DOWNLOADS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Downloading</p>
+<script>
+const heard = [];
+const rejections = [];
+window.addEventListener("unhandledrejection", (event) => {
+  rejections.push(String(event.reason?.message ?? event.reason));
+});
+let reported = false;
+const report = async () => {
+  if (reported) return;
+  reported = true;
+  await fetch("/test/heard", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ heard, rejections }),
+  });
+  await window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit");
+};
+window.addEventListener("openbot:download", (event) => {
+  event.preventDefault();
+  heard.push(event.detail);
+  const link = document.createElement("a");
+  link.href = "__OUTSIDE_DOCUMENT__";
+  link.target = "_blank";
+  link.rel = "noreferrer noopener";
+  link.textContent = "Q3 plan";
+  document.body.append(link);
+  link.click();
+  setTimeout(report, 1000);
+});
+setTimeout(() => {
+  const link = document.createElement("a");
+  link.href = "__EXPORT_PATH__";
+  link.download = "__EXPORT_FILE_NAME__";
+  link.rel = "noopener";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}, 500);
+setTimeout(report, 10000);
+</script>"#;
+
 const HOME_SIGNED_OUT: &str =
     r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title><p id="who">Signed out</p>"#;
 
@@ -535,6 +606,28 @@ impl FakeOpenBot {
     /// Sign out, in place of quitting the app.
     pub fn sign_out_at_home(&self, signs_out: bool) {
         self.state.lock().unwrap().sign_out_at_home = signs_out;
+    }
+
+    /// From now on the window's home page, signed in, downloads an artifact's file as the web app's
+    /// Download menu does (`DOWNLOAD_AT_HOME`), reports what the desktop told it, and quits.
+    pub fn download_at_home(&self, downloads: bool) {
+        self.state.lock().unwrap().download_at_home = downloads;
+    }
+
+    /// Each request for the artifact's file, in order: the session cookie it came with, if one
+    /// worked.
+    pub fn downloads_served(&self) -> Vec<Option<String>> {
+        self.state.lock().unwrap().downloads_served.clone()
+    }
+
+    /// The `openbot:download` events the download page heard, as it reported them.
+    pub fn heard(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().heard.clone()
+    }
+
+    /// The promises the download page left unhandled, as it reported them.
+    pub fn page_rejections(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().page_rejections.clone()
     }
 
     /// Window sign-outs, in order: the session cookie each came with, if any.
@@ -971,20 +1064,57 @@ async fn answer(
             .body(full(SIGNED_IN_PAGE))
             .unwrap(),
         ("GET", "/") if shape == Shape::Window => {
-            let sign_out = {
+            let (sign_out, download) = {
                 let mut state = state.lock().unwrap();
                 state.homes.push(window_session.clone());
-                state.sign_out_at_home
+                (state.sign_out_at_home, state.download_at_home)
+            };
+            let page = match (&window_session, sign_out, download) {
+                (Some(_), true, _) => HOME_SIGNS_OUT.to_owned(),
+                (Some(_), false, true) => HOME_DOWNLOADS
+                    .replace("__EXPORT_PATH__", EXPORT_PATH)
+                    .replace("__EXPORT_FILE_NAME__", EXPORT_FILE_NAME)
+                    .replace("__OUTSIDE_DOCUMENT__", OUTSIDE_DOCUMENT),
+                (Some(_), false, false) => HOME_SIGNED_IN.to_owned(),
+                (None, _, _) => HOME_SIGNED_OUT.to_owned(),
             };
             Response::builder()
                 .header("content-type", "text/html; charset=utf-8")
                 .header("cache-control", "no-store")
-                .body(full(match (&window_session, sign_out) {
-                    (Some(_), false) => HOME_SIGNED_IN,
-                    (Some(_), true) => HOME_SIGNS_OUT,
-                    (None, _) => HOME_SIGNED_OUT,
-                }))
+                .body(full(page))
                 .unwrap()
+        }
+        ("GET", EXPORT_PATH) if shape == Shape::Window => {
+            state
+                .lock()
+                .unwrap()
+                .downloads_served
+                .push(window_session.clone());
+            if window_session.is_none() {
+                return Ok(refused());
+            }
+            Response::builder()
+                .header(
+                    "content-type",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                )
+                .header(
+                    "content-disposition",
+                    format!("attachment; filename=\"{EXPORT_FILE_NAME}\""),
+                )
+                .header("cache-control", "private, no-store")
+                .header("x-content-type-options", "nosniff")
+                .body(full(EXPORT_BYTES))
+                .unwrap()
+        }
+        ("POST", HEARD_PATH) if shape == Shape::Window => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let list = |name: &str| said[name].as_array().cloned().unwrap_or_default();
+            let mut state = state.lock().unwrap();
+            state.heard.extend(list("heard"));
+            state.page_rejections.extend(list("rejections"));
+            json(StatusCode::OK, serde_json::json!({}))
         }
         ("GET", "/api/me") => match authorized {
             Some(_) => json(

@@ -39,6 +39,12 @@ export const REAUTHENTICATE = "REAUTHENTICATE";
 /** The API's code for a deletion an organization blocks; the problem carries `blockers`. */
 export const ACCOUNT_DELETION_BLOCKED = "ACCOUNT_DELETION_BLOCKED";
 
+/**
+ * The API's code for a deletion a Windows computer OpenBot made stops. The problem carries
+ * `blockers` with the reason `windows_computer`, as the account deletion's own blockers list them.
+ */
+export const WINDOWS_COMPUTER_STILL_THERE = "WINDOWS_COMPUTER_STILL_THERE";
+
 /** The API's code (503) for a deletion that stopped partway; sending it again finishes it. */
 export const ACCOUNT_DELETION_INCOMPLETE = "ACCOUNT_DELETION_INCOMPLETE";
 
@@ -157,7 +163,19 @@ export function blockerWords(blocker: AccountDeletionBlocker): string {
     return "You're its only owner: make someone else an owner, or delete the organization.";
   if (blocker.reason === "only_admin")
     return "You're its only admin: make someone else an admin.";
+  if (blocker.reason === "windows_computer")
+    return "OpenBot made a Windows computer here. An admin removes or forgets it under Computers first.";
   return "Leave this organization first.";
+}
+
+/**
+ * Whether leaving the organization settles a blocker. A Windows computer OpenBot made isn't settled
+ * by leaving, which the server refuses while it's there: an admin of it removes or forgets it.
+ */
+export function settledByLeaving(blocker: AccountDeletionBlocker): boolean {
+  return (
+    !settledInItsSettings(blocker) && blocker.reason !== "windows_computer"
+  );
 }
 
 /**

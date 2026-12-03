@@ -40,7 +40,6 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   saveComponentDraftMutationOptions,
   setComponentFunctionMutationOptions,
-  setComponentGrantMutationOptions,
   setComponentPublishedMutationOptions,
 } from "@/lib/components/mutations";
 import {
@@ -78,7 +77,6 @@ function RouteComponent() {
   const agents = useQuery(agentListQueryOptions(false, useBotListScope()));
   const dataFunctions = useQuery(componentFunctionsQueryOptions(name));
 
-  const setGrant = useMutation(setComponentGrantMutationOptions(queryClient));
   const setFunction = useMutation(
     setComponentFunctionMutationOptions(queryClient),
   );
@@ -162,15 +160,12 @@ function RouteComponent() {
       onSetFunction={(functionName, granted) =>
         setFunction.mutate({ functionName, granted, name })
       }
-      onSetGrant={(agentId, granted) =>
-        setGrant.mutate({ agentId, granted, name })
-      }
     />
   );
 }
 
 /** Which sub-dialog is open, if any. */
-type Sheet = "description" | "grants" | "functions" | null;
+type Sheet = "description" | "functions" | null;
 
 /**
  * A row that states something and cannot be changed. No chevron, because there is nothing behind it.
@@ -241,7 +236,6 @@ function ComponentDetail({
   botsError,
   dataFunctions: dataFunctionsRead,
   dataFunctionsError,
-  onSetGrant,
   onSetFunction,
   onPublish,
   onSaveDraft,
@@ -253,7 +247,6 @@ function ComponentDetail({
   /** Undefined until the read answers, and when it failed (`dataFunctionsError`). */
   dataFunctions: DataFunctionSummary[] | undefined;
   dataFunctionsError: unknown;
-  onSetGrant: (agentId: string, granted: boolean) => void;
   onSetFunction: (functionName: string, granted: boolean) => void;
   onPublish: (published: boolean) => void;
   onSaveDraft: (description: string) => void;
@@ -376,12 +369,30 @@ function ComponentDetail({
 
           <Separator />
 
-          <SheetRow
-            label="Available to"
-            onOpen={() => setSheet("grants")}
-            summary={grantSummary}
-            testId={`grants-${component.name}`}
-          />
+          {/*
+           * A screen of its own, not a dialog: it lists every Bot in the organization, each person's
+           * own copy of a starter Bot among them, and names whose each one is.
+           */}
+          <Item
+            className="w-full text-left transition-colors hover:bg-muted/50"
+            /* No children on the render element: they would replace the row's own. */
+            render={
+              <Link
+                data-testid={`grants-${component.name}`}
+                params={{ name: component.name }}
+                to="/admin/components/$name/bots"
+              />
+            }
+            size="sm"
+          >
+            <ItemContent>
+              <ItemTitle>Available to</ItemTitle>
+              <ItemDescription>{grantSummary}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <IconChevronRight className="size-4 text-muted-foreground" />
+            </ItemActions>
+          </Item>
 
           <Separator />
 
@@ -460,60 +471,6 @@ function ComponentDetail({
               size="sm"
             >
               Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Grants take effect as they are switched, so there is nothing here to save or to discard. */}
-      <Dialog
-        onOpenChange={(open) => !open && setSheet(null)}
-        open={sheet === "grants"}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Available to</DialogTitle>
-            <DialogDescription>
-              Turn a Bot off and it never learns this component exists. Changes
-              apply right away.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="mt-4">
-            {botsFailed ? (
-              <p className="text-destructive text-sm" role="alert">
-                {loadFailure(botsError, BOTS_FAILED)}
-              </p>
-            ) : botsRead === undefined ? null : bots.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No Bots yet.</p>
-            ) : (
-              <div className="flex flex-col">
-                {bots.map((bot, index) => {
-                  const has = !withheld.has(bot.id);
-                  return (
-                    <div key={bot.id}>
-                      {index === 0 ? null : <Separator />}
-                      <Item size="sm">
-                        <ItemContent>
-                          <ItemTitle>{bot.name}</ItemTitle>
-                        </ItemContent>
-                        <ItemActions>
-                          <Switch
-                            aria-label={bot.name}
-                            checked={has}
-                            data-testid={`grant-${component.name}-${bot.id}`}
-                            onCheckedChange={(next) => onSetGrant(bot.id, next)}
-                          />
-                        </ItemActions>
-                      </Item>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </DialogBody>
-          <DialogFooter className="mt-4">
-            <Button onClick={() => setSheet(null)} size="sm">
-              Done
             </Button>
           </DialogFooter>
         </DialogContent>

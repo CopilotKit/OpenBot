@@ -1,5 +1,6 @@
 import { type ComponentProps, Fragment, useId } from "react";
-import { type OrbLook, orbLook, type Rgb } from "@/lib/orb-look";
+import { type OrbLook, orbLook } from "@/lib/orb-look";
+import type { Rgb } from "@/lib/orb-palette";
 import { cn } from "@/lib/utils";
 
 /** Larger than this, an orb draws its folds; at this size and under they would be a smudge. */
@@ -72,7 +73,7 @@ const rgb = ([r, g, b]: Rgb) => `rgb(${r},${g},${b})`;
  * frosted rim and a faint edge, so it reads on a light page as on a dark one. SVG and gradients
  * only, in the Bot's colors, which are the same in light and in dark.
  *
- * Its folds (`.bot-orb-folds`) drift and the orb breathes while it is live (styles.css).
+ * The whole orb breathes while it is live (styles.css); its drawing itself never moves.
  */
 export function BotOrbArt({
   look,
@@ -92,7 +93,7 @@ export function BotOrbArt({
   return (
     <svg
       aria-hidden="true"
-      className={cn("block overflow-visible", className)}
+      className={cn("block", className)}
       height="100%"
       viewBox="0 0 100 100"
       width="100%"
@@ -238,12 +239,13 @@ export function BotOrbArt({
         <rect fill={ref("h")} height="100" width="100" />
         <rect fill={ref("r")} height="100" width="100" />
       </g>
-      {/* The edge: the frosted rim is near white, and on the light page it would melt into it. */}
+      {/* The edge: the frosted rim is near white, and on the light page it would melt into it. Just
+          inside the box, which the svg clips to, so the orb draws nothing past it. */}
       <circle
         cx="50"
         cy="50"
         fill="none"
-        r="50"
+        r="49.5"
         stroke="#000"
         strokeOpacity="0.1"
         strokeWidth="1"
@@ -259,8 +261,8 @@ export function BotOrbArt({
  * at the top of a conversation; over 40px it has room for its folds.
  *
  * Still at rest and while it waits on someone (the next move is theirs, not the Bot's). While the
- * Bot works it is live: it breathes, and its folds drift (`.bot-orb[data-variant="live"]` in
- * styles.css). Nothing moves under reduced motion.
+ * Bot works it is live: it breathes (`.bot-orb[data-variant="live"]` in styles.css). Nothing moves
+ * under reduced motion.
  */
 export function BotOrb({
   seed,
