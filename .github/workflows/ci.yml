@@ -660,6 +660,7 @@ jobs:
             app/tests/app-frame-skeleton-still.test.tsx
             app/tests/approval-answered-layout.test.tsx
             app/tests/approval-left-carry-on-browser.test.tsx
+            app/tests/approval-rules-layout.test.tsx
             app/tests/artifact-bridge-browser.test.ts
             app/tests/artifact-collab-browser.test.tsx
             app/tests/artifact-error-notice-layout.test.tsx
