@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -22,6 +22,7 @@ import { answerBotsList } from "./bots-api";
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
 

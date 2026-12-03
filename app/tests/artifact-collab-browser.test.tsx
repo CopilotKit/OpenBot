@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
@@ -14,6 +14,7 @@ import {
   type Person,
 } from "./artifact-pages-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Comments, presence and a page artifact's capabilities, in a real browser, with two people.

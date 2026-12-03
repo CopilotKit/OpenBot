@@ -83,5 +83,16 @@ describe.skipIf(!asked)("a renderer crash in a real-browser test", () => {
     // Any other failure of a navigation is the test's, at once.
     expect(result("a reload fails some other way")).toBe("fail");
     expect(goes("a reload fails some other way")).toBe(1);
+    // A crash's words with no crash behind them (a page the test closed itself) are the test's.
+    expect(result("a page closed by the test, not a crash")).toBe("fail");
+    expect(goes("a page closed by the test, not a crash")).toBe(1);
+    // Through `test.each`, as the files that run each engine in turn write their tests.
+    expect(result("crashes once, through each (one)")).toBe("pass");
+    expect(goes("crashes once, through each (one)")).toBe(2);
+    expect(result("fails without a crash, through each (one)")).toBe("fail");
+    expect(goes("fails without a crash, through each (one)")).toBe(1);
+    // `test.skip` and the rest are bun's own: the file loads, and a skipped test never runs.
+    expect(goes("skipped, through skip")).toBe(0);
+    expect(said).not.toContain("ERR_INVALID_THIS");
   }, 300_000);
 });
