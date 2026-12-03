@@ -14,6 +14,7 @@ import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
 import { CardNeededDialog } from "../components/plan/card-needed-dialog";
+import { FreeRunsHeadsUpDialog } from "../components/plan/free-runs-heads-up-dialog";
 import { AccessRequestWatch } from "../components/plugins/access-request-watch";
 import { ResumeAccountDeletion } from "../components/settings/delete-account";
 import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
@@ -358,6 +359,11 @@ function AuthedApp() {
            * after that, from whichever skin it is tried in (components/plan/card-needed-dialog.tsx).
            */}
           <CardNeededDialog />
+          {/*
+           * Opened once at 100 free Bot runs to go and once at 50, on OpenBot Cloud: a heads-up that
+           * stops nothing (components/plan/free-runs-heads-up-dialog.tsx).
+           */}
+          <FreeRunsHeadsUpDialog />
           {/* Opened by New organization in the account menu, for somebody who may create one. */}
           <NewOrganizationDialog />
           {/* The command palette, from Cmd/Ctrl+K and from the skins' menus. */}
