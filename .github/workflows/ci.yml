@@ -781,6 +781,7 @@ jobs:
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
+            app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
             app/tests/web-push-browser.test.tsx
