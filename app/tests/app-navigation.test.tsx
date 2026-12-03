@@ -216,10 +216,10 @@ test.each(["user", "admin"] as const)(
     ]);
     expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
-      "/artifacts",
       "/routines",
       "/memory",
       "/skills",
+      "/artifacts",
       "/connections",
     ]);
     // Bots keeps its count of what waits on the person, and only Bots has one.
@@ -300,11 +300,11 @@ test("Admin is in the list for admins only", () => {
   expect(ids("user")).not.toContain("admin");
   expect(ids(undefined)).not.toContain("admin");
   expect(ids("user")).toEqual([
-    "artifacts",
     "bots",
     "routines",
     "memory",
     "skills",
+    "artifacts",
     "connections",
     "settings",
   ]);
@@ -398,10 +398,10 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   expect(dialogs.map((item) => item.id)).toEqual(["team-features"]);
   // Routines and Skills are in the main menu, as in the team edition. Memory isn't offered.
   expect(personal.map((item) => item.id)).toEqual([
-    "artifacts",
     "bots",
     "routines",
     "skills",
+    "artifacts",
     "connections",
     "admin",
     "team-features",
@@ -409,10 +409,10 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   ]);
   // Admin is still for an admin only, in this edition as in the other.
   expect(navigationFor("user", "personal").map((item) => item.id)).toEqual([
-    "artifacts",
     "bots",
     "routines",
     "skills",
+    "artifacts",
     "connections",
     "team-features",
     "settings",
