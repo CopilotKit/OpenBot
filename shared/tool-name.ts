@@ -29,6 +29,7 @@ import {
   STOP_TOOL,
 } from "./orchestration";
 import { UPDATE_PLAN_TOOL } from "./plan";
+import { READ_ATTACHMENT_TOOL } from "./read-attachment";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
@@ -726,6 +727,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [RECALL_EARLIER_RESULTS]: {
     running: "Rereading an earlier result",
     done: "Reread an earlier result",
+    answersTheModel: true,
+  },
+  // A page of a file attached to the conversation. Its text is the person's own file, already theirs.
+  [READ_ATTACHMENT_TOOL]: {
+    running: "Reading an attached file",
+    done: "Read an attached file",
     answersTheModel: true,
   },
   // The next part of an app's long answer: the app's own text, so its step opens like the app's.
