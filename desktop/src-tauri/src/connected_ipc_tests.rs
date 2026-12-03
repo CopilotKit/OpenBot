@@ -565,27 +565,25 @@ mod connected_ipc {
         }
     }
 
-    /// A model sign-in in a setup on this computer (Cloudflare's, #1932, through `begin_model_oauth`
-    /// as xAI's, which sends nothing of its own): the window's `model_chosen` changes no setup
-    /// session, so a quit or a crash on the AI screen during or after the sign-in abandons that setup
-    /// at the AI screen until `activated`, in a first setup and in one started by choosing
-    /// OpenBot (Self-Contained) on a first screen shown again after a connection. Once OpenBot is
-    /// running here (`activated`), neither is `setup_abandoned`. The window's events are its own JSON
-    /// (`modelChoiceEvent` in `telemetry.ts`).
+    /// A model sign-in in a setup on this computer (Cloudflare's, #1932, or xAI's): its commands
+    /// (`begin_model_oauth`, `finish_model_oauth`) send nothing of their own, and the window's
+    /// `model_chosen` once it comes back changes no setup session. So a quit or a crash on the AI
+    /// screen, with the browser still out or after the sign-in, abandons that setup at the AI screen
+    /// until `activated`, in a first setup and in one started by choosing OpenBot (Self-Contained) on
+    /// a first screen shown again after a connection. Once OpenBot is running here (`activated`),
+    /// neither is `setup_abandoned`. The window's events are its own JSON (`modelChoiceEvent` in
+    /// `telemetry.ts`).
     #[test]
     fn a_model_sign_in_on_this_computer_is_abandoned_until_activated() {
         use openbot_desktop_lib::telemetry::{CredentialPath, EventData, Provider, Step};
         let viewed = |step: &str| serde_json::json!({ "kind": "step_viewed", "step": step });
-        let cloudflare = serde_json::json!({
-            "kind": "model_chosen", "provider": "cloudflare", "credential_path": "oauth",
-            "custom_base_url": false
-        });
         let step = |step| EventData::StepViewed { step };
-        let chosen = EventData::ModelChosen {
-            provider: Provider::Cloudflare,
-            credential_path: CredentialPath::Oauth,
-            custom_base_url: false,
-        };
+        let cases = [
+            (None, None),
+            (Some("cloudflare"), Some(Provider::Cloudflare)),
+            (Some("xai"), Some(Provider::Xai)),
+        ];
+        for (provider, chosen) in cases {
         for after_connection in [false, true] {
             for activated in [false, true] {
                 for crash in [false, true] {
@@ -602,17 +600,31 @@ mod connected_ipc {
                         window_says(&shell, &viewed("welcome"));
                         recorded.extend([step(Step::ConnectOpenbot), step(Step::Welcome)]);
                     }
-                    // The AI screen, then the sign-in: a quit while the browser is open leaves the
-                    // same record as one after it, without `model_chosen`.
+                    // The AI screen, then the sign-in: `None` is an exit while the browser is still
+                    // out, before the window has a choice to say.
                     window_says(&shell, &viewed("model"));
-                    window_says(&shell, &cloudflare);
-                    recorded.extend([step(Step::Model), chosen.clone()]);
+                    recorded.push(step(Step::Model));
+                    if let (Some(provider), Some(chosen)) = (provider, chosen) {
+                        window_says(
+                            &shell,
+                            &serde_json::json!({
+                                "kind": "model_chosen", "provider": provider,
+                                "credential_path": "oauth", "custom_base_url": false
+                            }),
+                        );
+                        recorded.push(EventData::ModelChosen {
+                            provider: chosen,
+                            credential_path: CredentialPath::Oauth,
+                            custom_base_url: false,
+                        });
+                    }
                     if activated {
                         desktop_telemetry::record(shell.handle(), EventData::Activated);
                         recorded.push(EventData::Activated);
                     }
                     let what = format!(
-                        "after a connection {after_connection}, activated {activated}, crash {crash}"
+                        "{provider:?}, after a connection {after_connection}, activated {activated}, \
+                         crash {crash}"
                     );
                     let abandoned: Vec<EventData> = (!activated)
                         .then_some(EventData::SetupAbandoned { step: Step::Model })
@@ -634,6 +646,7 @@ mod connected_ipc {
                     let _ = std::fs::remove_dir_all(&data);
                 }
             }
+        }
         }
     }
 
