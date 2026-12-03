@@ -10,7 +10,7 @@
 #
 # The extras are CrewAI's own clients for the providers OpenBot offers. CrewAI calls a model it
 # knows through the provider's SDK and refuses to start without it, even with LiteLLM installed.
-crewai[anthropic,google-genai]==1.15.47
+crewai[anthropic,google-genai]==1.15.41
 ag-ui-crewai==1.0.0
 uvicorn[standard]
 # litellm 1.106.0 imports `CacheableResult` from `mcp.types`, which exists only in mcp 2.x, while
