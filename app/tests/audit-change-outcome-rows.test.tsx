@@ -8,9 +8,12 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render } from "@testing-library/react";
+import { withFilters } from "@/components/audit/audit-filters";
 import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
+import * as outcome from "@/lib/audit/outcome";
 import { outcomeOf } from "@/lib/audit/outcome";
+import { auditFilterParams } from "@/lib/audit/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { OUTCOME_BOT, OUTCOME_ROWS } from "./change-outcome-audit-rows";
 import { seedAuditPage } from "./seed-audit-page";
@@ -93,4 +96,25 @@ test("Activity says a stop that did not stop did not happen, and why", async () 
     },
     { what: "Stop the computer", decision: ["A person pressed stop"] },
   ]);
+});
+
+test("the Did not happen view and chip ask the server for every change that failed, whatever its type", () => {
+  // Its own types, and `changeOutcome`, which the server matches either way (a failed stop keeps its type).
+  const view = (
+    outcome as unknown as { didNotHappenFilter?: () => string }
+  ).didNotHappenFilter?.();
+  expect(view && auditFilterParams(view).changeOutcome).toBe("failed,unknown");
+  expect(view && auditFilterParams(view).eventType).toContain(
+    "computer.action_failed",
+  );
+  const chip = new URLSearchParams(
+    withFilters("", { outcome: ["did-not-happen"] }).slice(1),
+  );
+  expect(chip.get("changeOutcome")).toBe("failed,unknown");
+  // Blocked asks for nothing of the kind.
+  expect(
+    new URLSearchParams(withFilters("", { outcome: ["refused"] }).slice(1)).get(
+      "changeOutcome",
+    ),
+  ).toBeNull();
 });

@@ -500,6 +500,7 @@ paths:
         - $ref: '#/components/parameters/AuditEventTypes'
         - $ref: '#/components/parameters/AuditExcludedEventTypes'
         - $ref: '#/components/parameters/AuditExcludedCalls'
+        - $ref: '#/components/parameters/AuditChangeOutcomes'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
@@ -560,6 +561,7 @@ paths:
         - $ref: '#/components/parameters/AuditEventTypes'
         - $ref: '#/components/parameters/AuditExcludedEventTypes'
         - $ref: '#/components/parameters/AuditExcludedCalls'
+        - $ref: '#/components/parameters/AuditChangeOutcomes'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
@@ -29902,6 +29904,12 @@ components:
           - offered
           - all
         default: offered
+    AuditChangeOutcomes:
+      name: changeOutcome
+      in: query
+      description: 'Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
     ConversationLimit:
       name: limit
       in: query

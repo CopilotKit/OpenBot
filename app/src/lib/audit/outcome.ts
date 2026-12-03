@@ -186,6 +186,17 @@ export function outcomeOf(row: string | Row): AuditOutcome {
   return "allowed";
 }
 
+/** How a change can come out when it did not simply happen: what {@link changeOutcomeOf} reads. */
+export const CHANGE_OUTCOMES = ["failed", "unknown"] as const;
+
+/**
+ * The Did not happen view's query: its types, and every change that failed or whose end nobody could confirm,
+ * whatever its type (a stop that did not stop keeps `computer.stopped`). The server matches either.
+ */
+export function didNotHappenFilter(): `?eventType=${string}&changeOutcome=${string}` {
+  return `${eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)}&changeOutcome=${CHANGE_OUTCOMES.join(",")}`;
+}
+
 /** The `eventType` query one of the saved views filters by. */
 export function eventTypeFilter(
   types: readonly string[],

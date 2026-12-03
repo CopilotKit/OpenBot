@@ -34,6 +34,11 @@ export const listAuditEventsQueryExcludeEventTypeRegExp = new RegExp(
 export const listAuditEventsQueryExcludeCallsMax = 4096;
 
 export const listAuditEventsQueryExcludeCallsRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQueryChangeOutcomeMax = 4096;
+
+export const listAuditEventsQueryChangeOutcomeRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const listAuditEventsQueryActorUserIdMax = 4096;
 
 export const listAuditEventsQueryActorUserIdRegExp = new RegExp("^[^\\x00]*$");
@@ -101,6 +106,14 @@ export const ListAuditEventsQueryParams = zod.object({
     .optional()
     .describe(
       "Leave out the app calls of these tools that succeeded, separated by commas: calls whose change has an event of its own. A call that failed is kept.",
+    ),
+  changeOutcome: zod
+    .string()
+    .max(listAuditEventsQueryChangeOutcomeMax)
+    .regex(listAuditEventsQueryChangeOutcomeRegExp)
+    .optional()
+    .describe(
+      "Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.",
     ),
   actorUserId: zod
     .string()
@@ -280,6 +293,11 @@ export const exportAuditEventsQueryExcludeCallsMax = 4096;
 export const exportAuditEventsQueryExcludeCallsRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const exportAuditEventsQueryChangeOutcomeMax = 4096;
+
+export const exportAuditEventsQueryChangeOutcomeRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const exportAuditEventsQueryActorUserIdMax = 4096;
 
 export const exportAuditEventsQueryActorUserIdRegExp = new RegExp(
@@ -334,6 +352,14 @@ export const ExportAuditEventsQueryParams = zod.object({
     .optional()
     .describe(
       "Leave out the app calls of these tools that succeeded, separated by commas: calls whose change has an event of its own. A call that failed is kept.",
+    ),
+  changeOutcome: zod
+    .string()
+    .max(exportAuditEventsQueryChangeOutcomeMax)
+    .regex(exportAuditEventsQueryChangeOutcomeRegExp)
+    .optional()
+    .describe(
+      "Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.",
     ),
   actorUserId: zod
     .string()

@@ -48,6 +48,7 @@ const FILTERS = [
   "eventType",
   "excludeEventType",
   "excludeCalls",
+  "changeOutcome",
   "actorUserId",
   "initiatorKind",
   "targetType",
