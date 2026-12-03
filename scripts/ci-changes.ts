@@ -671,18 +671,7 @@ function decideSuite(
     );
   }
 
-  for (const file of [...candidates].sort()) {
-    if (!isBrowserTest(file, deps)) {
-      decision.tests.push(file);
-    } else if (file.startsWith("desktop/")) {
-      decision.desktopBrowserTests.push(file);
-    } else {
-      decision.browserTests.push(file);
-      if (deps.read(file)?.includes("OPENBOT_APP_ENGINES")) {
-        decision.webkitTests.push(file);
-      }
-    }
-  }
+  Object.assign(decision, byEngine([...candidates], deps.read));
   run.partial =
     decision.tests.length +
       decision.browserTests.length +
@@ -705,6 +694,43 @@ function isBrowserTest(file: string, deps: Pick<Deps, "read">): boolean {
     file.endsWith(".browser.test.ts") ||
     (deps.read(file)?.includes("OPENBOT_APP_BROWSER") ?? false)
   );
+}
+
+/** The suite's test files to run on their own, sorted by the engines each runs in. */
+export type TestsByEngine = Pick<
+  Decision,
+  "tests" | "browserTests" | "webkitTests" | "desktopBrowserTests"
+>;
+
+/**
+ * Sorts test files by where each runs, as the jobs that run the whole suite run them: `bun test`;
+ * a real browser, Chromium, for one that drives it, and WebKit as well for one that asks for it
+ * (OPENBOT_APP_ENGINES), as `app (real browser)` and its WebKit job do; and the desktop setup
+ * window's browser, from desktop/.
+ */
+export function byEngine(
+  files: string[],
+  read: (path: string) => string | undefined,
+): TestsByEngine {
+  const sorted: TestsByEngine = {
+    tests: [],
+    browserTests: [],
+    webkitTests: [],
+    desktopBrowserTests: [],
+  };
+  for (const file of [...new Set(files)].sort()) {
+    if (!isBrowserTest(file, { read })) {
+      sorted.tests.push(file);
+    } else if (file.startsWith("desktop/")) {
+      sorted.desktopBrowserTests.push(file);
+    } else {
+      sorted.browserTests.push(file);
+      if (read(file)?.includes("OPENBOT_APP_ENGINES")) {
+        sorted.webkitTests.push(file);
+      }
+    }
+  }
+  return sorted;
 }
 
 function releaseDecision(
@@ -932,16 +958,7 @@ export function decideMergeGroup(
         .mentions(changed.filter((path) => !isIgnored(path)))
         .filter(isBunTest)
         .sort();
-      for (const file of named) {
-        if (!isBrowserTest(file, deps)) decision.tests.push(file);
-        else if (file.startsWith("desktop/"))
-          decision.desktopBrowserTests.push(file);
-        else {
-          decision.browserTests.push(file);
-          if (deps.read(file)?.includes("OPENBOT_APP_ENGINES"))
-            decision.webkitTests.push(file);
-        }
-      }
+      Object.assign(decision, byEngine(named, deps.read));
       run.partial = named.length > 0;
       decision.reasons.push(
         run.partial
