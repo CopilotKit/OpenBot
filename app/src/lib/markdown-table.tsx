@@ -16,6 +16,7 @@ import {
   tableDataToTSV,
   defaultTranslations as words,
 } from "streamdown";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { cn } from "@/lib/utils";
 
 /**
@@ -551,7 +552,9 @@ export function MarkdownTable({
   const height = maxHeight(tableMaxHeight);
   const scroller = useFollowNewRows(isAnimating, Boolean(height), children);
   const showCopy = shows(controls, "copy");
-  const showDownload = shows(controls, "download");
+  // Not in the phone app: the file is built in the page, and the app's web view cannot save one
+  // yet. Copy stays. A code block's Download goes the same way (`styles.css`).
+  const showDownload = shows(controls, "download") && nativeShell() === null;
   const showFullscreen = shows(controls, "fullscreen");
 
   return (

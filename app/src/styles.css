@@ -929,3 +929,13 @@ html[data-native-shell] [data-base-ui-portal] [data-closed] {
   animation: none;
   transition: none;
 }
+
+/*
+ * In the phone app a code block in a reply keeps Copy and loses Download: Streamdown builds that
+ * file in the page, and the app's web view cannot save one yet. A table's Download is left out the
+ * same way, where it is drawn (lib/markdown-table.tsx). A file sent in a conversation, a generated
+ * picture and an artifact's export come from the server, and the app saves those.
+ */
+html[data-native-shell] [data-streamdown="code-block-download-button"] {
+  display: none;
+}
