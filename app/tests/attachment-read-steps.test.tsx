@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { toVisibleChatItems } from "../src/components/channels/chat-messages";
+import { ServerToolLine } from "../src/components/channels/chat-transcript";
 import {
   groupToolSteps,
   ToolActivity,
@@ -94,6 +95,28 @@ test("reads of one attached file are one row naming the file and its parts", () 
   expect(view.container.querySelectorAll("ol > li")).toHaveLength(1);
   // What the Bot was handed is the person's own file, and the row does not open to it.
   expect(view.container.textContent).not.toContain("row,value");
+});
+
+/*
+ * FOUND IN THE END-TO-END RUN, Chromium: a Bot that read only the end of the file made one read,
+ * drawn on a line of its own, and that line said "Read an attached file" with a wrench and no file.
+ * It names the file and draws a file, as the folded row does.
+ */
+test("one read on a line of its own names the file it read", () => {
+  const [, result] = readPart("solo", 450_000);
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ServerToolLine
+        args={JSON.stringify({ attachment_id: FILE_ID, offset: 450_000 })}
+        name="read_attachment"
+        result={String((result as { content: string }).content)}
+      />
+    </QueryClientProvider>,
+  );
+  const text = view.container.textContent ?? "";
+  expect(text).toContain("Read an attached file");
+  expect(text).toContain("survey-export.txt");
+  expect(text).not.toContain("row,value");
 });
 
 test("while a part is being read, the line says the Bot is reading an attached file", () => {

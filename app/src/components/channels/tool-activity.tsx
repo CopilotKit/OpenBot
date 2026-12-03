@@ -626,13 +626,9 @@ function detailsOf(
   }
   if (name === READ_ATTACHMENT_TOOL) {
     // A part of a file attached to the conversation, named by the file's name the answer carries.
-    const read = objectOf(answer);
     const id =
       typeof args.attachment_id === "string" ? args.attachment_id : step.id;
-    const fileName =
-      typeof read.name === "string" && read.name.trim()
-        ? read.name.trim()
-        : undefined;
+    const fileName = attachmentReadName(answer);
     return {
       ...outcome,
       kind: "file",
@@ -709,6 +705,20 @@ function detailsOf(
     connector: connectorName(server),
     appId: server,
   };
+}
+
+/**
+ * The name of the attached file a `read_attachment` step read part of, from the server's answer
+ * (`{ attachment_id, name, offset, text, next_offset, total_length }`), or undefined while it runs or
+ * when it was refused. One reading for a step on a line of its own and one folded with others.
+ */
+export function attachmentReadName(
+  answer: string | undefined,
+): string | undefined {
+  const read = objectOf(answer);
+  return typeof read.name === "string" && read.name.trim()
+    ? read.name.trim()
+    : undefined;
 }
 
 /**
@@ -1193,6 +1203,8 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
 
 /** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
 function serverStepKind(name: string): StepKind {
+  // A part of an attached file read: a file, as the folded row draws it.
+  if (name === READ_ATTACHMENT_TOOL) return "file";
   if (!name.startsWith("mcp__")) return "tool";
   const [, server = "", ...rest] = name.split("__");
   return researchRoleOfTool(server, rest.join("__")) ?? "connector";
