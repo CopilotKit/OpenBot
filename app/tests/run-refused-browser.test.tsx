@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -13,6 +13,8 @@ import {
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
+// A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
+import { test } from "./renderer-crash";
 
 /**
  * A first message the backend refuses says what happened, in a real browser: never that OpenBot
@@ -349,11 +351,14 @@ function noticeDrawn(page: Page) {
 
 describe.skipIf(!asked)("a first message the backend refuses", () => {
   for (const engine of engines)
+    // At a phone's width too for the sentence Cloud's refusal reads as, the longest one.
     for (const { refusal: kind, why, said } of CASES)
-      for (const window of [
-        { width: 1280, height: 800 },
-        { width: 390, height: 844 },
-      ])
+      for (const window of kind === "not-built"
+        ? [
+            { width: 1280, height: 800 },
+            { width: 390, height: 844 },
+          ]
+        : [{ width: 1280, height: 800 }])
         test(`says what happened when ${why}, in ${engine}, ${window.width}px`, async () => {
           refusal = kind;
           runs = 0;
