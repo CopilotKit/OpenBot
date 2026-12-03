@@ -105,6 +105,12 @@ export type DeploymentCapabilities = {
    */
   runPartsByReference?: boolean;
   /**
+   * Whether, besides those, a run may name the large pieces of its state by hash: the server keeps
+   * the state every run ends on (`lib/copilot/run-parts.ts`). False from a server that doesn't say,
+   * which takes the state only whole.
+   */
+  runStateByReference?: boolean;
+  /**
    * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
    * even while it can't make one right now. False from a server that doesn't say, where those
    * operations answer 404: a screen shows nothing about them and doesn't ask.
@@ -339,6 +345,7 @@ export function deploymentCapabilitiesQueryOptions() {
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
+        runStateByReference: body.runStateByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
       };
     },

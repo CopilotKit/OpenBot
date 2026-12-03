@@ -1,8 +1,8 @@
+import { expect } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect } from "bun:test";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { GALLERY as ACTIVITY } from "@/components/gallery/activity";
 import { GALLERY as CARDS } from "@/components/gallery/cards";
@@ -237,6 +237,7 @@ export async function tearDownApp() {
  */
 export async function openConversation(options: {
   runPartsByReference: boolean | undefined;
+  runStateByReference?: boolean;
 }) {
   cleanup();
   queryClient.clear();
@@ -249,6 +250,9 @@ export async function openConversation(options: {
     ...(options.runPartsByReference === undefined
       ? {}
       : { runPartsByReference: options.runPartsByReference }),
+    ...(options.runStateByReference === undefined
+      ? {}
+      : { runStateByReference: options.runStateByReference }),
   } as never);
   const view = render(
     <QueryClientProvider client={queryClient}>
