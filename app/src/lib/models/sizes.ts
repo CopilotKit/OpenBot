@@ -18,12 +18,13 @@ import type { ModelOption } from "./queries";
  * | Anthropic | Haiku 5.5, low | Haiku 5.5, medium | Sonnet 5.5, medium | Opus 5.5, high | Fable 5.2, extra high |
  * | Google (Gemini 4) | Hydrogen, low | Hydrogen, medium | Carbon, medium | Argon, high | Argon, extra high |
  * | Google (Gemini 3) | Flash-Lite, low | Flash-Lite, medium | Flash, medium | Pro, high | Pro, extra high |
- * | xAI | Grok 4.7, low | (none) | Grok 4.7, medium | Grok 4.7, high | Grok 4.7, extra high |
+ * | xAI | Grok 4.3, none | Grok 4.3, low | Grok 4.7, medium | Grok 4.7, high | Grok 4.7, extra high |
  *
- * Nothing here names a model: a new version of a line (Opus 6, GPT-6.3 Sol) takes its line's place by
- * being newest. A model whose id says nothing about its size is never a size, and stays in All
- * models. A provider where nothing says its size (xAI, a server of your own) gets one model, its
- * default, at its efforts; one whose default takes no effort has a single size (`oneSize`).
+ * Models are named in one place only, `KNOWN_TIERS`, for a maker whose ids say nothing of size. A new
+ * version of a line (Opus 6, GPT-6.3 Sol) takes its line's place by being newest. A model whose id
+ * says nothing about its size, and that the table doesn't know, is never a size, and stays in All
+ * models. A provider where nothing says its size (a server of your own) gets one model, its default,
+ * at its efforts; one whose default takes no effort has a single size (`oneSize`).
  */
 
 export const MODEL_SIZES = [
@@ -102,6 +103,33 @@ const SIZE_WORDS: Record<string, number> = {
   heavy: 4,
 };
 
+/**
+ * Models whose ids say nothing of their size, ranked from their maker's price list, as `SIZE_WORDS`
+ * ranks a word. A key is a model id, or the start of one up to a `-` (`grok-4.20` is also
+ * `grok-4.20-0309-reasoning`). Backfill it when a maker like this ships a model: until then, the new
+ * model has no size and stays in All models.
+ *
+ * xAI, from docs.x.ai/developers/pricing on 2026-12-02 (per million tokens, input / output): Grok 4.3
+ * and Grok 4.20 at $1.25 / $2.50, Grok 4.5, 4.6 and 4.7 at $2 / $6. So 4.3 is xAI's smaller tier,
+ * and 4.5 and 4.6 are older releases of 4.7's tier, never a smaller size.
+ */
+const KNOWN_TIERS: Record<string, number> = {
+  "grok-4.3": 1,
+  "grok-4.20": 1,
+  "grok-4.5": 3,
+  "grok-4.6": 3,
+  "grok-4.7": 3,
+};
+
+/** A model's rank from `KNOWN_TIERS`, by its id or the start of it. */
+function knownTier(id: string): number | undefined {
+  const lower = id.toLowerCase();
+  for (const [key, rank] of Object.entries(KNOWN_TIERS)) {
+    if (lower === key || lower.startsWith(`${key}-`)) return rank;
+  }
+  return undefined;
+}
+
 /** An open model's parameter count (`llama-3.1-70b`), as a size. */
 function rankOfParameters(token: string): number | undefined {
   const billions = /^(\d+(?:\.\d+)?)b$/.exec(token);
@@ -113,14 +141,16 @@ function rankOfParameters(token: string): number | undefined {
 const tokens = (id: string) => id.toLowerCase().split(/[-_/:\s]+/);
 
 /**
- * How big a model is, from its id alone: a size word or a parameter count. Undefined when the id says
- * nothing, unless the model is the plain one of a line its siblings name (`gpt-5.5` beside
- * `gpt-5.5-mini` and `gpt-5.5-pro`), which sits between them.
+ * How big a model is, from its id alone: `KNOWN_TIERS`, else a size word or a parameter count.
+ * Undefined when the id says nothing, unless the model is the plain one of a line its siblings name
+ * (`gpt-5.5` beside `gpt-5.5-mini` and `gpt-5.5-pro`), which sits between them.
  */
 export function modelRank(
   model: ModelOption,
   siblings: readonly ModelOption[] = [],
 ): number | undefined {
+  const known = knownTier(model.id);
+  if (known !== undefined) return known;
   const ranks = tokens(model.id).flatMap((token) => {
     const rank = SIZE_WORDS[token] ?? rankOfParameters(token);
     return rank === undefined ? [] : [rank];
@@ -285,8 +315,8 @@ export function stopFor(ladder: SizeLadder, size: ModelSize): number {
 
 /**
  * The size a pick reads as. Exactly a step's model and effort, that step. Otherwise (a pick made in
- * All models) the step on the same model with the nearest effort, then the step whose model is
- * nearest in size. Undefined for a model whose id says nothing of its size and runs on no step.
+ * All models) the step on the same model with the nearest effort, then, of the steps whose model is
+ * nearest in size, the one nearest in effort. Undefined for a model whose id says nothing of its size and runs on no step.
  */
 export function sizeOf(
   ladder: SizeLadder,
@@ -301,21 +331,23 @@ export function sizeOf(
       (shownEffort(step.model, step.effort) ?? null) === running,
   );
   if (exact) return exact.size;
-  const at = effortAt;
-  const sameModel = ladder.steps.filter((step) => step.model.id === pick.model);
-  if (sameModel.length > 0)
-    return sameModel.reduce((best, step) =>
-      Math.abs(at(step.effort) - at(running)) <
-      Math.abs(at(best.effort) - at(running))
+  /** Of `steps`, the one whose effort is nearest the pick's, the smaller on a tie. */
+  const nearestEffort = (steps: SizeStep[]) =>
+    steps.reduce((best, step) =>
+      Math.abs(effortAt(step.effort) - effortAt(running)) <
+      Math.abs(effortAt(best.effort) - effortAt(running))
         ? step
         : best,
     ).size;
+  const sameModel = ladder.steps.filter((step) => step.model.id === pick.model);
+  if (sameModel.length > 0) return nearestEffort(sameModel);
   if (!option) return undefined;
   const rank = modelRank(option, models);
   if (rank === undefined) return undefined;
-  return ladder.steps.reduce((best, step) => {
-    const gap = Math.abs((modelRank(step.model, models) ?? 0) - rank);
-    const bestGap = Math.abs((modelRank(best.model, models) ?? 0) - rank);
-    return gap < bestGap ? step : best;
-  }).size;
+  // The steps whose model is nearest in size, and of those the one nearest in effort: Grok 4.6 at
+  // High reads as Grok 4.7 at High, Large.
+  const gap = (step: SizeStep) =>
+    Math.abs((modelRank(step.model, models) ?? 0) - rank);
+  const nearest = Math.min(...ladder.steps.map(gap));
+  return nearestEffort(ladder.steps.filter((step) => gap(step) === nearest));
 }

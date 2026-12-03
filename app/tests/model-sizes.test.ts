@@ -57,6 +57,8 @@ const ANTHROPIC = [
 const XAI = [
   model("grok-4.7", "xai", ["low", "medium", "high", "xhigh"], "high"),
   model("grok-4.6", "xai", ["low", "medium", "high", "xhigh"], "high"),
+  model("grok-4.5", "xai", ["low", "medium", "high", "xhigh"], "high"),
+  model("grok-4.3", "xai", ["none", "low", "medium", "high", "xhigh"], "low"),
   model("grok-4.20-0309-non-reasoning", "xai", []),
   model("grok-4.20-0309-reasoning", "xai", []),
 ];
@@ -116,16 +118,33 @@ describe("the sizes of the providers OpenBot Cloud offers", () => {
     ]);
   });
 
-  test("xAI: no id says its size, so its default model at its four efforts, with no Small", () => {
+  test("xAI: its price list's two tiers, Grok 4.3 and Grok 4.7, and never 4.5 or 4.6", () => {
     const ladder = sizeLadder(XAI, "grok-4.7");
-    // Small would repeat Extra small, and thinking harder would repeat Medium: it isn't offered.
     expect(read(ladder)).toEqual([
-      "xsmall: grok-4.7 · low",
+      "xsmall: grok-4.3 · none",
+      "small: grok-4.3 · low",
       "medium: grok-4.7 · medium",
       "large: grok-4.7 · high",
       "xlarge: grok-4.7 · xhigh",
     ]);
-    expect(ladder?.oneSize).toBe(false);
+    // Older releases at 4.7's price are no smaller size.
+    expect(
+      ladder?.steps.some((step) => /grok-4\.[56]$/.test(step.model.id)),
+    ).toBe(false);
+  });
+
+  test("where its ids say nothing of size and the table knows none of them, the default model at its efforts", () => {
+    const grok = [
+      model("grok-5", "xai", ["low", "medium", "high", "xhigh"], "high"),
+      model("grok-5-preview", "xai", []),
+    ];
+    // Small would repeat Extra small, and thinking harder would repeat Medium: it isn't offered.
+    expect(read(sizeLadder(grok, "grok-5"))).toEqual([
+      "xsmall: grok-5 · low",
+      "medium: grok-5 · medium",
+      "large: grok-5 · high",
+      "xlarge: grok-5 · xhigh",
+    ]);
   });
 });
 
@@ -241,9 +260,12 @@ describe("no two sizes run the same", () => {
   });
 
   test("a size a ladder doesn't offer sits at the nearest it does, the smaller on a tie", () => {
-    const xai = sizeLadder(XAI, "grok-4.7") as SizeLadder;
-    expect(xai.steps[stopFor(xai, "small")]?.size).toBe("xsmall");
-    expect(xai.steps[stopFor(xai, "large")]?.size).toBe("large");
+    const grok = sizeLadder(
+      [model("grok-5", "xai", ["low", "medium", "high", "xhigh"])],
+      "grok-5",
+    ) as SizeLadder;
+    expect(grok.steps[stopFor(grok, "small")]?.size).toBe("xsmall");
+    expect(grok.steps[stopFor(grok, "large")]?.size).toBe("large");
   });
 });
 
@@ -293,12 +315,17 @@ describe("the size a pick reads as", () => {
     ).toBe("medium");
   });
 
-  test("a model whose id says nothing of its size reads as no size", () => {
-    const xai = sizeLadder(XAI, "grok-4.7") as SizeLadder;
+  test("a model whose id says nothing of its size, and the table doesn't know, reads as no size", () => {
+    const withUnknown = [...XAI, model("grok-imagine-1", "xai", [])];
+    const xai = sizeLadder(withUnknown, "grok-4.7") as SizeLadder;
     expect(
-      sizeOf(xai, { model: "grok-4.20-0309-reasoning", effort: null }, XAI),
+      sizeOf(xai, { model: "grok-imagine-1", effort: null }, withUnknown),
     ).toBeUndefined();
     // Its default model's own default effort (high) is Large.
     expect(sizeOf(xai, { model: "grok-4.7", effort: null }, XAI)).toBe("large");
+    // An older release at 4.7's price reads as 4.7's sizes, never a smaller one.
+    expect(sizeOf(xai, { model: "grok-4.6", effort: "high" }, XAI)).toBe(
+      "large",
+    );
   });
 });
