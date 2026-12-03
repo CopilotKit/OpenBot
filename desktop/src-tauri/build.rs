@@ -122,6 +122,9 @@ fn main() {
                     // `src/onepassword/` and `src/desktop_onepassword.rs`.
                     "onepassword_available",
                     "onepassword_fill",
+                    // A file the page downloaded, shown in Finder or File Explorer: only one this
+                    // window saved, by its number. See `src/downloads.rs`.
+                    "show_download",
                 ]),
             ),
     )

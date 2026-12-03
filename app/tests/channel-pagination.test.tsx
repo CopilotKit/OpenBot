@@ -348,17 +348,17 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
   expect(requests.at(-1)).toBe(`${CONVERSATIONS_PATH}?cursor=last-page`);
 });
 
-test("New conversation is a header action and Artifacts precedes inline search", async () => {
+test("New conversation is a header action, and the panel holds conversations only", async () => {
   const view = renderSidebar();
   const action = await view.findByRole("button", { name: "New conversation" });
   expect(action.getAttribute("href")).toBe("/channel/new");
   expect(action.getAttribute("aria-keyshortcuts")).toBe("Shift+N");
-  const artifacts = view.getByRole("link", { name: "Artifacts" });
-  const search = view.getByRole("textbox", { name: "Search conversations" });
-  expect(
-    artifacts.compareDocumentPosition(search) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
+  // Artifacts is a section of its own on the strip (app-navigation.test.tsx), not a row in here.
+  view.getByRole("textbox", { name: "Search conversations" });
+  const artifacts = view.getAllByRole("link", { name: "Artifacts" });
+  expect(artifacts.map((link) => link.getAttribute("data-slot"))).toEqual([
+    "strip-item",
+  ]);
 });
 
 test("pinned conversations sit under Pinned, the rest under Recents", async () => {

@@ -222,7 +222,7 @@ describe("a promotion through the agent's own client", () => {
         phases.push(entry.phase);
       },
       before: await agentCluster.serverDeployment(target),
-      maintenance: true,
+      quiesce: true,
       backup: async () => {
         // Taken with writes stopped: no server pod left, the CronJob suspended.
         backedUpWith = [serverPods(api).length];

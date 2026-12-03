@@ -142,6 +142,8 @@ export function ComputersPage({
   const restoreOther = useConfirmation();
   const queryClient = useQueryClient();
   const nameFor = useBotNames();
+  // Where the row already names the person: "Sam Lee · General Assistant".
+  const ownNameFor = useBotNames({ whose: false });
   /*
    * The person's own OpenBot browser is cleared the way Teach a Bot clears it: a recording in it ends first, and its
    * Recorder connection ends with the profile. A Bot's Reset does neither.
@@ -255,7 +257,7 @@ export function ComputersPage({
       computer.person?.name ?? computer.person?.email ?? computer.personId;
     if (computer.kind === "person") {
       return computer.botId
-        ? `${person} · ${nameFor(computer.botId)}`
+        ? `${person} · ${ownNameFor(computer.botId)}`
         : `${person}'s computer`;
     }
     return computer.botId ? nameFor(computer.botId) : computer.computer;

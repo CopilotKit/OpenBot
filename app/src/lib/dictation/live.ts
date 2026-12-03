@@ -20,8 +20,9 @@
  * numbers each phrase as its own result, and rebuilding covers both.
  *
  * The person stops with the Stop button or Enter. The recognizer is asked to hand over its last words,
- * which keep landing in the box until it ends (a short wait at most), and nothing is sent. Typing in the
- * box while listening also stops it, at once, and keeps everything on screen as it is.
+ * which keep landing in the box until it ends (a short wait at most), and nothing is sent. Send stops it
+ * the same way, waits for those last words, then sends the message, in one press. Typing in the box
+ * while listening also stops it, at once, and keeps everything on screen as it is.
  */
 import {
   type Recognition,
@@ -240,6 +241,8 @@ export class LiveDictation {
   private generation = 0;
   private recognition?: Recognition;
   private grace?: ReturnType<typeof setTimeout>;
+  /** Stop was asked for: settles once the last words are in, or listening ended some other way. */
+  private stopped?: ReturnType<typeof Promise.withResolvers<boolean>>;
 
   constructor(
     private readonly deps: {
@@ -323,23 +326,49 @@ export class LiveDictation {
     }
   };
 
-  /** Stop listening and keep the words, including the last ones still on their way. */
-  stop = () => {
+  /**
+   * Stop listening and keep the words, including the last ones still on their way.
+   *
+   * Settles true once they are all in the box (the recognizer ended, or the grace ran out), and false
+   * when listening ended any other way: it failed, and the notice says why, or something else let it
+   * go (typing in the box). Send waits on it to send the whole message in one press.
+   */
+  stop = (): Promise<boolean> => {
     if (this.state.phase === "preparing") {
       this.release();
-      return;
+      return Promise.resolve(true);
     }
-    if (this.state.phase !== "listening" || !this.recognition) return;
+    if (this.state.phase === "stopping" && this.stopped)
+      return this.stopped.promise;
+    if (this.state.phase !== "listening" || !this.recognition)
+      return Promise.resolve(this.state.phase === "idle");
+    const stopped = Promise.withResolvers<boolean>();
+    this.stopped = stopped;
     this.update({ phase: "stopping" });
     const generation = this.generation;
     this.recognition.stop();
     this.grace = setTimeout(() => {
-      if (generation === this.generation) this.release();
+      if (generation !== this.generation) return;
+      this.settle(true);
+      this.release();
     }, STOP_GRACE_MS);
+    return stopped.promise;
   };
+
+  /** Say why nothing came of listening, where a problem with the recognizer would be said. */
+  report = (error: string) => {
+    if (this.state.phase === "idle") this.update({ phase: "error", error });
+  };
+
+  private settle(clean: boolean) {
+    const stopped = this.stopped;
+    this.stopped = undefined;
+    stopped?.resolve(clean);
+  }
 
   /** Stop at once and take no more words. What is in the box stays. */
   release = () => {
+    this.settle(false);
     this.generation++;
     clearTimeout(this.grace);
     const recognition = this.recognition;
@@ -358,6 +387,7 @@ export class LiveDictation {
     clearTimeout(this.grace);
     this.recognition = undefined;
     this.update(state);
+    this.settle(state.phase === "idle");
   }
 
   /**

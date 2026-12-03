@@ -1,0 +1,351 @@
+import { Button } from "heroui-native/button";
+import { memo, useState } from "react";
+import { Pressable, View } from "react-native";
+import { useAppLogos } from "../app-logos";
+import {
+  IconAlertTriangle,
+  IconChevronDown,
+  IconChevronRight,
+  IconFilePlus,
+  IconFileText,
+  IconFolder,
+  IconPlug,
+  IconSearch,
+  IconSubtask,
+  IconTerminal2,
+  IconTool,
+  IconWorld,
+  type TablerIcon,
+} from "../icons";
+import {
+  type StepKind,
+  type StepLine,
+  stepIssues,
+  summarise,
+} from "../run-steps";
+import { AppLogo } from "./app-logo";
+import { cn } from "./cn";
+import { Icon } from "./icon";
+import { Text } from "./text";
+
+/** Each kind of step's icon, the web app's (`KIND_ICONS` in tool-activity.tsx). */
+const KIND_ICONS: Record<StepKind, TablerIcon> = {
+  search: IconSearch,
+  fetch: IconFileText,
+  browser: IconWorld,
+  connector: IconPlug,
+  tool: IconTool,
+  file: IconFileText,
+  directory: IconFolder,
+  command: IconTerminal2,
+  saved: IconFilePlus,
+  subtask: IconSubtask,
+};
+
+/**
+ * A step as text: what was done, and what it was done to after it, muted. A step that didn't happen says so in the web
+ * app's colours, refused in red and broken in amber, with the reason in full beside it.
+ */
+function StepText({ step, quiet }: { step: StepLine; quiet?: boolean }) {
+  if (step.outcome)
+    return (
+      <Text
+        tone={step.outcome === "refused" ? "danger" : "warning"}
+        className="flex-1 text-sm leading-5"
+      >
+        {step.label}
+        {(step.reason ?? step.detail) ? (
+          <Text tone="muted" className="text-sm leading-5">{`  ${
+            step.reason ?? step.detail
+          }`}</Text>
+        ) : null}
+      </Text>
+    );
+  return (
+    <Text
+      tone={quiet ? "muted" : undefined}
+      numberOfLines={1}
+      className="flex-1 text-sm leading-5"
+    >
+      {step.label}
+      {step.detail ? (
+        <Text
+          tone="muted"
+          className={cn("text-sm leading-5", quiet && "opacity-70")}
+        >{`  ${step.detail}`}</Text>
+      ) : null}
+    </Text>
+  );
+}
+
+/**
+ * What a Bot did between two things it said, folded into one quiet line, as the web app's transcript
+ * folds a run of steps: what they did, in one phrase ("Searched the web and read 2 pages"), which opens
+ * to each one. A single step is its own line. The transcript keeps the Bot's words and the person's in
+ * front, and the working out behind a tap.
+ *
+ * Each step is a line in the web app's words (../run-steps.ts), after its kind's icon: what was done,
+ * and what it was done to after it, muted, cut short at the end of the line. Never what the tool
+ * answered. Opened, the steps hang from the line on a thin branch, the last one closing it. Drawn
+ * again only when the steps say something else.
+ */
+export const StepsLine = memo(
+  Steps,
+  (before, after) =>
+    before.steps.length === after.steps.length &&
+    before.steps.every((step, at) => sameStep(step, after.steps[at])),
+);
+
+/**
+ * What leads a step: the app's own logo for a step that used an app, where OpenBot has it (../app-logos.ts), as the web
+ * app's line stacks its apps' logos; otherwise its kind's icon.
+ */
+function StepMark({
+  step,
+  logos,
+}: {
+  step: StepLine;
+  logos: ReadonlyMap<string, string>;
+}) {
+  const icon = (
+    <Icon icon={KIND_ICONS[step.kind]} size={14} color="accent-muted" />
+  );
+  const logo = step.server ? logos.get(step.server) : undefined;
+  if (!logo) return icon;
+  return <AppLogo logo={logo} size={14} fallback={icon} />;
+}
+
+/** Whether two steps read the same. */
+function sameStep(a: StepLine, b: StepLine | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.label === b.label &&
+    a.detail === b.detail &&
+    a.kind === b.kind &&
+    a.pages === b.pages &&
+    a.app === b.app &&
+    a.outcome === b.outcome &&
+    a.reason === b.reason &&
+    a.server === b.server
+  );
+}
+
+function Steps({ steps }: { steps: StepLine[] }) {
+  const logos = useAppLogos();
+  const [open, setOpen] = useState(false);
+  const [only] = steps;
+  if (!only) return null;
+  // As tall as a Bot's working row and set in as far (`MessageWorking`), which this row takes the place of when a
+  // run's steps are over: the words change, and nothing on the page moves.
+  if (steps.length === 1)
+    return (
+      <View className="min-h-6 flex-row items-start gap-2 py-0.5">
+        <View className="w-5 items-center pt-[3px]">
+          <StepMark step={only} logos={logos} />
+        </View>
+        <StepText step={only} quiet />
+      </View>
+    );
+  const summary = summarise(steps);
+  // Beside the phrase, the steps that didn't happen: "1 issue", as the web app's folded line says it.
+  const issues = stepIssues(steps);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={summary}
+        accessibilityHint={open ? "Hides each step" : "Shows each step"}
+        hitSlop={8}
+        onPress={() => setOpen((now) => !now)}
+        className="min-h-6 max-w-full flex-row items-center gap-2 self-start active:opacity-60"
+      >
+        <View className="w-5 items-center">
+          <StepMark step={only} logos={logos} />
+        </View>
+        <Text
+          tone="muted"
+          numberOfLines={1}
+          className="shrink text-sm leading-5"
+        >
+          {summary}
+          {issues ? (
+            <Text
+              tone="muted"
+              className="text-sm leading-5"
+            >{`  ${issues}`}</Text>
+          ) : null}
+        </Text>
+        <Icon
+          icon={open ? IconChevronDown : IconChevronRight}
+          size={12}
+          color="accent-muted"
+        />
+      </Pressable>
+      {open ? (
+        <View className="mt-1 ml-2.5">
+          {steps.map((step, index) => {
+            const last = index === steps.length - 1;
+            return (
+              <View
+                // biome-ignore lint/suspicious/noArrayIndexKey: the steps of one run, in their order
+                key={index}
+                className="min-h-7 flex-row items-center"
+              >
+                {/* The branch: down past every step but the last, which it turns into and ends at. */}
+                <View className="w-4 self-stretch">
+                  <View
+                    className={cn(
+                      "absolute top-0 left-0 w-px bg-border",
+                      last ? "h-1/2" : "bottom-0",
+                    )}
+                  />
+                  <View className="absolute top-1/2 left-0 h-px w-3 bg-border" />
+                </View>
+                <View className="flex-1 flex-row items-center gap-2 py-1">
+                  <StepMark step={step} logos={logos} />
+                  <StepText step={step} />
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Why the server refused a turn, under the message it is about: the web app's notice, one outlined row with the
+ * sentence in the foreground and a warning beside it.
+ */
+export function RefusalNotice({ said }: { said: string }) {
+  return (
+    <View className="flex-row items-start gap-3 rounded-lg border border-border bg-surface p-3">
+      <View className="pt-0.5">
+        <Icon icon={IconAlertTriangle} size={16} color="accent-danger" />
+      </View>
+      <Text accessibilityRole="alert" className="flex-1 text-sm leading-5">
+        {said}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * Something a Bot needs the person to decide, in the chat where it asked: the web app's decision card
+ * (app/src/components/decisions/decision-card.tsx). What it wants to do and why, "Waiting on you", what it would do
+ * it with, then each answer with what it does under it. One is picked, and the button says it. A card, since it is
+ * the one thing in the transcript that waits on a tap.
+ */
+export function DecisionCard({
+  title,
+  caption,
+  children,
+  options,
+  onSubmit,
+  busy,
+  error,
+}: {
+  title: string;
+  caption?: string;
+  children?: React.ReactNode;
+  options: { value: string; label: string; description?: string }[];
+  onSubmit: (value: string) => void;
+  busy?: boolean;
+  error?: string;
+}) {
+  const [picked, setPicked] = useState(options[0]?.value ?? "");
+  const pickedOption = options.find((option) => option.value === picked);
+  return (
+    <View
+      accessibilityLabel={`Waiting for your approval: ${title}`}
+      className="overflow-hidden rounded-xl border border-border bg-surface"
+    >
+      <View className="flex-row items-start gap-4 px-4 pt-3 pb-2">
+        <View className="min-w-0 flex-1">
+          <Text className="font-medium text-sm leading-5">{title}</Text>
+          {caption ? (
+            <Text tone="muted" className="mt-0.5 text-xs leading-4">
+              {caption}
+            </Text>
+          ) : null}
+        </View>
+        <View className="h-5 justify-center">
+          <View className="rounded-md bg-warning/10 px-1.5 py-0.5">
+            <Text variant="caption" tone="warning" className="font-medium">
+              Waiting on you
+            </Text>
+          </View>
+        </View>
+      </View>
+      {children ? <View className="px-4 pb-3">{children}</View> : null}
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={title}
+        className="border-border border-t"
+      >
+        {options.map((option) => {
+          const on = picked === option.value;
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on, disabled: busy }}
+              accessibilityLabel={option.label}
+              accessibilityHint={option.description}
+              disabled={busy}
+              onPress={() => setPicked(option.value)}
+              className={cn(
+                "flex-row items-start gap-3 border-border border-b px-4 py-2.5",
+                on ? "bg-accent/5" : "active:bg-foreground/5",
+              )}
+            >
+              <View
+                className={cn(
+                  "mt-0.5 size-3.5 rounded-full",
+                  on
+                    ? "border-[4.5px] border-accent"
+                    : "border border-foreground/25",
+                )}
+              />
+              <View className="min-w-0 flex-1">
+                <Text className="font-medium text-sm leading-5">
+                  {option.label}
+                </Text>
+                {option.description ? (
+                  <Text tone="muted" className="mt-0.5 text-xs leading-4">
+                    {option.description}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      {error ? (
+        <Text
+          tone="danger"
+          accessibilityRole="alert"
+          className="px-4 pt-2 text-sm leading-5"
+        >
+          {error}
+        </Text>
+      ) : null}
+      <View className="flex-row justify-end px-4 py-2.5">
+        {/* A compact capsule, as the conversation's other cards press: the one answer picked, said on it. */}
+        <Button
+          size="sm"
+          className="h-8 min-w-[76px] rounded-full px-3.5"
+          hitSlop={8}
+          isDisabled={busy || !pickedOption}
+          onPress={() => onSubmit(picked)}
+        >
+          <Button.Label className="font-semibold text-[13px]">
+            {busy ? "Sending…" : (pickedOption?.label ?? "Send")}
+          </Button.Label>
+        </Button>
+      </View>
+    </View>
+  );
+}

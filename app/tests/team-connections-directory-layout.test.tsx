@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { APPS_PATH } from "./apps-api";
 import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
 import { myConnectionPath } from "./connections-api";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -141,7 +142,7 @@ async function style(page: Page) {
     ]),
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
-  await page.evaluate(() => document.fonts.ready);
+  await still(page);
 }
 
 /**
@@ -219,10 +220,21 @@ function fits(page: Page) {
 const events = (page: Page) =>
   page.evaluate(() => (window as unknown as { __events: string[] }).__events);
 
+/**
+ * Searches Browse apps for `term`, and waits for the search to land. The directory reads the box
+ * 250ms after the last key, and lists the popular apps until then: Slack and Linear among them, so
+ * their tiles were on the page before the search was. A test that found one and pressed it raced
+ * the swap: on a loaded runner the results replaced the list after the press, and the tile pressed
+ * was off the page by the time its opacity was read. A detached element's opacity reads "", and
+ * Number("") is 0.
+ */
 async function search(page: Page, term: string) {
   if (new URL(page.url()).pathname === "/connections")
     await page.getByTestId("account-browse").click();
   await page.getByRole("textbox", { name: "Search apps" }).fill(term);
+  await page
+    .getByRole("heading", { name: "Search results" })
+    .waitFor({ timeout: 15_000 });
 }
 
 describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
