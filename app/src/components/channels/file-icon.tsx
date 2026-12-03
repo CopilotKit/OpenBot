@@ -3,6 +3,7 @@ import {
   IconFileText,
   IconFileTypeCsv,
   IconFileTypeDocx,
+  IconFileTypeHtml,
   IconFileTypePdf,
   IconFileTypePpt,
   IconFileTypeXls,
@@ -37,6 +38,7 @@ export const FILE_TYPE_ICONS = {
   "text/markdown": IconMarkdown,
   "text/csv": IconFileTypeCsv,
   "application/json": IconJson,
+  "text/html": IconFileTypeHtml,
 } as const satisfies Record<AcceptedFileType["mimeType"], Icon>;
 
 /** A file's icon by the type the server found in it; the plain file icon for a type not known. */
