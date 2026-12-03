@@ -42997,24 +42997,24 @@ components:
         deny:
           type: array
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.
           items:
             type: string
         allow:
           type: array
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.
           items:
             type: string
         labels:
           type: object
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabel'
@@ -43091,8 +43091,8 @@ components:
           type: array
           default: []
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
           items:
             type: string
@@ -43100,16 +43100,16 @@ components:
           type: array
           default: []
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression. Empty permits nothing.
           items:
             type: string
         labels:
           type: object
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
@@ -43193,8 +43193,8 @@ components:
           type: array
           default: []
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression.
           items:
             type: string
@@ -43202,16 +43202,16 @@ components:
           type: array
           default: []
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression.
           items:
             type: string
         labels:
           type: object
           deprecated: true
-          x-deprecation-date: '2026-12-02'
-          x-sunset: '2027-12-02'
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
           description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
