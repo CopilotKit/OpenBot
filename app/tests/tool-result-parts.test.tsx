@@ -132,20 +132,20 @@ test("a stored Read of a picture opens, and draws the Read step and the reply", 
   expect(view.getByText("Returned an image.")).toBeTruthy();
 });
 
-test("a result in several text parts reads as those parts, one per line", async () => {
+test("a result in several text parts reads as those parts, a paragraph each", async () => {
   const read = readableTurns(TWO_TEXT_PARTS);
   expect(read.unreadable).toBe(0);
   expect(resultOf(read.messages)).toBe(
-    "Found 2 pages\nRibbon diagrams\nProtein folds",
+    "Found 2 pages\n\nRibbon diagrams\nProtein folds",
   );
 
   const view = draw(read.messages);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
   fireEvent.click(view.getByText("Worked through 1 step"));
   expect(await view.findByText("Search")).toBeTruthy();
-  expect(view.container.textContent).toContain(
-    "Found 2 pages\nRibbon diagrams\nProtein folds",
-  );
+  // Each part its own paragraph: run together, they read "Found 2 pages Ribbon diagrams …".
+  expect(view.getByText("Found 2 pages").tagName).toBe("P");
+  expect(view.getByText("Ribbon diagrams Protein folds").tagName).toBe("P");
 });
 
 test("a live result that is a JSON object is drawn as JSON", async () => {
@@ -169,10 +169,10 @@ test("the result readers take a list of parts as text", () => {
     { type: "document", source: { type: "url", value: "https://x/y.pdf" } },
   ];
   expect(asText(parts)).toBe(
-    "Refused. Not allowed here.\nReturned a document.",
+    "Refused. Not allowed here.\n\nReturned a document.",
   );
   expect(forDisplay(parts)).toBe(
-    "Refused. Not allowed here.\nReturned a document.",
+    "Refused. Not allowed here.\n\nReturned a document.",
   );
   expect(asText(null)).toBe("null");
   expect(asText(undefined)).toBe("");

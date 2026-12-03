@@ -45,7 +45,7 @@ const OTHER_PART = "Returned a file.";
  * that reads a result here reads text, and one `.trim()` on a list took the whole conversation down.
  *
  * A string is kept exactly as it came, so a refusal marker or a JSON envelope still reads the same.
- * A list becomes its text parts, one per line, with a short line for each picture, document or
+ * A list becomes its text parts, a paragraph each, with a short line for each picture, document or
  * other part in its place. Anything else (an object, a number, `null`) is shown as JSON. The live
  * stream and a stored history both come through here, so they draw the same.
  */
@@ -53,17 +53,20 @@ export function toolResultText(content: unknown): string | undefined {
   if (content === undefined) return undefined;
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
-    return content
-      .map((part): string => {
-        if (typeof part !== "object" || part === null) return jsonOf(part);
-        const { type, text } = part as { type?: unknown; text?: unknown };
-        if (type === "text") return typeof text === "string" ? text : "";
-        if (typeof type === "string")
-          return PART_PLACEHOLDERS[type] ?? OTHER_PART;
-        return jsonOf(part);
-      })
-      .filter((line) => line !== "")
-      .join("\n");
+    return (
+      content
+        .map((part): string => {
+          if (typeof part !== "object" || part === null) return jsonOf(part);
+          const { type, text } = part as { type?: unknown; text?: unknown };
+          if (type === "text") return typeof text === "string" ? text : "";
+          if (typeof type === "string")
+            return PART_PLACEHOLDERS[type] ?? OTHER_PART;
+          return jsonOf(part);
+        })
+        .filter((line) => line !== "")
+        // A blank line between parts: the result is drawn as markdown, which runs single lines together.
+        .join("\n\n")
+    );
   }
   return jsonOf(content);
 }
