@@ -85,6 +85,12 @@ impl DesktopTelemetry {
             .unwrap_or_default()
     }
 
+    /// `data` saved as an earlier run of the app saved it, with nothing sent.
+    #[cfg(test)]
+    pub(crate) fn record_for_test(&self, data: telemetry::EventData) {
+        self.emitter.record(data).unwrap();
+    }
+
     /// An emitter in `data_dir`, sharing or not, for tests that drive the app's commands.
     #[cfg(test)]
     pub(crate) fn for_tests(data_dir: std::path::PathBuf, sharing: bool) -> Self {
@@ -130,24 +136,47 @@ pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         .map(|directory| usage_data::saved(&directory))
         .unwrap_or(true);
     usage_data::set_off(!shared);
+    open_then_launch(
+        app,
+        app.path()
+            .app_local_data_dir()
+            .ok()
+            .map(|directory| directory.join("telemetry")),
+        Some(
+            std::env::var("COPILOTKIT_TELEMETRY_URL")
+                .unwrap_or_else(|_| "https://telemetry.copilotkit.ai/ingest".into()),
+        ),
+        if shared {
+            telemetry::EnvOverride::Process
+        } else {
+            telemetry::EnvOverride::Disabled
+        },
+    );
+}
+
+/// The emitter opened in `data_dir`, sending to `endpoint`, knowing whether setup already ended
+/// with a connection, then this launch's first screen (`first_screen`, by the same reading).
+fn open_then_launch<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    data_dir: Option<std::path::PathBuf>,
+    endpoint: Option<String>,
+    env_override: telemetry::EnvOverride,
+) {
+    // Read before the state is opened: a setup session the last run left open is then closed, or
+    // said abandoned, in the one write that opens it.
+    let setup_ended = crate::desktop_connected::setup_ended_with_connection(app);
     let initialized = (|| {
         let context = context(&app.package_info().version.to_string())?;
-        let emitter = telemetry::Telemetry::open_with_env(
-            app.path().app_local_data_dir().ok()?.join("telemetry"),
+        let emitter = telemetry::Telemetry::open_with_setup(
+            data_dir?,
             context,
             telemetry::Config {
                 enabled: true,
-                endpoint: Some(
-                    std::env::var("COPILOTKIT_TELEMETRY_URL")
-                        .unwrap_or_else(|_| "https://telemetry.copilotkit.ai/ingest".into()),
-                ),
+                endpoint,
                 max_queue: 256,
             },
-            if shared {
-                telemetry::EnvOverride::Process
-            } else {
-                telemetry::EnvOverride::Disabled
-            },
+            env_override,
+            setup_ended,
         )
         .ok()?;
         app.manage(DesktopTelemetry::new(emitter));
@@ -157,12 +186,44 @@ pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         log::warn!("[telemetry] local setup telemetry could not initialize");
         return;
     }
-    record(
+    // The same reading of the choice that opened the state: one decision for the launch.
+    first_screen(app, setup_ended);
+}
+
+/// `initialize` as the app runs it, sharing, in `data_dir` and sending nowhere: for tests of a
+/// launch.
+#[cfg(test)]
+pub(crate) fn initialize_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    data_dir: std::path::PathBuf,
+) {
+    open_then_launch(app, Some(data_dir), None, telemetry::EnvOverride::Enabled);
+}
+
+/**
+The first screen viewed when OpenBot (Self-Contained) is chosen once connected
+(`desktop_connected::use_this_computer`), before the window has shown anything, as a launch views
+it (`open_then_launch`, through `first_screen`). Once setup ended with a connection to an OpenBot
+that runs elsewhere (`desktop_connected::setup_ended_with_connection`), that view starts no setup
+session, so a launch that opens that OpenBot, or shows the first screen to sign in again, and is
+then quit is not `setup_abandoned`. `use_this_computer` calls it once the choice is this computer,
+so there it starts a setup, and a quit before the window shows anything abandons it.
+*/
+pub fn launched<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    first_screen(
         app,
-        telemetry::EventData::StepViewed {
-            step: telemetry::Step::Welcome,
-        },
+        crate::desktop_connected::setup_ended_with_connection(app),
     );
+}
+
+/// `launched`, with whether setup already ended as already read.
+fn first_screen<R: tauri::Runtime>(app: &tauri::AppHandle<R>, setup_ended: bool) {
+    let step = telemetry::Step::Welcome;
+    if setup_ended {
+        record_step_after_setup(app, step);
+    } else {
+        record(app, telemetry::EventData::StepViewed { step });
+    }
 }
 
 fn context(version: &str) -> Option<telemetry::Context> {
@@ -517,10 +578,38 @@ fn link_account_unlocked(
 }
 
 pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::EventData) {
+    saved_then_sent(app, |emitter| emitter.record(event));
+}
+
+/// Setup ended with a connection the app now keeps (`desktop_connected::keep`): the open setup
+/// session closes without a `setup_abandoned` (`Telemetry::end_setup_session`).
+pub fn setup_ended<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(state) = app.try_state::<DesktopTelemetry>() else {
         return;
     };
-    if state.emitter.record(event).is_err() {
+    if state.emitter.end_setup_session().is_err() {
+        log::warn!("[telemetry] the setup session could not be closed");
+    }
+}
+
+/// A setup step shown again once setup ended with a connection
+/// (`Telemetry::record_step_after_setup`).
+pub fn record_step_after_setup<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    step: telemetry::Step,
+) {
+    saved_then_sent(app, |emitter| emitter.record_step_after_setup(step));
+}
+
+/// An event saved by `save`, then sent in the background.
+fn saved_then_sent<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    save: impl FnOnce(&telemetry::Telemetry) -> telemetry::Result<()>,
+) {
+    let Some(state) = app.try_state::<DesktopTelemetry>() else {
+        return;
+    };
+    if save(&state.emitter).is_err() {
         log::warn!("[telemetry] setup event could not be saved");
         return;
     }
@@ -613,9 +702,9 @@ pub fn setup_failed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, failure: Setup
     state.failures.fetch_add(1, Ordering::SeqCst);
     let step = state
         .emitter
-        .snapshot()
+        .last_step_shown()
         .ok()
-        .and_then(|state| state.last_step)
+        .flatten()
         .unwrap_or(telemetry::Step::Install);
     record(app, failure.event(step));
 }
