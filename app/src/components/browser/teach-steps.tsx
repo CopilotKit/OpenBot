@@ -191,7 +191,7 @@ export function TeachSteps({ state }: { state: BrowserApiState }) {
         description="Recording starts as your browser opens. When you're done, press Stop at the top of the tab and save."
         onBack={() => setStep(2)}
       >
-        <div className="flex h-40 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-foreground/20 border-dashed bg-background/50">
+        <div className="flex h-40 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-border border-dashed bg-background">
           <Button
             disabled={recording.starting}
             onClick={() => void recording.record()}
@@ -259,7 +259,7 @@ function StepDots({ step }: { step: Step }) {
         <span
           key={each}
           className={cn(
-            "h-1.5 rounded-full transition-all",
+            "h-1.5 rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
             each === step ? "w-5 bg-foreground" : "w-1.5 bg-foreground/20",
           )}
         />

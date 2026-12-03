@@ -1075,7 +1075,7 @@ describe("each tab is OpenBot's own sections for the centre Bot", () => {
     );
     fireEvent.click(
       await within(document.body).findByRole("switch", {
-        name: "Enable the routine scheduled Every weekday at 9:00",
+        name: "Turn on the routine scheduled Every weekday at 9:00",
       }),
     );
     await waitFor(() =>

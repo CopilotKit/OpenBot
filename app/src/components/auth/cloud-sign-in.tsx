@@ -179,7 +179,7 @@ export function CloudSignIn({
        * are drawn: an outline row is borderless in dark mode by itself.
        */}
       <Item
-        className="text-left hover:bg-muted dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
+        className="bg-background text-left hover:bg-muted"
         render={
           <button onClick={() => openTeamFeatures("sign_in")} type="button" />
         }

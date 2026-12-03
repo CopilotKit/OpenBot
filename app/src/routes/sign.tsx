@@ -32,6 +32,7 @@ import {
 } from "@/lib/desktop/window-sign-in";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { EASE_OUT } from "@/lib/motion";
 import { nativeShell } from "@/lib/native-shell/shell";
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 import { searchText, searchTextEntry } from "@/lib/search-text";
@@ -41,8 +42,6 @@ import {
   authProvidersQueryOptions,
   signedInUser,
 } from "../lib/auth/queries";
-
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 const ENTRANCE_SECONDS = 0.4;
 const ENTRANCE_STAGGER_SECONDS = 0.08;
@@ -216,7 +215,7 @@ function SignScreen() {
       setError(
         failureOf(
           caughtError,
-          "No company sign-in is set up for that address.",
+          "No company sign-in is set up for that address. Check the address, or ask an admin to set it up.",
         ),
       );
       setOpening(null);
@@ -272,7 +271,7 @@ function SignScreen() {
               : `Continue with ${providerName(provider)}`}
           </span>
           {/* Balances the mark so the label sits in the middle of the button. */}
-          <span aria-hidden="true" className="size-[18px]" />
+          <span aria-hidden="true" className="size-4.5 shrink-0" />
         </Button>
       ))}
     </div>
@@ -289,10 +288,10 @@ function SignScreen() {
   };
 
   return (
-    <div className="flex flex-col h-dvh w-full items-center justify-center -mt-12">
+    <div className="flex min-h-dvh w-full flex-col items-center pb-24">
       <motion.div
         animate="shown"
-        className="flex-1 flex w-full max-w-82 flex-col items-center justify-center p-4"
+        className="my-auto flex w-full max-w-82 flex-col items-center p-4"
         initial="hidden"
         variants={{
           hidden: {},
@@ -307,7 +306,7 @@ function SignScreen() {
           <AgentOrb size="56px" />
         </motion.div>
         <motion.h1
-          className="text-2xl font-medium tracking-tight text-center mt-8"
+          className="text-2xl font-medium tracking-tight text-center text-balance mt-8"
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >
@@ -358,6 +357,7 @@ function SignScreen() {
                     </div>
                   ) : null}
                   <Input
+                    aria-label="Work email"
                     autoComplete="email"
                     onChange={(event) => setEmail(event.target.value)}
                     placeholder="you@company.com"
@@ -366,7 +366,7 @@ function SignScreen() {
                     value={email}
                   />
                   <Button
-                    className="mt-2 h-10 w-full tracking-tight"
+                    className="mt-2 h-auto min-h-10 w-full whitespace-normal py-2 tracking-tight"
                     disabled={opening !== null || email.trim().length === 0}
                     size="lg"
                     type="submit"

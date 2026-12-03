@@ -149,7 +149,7 @@ export function PageHeader({
    */
   const heading = (
     <h1
-      className="min-w-0 font-semibold text-2xl tracking-tight wrap-break-word"
+      className="min-w-0 text-balance font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
       data-slot="page-title"
     >
       {title}
@@ -158,6 +158,8 @@ export function PageHeader({
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
+        {/* A title with no spaces in it, a site's address on Sign in to…, wraps where it must
+            instead of pushing the page sideways on a phone. */}
         {media ? (
           <div className="flex min-w-0 items-center gap-3">
             {media}
@@ -166,7 +168,7 @@ export function PageHeader({
         ) : (
           heading
         )}
-        {action}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       {description ? (
         <PageIntro learnMore={learnMore}>{description}</PageIntro>
@@ -222,7 +224,7 @@ export function PageSection({
           )}
         >
           <h2
-            className="font-medium text-foreground text-sm"
+            className="text-balance font-medium text-foreground text-sm"
             data-slot="page-section-title"
           >
             {title}
@@ -322,7 +324,7 @@ export function PageCard({
     >
       {children}
       {footer ? (
-        <div className="mt-6 flex justify-end gap-2">{footer}</div>
+        <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>
       ) : null}
     </div>
   );

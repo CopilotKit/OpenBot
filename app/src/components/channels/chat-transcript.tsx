@@ -559,12 +559,7 @@ function Stopped({
    */
   const row = (
     <Item
-      /*
-       * Card-filled, and framed in both themes as every card in a conversation is (the help-request
-       * card, `dark:border-border`): an outlined row drops its border in dark, and there the notice
-       * read as a filled block with no edge.
-       */
-      className="w-full bg-card dark:border-border"
+      className="w-full bg-card"
       data-held={held ? "" : undefined}
       data-testid="transcript-stopped"
       size="sm"
@@ -1101,7 +1096,7 @@ function RoutineFiring({
         <span className="font-medium">
           {refused ? "Routine didn't run." : "Routine ran."}
         </span>{" "}
-        <span className="whitespace-pre-wrap">{instruction}</span>
+        <span className="whitespace-pre-wrap break-words">{instruction}</span>
       </span>
     </div>
   );
@@ -1138,7 +1133,7 @@ function ResponsibilityFiring({
           <span className="font-medium">Worked on a goal.</span> Trigger:{" "}
           {describeTrigger(turn.trigger)}
         </p>
-        <p className="whitespace-pre-wrap">{turn.instruction}</p>
+        <p className="whitespace-pre-wrap break-words">{turn.instruction}</p>
         <details className="group mt-1">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             Details
@@ -1381,23 +1376,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
-            {/*
-             * Copy for the person's own message, on hover, beside the bubble's last line: it takes no
-             * room, so the conversation's spacing is what it was. What they typed, as they typed it.
-             * No thread is passed, so copying their own words is not counted as copying an answer.
-             */}
-            {isUser && said.trim() !== "" ? (
-              <div
-                className={cn(
-                  "absolute right-full bottom-0 mr-1 w-max",
-                  ON_HOVER,
-                )}
-                data-slot="own-message-copy"
-              >
-                <ReplyToolbar messageId={messageId} text={said} />
-              </div>
-            ) : null}
           </Bubble>
+          {/*
+           * Copy for the person's own message, on hover, under the bubble at its right edge, as
+           * ChatGPT and Claude put it. Its row is kept whether or not it shows, so nothing moves when
+           * the pointer comes and goes. What they typed, as they typed it. No thread is passed, so
+           * copying their own words is not counted as copying an answer.
+           */}
+          {isUser && said.trim() !== "" ? (
+            <div
+              // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
+              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              data-slot="own-message-copy"
+            >
+              <ReplyToolbar messageId={messageId} text={said} />
+            </div>
+          ) : null}
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
            * far below the last line as it sits there (a paragraph's space).
@@ -1634,11 +1628,13 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
        * name — is what says the file is gone when the reader reaches it.
        */
       <div
-        className="flex h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
+        className="flex min-h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
         role="note"
       >
         <IconAlertTriangle className="size-6" />
-        <p className="text-sm">{unavailableSentence(filename)}</p>
+        <p className="text-sm [overflow-wrap:anywhere]">
+          {unavailableSentence(filename)}
+        </p>
       </div>
     );
   }
@@ -1725,6 +1721,7 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
       <img
         alt={filename ? `Attachment: ${filename}` : "Attachment"}
         className="size-32 rounded-xl object-cover"
+        decoding="async"
         onError={() => setFailedToLoad(true)}
         src={address}
       />

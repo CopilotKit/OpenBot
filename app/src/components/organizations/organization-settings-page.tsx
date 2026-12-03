@@ -162,7 +162,7 @@ function NameRow({
           <ItemTitle>Name</ItemTitle>
         </ItemContent>
         <ItemActions className="min-w-0 max-w-[60%]">
-          <span className="truncate text-muted-foreground text-sm">
+          <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
             {organization.name}
           </span>
         </ItemActions>
@@ -491,7 +491,7 @@ function MembersSection({
       ) : rows.length === 0 ? (
         // A list with nobody in it at all can't be read by anybody, so this is a search's answer.
         <PageEmpty icon={IconSearch} title="No matches">
-          {`Nobody matches "${query}".`}
+          {`Nobody matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : (
         <PageRows>

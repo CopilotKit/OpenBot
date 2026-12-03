@@ -17,8 +17,8 @@ import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
 import { OpenBotVersion } from "../layout/openbot-version";
 
-/** The version's type under the strip's avatar: tiny and quiet. */
-const versionClassName = "text-[10px] leading-3 text-muted-foreground";
+/** The version's type under the strip's avatar: small and quiet. */
+const versionClassName = "text-xs text-muted-foreground";
 
 /** What the account row says under the name where OpenBot runs on this computer. */
 const ON_THIS_COMPUTER_LINE = "OpenBot runs on this computer";
@@ -60,7 +60,7 @@ function UserAvatar({ large = false }: { large?: boolean }) {
     <div
       aria-hidden="true"
       className={cn(
-        "size-[28px] shrink-0 bg-muted-foreground/10 text-foreground/70 rounded-full flex items-center justify-center text-xs overflow-hidden",
+        "size-7 shrink-0 bg-muted-foreground/10 text-foreground/80 rounded-full flex items-center justify-center text-xs overflow-hidden",
         large && "size-9 text-sm",
       )}
     >

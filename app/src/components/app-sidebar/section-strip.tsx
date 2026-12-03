@@ -269,7 +269,6 @@ export function StripAccount({
               className={itemClassName}
               disabled={signOut.pending}
               onClick={signOut.run}
-              variant="destructive"
             >
               <IconLogout />
               Sign out

@@ -490,7 +490,7 @@ export function PluginPage({
       if (authorizationUrl === null) {
         setError({
           message:
-            "OpenBot got no consent link back, so nothing was connected. Try again, or check this connector's setup if it keeps happening.",
+            "Couldn't start connecting, so nothing was connected. Try again, or check this app's setup if it keeps happening.",
         });
         return;
       }
@@ -1330,7 +1330,7 @@ export function PluginPage({
                     disconnectedDescription={
                       personal
                         ? `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
-                        : `Connect your own account to try this connector. ${reassurance}`
+                        : `Connect your own account to try this app. ${reassurance}`
                     }
                     /* The half of the line above that is true whichever way this app connects.
                        An app whose key somebody types gets a different first sentence from the
@@ -1365,7 +1365,7 @@ export function PluginPage({
                               : `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
                             : youConnected
                               ? `Connected. A Bot with these tools uses your ${vendorNameOf(title)} as you. Everybody else connects their own.`
-                              : `Connect your own account to try this connector. ${reassurance}`}
+                              : `Connect your own account to try this app. ${reassurance}`}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
@@ -1628,7 +1628,7 @@ export function PluginPage({
                         <ToolInWords serverId={key} tool={tool} />
                       ) : (
                         <>
-                          <ItemTitle className="font-mono text-xs">
+                          <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
                             {tool.name}
                           </ItemTitle>
                           <ItemDescription>{tool.description}</ItemDescription>
@@ -1753,7 +1753,7 @@ export function PluginPage({
               <React.Fragment key={held.ref}>
                 <Item size="sm">
                   <ItemContent>
-                    <ItemTitle className="font-mono text-xs">
+                    <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
                       {held.name}
                     </ItemTitle>
                     <ItemDescription>
@@ -1987,7 +1987,7 @@ export function PluginPage({
                             }
                           />
                           <label
-                            className="font-mono text-xs"
+                            className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]"
                             htmlFor={`grant-tool-${tool.ref}`}
                           >
                             {tool.name}
@@ -2037,7 +2037,7 @@ export function PluginPage({
                             }
                           />
                           <label
-                            className="font-mono text-xs"
+                            className="min-w-0 font-mono text-xs [overflow-wrap:anywhere]"
                             htmlFor={`grant-tool-${tool.ref}`}
                           >
                             {tool.name}

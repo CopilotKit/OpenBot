@@ -233,7 +233,7 @@ function BotChat({ agentId, name }: { agentId: string; name: string }) {
               />
               <Button onClick={startNew} size="sm" variant="ghost">
                 <IconPlus />
-                New chat
+                New conversation
               </Button>
             </div>
           </div>
