@@ -1,0 +1,102 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { cleanup, render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { Slider } from "@/components/ui/slider";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * The Slider primitive: shadcn's, on Base UI. It is a slider to the keyboard and a screen reader,
+ * steps by its `step`, stays inside `min` and `max`, and says when a change is settled
+ * (`onValueCommitted`), so a caller can save on that and not on every step of a drag.
+ */
+
+beforeAll(() => GlobalRegistrator.register());
+afterEach(cleanup);
+afterAll(async () => {
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+/**
+ * The slider's `input`, named "Size". Base UI hides a thumb until it has measured the track, and
+ * happy-dom lays nothing out, so the role queries skip it here: it is read from the DOM, and its name
+ * is checked as a screen reader would get it.
+ */
+function sliderIn(container: HTMLElement): HTMLInputElement {
+  const input = container.querySelector<HTMLInputElement>(
+    'input[type="range"]',
+  );
+  if (!input) throw new Error("no slider input");
+  expect(input.getAttribute("aria-label")).toBe("Size");
+  return input;
+}
+
+function Stops({
+  committed,
+  disabled,
+}: {
+  committed: number[];
+  disabled?: boolean;
+}) {
+  const [value, setValue] = useState(1);
+  return (
+    <Slider
+      aria-label="Size"
+      disabled={disabled}
+      getAriaValueText={(_, stop) =>
+        ["Small", "Medium", "Large", "Extra large"][stop] ?? ""
+      }
+      max={3}
+      min={0}
+      onValueChange={(next) => setValue(next as number)}
+      onValueCommitted={(next) => committed.push(next as number)}
+      step={1}
+      value={value}
+    />
+  );
+}
+
+test("the arrows move it a step at a time, inside its bounds, and each step is committed", async () => {
+  const committed: number[] = [];
+  const { container } = render(<Stops committed={committed} />);
+  const slider = sliderIn(container);
+  expect(slider.getAttribute("aria-valuenow")).toBe("1");
+  // Said in words, where a number means nothing alone.
+  expect(slider.getAttribute("aria-valuetext")).toBe("Medium");
+
+  const user = userEvent.setup({ document });
+  slider.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(slider.getAttribute("aria-valuenow")).toBe("2");
+  await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+  expect(slider.getAttribute("aria-valuenow")).toBe("3");
+  await user.keyboard("{Home}");
+  expect(slider.getAttribute("aria-valuenow")).toBe("0");
+
+  expect(committed).toContain(2);
+  expect(committed.at(-1)).toBe(0);
+});
+
+test("a disabled slider doesn't move", async () => {
+  const committed: number[] = [];
+  const { container } = render(<Stops committed={committed} disabled />);
+  const slider = sliderIn(container);
+  slider.focus();
+  await userEvent.setup({ document }).keyboard("{ArrowRight}");
+  expect(slider.getAttribute("aria-valuenow")).toBe("1");
+  expect(committed).toEqual([]);
+});
+
+test("each part carries its data-slot, as every primitive does", () => {
+  const { container } = render(<Stops committed={[]} />);
+  for (const slot of [
+    "slider",
+    "slider-control",
+    "slider-track",
+    "slider-range",
+    "slider-thumb",
+  ])
+    expect(container.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
+});
