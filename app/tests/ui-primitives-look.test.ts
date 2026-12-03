@@ -105,14 +105,16 @@ describe("the primitives keep the look", () => {
   });
 
   /*
-   * Tabs are pills on a pill, as the design draws them (components/ui/tabs.tsx), in regular
-   * `muted-foreground` words. The chosen tab is flat: a `card` on the list's `muted`, with no line
-   * and no shadow. A tab not chosen takes a
-   * darker fill under the pointer. Focus is the button's solid ring.
+   * A tab has the control corner on a list with the card corner, as the design draws them
+   * (components/ui/tabs.tsx), in regular `muted-foreground` words. The chosen tab is flat: a `card`
+   * on the list's `muted`, with no line and no shadow. A tab not chosen takes a darker fill under
+   * the pointer. Focus is the button's solid ring.
    */
-  test("a row of tabs is a pill, its chosen tab flat, its focus the solid ring", () => {
+  test("a row of tabs has the control corners, its chosen tab flat, its focus the solid ring", () => {
     const all = classes(source("tabs.tsx"));
-    expect(all).toContain("rounded-full");
+    expect(all).toContain("rounded-lg");
+    expect(all).toContain("rounded-md");
+    expect(all).not.toContain("rounded-full");
     expect(all).toContain("data-active:bg-card");
     expect(all).toContain("text-muted-foreground");
     expect(all).toContain("font-normal");
