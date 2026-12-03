@@ -13,7 +13,8 @@ import { still } from "./page-still";
  * task" was a column beside the Bot's screen from 1024px, and under the screen in anything narrower, which is where
  * OpenBot Desktop's window opens (1000px). There the page took the window's whole width at its own shape, so Record
  * began below the bottom edge, and scrolling with the pointer over the Bot's page scrolled that page, not the view.
- * The page now takes the height Record leaves, and Record lays out in two columns where it is under the page.
+ * The Bot's browser is now the window itself, over the app, and Record is at the end of its own toolbar, above the
+ * page, with Hand back beside it: on screen at any size, and the page takes the rest.
  *
  * Rendered in a real browser, because how tall a column of flexible boxes comes out is the browser's layout to decide.
  * The view is the real `ComputerView`, opened full size, with the app's stylesheet. The server's answers are served to
@@ -228,7 +229,7 @@ async function measured(page: Page) {
       window: { width: innerWidth, height: innerHeight },
       scrolled: view.scrollTop,
       record: box(record),
-      taskName: box(view.querySelector('[aria-label="Task name"]')),
+      close: box(view.querySelector('[aria-label="Close the Bot\'s screen"]')),
       wheel: box(
         [...view.querySelectorAll("button")].find(
           (button) => button.textContent?.trim() === "Hand back",
@@ -242,7 +243,7 @@ async function measured(page: Page) {
 
 describe.skipIf(!asked)("Record in a Bot's full-size screen", () => {
   for (const window of NARROW) {
-    test(`is on screen without scrolling in a ${window.width}x${window.height} window, under a page a person can work in`, async () => {
+    test(`is on screen without scrolling in a ${window.width}x${window.height} window, over a page a person can work in`, async () => {
       const page = await open(window);
       try {
         if (shots) {
@@ -256,16 +257,17 @@ describe.skipIf(!asked)("Record in a Bot's full-size screen", () => {
         }
         const at = await measured(page);
         expect(at.scrolled).toBe(0);
-        // Record, the task's name and Hand back are whole inside the window.
-        for (const control of [at.record, at.taskName, at.wheel]) {
+        // Record, Hand back and Close are whole inside the window.
+        for (const control of [at.record, at.wheel, at.close]) {
           expect(control.top).toBeGreaterThanOrEqual(0);
           expect(control.bottom).toBeLessThanOrEqual(at.window.height);
           expect(control.left).toBeGreaterThanOrEqual(0);
           expect(control.right).toBeLessThanOrEqual(at.window.width);
         }
-        // Under the page, which is above them and still a screen to work in: never under 200px tall, and at least
-        // half the window's width wherever the window is tall enough to give it that.
-        expect(at.screen.bottom).toBeLessThanOrEqual(at.wheel.top);
+        // In the browser's own toolbar, above the page, which is still a screen to work in: never under 200px tall,
+        // and at least half the window's width wherever the window is tall enough to give it that.
+        expect(at.record.bottom).toBeLessThanOrEqual(at.screen.top);
+        expect(at.wheel.bottom).toBeLessThanOrEqual(at.screen.top);
         expect(at.screen.height).toBeGreaterThanOrEqual(200);
         if (window.height >= 800)
           expect(at.screen.width).toBeGreaterThanOrEqual(
@@ -277,7 +279,7 @@ describe.skipIf(!asked)("Record in a Bot's full-size screen", () => {
     }, 60_000);
   }
 
-  test(`stays a column beside the page in a ${WIDE.width}px window`, async () => {
+  test(`sits at the end of the browser's toolbar in a ${WIDE.width}px window, the page taking the rest`, async () => {
     const page = await open(WIDE);
     try {
       if (shots) {
@@ -290,10 +292,16 @@ describe.skipIf(!asked)("Record in a Bot's full-size screen", () => {
         });
       }
       const at = await measured(page);
-      expect(at.record.left).toBeGreaterThan(at.screen.right);
+      // Above the page, at its right end, as a browser keeps its own actions; Hand back beside it.
+      expect(at.record.bottom).toBeLessThanOrEqual(at.screen.top);
+      expect(at.record.right).toBeLessThanOrEqual(at.screen.right);
+      expect(at.record.left).toBeGreaterThan(
+        at.screen.left + at.screen.width / 2,
+      );
+      expect(at.wheel.left).toBeGreaterThan(at.record.left);
       expect(at.record.bottom).toBeLessThanOrEqual(at.window.height);
-      // The page has the window's height, less the browser's own bars.
-      expect(at.screen.width).toBeGreaterThanOrEqual(780);
+      // No column beside it any more: the page has the window, less the browser's own bars.
+      expect(at.screen.width).toBeGreaterThanOrEqual(900);
     } finally {
       await page.close();
     }

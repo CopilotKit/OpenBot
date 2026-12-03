@@ -100,9 +100,8 @@
     "darkColor": 1
   },
   "components/computer/computer-view.tsx": {
-    "cornerStep": 2,
-    "shadowStep": 1,
-    "darkColor": 1
+    "cornerStep": 1,
+    "shadowStep": 1
   },
   "components/computer/desktop-illustration.tsx": {
     "corner": 3,
