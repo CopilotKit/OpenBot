@@ -63,7 +63,7 @@ import { NewSkill } from "./new-skill";
  *    (`LearningSharing`).
  * 2. Teach a Bot: record a task.
  * 3. Proposed skills: review what OpenBot suggests.
- * 4. Workspace skills, team edition only: the admin's. Each opens the same screen, with no Edit.
+ * 4. Organization skills, team edition only: the admin's. Each opens the same screen, with no Edit.
  * 5. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
  *
  * Writing a new skill in the team edition is a search parameter, as it was on Capabilities, so the
@@ -213,7 +213,7 @@ export function SkillsSettingsPage({ creating }: { creating: boolean }) {
     !personal && everyBot.length > 0 ? (
       <PageSection
         description="An admin writes these for everyone and picks which Bots use them."
-        title="Workspace skills"
+        title="Organization skills"
       >
         <PageRows>
           {everyBot.map((skill, index) => (

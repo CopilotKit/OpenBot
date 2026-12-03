@@ -753,7 +753,11 @@ export function AllowedModelsDialog({
             // With nothing listed and nothing searched for, the note above says why. A listing that
             // is still on its way, or couldn't be read, is no answer to a search either.
             (listsModels ? available.data !== undefined : needle) ? (
-              <PageEmpty icon={IconSearch} title="No matches" />
+              <PageEmpty icon={IconSearch} title="No matches">
+                {needle
+                  ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                  : null}
+              </PageEmpty>
             ) : null
           ) : (
             <div className="flex flex-col gap-px">

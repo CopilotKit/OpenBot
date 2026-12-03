@@ -572,7 +572,7 @@ function NotMade({
           ) : null}
           {prompt ? (
             <span
-              className="mt-1.5 line-clamp-2 block text-muted-foreground/80 text-xs"
+              className="mt-1.5 line-clamp-2 text-muted-foreground text-xs"
               title={prompt}
             >
               Asked for: {prompt}

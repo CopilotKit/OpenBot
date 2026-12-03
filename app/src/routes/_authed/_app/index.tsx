@@ -101,7 +101,8 @@ function Greeting() {
   // not yet shown.
   if (greeting === undefined && (!channels.isPending || waited))
     setGreeting(choose());
-  const heading = "text-2xl font-semibold tracking-tight text-center";
+  const heading =
+    "text-2xl font-semibold tracking-tight text-center text-balance";
   if (!waits) return <h1 className={heading}>{greeting}</h1>;
   const could = [
     ...new Set([
@@ -557,10 +558,16 @@ function RouteComponent() {
                     }
                   >
                     <EmptyHeader>
-                      <EmptyTitle className="text-destructive">
+                      <EmptyTitle
+                        className={
+                          unavailableSaid(agentsError)
+                            ? "text-muted-foreground"
+                            : "text-destructive"
+                        }
+                      >
                         {loadFailure(
                           agentsError,
-                          "Couldn't load the Bots shared with you.",
+                          "Couldn't load the Bots shared with you. Try again in a moment.",
                         )}
                       </EmptyTitle>
                     </EmptyHeader>

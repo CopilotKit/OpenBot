@@ -273,6 +273,24 @@ test("a panel the person closed stays closed, in storage too, after a page with 
   expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe("collapsed");
 });
 
+test("one open bar, beside the open section, and it goes with the section opened next", async () => {
+  const { view, user } = renderApp("/routines");
+  const routines = await view.findByRole("link", { name: "Routines" });
+  const bars = () => [
+    ...view.container.querySelectorAll('[data-slot="strip-open-bar"]'),
+  ];
+  expect(bars()).toHaveLength(1);
+  expect(routines.contains(bars()[0] ?? null)).toBe(true);
+
+  await user.click(view.getByRole("button", { name: "Bots" }));
+  await waitFor(() =>
+    expect(
+      view.getByRole("button", { name: "Bots" }).contains(bars()[0] ?? null),
+    ).toBe(true),
+  );
+  expect(bars()).toHaveLength(1);
+});
+
 test("clicking the open Conversations icon hides its panel, and clicking it again shows it", async () => {
   const { view, user } = renderApp("/");
   const conversations = await view.findByRole("button", { name: "Chats" });

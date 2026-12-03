@@ -85,6 +85,7 @@ import { botDefaultFor, type ModelPick, shownPick } from "@/lib/models/effort";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { type PluginServer, pluginKeys } from "@/lib/plugins/queries";
+import { EASE_OUT } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -492,7 +493,7 @@ function NewBotFlow({ onCreated }: { onCreated: (agentId: string) => void }) {
             className="mt-6"
             initial={{ opacity: 0, x: 24 * direction }}
             key={step}
-            transition={{ duration: 0.2, ease: "easeOut" }}
+            transition={{ duration: 0.2, ease: EASE_OUT }}
           >
             {step === "about" ? (
               <>
@@ -685,12 +686,14 @@ function CreatedView({ name }: { name: string }) {
         </motion.div>
         <motion.span
           animate={{ opacity: 1, scale: 1 }}
-          className="absolute -right-0.5 -bottom-0.5 flex size-7 items-center justify-center rounded-full bg-success text-white ring-3 ring-popover"
-          initial={{ opacity: 0, scale: 0 }}
+          className="absolute -right-0.5 -bottom-0.5 flex size-7 items-center justify-center rounded-full bg-success text-background ring-3 ring-popover"
+          // From 0.6, not 0: nothing real appears from nothing. The bounce is this moment's delight,
+          // kept to 0.3 so it settles rather than wobbles.
+          initial={{ opacity: 0, scale: 0.6 }}
           transition={{
             delay: 0.45,
             type: "spring",
-            bounce: 0.5,
+            bounce: 0.3,
             duration: 0.5,
           }}
         >
@@ -700,7 +703,7 @@ function CreatedView({ name }: { name: string }) {
       <motion.div
         animate={{ opacity: 1, y: 0 }}
         initial={{ opacity: 0, y: 8 }}
-        transition={{ delay: 0.3, duration: 0.35, ease: "easeOut" }}
+        transition={{ delay: 0.3, duration: 0.35, ease: EASE_OUT }}
       >
         <h2 className="break-words font-semibold text-xl tracking-tight">
           {name} is ready

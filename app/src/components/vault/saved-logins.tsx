@@ -88,7 +88,9 @@ export function SavedLogins() {
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
                 <ItemContent>
-                  <ItemTitle>{login.origin}</ItemTitle>
+                  <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
+                    {login.origin}
+                  </ItemTitle>
                   <ItemDescription>
                     {login.username}
                     {login.lastUsedAt
