@@ -1,0 +1,160 @@
+import { describe, expect, test } from "bun:test";
+import type { AgUiFrameEvent } from "@/lib/live/run-reply";
+import {
+  type LiveChannel,
+  type LivePush,
+  type LiveSocket,
+  followRun,
+  type SocketFactory,
+} from "@/lib/live/run-stream";
+
+/** A fake gateway: records what was asked for and lets a test push frames and outcomes. */
+function fakeGateway() {
+  const seen = {
+    url: "",
+    params: {} as Record<string, string>,
+    topic: "",
+    joinPayload: {} as object,
+    connected: 0,
+    disconnected: 0,
+    left: 0,
+  };
+  const handlers = new Map<string, (payload: unknown) => void>();
+  const socketHandlers: { close?: () => void; error?: () => void } = {};
+  const joinOutcome: {
+    ok?: (r?: unknown) => void;
+    error?: (r?: unknown) => void;
+  } = {};
+  const push: LivePush = {
+    receive(status, callback) {
+      if (status === "ok") joinOutcome.ok = callback;
+      if (status === "error") joinOutcome.error = callback;
+      return push;
+    },
+  };
+  const channel: LiveChannel = {
+    join: () => push,
+    leave: () => {
+      seen.left += 1;
+    },
+    on: (event, callback) => {
+      handlers.set(event, callback);
+      return handlers.size;
+    },
+  };
+  const socket: LiveSocket = {
+    connect: () => {
+      seen.connected += 1;
+    },
+    disconnect: () => {
+      seen.disconnected += 1;
+    },
+    channel: (topic, payload) => {
+      seen.topic = topic;
+      seen.joinPayload = payload;
+      return channel;
+    },
+    onClose: (callback) => {
+      socketHandlers.close = callback;
+    },
+    onError: (callback) => {
+      socketHandlers.error = callback;
+    },
+  };
+  const transport: SocketFactory = (url, params) => {
+    seen.url = url;
+    seen.params = params;
+    return socket;
+  };
+  return {
+    seen,
+    transport,
+    joined: () => joinOutcome.ok?.({}),
+    refused: () => joinOutcome.error?.({ reason: "unauthorized" }),
+    event: (event: AgUiFrameEvent) => handlers.get("ag_ui_event")?.(event),
+    close: () => socketHandlers.close?.(),
+    error: () => socketHandlers.error?.(),
+  };
+}
+
+function follow(gateway: ReturnType<typeof fakeGateway>) {
+  const events: AgUiFrameEvent[] = [];
+  const ends: string[] = [];
+  const leave = followRun({
+    clientUrl: "wss://gateway.example/client",
+    joinToken: "tok",
+    topic: "thread:t1",
+    runId: "r1",
+    lastEventId: "e7",
+    onEvent: (event) => events.push(event),
+    onEnd: (why) => ends.push(why),
+    transport: gateway.transport,
+  });
+  return { events, ends, leave };
+}
+
+describe("following one run on the gateway", () => {
+  test("it joins the run only, from the last event it drew", () => {
+    const gateway = fakeGateway();
+    follow(gateway);
+    expect(gateway.seen.url).toBe("wss://gateway.example/client");
+    expect(gateway.seen.params).toEqual({ join_token: "tok" });
+    expect(gateway.seen.connected).toBe(1);
+    expect(gateway.seen.topic).toBe("thread:t1");
+    expect(gateway.seen.joinPayload).toEqual({
+      stream_mode: "run",
+      run_id: "r1",
+      last_seen_event_id: "e7",
+    });
+  });
+
+  test("each event reaches onEvent", () => {
+    const gateway = fakeGateway();
+    const { events } = follow(gateway);
+    gateway.joined();
+    gateway.event({ type: "TEXT_MESSAGE_CONTENT", delta: "a" });
+    gateway.event({ type: "TEXT_MESSAGE_CONTENT", delta: "b" });
+    expect(events.map((event) => event.delta)).toEqual(["a", "b"]);
+  });
+
+  test("the run's end is said once", () => {
+    const gateway = fakeGateway();
+    const { ends } = follow(gateway);
+    gateway.joined();
+    gateway.event({ type: "RUN_FINISHED" });
+    // Leaving after the end closes the socket: that is not a second end.
+    gateway.close();
+    gateway.event({ type: "RUN_ERROR" });
+    expect(ends).toEqual(["finished"]);
+    expect(gateway.seen.disconnected).toBe(1);
+  });
+
+  test("a socket that drops is said as closed", () => {
+    const gateway = fakeGateway();
+    const { ends } = follow(gateway);
+    gateway.joined();
+    gateway.error();
+    gateway.close();
+    expect(ends).toEqual(["closed"]);
+  });
+
+  test("a refused join is said as refused", () => {
+    const gateway = fakeGateway();
+    const { ends } = follow(gateway);
+    gateway.refused();
+    expect(ends).toEqual(["refused"]);
+    expect(gateway.seen.disconnected).toBe(1);
+  });
+
+  test("leaving disconnects", () => {
+    const gateway = fakeGateway();
+    const { ends, leave } = follow(gateway);
+    gateway.joined();
+    leave();
+    gateway.close();
+    expect(gateway.seen.left).toBe(1);
+    expect(gateway.seen.disconnected).toBe(1);
+    // Whoever left knows: nothing is said to them.
+    expect(ends).toEqual([]);
+  });
+});
