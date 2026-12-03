@@ -13303,7 +13303,7 @@ paths:
         - Organizations
       operationId: deleteOrganization
       summary: Delete an organization
-      description: 'Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member''s list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person''s own organization and `default` stay, and are refused. A repeated request with the same Idempotency-Key returns the first result.'
+      description: 'Delete the organization and what is in it. Nobody can work in it again: its Bots stop, its computers are removed, the API keys made in it stop working, and it leaves every member''s list of organizations. Its members keep their accounts and their other organizations. Only an owner of this organization can. A person''s own organization and `default` stay, and are refused. So is one where OpenBot has made a Windows computer for somebody, with 409, until an admin removes or forgets it: OpenBot would otherwise lose track of a VM that goes on running. A repeated request with the same Idempotency-Key returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -13856,7 +13856,7 @@ paths:
         - People
       operationId: requestAccountDeletion
       summary: Delete the caller's account
-      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
+      description: 'Delete the caller''s account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person''s is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization''s owner; and the organization''s security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion''s blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot made for the person, in any organization, refuses it with 409 and the code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets it, and so does one their own organization (which goes with the account) holds for somebody who has left it, until they remove or forget it themselves; while a deletion that stopped partway is unfinished, OpenBot makes the person none. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.'
       security:
         - webSession: []
         - appOAuth:
@@ -21029,7 +21029,7 @@ paths:
         - Windows computer
       operationId: createWindowsComputerEnrollmentCode
       summary: Make a code that connects a Windows computer
-      description: 'Make a one-time code that connects a Windows computer to the caller: OpenBot''s program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer''s network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once.'
+      description: 'Make a one-time code that connects a Windows computer to the caller: OpenBot''s program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer''s network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once. While OpenBot has made a Windows computer for the caller, whatever its state, it is refused with WINDOWS_COMPUTER_MANAGED: a person has one Windows computer in an organization. One that failed is made again or removed by an admin; once it is removed (or forgotten), the caller may connect their own.'
       security:
         - webSession: []
         - appOAuth:
@@ -21112,6 +21112,189 @@ paths:
           $ref: '#/components/responses/OrganizationNotFound'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/windows-computers:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Windows computer
+      operationId: listWindowsComputers
+      summary: List the Windows computers OpenBot manages
+      description: Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of Windows computers.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachinePage'
+              examples:
+                page:
+                  $ref: '#/components/examples/WindowsComputerMachinePageExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputersNotManaged'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Windows computer
+      operationId: createPersonWindowsComputer
+      summary: Create a person's Windows computer
+      description: 'Have OpenBot make the Windows computer of one person, so it connects by itself. It is made in the background: the answer, 202, says it is being created (state creating), and listWindowsComputers shows it become ready or fail. One that failed is made again in place, under the same names. A person has one: PERSON_NOT_FOUND when nobody with that id is in the organization, PERSON_ACCOUNT_BEING_DELETED while a deletion of their account that stopped partway is still finishing (a machine would stop it), WINDOWS_COMPUTER_EXISTS when they have one that has not failed, WINDOWS_COMPUTER_CONNECTED_BY_HAND when they connected their own with an enrollment code, and WINDOWS_COMPUTER_LIMIT when OpenBot is at its limit. Where OpenBot can''t make Windows computers now, it is WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The Windows computer is being created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                creating:
+                  $ref: '#/components/examples/WindowsComputerMachineCreatingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputersNotManaged'
+        '409':
+          $ref: '#/components/responses/WindowsComputerCreateConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerCreationUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Windows computer
+      operationId: removePersonWindowsComputer
+      summary: Remove a person's Windows computer
+      description: 'Have OpenBot remove the Windows computer it made for one person. It is removed in the background: the answer, 202, says it is being removed (state removing): its VM, disk and NIC are deleted, its credentials revoked and the person''s unused enrollment codes cancelled. Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete the VM, and this is refused with WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE: forget it instead (forgetPersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: The Windows computer is being removed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerMachine'
+              examples:
+                removing:
+                  $ref: '#/components/examples/WindowsComputerMachineRemovingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputerMachineNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/WindowsComputerRemovalUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer/forget:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags:
+        - Windows computer
+      operationId: forgetPersonWindowsComputer
+      summary: Forget a person's Windows computer
+      description: 'Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete a Windows computer''s VM, so OpenBot forgets it instead: its credentials are revoked, the codes the person has not used are cancelled, and it is gone from the list at once. The VM stays in the cloud and is still billed there, named on the audit trail (computer.windows_removed, outcome forgotten) so it can be deleted there. Apps ask the admin to confirm that first. Where OpenBot can delete the VM, this is refused with WINDOWS_COMPUTER_REMOVABLE: remove it instead (removePersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - people:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Forgotten. The VM stays in the cloud.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/WindowsComputerMachineNotFound'
+        '409':
+          $ref: '#/components/responses/WindowsComputerForgetConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
         default:
@@ -31951,6 +32134,9 @@ components:
         runPartsByReference:
           type: boolean
           description: 'Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation (`/api/copilotkit/agent/{botId}/connect`), may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part''s `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A request naming a part the server doesn''t hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part''s value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400).'
+        managedWindowsComputers:
+          type: boolean
+          description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -45748,6 +45934,35 @@ components:
             - type: 'null'
         recording:
           $ref: '#/components/schemas/WindowsComputerRecording'
+        machine:
+          description: The Windows computer OpenBot manages for the caller, when it does. Null when none is managed, as when the caller connected their own.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - provider
+                - state
+                - error
+              properties:
+                provider:
+                  type: string
+                  x-extensible-enum:
+                    - azure
+                  description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+                state:
+                  type: string
+                  x-extensible-enum:
+                    - creating
+                    - ready
+                    - failed
+                    - removing
+                  description: 'Where it is: being created, ready, failed or being removed.'
+                error:
+                  type:
+                    - string
+                    - 'null'
+                  description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
+            - type: 'null'
     WindowsComputerRecordingStart:
       type: object
       additionalProperties: false
@@ -45835,6 +46050,78 @@ components:
         organizationId:
           type: string
           description: The organization it is connected in, the one the code was made in.
+    WindowsComputerMachine:
+      type: object
+      additionalProperties: false
+      description: A Windows computer OpenBot manages for one person.
+      required:
+        - personId
+        - provider
+        - state
+        - stateSince
+        - error
+        - createdAt
+        - createdBy
+      properties:
+        personId:
+          type: string
+          description: The person it is for.
+        provider:
+          type: string
+          x-extensible-enum:
+            - azure
+          description: Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.
+        state:
+          type: string
+          x-extensible-enum:
+            - creating
+            - ready
+            - failed
+            - removing
+          description: 'Where it is: being created, ready, failed or being removed.'
+        stateSince:
+          type: string
+          format: date-time
+          description: When it came to this state.
+        error:
+          type:
+            - string
+            - 'null'
+          description: 'Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.'
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type:
+            - string
+            - 'null'
+          description: The administrator who asked for it. Null when it was not asked for by a person.
+    WindowsComputerMachinePage:
+      type: object
+      additionalProperties: false
+      required:
+        - machines
+        - nextCursor
+        - creation
+      properties:
+        machines:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/WindowsComputerMachine'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
+        creation:
+          type: string
+          x-extensible-enum:
+            - available
+            - unavailable
+          description: Whether this OpenBot can make Windows computers (it is set up to). The limit is said when one is created.
     SignInStatus:
       type: string
       x-extensible-enum:
@@ -54603,7 +54890,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     OrganizationStays:
-      description: 'The organization can''t be deleted: it is a person''s own organization, or it is `default`. Or the Idempotency-Key was used for a different request.'
+      description: 'The organization can''t be deleted: it is a person''s own organization, or it is `default`, or OpenBot has made a Windows computer in it that an admin has not removed or forgotten yet. Or the Idempotency-Key was used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -54612,6 +54899,17 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
           examples:
+            windowsComputers:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This organization still has Windows computers OpenBot made. Remove or forget them under Computers first.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             personal:
               value:
                 type: https://open.bot/errors/conflict
@@ -54912,7 +55210,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AccountDeletionConflict:
-      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
+      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person''s own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE). Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -54945,6 +55243,28 @@ components:
                 code: ACCOUNT_DELETION_UNDER_WAY
                 category: conflict
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputerLeftBehind:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: Acme still has a Windows computer OpenBot made for somebody who has left it. Remove or forget it under Computers, then delete your account.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
             reused:
@@ -56728,7 +57048,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     WindowsComputerConflict:
-      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused. Or the Idempotency-Key was already used for a different request.'
+      description: 'The Windows computer can''t do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller''s Windows computer. Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -56744,6 +57064,28 @@ components:
                 status: 409
                 detail: A recording is already running on the Windows computer. Stop it first.
                 code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            managed:
+              value:
+                type: https://open.bot/errors/windows-computer-managed
+                title: OpenBot manages the Windows computer.
+                status: 409
+                detail: OpenBot manages your Windows computer, so it connects by itself.
+                code: WINDOWS_COMPUTER_MANAGED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            managedFailed:
+              value:
+                type: https://open.bot/errors/windows-computer-managed
+                title: OpenBot manages the Windows computer.
+                status: 409
+                detail: Your Windows computer couldn't be created. Ask an admin to try again or remove it.
+                code: WINDOWS_COMPUTER_MANAGED
                 category: conflict
                 retryable: false
                 requestId: req_example
@@ -56830,6 +57172,212 @@ components:
                 detail: This code has expired or was already used. Make a new one in OpenBot.
                 code: VALIDATION_ERROR
                 category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputersNotManaged:
+      description: 'OpenBot manages no Windows computers here: the address is not there at all, and the answer is the one any unknown address gets (code NOT_FOUND). A client reads it as nothing to show. Or the organization or the person does not exist.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            notManaged:
+              summary: OpenBot manages no Windows computers here.
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: Not found.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            organization:
+              summary: The organization does not exist.
+              value:
+                type: https://open.bot/errors/organization-not-found
+                title: Organization not found.
+                status: 404
+                detail: Couldn't find that organization.
+                code: ORGANIZATION_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            person:
+              summary: Nobody with that id is here.
+              value:
+                type: https://open.bot/errors/person-not-found
+                title: Person not found.
+                status: 404
+                detail: That person is not here.
+                code: PERSON_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreateConflict:
+      description: The person has a Windows computer already, one they connected by hand, or their account is being deleted, or OpenBot is at its Windows computer limit. Or the Idempotency-Key was already used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            exists:
+              value:
+                type: https://open.bot/errors/windows-computer-exists
+                title: The person already has a Windows computer.
+                status: 409
+                detail: This person already has a Windows computer.
+                code: WINDOWS_COMPUTER_EXISTS
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            connectedByHand:
+              value:
+                type: https://open.bot/errors/windows-computer-connected-by-hand
+                title: The Windows computer was connected by hand.
+                status: 409
+                detail: This person connected a Windows computer by hand. Disconnect it first.
+                code: WINDOWS_COMPUTER_CONNECTED_BY_HAND
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            accountBeingDeleted:
+              value:
+                type: https://open.bot/errors/person-account-being-deleted
+                title: The person's account is being deleted.
+                status: 409
+                detail: This person's account is being deleted, so OpenBot won't make them a Windows computer.
+                code: PERSON_ACCOUNT_BEING_DELETED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            limit:
+              value:
+                type: https://open.bot/errors/windows-computer-limit
+                title: The Windows computer limit has been reached.
+                status: 409
+                detail: This OpenBot allows 10 Windows computers, and has that many.
+                code: WINDOWS_COMPUTER_LIMIT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerCreationUnavailable:
+      description: OpenBot can't make Windows computers now. Nothing was done.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-creation-unavailable
+                title: Windows computer creation is unavailable.
+                status: 503
+                detail: This OpenBot isn't set up to create Windows computers.
+                code: WINDOWS_COMPUTER_CREATION_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerMachineNotFound:
+      description: 'OpenBot made no Windows computer for that person, or nobody with that id is here. Or OpenBot manages no Windows computers here: then the address is not there at all and the answer is the one any unknown address gets (code NOT_FOUND).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/windows-computer-not-found
+                title: Windows computer not found.
+                status: 404
+                detail: OpenBot doesn't manage a Windows computer for this person.
+                code: WINDOWS_COMPUTER_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerRemovalUnavailable:
+      description: 'OpenBot can''t delete the Windows computer''s VM here: it can no longer make Windows computers. Nothing was done. Forget it instead.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/windows-computer-removal-unavailable
+                title: Windows computer removal is unavailable.
+                status: 503
+                detail: OpenBot can't delete this Windows computer's VM here. Forget it instead.
+                code: WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE
+                category: dependency
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    WindowsComputerForgetConflict:
+      description: 'OpenBot can delete the Windows computer''s VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            removable:
+              value:
+                type: https://open.bot/errors/windows-computer-removable
+                title: OpenBot can remove the Windows computer.
+                status: 409
+                detail: OpenBot can delete this Windows computer's VM. Remove it instead.
+                code: WINDOWS_COMPUTER_REMOVABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request. Use a new key for a new write.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
@@ -59660,6 +60208,7 @@ components:
         botComputers: true
         computerStepsByReference: true
         runPartsByReference: true
+        managedWindowsComputers: false
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
@@ -63586,6 +64135,36 @@ components:
         credential: obwc_Zk1-EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEX0
         computerId: 6f1d2c3b-4a5e-4f60-8b7a-9c0d1e2f3a4b
         organizationId: default
+    WindowsComputerMachinePageExample:
+      value:
+        machines:
+          - personId: person_example
+            provider: azure
+            state: ready
+            stateSince: '2026-11-20T09:20:00.000Z'
+            error: null
+            createdAt: '2026-11-20T09:12:00.000Z'
+            createdBy: person_admin_example
+        nextCursor: null
+        creation: available
+    WindowsComputerMachineCreatingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: creating
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_admin_example
+    WindowsComputerMachineRemovingExample:
+      value:
+        personId: person_example
+        provider: azure
+        state: removing
+        stateSince: '2026-11-20T09:12:00.000Z'
+        error: null
+        createdAt: '2026-11-20T09:12:00.000Z'
+        createdBy: person_admin_example
     SignInRequestPageLast:
       summary: One open request.
       value:

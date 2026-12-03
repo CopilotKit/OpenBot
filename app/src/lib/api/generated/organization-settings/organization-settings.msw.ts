@@ -36,6 +36,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   botComputers: true,
   computerStepsByReference: true,
   runPartsByReference: true,
+  managedWindowsComputers: false,
   attachmentLimits: {
     imageBytes: 104857600,
     documentBytes: 104857600,

@@ -1585,7 +1585,13 @@ paths:
         403 and the code REAUTHENTICATE, and the apps send the person
         through sign-in again. An organization that blocks it
         (getAccountDeletion's blockers) refuses it with 409 and the code
-        ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a
+        ACCOUNT_DELETION_BLOCKED, listing them. A Windows computer OpenBot
+        made for the person, in any organization, refuses it with 409 and the
+        code WINDOWS_COMPUTER_STILL_THERE until an admin removes or forgets
+        it, and so does one their own organization (which goes with the
+        account) holds for somebody who has left it, until they remove or
+        forget it themselves; while a deletion that stopped partway is
+        unfinished, OpenBot makes the person none. Safe to send again: a
         deletion that stopped partway answers 503 with the code
         ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on
         its own) finishes it from where it stopped. While another request is
@@ -2657,7 +2663,10 @@ components:
     AccountDeletionConflict:
       description: >-
         An organization stops the account being deleted
-        (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or another request
+        (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a
+        Windows computer for the person that an admin has not removed or
+        forgotten yet, or the person's own organization holds one made for
+        somebody who has left it (WINDOWS_COMPUTER_STILL_THERE). Or another request
         is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send
         it again in a moment. Or the Idempotency-Key was already used for a
         different request.
@@ -2693,6 +2702,28 @@ components:
                 code: ACCOUNT_DELETION_UNDER_WAY
                 category: conflict
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputerLeftBehind:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: Acme still has a Windows computer OpenBot made for somebody who has left it. Remove or forget it under Computers, then delete your account.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
                 requestId: req_example
                 traceId: trace_example
             reused:
