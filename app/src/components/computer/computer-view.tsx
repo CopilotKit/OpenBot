@@ -1169,24 +1169,6 @@ export function ComputerView({
   const nothingOpened = settled && !knownPage?.url && keptFrame === null;
   if (nothingOpened) return null;
 
-  /*
-   * A COMPUTER THIS PERSON MAY NOT SEE: the frame, at the screen's shape, and the one sentence that says so. No
-   * picture to open full size, no wheel to take, nothing starting (lib/computers/access.ts).
-   */
-  if (refused)
-    return (
-      <figure className="overflow-hidden rounded-2xl border bg-background">
-        <div className="relative bg-muted" style={frameStyle}>
-          <span
-            className="absolute inset-0 flex items-center justify-center p-4 text-center text-muted-foreground text-sm"
-            role="status"
-          >
-            {COMPUTER_REFUSED_LINE}
-          </span>
-        </div>
-      </figure>
-    );
-
   return (
     <>
       {/* A container, so the status over the picture can be compact in the narrow side panel (a glimpse) and roomy
@@ -1239,118 +1221,133 @@ export function ComputerView({
           thing a person watching may want to do, on the thing they are watching. A sibling of the picture's button
           rather than inside it, because a control cannot sit inside another control.
         */}
-        <div className="relative">
-          {/* Inline preview remains in transcript; click opens a readable full-size view. */}
-          <button
-            type="button"
-            onClick={openExpanded}
-            ref={expandButton}
-            /*
-             * Opens whether or not there is a picture in it. It used to be disabled without one, and
-             * the wheel is down there: a blank browser, a screen that had not arrived yet, or a
-             * computer that could not be reached left a person with no way to take control at all —
-             * the states where they most want it. With nothing to draw the full-size view shows these
-             * same words, and the wheel below them.
-             */
-            className="relative block w-full cursor-pointer bg-muted"
-            style={frameStyle}
-            aria-label="Open the Bot's screen full size"
-          >
-            {polledScreen}
+        {/*
+          A COMPUTER THIS PERSON MAY NOT SEE: the frame, at the screen's shape, and the one sentence that says so. No
+          picture to open full size, no wheel to take, nothing starting (lib/computers/access.ts).
+        */}
+        {refused ? (
+          <div className="relative bg-muted" style={frameStyle}>
+            <span
+              className="absolute inset-0 flex items-center justify-center p-4 text-center text-muted-foreground text-sm"
+              role="status"
+            >
+              {COMPUTER_REFUSED_LINE}
+            </span>
+          </div>
+        ) : (
+          <div className="relative">
+            {/* Inline preview remains in transcript; click opens a readable full-size view. */}
+            <button
+              type="button"
+              onClick={openExpanded}
+              ref={expandButton}
+              /*
+               * Opens whether or not there is a picture in it. It used to be disabled without one, and
+               * the wheel is down there: a blank browser, a screen that had not arrived yet, or a
+               * computer that could not be reached left a person with no way to take control at all —
+               * the states where they most want it. With nothing to draw the full-size view shows these
+               * same words, and the wheel below them.
+               */
+              className="relative block w-full cursor-pointer bg-muted"
+              style={frameStyle}
+              aria-label="Open the Bot's screen full size"
+            >
+              {polledScreen}
 
-            {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
-            {wheelHere ? (
-              <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
-                You have control
-              </span>
-            ) : null}
+              {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
+              {wheelHere ? (
+                <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
+                  You have control
+                </span>
+              ) : null}
 
-            {showScreen ? null : (
-              <NothingToSee
-                blankBrowser={blankBrowser}
-                blocked={startBlocked}
-                inButton
-                onRetry={retry}
-                owner={owner}
-                page={knownPage}
-                problem={shownProblem}
-                settled={settled}
-                waiting={waiting}
-              />
-            )}
-          </button>
-          {/*
+              {showScreen ? null : (
+                <NothingToSee
+                  blankBrowser={blankBrowser}
+                  blocked={startBlocked}
+                  inButton
+                  onRetry={retry}
+                  owner={owner}
+                  page={knownPage}
+                  problem={shownProblem}
+                  settled={settled}
+                  waiting={waiting}
+                />
+              )}
+            </button>
+            {/*
             A computer on its way up: said over the tile, beside its button, so its status and bar reach a screen reader.
             It lets a press through to the button under it, which opens the full-size view, and sits clear of the wheel's
             strip at the tile's foot.
           */}
-          {!showScreen &&
-          !settled &&
-          !startBlocked &&
-          !shownProblem &&
-          waiting === "starting" ? (
-            <ComputerStarting
-              className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
-              owner={owner}
-            />
-          ) : null}
-          {/*
+            {!showScreen &&
+            !settled &&
+            !startBlocked &&
+            !shownProblem &&
+            waiting === "starting" ? (
+              <ComputerStarting
+                className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
+                owner={owner}
+              />
+            ) : null}
+            {/*
             A computer that can't be reached, or has gone past the wait: said over the tile with Try again, a button of its
             own, so beside the tile's button rather than in it. There is no screen to drive, so no wheel under it either.
           */}
-          {troubleShown && shownProblem ? (
-            <ComputerTrouble
-              className="absolute inset-0"
-              onRetry={retry}
-              retrying={retrying}
-              said={shownProblem.said}
-              title={shownProblem.title}
-            />
-          ) : null}
-          {/*
+            {troubleShown && shownProblem ? (
+              <ComputerTrouble
+                className="absolute inset-0"
+                onRetry={retry}
+                retrying={retrying}
+                said={shownProblem.said}
+                title={shownProblem.title}
+              />
+            ) : null}
+            {/*
             A computer refused a start: said over the tile, beside its button rather than in it, so the admin's way to
             Computers is a link that can be pressed. Compact, so the whole sentence and the link fit the tile.
           */}
-          {!settled && startBlocked ? (
-            <ComputerBlocked
-              className="absolute inset-0 bg-background"
-              compact
-              refusal={startBlocked}
-              title={`Can't start ${owner} computer`}
-            />
-          ) : null}
-          {/* Nothing to take on a computer that was refused a start, or can't be reached: there is no screen to drive. */}
-          {stripShown ? (
-            // Solid, not frosted: a blur over a screen that keeps changing is redrawn with every frame of it.
-            <div
-              className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg"
-              data-slot="control-strip"
-            >
-              <span className="flex min-w-0 items-center gap-2 text-xs @sm:text-sm">
-                {control && !control.transitioning && !someoneElse ? (
-                  <span className="hidden shrink-0 @sm:flex">
-                    <ChannelAvatar participantIds={[computerId]} size={18} />
-                  </span>
-                ) : null}
-                <span className="min-w-0 truncate">
-                  {!control
-                    ? "Checking who has control…"
-                    : control.transitioning
-                      ? "Finishing the current action…"
-                      : someoneElse
-                        ? "Someone else has control."
-                        : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
-                          `${name ?? "The Bot"} has control`}
-                </span>
-              </span>
-              <ComputerControlButton
-                computerId={computerId}
-                onTakeControl={openExpanded}
-                prominent
+            {!settled && startBlocked ? (
+              <ComputerBlocked
+                className="absolute inset-0 bg-background"
+                compact
+                refusal={startBlocked}
+                title={`Can't start ${owner} computer`}
               />
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+            {/* Nothing to take on a computer that was refused a start, or can't be reached: there is no screen to drive. */}
+            {stripShown ? (
+              // Solid, not frosted: a blur over a screen that keeps changing is redrawn with every frame of it.
+              <div
+                className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg"
+                data-slot="control-strip"
+              >
+                <span className="flex min-w-0 items-center gap-2 text-xs @sm:text-sm">
+                  {control && !control.transitioning && !someoneElse ? (
+                    <span className="hidden shrink-0 @sm:flex">
+                      <ChannelAvatar participantIds={[computerId]} size={18} />
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 truncate">
+                    {!control
+                      ? "Checking who has control…"
+                      : control.transitioning
+                        ? "Finishing the current action…"
+                        : someoneElse
+                          ? "Someone else has control."
+                          : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
+                            `${name ?? "The Bot"} has control`}
+                  </span>
+                </span>
+                <ComputerControlButton
+                  computerId={computerId}
+                  onTakeControl={openExpanded}
+                  prominent
+                />
+              </div>
+            ) : null}
+          </div>
+        )}
 
         {/* The request reason appears above the always-available ownership controls. */}
         {!driving && !settled && control?.requested ? (
