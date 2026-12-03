@@ -23,6 +23,7 @@ import {
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -773,6 +774,20 @@ export function useChannelEvents() {
         const hint = parseDataChanged(message.data, currentOrganizationId());
         if (hint) {
           applyHint(queryClient, hint);
+          return;
+        }
+        /*
+         * A shared conversation's turn, who has it open, who is typing (lib/live/shared-live.ts): the
+         * conversation on screen takes it, and a turn changing state reads the conversation again.
+         * It names no `channelId`, so it is never conversation activity.
+         */
+        const shared = parseSharedLive(message.data);
+        if (shared) {
+          deliverSharedLive(shared);
+          if (shared.kind === "turn")
+            void queryClient.invalidateQueries({
+              queryKey: groupKeys.detail(shared.conversationId),
+            });
           return;
         }
         const parsed = parseChannelSocketMessage(message.data);
