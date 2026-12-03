@@ -947,7 +947,7 @@ export const ListConversationMembersResponse = zod.object({
 });
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots. From an app that names the `shared-conversations` capability, on an OpenBot that offers shared conversations, adding somebody to a group conversation that is not shared makes it a shared conversation. Its transcript stays, and its Bots work for the conversation from then on. That is refused with 409 `CONFLICT` while one of its Bots is still answering. A request without the capability adds them to the group as before.
  * @summary Add a person to a group conversation
  */
 

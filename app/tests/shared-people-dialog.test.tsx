@@ -181,14 +181,16 @@ test("a Bot's owner who did not start the conversation can take their Bot out", 
   expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
 });
 
-test("a group that is not shared offers a shared conversation in place of adding a person", async () => {
+test("a group that is not shared takes a person directly, and says it becomes a shared conversation", async () => {
   group = withBots(["ada", "grace"]);
   const view = await openDialog(false);
-  const start = (await view.findByText("Start shared conversation")).closest(
-    "a",
-  );
-  expect(start?.getAttribute("href")).toContain("/channel/new");
-  expect(view.queryByRole("combobox")).toBeNull();
+  expect(await view.findByRole("combobox")).not.toBeNull();
+  expect(
+    view.getByText(
+      "Adding someone makes this a shared conversation. Its Bots will work for everyone here, without your own accounts or memory.",
+    ),
+  ).not.toBeNull();
+  expect(view.queryByText("Start shared conversation")).toBeNull();
 });
 
 test("without shared conversations the dialog is unchanged", async () => {

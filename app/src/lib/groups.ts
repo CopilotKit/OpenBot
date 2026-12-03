@@ -314,9 +314,14 @@ export function addGroupMemberMutationOptions(
         { fallback: "That person could not be added." },
       );
     },
-    // So the list of people shows them straight away.
+    // So the list of people shows them straight away, and a group made shared opens as one.
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: groupKeys.detail(channelId),
+        }),
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      ]),
   });
 }
 

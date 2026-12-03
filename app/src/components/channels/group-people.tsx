@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { IconUser, IconUsers } from "@/components/icons";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
@@ -108,7 +107,7 @@ export function GroupPeopleButton({
             <DialogDescription>
               {shared
                 ? "Everyone here sees the whole conversation and can ask any Bot in it."
-                : "Everyone here sees the whole conversation. Every Bot in it answers them."}
+                : "Everyone here sees the whole conversation and can ask any Bot in it."}
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -176,56 +175,42 @@ export function GroupPeopleButton({
               />
             ) : null}
             {!shared && offersShared ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-                  To add people, start a shared conversation with these Bots.
-                </p>
-                <Button
-                  render={
-                    <Link
-                      search={{ agent: group.data.bots[0]?.id }}
-                      to="/channel/new"
-                    />
-                  }
-                  size="sm"
-                  variant="outline"
-                >
-                  Start shared conversation
-                </Button>
-              </div>
-            ) : (
-              /*
+              <p className="text-sm text-muted-foreground">
+                Adding someone makes this a shared conversation. Its Bots will
+                work for everyone here, without your own accounts or memory.
+              </p>
+            ) : null}
+            {/*
               Somebody is added from the organization's own members, found as they are typed:
               nobody outside it can be found or added here.
-            */
-              <PeopleTypeahead
-                announcement={
-                  last ? `${personName(last)} added to this group` : undefined
-                }
-                autoFocus={false}
-                label="People to add to this group"
-                onChoose={(person) => {
-                  setAdding((now) => new Set([...now, person.id]));
-                  add.mutate(person.email, {
-                    onSuccess: () => setLast(person),
-                    onSettled: () =>
-                      setAdding(
-                        (now) =>
-                          new Set([...now].filter((one) => one !== person.id)),
-                      ),
-                  });
-                }}
-                unavailable={(person) =>
-                  inGroup.has(person.id) ||
-                  inGroup.has(person.email.toLowerCase()) ||
-                  adding.has(person.id)
-                    ? "In this group"
-                    : person.email.trim()
-                      ? null
-                      : "Hasn't signed in yet"
-                }
-              />
-            )}
+            */}
+            <PeopleTypeahead
+              announcement={
+                last ? `${personName(last)} added to this group` : undefined
+              }
+              autoFocus={false}
+              label="People to add to this group"
+              onChoose={(person) => {
+                setAdding((now) => new Set([...now, person.id]));
+                add.mutate(person.email, {
+                  onSuccess: () => setLast(person),
+                  onSettled: () =>
+                    setAdding(
+                      (now) =>
+                        new Set([...now].filter((one) => one !== person.id)),
+                    ),
+                });
+              }}
+              unavailable={(person) =>
+                inGroup.has(person.id) ||
+                inGroup.has(person.email.toLowerCase()) ||
+                adding.has(person.id)
+                  ? "In this group"
+                  : person.email.trim()
+                    ? null
+                    : "Hasn't signed in yet"
+              }
+            />
             {add.error || remove.error || addBot.error || removeBot.error ? (
               <p className="text-destructive text-sm" role="alert">
                 {failureSaid(
