@@ -47,6 +47,7 @@ paths:
         - $ref: '#/components/parameters/AuditExcludedCalls'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
+        - $ref: '#/components/parameters/AuditCredentialKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
         - $ref: '#/components/parameters/AuditTargetId'
         - $ref: '#/components/parameters/AuditBots'
@@ -113,6 +114,7 @@ paths:
         - $ref: '#/components/parameters/AuditExcludedCalls'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
+        - $ref: '#/components/parameters/AuditCredentialKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
         - $ref: '#/components/parameters/AuditTargetId'
         - $ref: '#/components/parameters/AuditBots'
@@ -396,6 +398,15 @@ components:
         unknown.
       schema:
         $ref: '#/components/schemas/AuditFilterText'
+    AuditCredentialKinds:
+      name: credentialKind
+      in: query
+      description: >-
+        Events whose call was signed in in any of these ways, separated by
+        commas: session, api-key or app-token. Events with none recorded
+        match none of them.
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
     AuditTargetTypes:
       name: targetType
       in: query
@@ -624,6 +635,13 @@ components:
           type: string
         initiatorKind:
           type: array
+          items:
+            type: string
+        credentialKind:
+          type: array
+          description: >-
+            How the call was signed in, any of them: session, api-key or
+            app-token.
           items:
             type: string
         app:

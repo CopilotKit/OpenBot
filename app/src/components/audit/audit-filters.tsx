@@ -108,7 +108,12 @@ export function withFilters(search: string, filters: ChipFilters): string {
   );
   for (const [key, value] of auditFilterParams(trail)) {
     const existing = params.get(key);
-    if (key === "eventType" || key === "initiatorKind" || key === "bot")
+    if (
+      key === "eventType" ||
+      key === "initiatorKind" ||
+      key === "credentialKind" ||
+      key === "bot"
+    )
       params.set(key, narrowed(existing, value.split(",")));
     else params.set(key, value);
   }
@@ -147,6 +152,13 @@ const STARTED_BY: Record<string, string> = {
   deployment: "OpenBot",
   directory: "Your company's directory",
   unknown: "Not recorded",
+};
+
+/** How a person reached OpenBot to do it, as the Signed in with filter names it. */
+const SIGNED_IN_WITH: Record<string, string> = {
+  session: "Their sign-in",
+  "api-key": "An API key",
+  "app-token": "An OpenBot app",
 };
 
 /** Groups of event types an admin adds by name, from the lists the saved views are built from. */
@@ -243,6 +255,8 @@ export function chipText(
       return `Person: ${personName(filters.actorUserId as string, names)}`;
     case "initiatorKind":
       return `Started by: ${some((filters.initiatorKind ?? []).map((kind) => STARTED_BY[kind] ?? kind))}`;
+    case "credentialKind":
+      return `Signed in with: ${some((filters.credentialKind ?? []).map((kind) => SIGNED_IN_WITH[kind] ?? kind))}`;
     case "eventType": {
       const types = filters.eventType ?? [];
       const group = TYPE_GROUPS.find(
@@ -280,6 +294,7 @@ type ListKey =
   | "bot"
   | "eventType"
   | "initiatorKind"
+  | "credentialKind"
   | "app"
   | "tool"
   | "intent";
@@ -403,6 +418,14 @@ function FilterOptions({
           )}
         </>
       );
+    case "credentialKind":
+      return (
+        <>
+          {Object.entries(SIGNED_IN_WITH).map(([kind, label]) =>
+            tick("credentialKind", kind, label),
+          )}
+        </>
+      );
     case "eventType":
       // The types this chip names, so an answer's types can be taken off one by one.
       return (
@@ -464,6 +487,7 @@ const FILTER_TITLES: Record<ChipKey, string> = {
   outcome: "Outcome",
   bot: "Bot",
   initiatorKind: "Started by",
+  credentialKind: "Signed in with",
   actorUserId: "Person",
   eventType: "Type",
   app: "App",

@@ -50,6 +50,7 @@ const FILTERS = [
   "excludeCalls",
   "actorUserId",
   "initiatorKind",
+  "credentialKind",
   "targetType",
   "targetId",
   "bot",

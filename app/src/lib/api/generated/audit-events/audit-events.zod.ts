@@ -42,6 +42,11 @@ export const listAuditEventsQueryInitiatorKindMax = 4096;
 export const listAuditEventsQueryInitiatorKindRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const listAuditEventsQueryCredentialKindMax = 4096;
+
+export const listAuditEventsQueryCredentialKindRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const listAuditEventsQueryTargetTypeMax = 4096;
 
 export const listAuditEventsQueryTargetTypeRegExp = new RegExp("^[^\\x00]*$");
@@ -115,6 +120,14 @@ export const ListAuditEventsQueryParams = zod.object({
     .optional()
     .describe(
       "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
+    ),
+  credentialKind: zod
+    .string()
+    .max(listAuditEventsQueryCredentialKindMax)
+    .regex(listAuditEventsQueryCredentialKindRegExp)
+    .optional()
+    .describe(
+      "Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.",
     ),
   targetType: zod
     .string()
@@ -302,6 +315,11 @@ export const exportAuditEventsQueryInitiatorKindMax = 4096;
 export const exportAuditEventsQueryInitiatorKindRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const exportAuditEventsQueryCredentialKindMax = 4096;
+
+export const exportAuditEventsQueryCredentialKindRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const exportAuditEventsQueryTargetTypeMax = 4096;
 
 export const exportAuditEventsQueryTargetTypeRegExp = new RegExp("^[^\\x00]*$");
@@ -360,6 +378,14 @@ export const ExportAuditEventsQueryParams = zod.object({
     .optional()
     .describe(
       "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
+    ),
+  credentialKind: zod
+    .string()
+    .max(exportAuditEventsQueryCredentialKindMax)
+    .regex(exportAuditEventsQueryCredentialKindRegExp)
+    .optional()
+    .describe(
+      "Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.",
     ),
   targetType: zod
     .string()
@@ -580,6 +606,12 @@ export const AskAuditEventsResponse = zod
         bot: zod.string().optional().describe("One Bot, by id."),
         actorUserId: zod.string().optional(),
         initiatorKind: zod.array(zod.string()).optional(),
+        credentialKind: zod
+          .array(zod.string())
+          .optional()
+          .describe(
+            "How the call was signed in, any of them: session, api-key or app-token.",
+          ),
         app: zod.array(zod.string()).optional(),
         tool: zod.array(zod.string()).optional(),
         effect: zod
