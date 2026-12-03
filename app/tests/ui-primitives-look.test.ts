@@ -155,6 +155,21 @@ describe("the primitives keep the look", () => {
     expect(all.filter((name) => /(^|:)ring-ring\/\d+$/.test(name))).toEqual([]);
   });
 
+  /*
+   * A row that opens something, a link or a button, takes `muted` under the pointer, as the design's
+   * card does; a row that only shows something doesn't (components/ui/item.tsx). Focus is the
+   * button's solid ring.
+   */
+  test("a row that opens something lights under the pointer, its focus the solid ring", () => {
+    const all = classes(source("item.tsx"));
+    expect(all).toContain("[a,button]:hover:bg-muted");
+    expect(all.filter((name) => /^hover:bg-/.test(name))).toEqual([]);
+    expect(all).toContain("focus-visible:border-ring");
+    expect(all).toContain("focus-visible:ring-3");
+    expect(all).toContain("focus-visible:ring-ring");
+    expect(all.filter((name) => /(^|:)ring-ring\/\d+$/.test(name))).toEqual([]);
+  });
+
   test("a sidebar row keeps shadcn's sizes, and a page's menu has its own beside them", () => {
     const sizes = /size:\s*\{([^}]*)\}/.exec(source("sidebar.tsx"))?.[1] ?? "";
     expect(sizes).toContain('default: "h-8 text-sm"');

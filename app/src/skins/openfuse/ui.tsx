@@ -203,7 +203,7 @@ export function LinkRow({
 }) {
   return (
     <Item
-      className="flex-nowrap gap-3.5 rounded-[10px] border-0 px-0 py-[13px] hover:bg-transparent active:bg-[var(--openfuse-pressed)] [a]:hover:bg-transparent"
+      className="flex-nowrap gap-3.5 rounded-[10px] border-0 px-0 py-[13px] hover:bg-transparent active:bg-[var(--openfuse-pressed)] [a,button]:hover:bg-transparent"
       render={render}
     >
       <ItemMedia className="translate-y-0! self-center!">

@@ -303,7 +303,7 @@ export function LearningReview({
               <Fragment key={group.label}>
                 {index > 0 && <Separator />}
                 <Item
-                  className="cursor-pointer text-left hover:bg-muted focus-visible:bg-muted"
+                  className="cursor-pointer text-left focus-visible:bg-muted"
                   size="sm"
                   render={
                     <button

@@ -367,10 +367,7 @@ function ArtifactRow({
     <Item
       aria-current={open || undefined}
       data-artifact-id={artifact.id}
-      className={cn(
-        "cursor-pointer text-left hover:bg-muted",
-        open && "bg-muted",
-      )}
+      className={cn("cursor-pointer text-left", open && "bg-muted")}
       render={<button onClick={() => onOpen(artifact.id)} type="button" />}
       size="sm"
     >

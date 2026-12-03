@@ -158,7 +158,9 @@ button.
    `className="line-clamp-none"`.
 7. To make the whole row navigate or open something, pass `render`:
    `render={<button type="button" onClick={…} />}` or `render={<Link to=… />}`. A real element, so
-   the keyboard reaches it and a link can be opened in a new tab.
+   the keyboard reaches it and a link can be opened in a new tab. Such a row takes `muted` under the
+   pointer and the solid focus ring on its own: add no `hover:bg-…`. A skin or a screen that draws
+   its own hover names `[a,button]:hover:`, which replaces the row's; a plain `hover:` loses to it.
 
 **The one mistake this makes easy:** the element passed to `render` must have **no children**.
 `useRender` merges props, and children given there replace the row's own — the media, the content
