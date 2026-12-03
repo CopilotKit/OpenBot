@@ -8,6 +8,14 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**Conversations.**
+
+- **Every Bot is told how to answer with native interfaces.** Wherever a deployment draws
+  interfaces, every Bot, built in or connected over AG-UI, is now sent guidance on when an
+  interface helps and how to make one worth using: tabs, editable values whose totals update,
+  labelled charts, checked facts, and simple answers left in prose. The design guide for HTML
+  interfaces now says it applies to HTML only.
+
 ## 1.2.8
 
 **Before upgrading.**
