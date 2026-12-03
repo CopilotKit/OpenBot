@@ -51,9 +51,9 @@
   /* end of tokens/src/scheme.ts */
   /*
    * Every corner comes from this (docs/app-guidelines.md, "The look"), the design's radius base:
-   * 10px cards, 8px controls, 14px menus and dialogs.
+   * 12px cards, 9.6px controls, 16.8px menus and dialogs.
    */
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   /*
    * The pattern behind empty states, in three parts so a customer can change each without touching
    * a component: the tile (an SVG used as a mask, so only its shapes' opacity matters), its colour

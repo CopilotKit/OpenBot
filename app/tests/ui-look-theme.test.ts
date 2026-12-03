@@ -6,7 +6,7 @@ import * as icons from "../src/components/icons";
 
 /*
  * The two theme values the web app's look changes (docs/app-guidelines.md, "The look"): corners
- * from an 8px radius, and every icon at the icon set's 1.5 line. The scheme's generated block is held to
+ * from a 12px radius, and every icon at the icon set's 1.5 line. The scheme's generated block is held to
  * tokens/src/scheme.ts by tokens/tests/generated.test.ts, not here.
  */
 
@@ -15,10 +15,10 @@ const theme = readFileSync(THEME, "utf8");
 const withoutComments = theme.replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("the look's theme values", () => {
-  // The design's radius base (Figma, Primitives > radius > base): 10px, so sm to 4xl are 6 to 26.
-  test(":root's --radius is 0.625rem", () => {
+  // The design's radius base (Figma, Primitives > radius > base): 12px, so sm to 4xl are 7.2 to 31.2.
+  test(":root's --radius is 0.75rem", () => {
     const root = withoutComments.match(/(?:^|[};])\s*:root\s*\{([^}]*)\}/);
-    expect(root?.[1]).toMatch(/--radius:\s*0\.625rem;/);
+    expect(root?.[1]).toMatch(/--radius:\s*0\.75rem;/);
   });
 
   /*
