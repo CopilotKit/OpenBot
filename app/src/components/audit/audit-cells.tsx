@@ -706,7 +706,15 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
           : "Sent to the Bot it was meant for"
       : null;
   const legacy = legacyFolderAction(event);
+  // Nothing was refused either way: a rule moved, or a rule kept as it was for a person to rewrite.
+  const conversion = conversionOf(event);
+  const moved = conversion
+    ? conversion.converted
+      ? "Moved, and checked"
+      : "Still in the old rule language"
+    : null;
   return (
+    moved ??
     routed ??
     approvalText(event) ??
     (legacy?.outcome === "requested" ? "Asked for" : undefined) ??
@@ -939,6 +947,64 @@ function policyChangeLines(payload: Record<string, unknown>): string[] {
 }
 
 /**
+ * A boundary rule moved to Cedar, or kept in CEL, as the conversion records it: one row per rule.
+ * Null for any other row.
+ */
+type PolicyConversion = {
+  name: string | null;
+  cel: string | null;
+  cedar: string | null;
+  english: string | null;
+  checked: number;
+  mismatches: number;
+  caseOnly: number;
+  converted: boolean;
+};
+
+function conversionOf(event: AuditEvent): PolicyConversion | null {
+  if (event.eventType !== "computer.policy_converted") return null;
+  const payload = event.payload ?? {};
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value : null;
+  const number = (value: unknown) => (typeof value === "number" ? value : 0);
+  return {
+    name: text(payload.name),
+    cel: text(payload.cel),
+    cedar: text(payload.cedar),
+    english: text(payload.english),
+    checked: number(payload.checked),
+    mismatches: number(payload.mismatches),
+    caseOnly: number(payload.caseOnly),
+    converted: payload.outcome === "converted",
+  };
+}
+
+/**
+ * What a move to the new rule language did, in words, one line each: which rule, how it was
+ * checked, and the sentence it was rewritten from. The rule's old and new text are drawn under them,
+ * stacked ({@link ConversionTexts}).
+ */
+function conversionLines(conversion: PolicyConversion): string[] {
+  const checked = conversion.checked.toLocaleString();
+  return [
+    ...(conversion.name ? [`Rule: ${conversion.name}`] : []),
+    conversion.converted
+      ? `It decided all ${checked} test actions as before.`
+      : conversion.cedar === null
+        ? "OpenBot couldn't write a new version, so the old rule still applies."
+        : conversion.mismatches > 0
+          ? `The new version decided ${conversion.mismatches.toLocaleString()} of ${checked} test actions differently, so the old rule still applies.`
+          : "The new version didn't decide every test action as before, so the old rule still applies.",
+    ...(conversion.converted && conversion.caseOnly > 0
+      ? [
+          `Capital letters no longer matter, so it also stops ${conversion.caseOnly.toLocaleString()} test actions it let through before.`,
+        ]
+      : []),
+    ...(conversion.english ? [`Written from: “${conversion.english}”`] : []),
+  ];
+}
+
+/**
  * Why a component was not shown, for a page anybody can open. The stored reason is the one the Bot
  * is given, which names the component and its data by their ids and sends the person to an admin.
  */
@@ -960,16 +1026,24 @@ function decisionOf(event: AuditEvent): RecordedDecision {
   return (event.payload?.decision ?? {}) as RecordedDecision;
 }
 
+/** The rule that allows whatever no other rule stops, in Cedar, with its spacing taken out. */
+const PERMIT_EVERYTHING = "permit(principal,action,resource);";
+
 /**
- * The policy rule that decided a row, as its CEL, for Admin only. Undefined for the default `true`
- * allow rule, which says nothing, and on a page anybody can open, where it is an admin's expression.
+ * The policy rule that decided a row, as its text (Cedar, or CEL for a rule not yet moved), for
+ * Admin only. Undefined for the default rule that allows everything else, which says nothing, and
+ * on a page anybody can open, where it is an admin's expression.
  */
 function ruleExpression(
   event: AuditEvent,
   storedNames = true,
 ): string | undefined {
   const rule = decisionOf(event).rule;
-  return storedNames && typeof rule === "string" && rule && rule !== "true"
+  return storedNames &&
+    typeof rule === "string" &&
+    rule &&
+    rule !== "true" &&
+    rule.replace(/\s+/g, "") !== PERMIT_EVERYTHING
     ? rule
     : undefined;
 }
@@ -995,7 +1069,7 @@ function ruleNameLine(event: AuditEvent, storedNames: boolean): string | null {
 /**
  * Every reason line under the decision, in the order the cell draws them. Admin (`storedNames`)
  * reads each as recorded; a page anybody can open says a component's refusal in words and leaves
- * out the policy rule that decided an action, which is an admin's expression. The rule's own CEL is
+ * out the policy rule that decided an action, which is an admin's expression. The rule's own text is
  * not one of these lines: the cell draws it last and clamped ({@link ruleExpression}).
  */
 export function decisionDetails(
@@ -1140,10 +1214,12 @@ export function decisionDetails(
   if (silence) lines.push(silence);
   if (event.eventType === "computer.policy_changed")
     lines.push(...policyChangeLines(payload));
+  const conversion = conversionOf(event);
+  if (conversion) lines.push(...conversionLines(conversion));
   /*
    * The rule that decided, by the name an admin gave it. A rule written from a sentence is a
-   * thousand characters of CEL, and printed whole as a reason line it made a Blocked row hundreds of
-   * pixels tall and named nothing. The expression is still drawn, clamped, under these lines.
+   * thousand characters of Cedar, and printed whole as a reason line it made a Blocked row hundreds
+   * of pixels tall and named nothing. The rule's text is still drawn, clamped, under these lines.
    */
   const named = ruleNameLine(event, storedNames);
   if (named) lines.push(named);
@@ -1229,8 +1305,11 @@ export function searchTextOf(
     // Both ways a reason is said, as for the subject above.
     ...decisionDetails(event),
     ...decisionDetails(event, false),
-    // The rule's CEL, clamped on screen and found whole.
+    // The rule's text, clamped on screen and found whole.
     ruleExpression(event) ?? "",
+    // A rule moved to the new rule language, before and after, found the same way.
+    conversionOf(event)?.cel ?? "",
+    conversionOf(event)?.cedar ?? "",
   ]
     .join(" ")
     .toLowerCase();
@@ -1355,13 +1434,16 @@ export function DecisionCell({
 }) {
   const outcome = outcomeOf(event);
   const expression = ruleExpression(event, storedNames);
+  const conversion = conversionOf(event);
+  // A rule left for a person to rewrite waits on them, so it is drawn as one.
+  const waiting = conversion !== null && !conversion.converted;
   return (
     <>
       <span
         className={
           outcome === "refused"
             ? "font-medium text-destructive"
-            : outcome === "did-not-happen"
+            : outcome === "did-not-happen" || waiting
               ? "font-medium text-warning"
               : "text-muted-foreground"
         }
@@ -1380,6 +1462,9 @@ export function DecisionCell({
         </div>
       ))}
       {expression ? <RuleExpression expression={expression} /> : null}
+      {conversion && storedNames ? (
+        <ConversionTexts conversion={conversion} />
+      ) : null}
       {event.eventType === "team.models_changed" ? (
         <TeamModelsChange payload={event.payload ?? {}} />
       ) : null}
@@ -1483,7 +1568,33 @@ const DETAIL_LINE =
   "mt-0.5 max-w-[22rem] text-muted-foreground text-xs [overflow-wrap:anywhere]";
 
 /**
- * The rule's CEL, two lines at most until somebody asks for the rest.
+ * A moved rule's old text over its new one, each under a short label and clamped like any rule's
+ * text: stacked, never side by side, since the Decision column is narrow and a phone narrower. A
+ * rule kept in the old language shows the version OpenBot tried, when it wrote one.
+ */
+function ConversionTexts({ conversion }: { conversion: PolicyConversion }) {
+  return (
+    <>
+      {conversion.cel ? (
+        <>
+          <div className={cn(DETAIL_LINE, "mt-1.5 font-medium")}>Before</div>
+          <RuleExpression expression={conversion.cel} />
+        </>
+      ) : null}
+      {conversion.cedar ? (
+        <>
+          <div className={cn(DETAIL_LINE, "mt-1.5 font-medium")}>
+            {conversion.converted ? "After" : "Tried"}
+          </div>
+          <RuleExpression expression={conversion.cedar} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The rule's text, Cedar or CEL, two lines at most until somebody asks for the rest.
  *
  * A rule written from a sentence runs to a thousand characters, and drawn whole it made one Blocked
  * row taller than the window. Mono, like the other identifiers on a row, and muted, because the
