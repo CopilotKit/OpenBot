@@ -3,7 +3,8 @@ import { acceptedFileTypeOf } from "@openbot/shared/attachments";
 /**
  * A file a Bot sent from its computer into the conversation, as its tool call's answer carries it.
  *
- * `computer_send_file` answers `{ ok: true, file: { attachmentId, name, mimeType, sizeBytes, url } }`.
+ * `computer_send_file` answers `{ ok: true, file: { attachmentId, name, mimeType, sizeBytes, url } }`,
+ * and so does `send_file`, which carries a file's contents from wherever the Bot made it.
  * The server stored the file as an attachment of the conversation, so the card reads everything it
  * draws from this answer: a reopened conversation shows the same card from the stored answer alone,
  * and every member of the conversation reads the file from the same address.

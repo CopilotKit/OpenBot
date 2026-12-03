@@ -189,7 +189,8 @@ export type LinkedFile = { name: string; url: string };
 const NO_FILES: readonly LinkedFile[] = [];
 
 /**
- * The files a conversation was sent (a Bot's `computer_send_file` answers), for the Bot's words that
+ * The files a conversation was sent (a Bot's `computer_send_file` and `send_file` answers, and its
+ * pictures), for the Bot's words that
  * link one of them. The transcript provides it; a surface with no conversation has none.
  */
 export const SentFilesContext = createContext<readonly LinkedFile[]>(NO_FILES);

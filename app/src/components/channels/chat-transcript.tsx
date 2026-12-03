@@ -17,7 +17,7 @@ import {
 } from "@openbot/shared/generate-image";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
-import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
   answersTheModel,
@@ -2720,7 +2720,8 @@ export function ChatTranscript({
       const made = parseGenerateImageResult(item.result);
       return made?.ok ? [{ name: made.image.name, url: made.image.url }] : [];
     }
-    if (item.toolCall.function.name !== SEND_FILE_TOOL) return [];
+    // A file from the Bot's computer, or one it sent with its contents: the same answer.
+    if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
     return file ? [{ name: file.name, url: file.url }] : [];
   });

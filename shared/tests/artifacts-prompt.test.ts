@@ -95,6 +95,28 @@ describe("artifacts first", () => {
       );
   });
 
+  /*
+   * A customer's connected Bot works on its own machine, with no OpenBot computer. It made a report
+   * there and told the person to pick it up from a path. Every Bot holds `send_file`, and every Bot
+   * that holds it is told to send a file it made with its contents, never to point at a path.
+   */
+  test("a Bot with no OpenBot computer is told to send what it made with send_file, never to point at a path", () => {
+    const said = flat(artifactsGuidance([{ name: "send_file" }]).join(" "));
+    expect(said).toStartWith("<artifacts>");
+    expect(said).toContain("call send_file with its name and contents");
+    expect(said).toContain("never tell them to pick a file up from a path");
+    expect(said).not.toContain("computer_send_file");
+    // With the computer too, both are said: the path for its workspace, the contents for the rest.
+    const both = flat(
+      artifactsGuidance([
+        { name: "computer_send_file" },
+        { name: "send_file" },
+      ]).join(" "),
+    );
+    expect(both).toContain("call computer_send_file with its path");
+    expect(both).toContain("call send_file with its name and contents");
+  });
+
   test("the working rules carry the section after how to answer, for the run's tools", () => {
     for (const brought of [false, true]) {
       const sections = workingGuidance({
