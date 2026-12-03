@@ -497,10 +497,17 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
         .getByRole("combobox", { name: "Role for Priya Nair" })
         .waitFor();
 
-      await dialog
-        .getByRole("combobox", { name: "Role for Sam Ortiz" })
-        .click();
+      const samsRole = dialog.getByRole("combobox", {
+        name: "Role for Sam Ortiz",
+      });
+      await samsRole.click();
       await page.getByRole("option", { name: "Viewer" }).click();
+      // The dialog greys out its controls while a change saves. Sam's role reads Viewer only once
+      // the server's answer is drawn, so from here they only turn back on, which a press waits for.
+      // Pressed straight after the choice, "Add a team" raced the save on a loaded runner:
+      // Playwright found it enabled, the save then greyed it out, and the press landed on a disabled
+      // button, which takes no mouse events. The list never opened, and "Finance" never came.
+      await samsRole.filter({ hasText: "Viewer" }).waitFor();
 
       await dialog.getByRole("combobox", { name: "Add a team" }).click();
       await page.getByRole("option", { name: "Finance" }).click();
