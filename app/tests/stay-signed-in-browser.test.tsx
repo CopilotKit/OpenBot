@@ -40,22 +40,59 @@ const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/org_acme";
 const ME = `${ORGANIZATION}/people/me`;
 
+const EVENTS = `${ORGANIZATION}/conversation-events`;
+const WHEEL = `${ORGANIZATION}/computers/bot_1/control`;
+
 /** One OpenBot on 127.0.0.1, answering as a signed-in person's or a signed-out visitor's. */
 class FakeOpenBot {
   signedIn = true;
-  private server: ReturnType<typeof Bun.serve> | undefined;
+  private server: ReturnType<typeof Bun.serve<undefined>> | undefined;
   origin = "";
+  /** Every request by its path, the conversation events socket's upgrades among them. */
+  readonly asked = new Map<string, number>();
+  private readonly sockets = new Set<Bun.ServerWebSocket<undefined>>();
 
   constructor(private readonly script: string) {}
 
   start() {
-    this.server = Bun.serve({
+    this.server = Bun.serve<undefined>({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: (request) => this.answer(request),
+      fetch: (request, server) => {
+        const path = new URL(request.url).pathname;
+        this.asked.set(path, (this.asked.get(path) ?? 0) + 1);
+        if (
+          path === EVENTS &&
+          this.signedIn &&
+          request.headers.get("upgrade")?.toLowerCase() === "websocket" &&
+          server.upgrade(request)
+        )
+          return undefined;
+        return this.answer(request);
+      },
+      websocket: {
+        open: (socket) => {
+          this.sockets.add(socket);
+        },
+        close: (socket) => {
+          this.sockets.delete(socket);
+        },
+        message: () => undefined,
+      },
     });
     this.origin = `http://127.0.0.1:${this.server.port}`;
     return this;
+  }
+
+  /** How many times a path was asked for. */
+  count(path: string): number {
+    return this.asked.get(path) ?? 0;
+  }
+
+  /** The person is signed out elsewhere: every request is refused, and the open sockets end. */
+  signOutElsewhere() {
+    this.signedIn = false;
+    for (const socket of this.sockets) socket.close(1001, "Going away");
   }
 
   stop() {
@@ -73,7 +110,14 @@ class FakeOpenBot {
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
-    if (path === "/api/v2/organizations/default/deployment")
+    /*
+     * Answered signed in or not, as OpenBot's `deployment` is (gate "anyone"): a tab that knows its
+     * organization asks there, and the sign-in screen it lands on asks the same.
+     */
+    if (
+      path === "/api/v2/organizations/default/deployment" ||
+      path === `${ORGANIZATION}/deployment`
+    )
       return Response.json(
         GetDeploymentResponse.parse({
           ...getGetDeploymentResponseMock(),
@@ -82,6 +126,8 @@ class FakeOpenBot {
           ssoConfigured: false,
           ssoRequired: false,
           hostedSignIn: false,
+          // No hints: the wheel is read on its pace, as an app reads it from a server that sends none.
+          dataChanged: [],
         }),
       );
     const problem = (status: number, code: string, detail: string) =>
@@ -139,6 +185,15 @@ class FakeOpenBot {
       });
     if (path === `${ORGANIZATION}/shortened-tool-names`)
       return Response.json({ names: {} });
+    if (path === WHEEL)
+      return Response.json({
+        holder: "bot",
+        since: "2026-12-02T14:00:00.000Z",
+        requested: false,
+        transitioning: false,
+        resumeSnapshotRequired: false,
+        recoveryRequired: false,
+      });
     return problem(404, "NOT_FOUND", "Not found.");
   }
 }
@@ -395,6 +450,57 @@ describe.skipIf(!asked)("Staying signed in through a bad network", () => {
               body: "<!doctype html><title>Wi-Fi</title><h1>Accept the terms to connect</h1>",
             }),
           );
+        },
+      );
+    }, 60_000);
+
+    /*
+     * A TAB SIGNED OUT ELSEWHERE STOPS, AND SAYS SO. Cloud alert, 2 Dec 2026: one person's tab,
+     * signed out since the afternoon, hammered OpenBot for hours and never told them. A browser
+     * hides the 401 that refuses a WebSocket's upgrade, so the conversation events socket only saw
+     * it close and reconnected every 30 seconds for ever, and the read of a computer's wheel took a
+     * 401 for a missed read and asked again every second or two. Now the refused socket asks who is
+     * signed in, the wheel's read stops on OpenBot's 401, and the tab goes to the sign-in screen.
+     */
+    test(`signed out elsewhere while open: the socket and the wheel's read stop, and the tab signs in, in ${engine}`, async () => {
+      await withBrowser(
+        engine,
+        async (page, openbot) => {
+          await home(page).waitFor();
+          // Signed in: the socket is open, and the wheel has been read.
+          await page.waitForFunction(
+            () => document.querySelector("[data-wheel='bot']") !== null,
+          );
+          expect(openbot.count(EVENTS)).toBeGreaterThanOrEqual(1);
+
+          openbot.signOutElsewhere();
+          await signInScreen(page).waitFor({ timeout: 15_000 });
+          expect(
+            await page.evaluate(() =>
+              localStorage.getItem("openbot-was-signed-in"),
+            ),
+          ).toBeNull();
+          await shoot(page, `signed-out-elsewhere-sign-in-${engine}`);
+
+          /*
+           * Nothing goes on asking: not the socket, not the wheel, not who is signed in. Two minutes
+           * of the page's clock, past every reconnect's longest wait (30 seconds) four times over and
+           * the wheel's every-second read a hundred times, run at once.
+           */
+          const sockets = openbot.count(EVENTS);
+          const wheel = openbot.count(WHEEL);
+          const me = openbot.count(ME);
+          await page.clock.runFor(120_000);
+          // Let whatever those timers sent reach the server before it is counted.
+          await still(page);
+          expect(openbot.count(EVENTS)).toBe(sockets);
+          expect(openbot.count(WHEEL)).toBe(wheel);
+          expect(openbot.count(ME)).toBe(me);
+          expect(await signInScreen(page).count()).toBe(1);
+        },
+        // The page's clock, which still runs on its own until the test moves it on.
+        async (page) => {
+          await page.clock.install();
         },
       );
     }, 60_000);
