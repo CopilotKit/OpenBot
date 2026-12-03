@@ -141,9 +141,13 @@ export function PageHeader({
   media?: React.ReactNode;
   title: string;
 }) {
+  /*
+   * A title is often a name somebody chose (a Bot's, a team's, an app's). It wraps, and a name with
+   * nowhere to break (one 80-character word) breaks where it reaches the edge, never past it.
+   */
   const heading = (
     <h1
-      className="font-semibold text-2xl tracking-tight"
+      className="min-w-0 text-balance font-semibold text-2xl tracking-tight [overflow-wrap:anywhere]"
       data-slot="page-title"
     >
       {title}
@@ -152,6 +156,8 @@ export function PageHeader({
   return (
     <header className="flex flex-col gap-2" data-slot="page-header">
       <div className="flex flex-row items-center justify-between gap-4">
+        {/* A title with no spaces in it, a site's address on Sign in to…, wraps where it must
+            instead of pushing the page sideways on a phone. */}
         {media ? (
           <div className="flex min-w-0 items-center gap-3">
             {media}
@@ -160,7 +166,7 @@ export function PageHeader({
         ) : (
           heading
         )}
-        {action}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
       {description ? (
         <PageIntro learnMore={learnMore}>{description}</PageIntro>
@@ -216,7 +222,7 @@ export function PageSection({
           )}
         >
           <h2
-            className="font-medium text-foreground text-sm"
+            className="text-balance font-medium text-foreground text-sm"
             data-slot="page-section-title"
           >
             {title}
@@ -316,7 +322,7 @@ export function PageCard({
     >
       {children}
       {footer ? (
-        <div className="mt-6 flex justify-end gap-2">{footer}</div>
+        <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>
       ) : null}
     </div>
   );
@@ -325,7 +331,7 @@ export function PageCard({
 /**
  * What a section says when it has nothing to list, drawn as shadcn's empty state.
  *
- * Flat where the rows would be, as the rows are, so the section keeps its shape: the icon says what kind of
+ * The dashed outline marks the space where rows will appear. The icon says what kind of
  * thing would be here, the title says that there is none, the description says how one arrives, and
  * `action` is the button that adds the first one when the page has one to offer.
  *
@@ -345,10 +351,10 @@ export function PageEmpty({
 }) {
   return (
     // `isolate` gives the pattern its own stacking context, so it sits behind the text, not on it.
-    <Empty className="relative isolate mt-2 overflow-hidden rounded-lg">
+    <Empty className="relative isolate mt-2 overflow-hidden rounded-lg border border-border">
       {/* The pattern is decoration: see `.empty-pattern` in styles.css and its tokens in theme.css. */}
       <div aria-hidden className="empty-pattern" />
-      <EmptyHeader>
+      <EmptyHeader className={title || Icon ? undefined : "max-w-prose"}>
         {Icon ? (
           <EmptyMedia variant="icon">
             <Icon />

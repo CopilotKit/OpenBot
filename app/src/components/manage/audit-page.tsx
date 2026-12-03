@@ -34,7 +34,7 @@ import type { AuditAnswer, AuditFilterLabels } from "@/lib/audit/ask";
 import {
   CALLS_RECORDED_AS_CHANGES,
   COMPUTER_ACTION_EVENT_TYPES,
-  DID_NOT_HAPPEN_EVENT_TYPES,
+  didNotHappenFilter,
   eventTypeFilter,
   OPENBOT_WORKING_EVENT_TYPES,
   oneRowPerAction,
@@ -86,7 +86,8 @@ const FILTERS = [
   {
     label: "Did not happen",
     icon: IconAlertTriangle,
-    search: eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES),
+    // Its types, and the changes of any type that failed or whose end is unknown.
+    search: didNotHappenFilter(),
   },
   {
     label: "Nobody watching",

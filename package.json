@@ -1,6 +1,6 @@
 {
   "name": "openbot",
-  "version": "1.2.7",
+  "version": "1.2.10",
   "license": "MIT",
   "private": true,
   "packageManager": "bun@1.4.3",
@@ -25,6 +25,7 @@
     "api:generate": "bun run api:bundle && orval --config app/orval.config.ts && orval --config mobile/orval.config.ts && orval --config extension/orval.config.ts",
     "api:live:diff": "bun api/asyncapi-diff.ts",
     "tokens:generate": "bun tokens/generate.ts",
+    "mobile:shared": "bun scripts/generate-mobile-shared.ts",
     "artifacts:kit": "bun app/scripts/build-artifacts-kit.ts",
     "test:ci": "bun scripts/test-ci.ts",
     "pretest": "bun run generate:app-config",

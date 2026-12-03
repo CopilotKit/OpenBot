@@ -1,8 +1,18 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { ComputerControlButton } from "./computer-controls";
-import { LiveTerminal, type LiveTerminalHandle } from "./live-terminal";
+import type { LiveTerminalHandle } from "./live-terminal";
 import { TERMINAL_BACKGROUND } from "./terminal-theme";
+
+/**
+ * xterm and its stylesheet load with the first terminal shown, not with every conversation: the
+ * conversation screen draws the Computer panel, and most people never open its Terminal tab.
+ */
+const LiveTerminal = lazy(() =>
+  import("./live-terminal").then((module) => ({
+    default: module.LiveTerminal,
+  })),
+);
 
 /**
  * The Computer panel's Terminal tab: the Bot's live shell, and the wheel under it.
@@ -28,14 +38,16 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
         className="relative h-[clamp(16rem,55vh,30rem)] p-2.5"
         style={{ background: TERMINAL_BACKGROUND }}
       >
-        <LiveTerminal
-          computerId={computerId}
-          driving={driving}
-          onProblem={setProblem}
-          onReconnecting={setReconnecting}
-          ref={terminal}
-          retryKey={retryKey}
-        />
+        <Suspense fallback={null}>
+          <LiveTerminal
+            computerId={computerId}
+            driving={driving}
+            onProblem={setProblem}
+            onReconnecting={setReconnecting}
+            ref={terminal}
+            retryKey={retryKey}
+          />
+        </Suspense>
         {reconnecting && !problem ? (
           <span
             className="absolute top-2 right-2 rounded-full bg-black/60 px-2.5 py-1 font-medium text-white text-xs backdrop-blur-sm"

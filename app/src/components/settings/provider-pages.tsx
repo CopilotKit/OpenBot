@@ -379,7 +379,7 @@ function ProviderDetails({
                   <ItemTitle>{detail.label}</ItemTitle>
                 </ItemContent>
                 <ItemActions className="min-w-0">
-                  <span className="truncate text-muted-foreground text-sm">
+                  <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
                     {detail.value}
                   </span>
                 </ItemActions>
@@ -558,14 +558,19 @@ function ImagesRow({ provider }: { provider: string }) {
       </ItemContent>
       <ItemActions className="min-w-0">
         {catalogue.error ? (
-          <span className="truncate text-destructive text-sm" role="alert">
+          <span
+            className="text-end text-pretty text-destructive text-sm"
+            role="alert"
+          >
             {loadFailure(
               catalogue.error,
               "Couldn't check. Try again in a moment.",
             )}
           </span>
         ) : (
-          <span className="truncate text-muted-foreground text-sm">{said}</span>
+          <span className="text-end text-muted-foreground text-sm [overflow-wrap:anywhere]">
+            {said}
+          </span>
         )}
       </ItemActions>
     </Item>

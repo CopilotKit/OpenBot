@@ -5,7 +5,9 @@ import { useEffect, useLayoutEffect } from "react";
 import { defer, from, mergeMap } from "rxjs";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { agentComponentsQueryOptions } from "@/lib/components/queries";
+import { withNativeUiGuidance } from "@/lib/copilot/a2ui-guidance";
 import { botOfAgent } from "@/lib/copilot/active-bot";
+import { sendPartsByReference } from "@/lib/copilot/run-parts";
 import {
   type CapabilityKey,
   myCapabilitiesQueryOptions,
@@ -235,10 +237,13 @@ export function offerItsOwnTools(
       mergeMap((bot) => {
         const tools = offerFor(input.tools, bot);
         narrowed.add(tools);
-        return next.run({ ...input, tools });
+        // Every Bot offered the native catalog is told how to use it, whichever Bot it is.
+        return next.run(withNativeUiGuidance({ ...input, tools }));
       }),
     );
   });
+  // After the narrowing, so the list sent by its hash is the one this Bot is offered.
+  sendPartsByReference(agent, queries);
 }
 
 /**

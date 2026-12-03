@@ -19,7 +19,6 @@ import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { TeamFeaturesDialog } from "@/components/edition/team-features-dialog";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
-import { CommandMenu } from "@/components/navigation/command-menu";
 import { NewOrganizationDialog } from "@/components/organizations/new-organization-dialog";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
@@ -41,7 +40,7 @@ import { settleReactWork } from "./settle-react-work";
  * In a narrow window (under 768px) the sidebar is a sheet over the page. Picking a conversation in
  * it opened that conversation behind the sheet, and the sheet stayed open until the person clicked
  * outside it, so it looked as if nothing had happened. Every way out of the sheet to a page closes
- * it; opening search or its menus over it does not.
+ * it; typing in its search field or opening its menus keeps it open.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -211,7 +210,6 @@ function renderNarrowApp(
             <SidebarToggle />
             <TeamFeaturesDialog />
             <NewOrganizationDialog />
-            <CommandMenu />
           </SidebarProvider>
         </SectionProvider>
       ),
@@ -256,7 +254,7 @@ test.each([
     "/channel/models",
   ],
   ["Apps (Connections)", "link", /^Apps/, "/connections"],
-  ["New conversation", "link", /^New conversation$/, "/channel/new"],
+  ["New conversation", "button", /^New conversation$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
   async (_label, role, name, path) => {
@@ -343,16 +341,16 @@ test("New organization in the account menu closes the sheet and opens its dialog
   expect(app.router.state.location.pathname).toBe("/channel/models");
 });
 
-test("Search in the sheet opens the command palette over it and leaves the sheet open", async () => {
+test("searching the sheet keeps it open", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
-  await app.user.click(within(sheet).getByRole("button", { name: /^Search/ }));
+  await app.user.type(
+    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+    "hacker",
+  );
+  expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
   expect(
-    await app.view.findByRole("dialog", { name: "Command palette" }),
-  ).toBeTruthy();
-  // `hidden`: the palette over the sheet hides it from the accessibility tree without closing it.
-  expect(
-    app.view.getByRole("dialog", { name: "Sidebar", hidden: true }),
-  ).toBeTruthy();
+    within(sheet).getByRole("textbox", { name: "Search conversations" }),
+  ).toHaveProperty("value", "hacker");
   expect(app.router.state.location.pathname).toBe("/channel/models");
 });

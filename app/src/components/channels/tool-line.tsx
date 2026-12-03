@@ -203,7 +203,7 @@ export function ToolLine({
   const text = (
     <span
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
-        running ? "tool-line-running" : ""
+        running ? "tool-line-running tabular-nums" : ""
       } ${saysWhy ? "flex-wrap" : ""}`}
     >
       {icon ? <span className="shrink-0 self-center">{icon}</span> : null}
@@ -235,8 +235,8 @@ export function ToolLine({
         <span
           className={
             saysWhy
-              ? "min-w-0 break-words opacity-70"
-              : "min-w-0 shrink-[100] truncate opacity-70"
+              ? "min-w-0 break-words text-muted-foreground"
+              : "min-w-0 shrink-[100] truncate text-muted-foreground"
           }
         >
           {detail}

@@ -96,6 +96,8 @@ let refuse: boolean;
  * dialog can show the technical details the setup sentence points at.
  */
 let prepareRefusal: { said: string; detail?: string } | null;
+/** The sign-ins Desktop runs that this server says it serves (the deployment answer's `desktopSignIns`). */
+let served: string[] | undefined;
 /** What this Desktop answers `begin_plan_sign_in` for Claude with. */
 let claudeUrl: string;
 /** Everything Desktop and the server were asked, in order. */
@@ -107,6 +109,8 @@ const AI_CALLS = new Set([
   "begin_plan_sign_in",
   "finish_plan_sign_in",
   "cancel_plan_sign_in",
+  "begin_provider_sign_in",
+  "finish_provider_sign_in",
   "prepare_ai_connection",
   "replaceAiConnection",
   "settle_ai_connection",
@@ -122,6 +126,15 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
       return [];
     case "begin_plan_sign_in":
       return { url: claudeUrl };
+    case "begin_provider_sign_in":
+      return {
+        attemptId: "cloudflare-attempt",
+        url: "https://dash.cloudflare.com/oauth2/auth?synthetic=1",
+        userCode: null,
+      };
+    // Nothing handed back: the session stays in the file Desktop wrote for the server.
+    case "finish_provider_sign_in":
+    case "cancel_provider_sign_in":
     case "finish_plan_sign_in":
     case "cancel_plan_sign_in":
     case "settle_ai_connection":
@@ -140,6 +153,7 @@ beforeEach(() => {
   calls = [];
   refuse = false;
   prepareRefusal = null;
+  served = ["xai", "cloudflare"];
   connection = OPENAI_KEY;
   claudeUrl = LOOPBACK;
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -151,6 +165,9 @@ beforeEach(() => {
   global.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://127.0.0.1:3010/");
+      // What this OpenBot offers: here, only which Desktop sign-ins it serves.
+      if (url.pathname.endsWith("/deployment"))
+        return Response.json(served ? { desktopSignIns: served } : {});
       if (url.pathname !== AI_CONNECTION)
         return new Response(null, { status: 404 });
       if ((init?.method ?? "GET") === "GET")
@@ -290,6 +307,86 @@ test("a Claude sign-in finishes in Desktop only when its redirect comes back to 
   ).toBe(false);
   expect(finishesInDesktop("not an address")).toBe(false);
 });
+
+/*
+ * Cloudflare's row has one way in, the sign-in, which Desktop runs. The model goes to the server
+ * under the name AI Gateway knows it by, and no key ever passes through the page.
+ */
+test("a Cloudflare sign-in: signed in through Desktop, and the server switched to its gateway model", async () => {
+  const view = renderProviders();
+  await userEvent.click(
+    await view.findByRole("button", { name: /Uses your OpenAI API key/ }),
+  );
+  const dialog = await view.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+  await userEvent.click(
+    await within(dialog).findByRole("button", { name: /^Cloudflare/ }),
+  );
+  // One way in, so no tabs to choose between.
+  expect(within(dialog).queryByRole("tablist")).toBeNull();
+  await userEvent.click(
+    await within(dialog).findByRole("button", {
+      name: "Sign in with Cloudflare",
+    }),
+  );
+  // The sign-in switches at once, and asks for no model: the connection names the one new Bots
+  // run on.
+  await within(dialog).findByText("Connected to Cloudflare");
+  expect(within(dialog).queryByLabelText("Model name")).toBeNull();
+
+  const asked = aiCalls();
+  expect(asked.map((call) => call.what)).toEqual([
+    "ai_providers",
+    "begin_provider_sign_in",
+    "finish_provider_sign_in",
+    // No engine to start first: that is a plan's, and this session is served by the server itself.
+    "replaceAiConnection",
+    "settle_ai_connection",
+  ]);
+  expect(asked[1]?.args).toEqual({ provider: "cloudflare" });
+  expect(asked[2]?.args).toEqual({ attemptId: "cloudflare-attempt" });
+  expect(asked[3]?.args).toEqual({
+    provider: "cloudflare",
+    login: "oauth",
+    model: "openai/gpt-5.5",
+  });
+  expect(asked[4]?.args).toMatchObject({
+    provider: "cloudflare",
+    login: "oauth",
+  });
+});
+
+/*
+ * Desktop can be newer than the OpenBot it started. Signed in to Cloudflare on a server that does
+ * not serve it, every model call would be refused, so the row is offered only where the server names
+ * the sign-in: not on one that names xAI's alone, nor on one from before it named any.
+ */
+test.each([
+  ["names xAI's alone", ["xai"]],
+  ["is from before it named any", undefined],
+])(
+  "a server that %s is not offered Cloudflare's sign-in, and xAI's stays",
+  async (_, names) => {
+    served = names;
+    const view = renderProviders();
+    await userEvent.click(
+      await view.findByRole("button", { name: /Uses your OpenAI API key/ }),
+    );
+    const dialog = await view.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Change" }),
+    );
+    await within(dialog).findByRole("button", { name: /^xAI/ });
+    await settleReactWork();
+    expect(
+      within(dialog).queryByRole("button", { name: /^Cloudflare/ }),
+    ).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: /^xAI/ }));
+    expect(
+      await within(dialog).findByRole("tab", { name: "Sign in" }),
+    ).toBeDefined();
+  },
+);
 
 test("a refused switch says why in one sentence, and Desktop settles back to the connection still in use", async () => {
   refuse = true;

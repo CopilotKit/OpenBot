@@ -65,6 +65,24 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe("Whether a person can dictate a message."),
     voice: zod.boolean().describe("Whether a person can talk to a Bot."),
+    runStop: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.",
+      ),
+    mobileConnections: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.",
+      ),
+    windowConnections: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.",
+      ),
     durableHistory: zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
@@ -108,6 +126,24 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call's arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR.",
       ),
+    runPartsByReference: zod
+      .boolean()
+      .optional()
+      .describe(
+        'Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation (`/api/copilotkit/agent/{botId}/connect`), may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part\'s `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A request naming a part the server doesn\'t hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part\'s value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400).',
+      ),
+    runStateByReference: zod
+      .boolean()
+      .optional()
+      .describe(
+        'Whether, where `runPartsByReference` is true, a run or a join of a conversation may also send the large pieces of its `state` by reference: each one under `openbotRunParts.state`, a list of `{ "path", "hash", "value"? }` where `path` is the keys that lead to the piece from the top of `state` (none for the whole state) and `hash` is the SHA-256, in hex, of the piece\'s JSON, with `null` sent in `state` where each piece sits. Which pieces go is the shared rule in `shared/run-parts.ts` (`stateParts`). The server keeps the state every run ends on, so the pieces of a state the server\'s own runs left may be named by hash from the next run on; it puts each piece back where it sat before the run goes anywhere, so the state each Bot is sent is the state as it would have been sent whole. A piece it doesn\'t hold is refused like any part, 409 RUN_PARTS_NEEDED, and nothing runs: send the run again with every value. Absent or false, send `state` whole, as an OpenBot from before this refuses a run that names its state\'s pieces (400).',
+      ),
+    managedWindowsComputers: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask.",
+      ),
     attachmentLimits: zod
       .object({
         imageBytes: zod.int().min(1).describe("The largest image."),
@@ -125,6 +161,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "How large a file attached to a message may be, by kind, in bytes. An upload over its kind's limit is refused. Absent, as from an older OpenBot, the limits are 8388608 for an image or a document (a PDF, or a Word, Excel or PowerPoint file) and 1048576 for any other file. The limits can rise while OpenBot runs, so a client reads them again rather than keeping them for good. What a Bot's model is shown of a large file is a separate matter: the file is kept and can be downloaded whatever the model can read of it.",
+      ),
+    attachmentsReadWhole: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
@@ -200,6 +242,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "The version of what the OpenBot Recorder and this OpenBot exchange.",
+      ),
+    desktopSignIns: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other.",
       ),
     dataChanged: zod
       .array(zod.string())

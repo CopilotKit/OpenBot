@@ -232,9 +232,7 @@ test("a table whose call failed after it was sent whole says it went wrong", asy
 
   expect(await view.findByText(failure("Data table"))).toBeTruthy();
   expect(
-    view.getByText(
-      "Something went wrong while showing it. Ask the Bot to try again.",
-    ),
+    view.getByText("Couldn't show this. Ask the Bot to try again."),
   ).toBeTruthy();
   // The table the Bot was told failed is not drawn as if it worked.
   expect(view.queryByRole("table")).toBeNull();

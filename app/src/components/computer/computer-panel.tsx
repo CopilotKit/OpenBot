@@ -187,7 +187,7 @@ function LiveComputerPanel({
         </TabsContent>
       </Tabs>
       <div className="mt-8">
-        <h3 className="mb-2 font-medium text-sm">Activity</h3>
+        <h2 className="mb-2 font-medium text-sm">Activity</h2>
         <ActivityLog computerId={agentId} />
       </div>
     </section>

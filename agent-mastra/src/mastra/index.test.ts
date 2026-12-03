@@ -386,6 +386,32 @@ describe("OpenBot Mastra receiver instructions", () => {
     );
   });
 
+  test("tells the model who the person is, after OpenBot's guidance and before the caller's context", () => {
+    // Without it a Mastra Bot summarising the person's own meeting wrote about them by name.
+    const instructions = buildOpenBotInstructions({
+      requestContext: requestContextWith([
+        { description: "Components you can draw", value: "CALLER_MARKER" },
+        {
+          description: "OpenBot person",
+          value: "You are working with Heidi Lund (heidi@example.test).",
+        },
+        {
+          description: "OpenBot standing role",
+          value: "Follow company policy.",
+        },
+      ]),
+    });
+
+    expect(instructions).toBe(
+      [
+        openbotBaseInstructions,
+        "Follow company policy.",
+        "You are working with Heidi Lund (heidi@example.test).",
+        "Components you can draw: CALLER_MARKER",
+      ].join("\n\n"),
+    );
+  });
+
   test("keeps ordinary Mastra calls on the base receiver instruction", () => {
     expect(buildOpenBotInstructions()).toBe(openbotBaseInstructions);
     expect(

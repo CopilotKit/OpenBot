@@ -38,13 +38,13 @@ export function ConnectionBanner() {
       aria-label="Connection"
       className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
-      <div className="flex h-7 min-w-0 items-center gap-x-2">
+      <div className="flex min-h-7 min-w-0 items-center gap-x-2">
         <IconCloudOff
           aria-hidden
           className="size-4 shrink-0 text-muted-foreground"
         />
         <p
-          className="min-w-0 truncate text-foreground"
+          className="min-w-0 text-pretty text-foreground [overflow-wrap:anywhere]"
           role="status"
           title={said}
         >

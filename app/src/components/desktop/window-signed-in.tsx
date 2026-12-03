@@ -39,7 +39,9 @@ export function WindowSignedIn() {
   return (
     <main className="grid min-h-svh place-items-center bg-background p-6 text-foreground">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-        <h1 className="text-xl font-semibold">{WINDOW_SIGN_IN_FAILED_TITLE}</h1>
+        <h1 className="text-balance font-medium text-2xl tracking-tight">
+          {WINDOW_SIGN_IN_FAILED_TITLE}
+        </h1>
         <p className="text-balance text-sm text-muted-foreground" role="alert">
           {WINDOW_SIGN_IN_FAILED_LINE}
         </p>

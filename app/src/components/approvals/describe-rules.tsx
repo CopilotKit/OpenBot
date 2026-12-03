@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useBotListScope } from "@/lib/agents/list-scope";
+import { botLabels as namesOf, inRowOrder } from "@/lib/agents/owners";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   ApprovalBacktest,
@@ -69,7 +70,10 @@ function botLabels(
   current: string,
 ): Record<string, string> {
   const labels: Record<string, string> = { "*": "Every Bot" };
-  for (const bot of bots ?? []) labels[bot.id] = bot.name;
+  // A name more than one Bot has says whose each is: under Admin, each person has their own copy.
+  const ordered = inRowOrder(bots ?? []);
+  const named = namesOf(ordered);
+  for (const bot of ordered) labels[bot.id] = named.get(bot.id) ?? bot.name;
   if (!(current in labels)) labels[current] = current || "No Bot";
   return labels;
 }
@@ -130,7 +134,9 @@ export function RuleRowsEditor({
                     <IconTrash />
                   </Button>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                {/* `grid-cols-1` on a phone so a long Bot's name in its select can't widen the
+                    column, and with it every field of the rule, past the card. */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {FIELDS.map((field) => {
                     const problem = problemFor(field.key);
                     return (

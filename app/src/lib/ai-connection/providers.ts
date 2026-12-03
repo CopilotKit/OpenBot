@@ -61,6 +61,17 @@ export const AI_PROVIDERS: AiProvider[] = [
     mark: "xai",
   },
   {
+    id: "cloudflare",
+    name: "Cloudflare",
+    summary:
+      "Sign in with Cloudflare to use AI Gateway models on your credits.",
+    // Never drawn: the row has no key or address to offer, so a plain browser does not list it.
+    keySummary:
+      "Sign in with Cloudflare to use AI Gateway models on your credits.",
+    logins: ["oauth"],
+    mark: "cloudflare",
+  },
+  {
     id: "trustedrouter",
     name: "TrustedRouter",
     summary: "Use a TrustedRouter API key for models from many providers.",
@@ -125,16 +136,40 @@ export const ENDPOINT_PRESETS: Partial<
 };
 
 /**
+ * The model a sign-in row starts with where the provider has no endpoint preset to take it from.
+ * Cloudflare's AI Gateway names a model by who serves it (`provider/model`), and this is the one
+ * new Bots run on (shared/model-providers.json), as the setup window's `signInModels`.
+ */
+export const SIGN_IN_MODELS: Partial<Record<AiConnectionProvider, string>> = {
+  cloudflare: "openai/gpt-5.5",
+};
+
+/**
+ * The providers whose Desktop sign-in is offered only where the server says it serves it
+ * (the deployment answer's `desktopSignIns`). xAI's is not held to it: every server that takes a
+ * Desktop sign-in serves xAI's, and one from before `desktopSignIns` names nothing.
+ */
+const SERVED_SIGN_INS: readonly AiConnectionProvider[] = ["cloudflare"];
+
+/**
  * The ways in a page can offer. A plan or a sign-in runs in OpenBot Desktop, which holds what renews
- * it, so a plain browser offers keys and addresses only.
+ * it, so a plain browser offers keys and addresses only. `served` is the server's `desktopSignIns`:
+ * a sign-in Desktop can run and this OpenBot would not serve is not offered.
  */
 export function loginsHere(
   provider: AiProvider,
   inDesktop: boolean,
+  served: readonly string[] = [],
 ): AiConnectionLogin[] {
-  return provider.logins.filter(
-    (login) => inDesktop || login === "api-key" || login === "endpoint",
-  );
+  return provider.logins.filter((login) => {
+    if (login === "api-key" || login === "endpoint") return true;
+    if (!inDesktop) return false;
+    return (
+      login !== "oauth" ||
+      !SERVED_SIGN_INS.includes(provider.id) ||
+      served.includes(provider.id)
+    );
+  });
 }
 
 /**
