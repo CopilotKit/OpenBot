@@ -45,8 +45,10 @@ paths:
         - $ref: '#/components/parameters/AuditEventTypes'
         - $ref: '#/components/parameters/AuditExcludedEventTypes'
         - $ref: '#/components/parameters/AuditExcludedCalls'
+        - $ref: '#/components/parameters/AuditChangeOutcomes'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
+        - $ref: '#/components/parameters/AuditCredentialKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
         - $ref: '#/components/parameters/AuditTargetId'
         - $ref: '#/components/parameters/AuditBots'
@@ -111,8 +113,10 @@ paths:
         - $ref: '#/components/parameters/AuditEventTypes'
         - $ref: '#/components/parameters/AuditExcludedEventTypes'
         - $ref: '#/components/parameters/AuditExcludedCalls'
+        - $ref: '#/components/parameters/AuditChangeOutcomes'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
+        - $ref: '#/components/parameters/AuditCredentialKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
         - $ref: '#/components/parameters/AuditTargetId'
         - $ref: '#/components/parameters/AuditBots'
@@ -129,7 +133,9 @@ paths:
             The matching events as CSV, one header row and one row per event.
             The columns are id, createdAt, eventType, actorUserId,
             initiatorKind, initiatorId, targetType, targetId, decisionAllowed,
-            decisionRule, bot and payload, the event's payload as JSON.
+            decisionRule, bot, payload (the event's payload as JSON),
+            credentialKind and credentialId. A server older than the last two
+            leaves them out.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -153,8 +159,8 @@ paths:
               schema:
                 type: string
               example: |
-                id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload
-                0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}"
+                id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload,credentialKind,credentialId
+                0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}",,
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -379,6 +385,17 @@ components:
         is kept.
       schema:
         $ref: '#/components/schemas/AuditFilterText'
+    AuditChangeOutcomes:
+      name: changeOutcome
+      in: query
+      description: >-
+        Also the events whose change did not simply happen, whatever their
+        type, separated by commas: `failed` (it was tried and did not happen)
+        or `unknown` (it was started and nobody could confirm how it ended).
+        With `eventType`, an event matches either; every other filter still
+        applies. Leaving it out changes nothing.
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
     AuditActor:
       name: actorUserId
       in: query
@@ -390,7 +407,17 @@ components:
       in: query
       description: >-
         Events started in any of these ways, separated by commas: person,
-        deployment, routine, responsibility, memory or handoff.
+        deployment, routine, responsibility, memory, handoff, directory or
+        unknown.
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
+    AuditCredentialKinds:
+      name: credentialKind
+      in: query
+      description: >-
+        Events whose call was signed in in any of these ways, separated by
+        commas: session, api-key or app-token. Events with none recorded
+        match none of them.
       schema:
         $ref: '#/components/schemas/AuditFilterText'
     AuditTargetTypes:
@@ -621,6 +648,13 @@ components:
           type: string
         initiatorKind:
           type: array
+          items:
+            type: string
+        credentialKind:
+          type: array
+          description: >-
+            How the call was signed in, any of them: session, api-key or
+            app-token.
           items:
             type: string
         app:

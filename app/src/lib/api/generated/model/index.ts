@@ -307,6 +307,8 @@ export * from "./auditAnswer";
 export * from "./auditAnswerAnswerable";
 export * from "./auditAppsParameter";
 export * from "./auditBotsParameter";
+export * from "./auditChangeOutcomesParameter";
+export * from "./auditCredentialKindsParameter";
 export * from "./auditEffect";
 export * from "./auditEffectParameter";
 export * from "./auditEvent";

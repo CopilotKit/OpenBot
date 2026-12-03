@@ -483,6 +483,9 @@ jobs:
             app/tests/admin-people-remove-layout.test.tsx
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx
+            app/tests/audit-approval-trace-layout.test.tsx
+            app/tests/audit-bot-work-layout.test.tsx
+            app/tests/audit-change-outcome-layout.test.tsx
             app/tests/audit-computer-limit-layout.test.tsx
             app/tests/bot-orb-one-color.test.tsx
             app/tests/bot-screen-record-layout.test.tsx
@@ -498,6 +501,7 @@ jobs:
             app/tests/generated-image-browser.test.tsx
             app/tests/large-picture-tile.test.tsx
             app/tests/maths-rendering.test.tsx
+            app/tests/memory-card-layout.test.tsx
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx

@@ -37,6 +37,7 @@ import { GONE_BOT } from "@/lib/agents/bot-names";
 import type { AuditFilterLabels } from "@/lib/audit/ask";
 import {
   type AuditOutcome,
+  CHANGE_OUTCOMES,
   COMPUTER_ACTION_EVENT_TYPES,
   DID_NOT_HAPPEN_EVENT_TYPES,
   REFUSED_EVENT_TYPES,
@@ -108,7 +109,12 @@ export function withFilters(search: string, filters: ChipFilters): string {
   );
   for (const [key, value] of auditFilterParams(trail)) {
     const existing = params.get(key);
-    if (key === "eventType" || key === "initiatorKind" || key === "bot")
+    if (
+      key === "eventType" ||
+      key === "initiatorKind" ||
+      key === "credentialKind" ||
+      key === "bot"
+    )
       params.set(key, narrowed(existing, value.split(",")));
     else params.set(key, value);
   }
@@ -118,6 +124,9 @@ export function withFilters(search: string, filters: ChipFilters): string {
         (chosen) => OUTCOME_TYPES[chosen as Exclude<AuditOutcome, "allowed">],
       );
       params.set("eventType", narrowed(params.get("eventType"), types));
+      // Did not happen is also every change that failed or whose end is unknown, whatever its type.
+      if (outcomes.includes("did-not-happen"))
+        params.set("changeOutcome", CHANGE_OUTCOMES.join(","));
     } else {
       // Allowed is every row that is neither of the others, so it is asked as what to leave out.
       const left = (["refused", "did-not-happen"] as const)
@@ -145,6 +154,15 @@ const STARTED_BY: Record<string, string> = {
   responsibility: "A goal",
   memory: "A memory source",
   deployment: "OpenBot",
+  directory: "Your company's directory",
+  unknown: "Not recorded",
+};
+
+/** How a person reached OpenBot to do it, as the Signed in with filter names it. */
+const SIGNED_IN_WITH: Record<string, string> = {
+  session: "Their sign-in",
+  "api-key": "An API key",
+  "app-token": "An OpenBot app",
 };
 
 /** Groups of event types an admin adds by name, from the lists the saved views are built from. */
@@ -241,6 +259,8 @@ export function chipText(
       return `Person: ${personName(filters.actorUserId as string, names)}`;
     case "initiatorKind":
       return `Started by: ${some((filters.initiatorKind ?? []).map((kind) => STARTED_BY[kind] ?? kind))}`;
+    case "credentialKind":
+      return `Signed in with: ${some((filters.credentialKind ?? []).map((kind) => SIGNED_IN_WITH[kind] ?? kind))}`;
     case "eventType": {
       const types = filters.eventType ?? [];
       const group = TYPE_GROUPS.find(
@@ -278,6 +298,7 @@ type ListKey =
   | "bot"
   | "eventType"
   | "initiatorKind"
+  | "credentialKind"
   | "app"
   | "tool"
   | "intent";
@@ -401,6 +422,14 @@ function FilterOptions({
           )}
         </>
       );
+    case "credentialKind":
+      return (
+        <>
+          {Object.entries(SIGNED_IN_WITH).map(([kind, label]) =>
+            tick("credentialKind", kind, label),
+          )}
+        </>
+      );
     case "eventType":
       // The types this chip names, so an answer's types can be taken off one by one.
       return (
@@ -462,6 +491,7 @@ const FILTER_TITLES: Record<ChipKey, string> = {
   outcome: "Outcome",
   bot: "Bot",
   initiatorKind: "Started by",
+  credentialKind: "Signed in with",
   actorUserId: "Person",
   eventType: "Type",
   app: "App",
