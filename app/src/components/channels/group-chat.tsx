@@ -31,6 +31,7 @@ import {
   sendGroupMessageMutationOptions,
   stopTurnMutationOptions,
 } from "@/lib/groups";
+import type { RunReply } from "@/lib/live/run-reply";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   BotMarkdown,
@@ -48,6 +49,11 @@ import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
 import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
+import { ToolActivity, type ToolGroup } from "./tool-activity";
+import { streamedLines, useSharedTurnStreams } from "./use-shared-turn-streams";
+
+/** A conversation that is not shared follows no run. */
+const NO_LINES: readonly GroupMessage[] = [];
 
 /**
  * One conversation with several Bots, read from the server's shared transcript.
@@ -71,7 +77,11 @@ export function GroupChat({
   shared?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const group = useQuery(groupQueryOptions(channelId, { shared }));
+  // The lines followed live: the transcript is not read every second and a half for their words.
+  const streamed = useRef<ReadonlySet<string>>(new Set());
+  const group = useQuery(
+    groupQueryOptions(channelId, { shared, streamed: () => streamed.current }),
+  );
   const stop = useMutation(stopTurnMutationOptions(queryClient, channelId));
   const me = useQuery(currentUserQueryOptions()).data;
   const send = useMutation(
@@ -87,6 +97,8 @@ export function GroupChat({
     ]),
   );
   const messages = group.data?.messages ?? [];
+  const live = useSharedTurnStreams(channelId, shared ? messages : NO_LINES);
+  streamed.current = streamedLines(live);
   const working = messages.some(
     (message) => message.status === "running" || message.status === "queued",
   );
@@ -240,6 +252,7 @@ export function GroupChat({
                       : people.get(message.stoppedBy) || "someone who left"
                 }
                 mine={message.ownerUserId === me?.id}
+                live={live.get(message.id)}
                 onStop={() => stop.mutate(message.id)}
                 stopping={stop.isPending && stop.variables === message.id}
               />
@@ -415,6 +428,7 @@ function SharedBotLine({
   askedBy,
   stoppedBy,
   mine,
+  live,
   onStop,
   stopping,
 }: {
@@ -423,10 +437,19 @@ function SharedBotLine({
   askedBy: string;
   stoppedBy?: string;
   mine: boolean;
+  /** Its run as it streams, while it is followed live (useSharedTurnStreams). */
+  live?: RunReply;
   onStop: () => void;
   stopping: boolean;
 }) {
   const agentId = message.agentId ?? "";
+  const running = message.status === "running";
+  // Running and followed, the stream's words: from the run's own start, so they outgrow the saved ones.
+  const text = (running && live?.text) || message.text;
+  const tools = toolsOf(
+    message.id,
+    running && live?.steps.length ? live.steps : (message.steps ?? []),
+  );
   const control =
     message.status === "queued"
       ? mine
@@ -461,7 +484,7 @@ function SharedBotLine({
           <p className="text-sm text-muted-foreground" role="status">
             Waiting for its turn
           </p>
-        ) : message.status === "running" && !message.text ? (
+        ) : running && !text && !tools ? (
           <p
             className="tool-line-running text-sm text-muted-foreground"
             role="status"
@@ -478,23 +501,26 @@ function SharedBotLine({
           </p>
         ) : (
           <>
-            <Bubble
-              align="start"
-              aria-busy={message.status === "running"}
-              variant="ghost"
-              className="w-full"
-            >
-              <BubbleContent className="w-full">
-                <BotMarkdown
-                  components={markdownComponents}
-                  files={message.files}
-                  plugins={markdownPlugins}
-                  remarkPlugins={replyRemarkPlugins}
-                >
-                  {message.text}
-                </BotMarkdown>
-              </BubbleContent>
-            </Bubble>
+            {tools ? <ToolActivity active={running} group={tools} /> : null}
+            {text ? (
+              <Bubble
+                align="start"
+                aria-busy={running}
+                variant="ghost"
+                className="w-full"
+              >
+                <BubbleContent className="w-full">
+                  <BotMarkdown
+                    components={markdownComponents}
+                    files={message.files}
+                    plugins={markdownPlugins}
+                    remarkPlugins={replyRemarkPlugins}
+                  >
+                    {text}
+                  </BotMarkdown>
+                </BubbleContent>
+              </Bubble>
+            ) : null}
             {message.status === "stopped" && stoppedBy ? (
               <p className="text-xs text-muted-foreground">
                 Stopped by {stoppedBy}.
@@ -505,6 +531,35 @@ function SharedBotLine({
       </MessageContent>
     </MessageRow>
   );
+}
+
+/**
+ * A shared line's tools as the one-to-one transcript draws a turn's tools (`ToolActivity`): the run's
+ * steps while it streams, each done once its result came; the saved names once the turn is over.
+ */
+function toolsOf(
+  messageId: string,
+  steps: readonly { name: string; id?: string; done?: boolean }[],
+): ToolGroup | null {
+  if (steps.length === 0) return null;
+  return {
+    kind: "tools",
+    id: `${messageId}:tools`,
+    steps: steps.map((step, at) => {
+      const id = step.id ?? `${messageId}:tool:${at}`;
+      return {
+        kind: "tool" as const,
+        id,
+        toolCall: {
+          id,
+          type: "function" as const,
+          function: { name: step.name, arguments: "{}" },
+        },
+        // A saved step is over; a streamed one is over once its result came.
+        ...(step.done === false ? {} : { result: "" }),
+      };
+    }),
+  };
 }
 
 function GroupLine({

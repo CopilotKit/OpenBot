@@ -8,6 +8,7 @@ import {
   addConversationBot,
   addConversationMember,
   createConversation,
+  createConversationJoinToken,
   decideConversationApproval,
   listConversationMembers,
   listConversationMessages,
@@ -76,6 +77,10 @@ function groupMessageOf(
       ? {}
       : { answeredBy: message.answeredBy }),
     ...(message.consent === undefined ? {} : { consent: message.consent }),
+    ...(message.runId ? { runId: message.runId } : {}),
+    ...(message.steps?.length
+      ? { steps: message.steps.map((step) => ({ name: step.name })) }
+      : {}),
     ...(message.files?.length
       ? {
           files: message.files.map((file) => ({
@@ -116,6 +121,10 @@ export type GroupMessage = {
   consent?: { botId: string; serverId: string };
   /** The files a Bot sent from its computer with this reply, each drawn as its card. */
   files?: SentFile[];
+  /** A shared conversation's Bot line once it has started: the run it is, to follow it live. */
+  runId?: string;
+  /** The tools a shared conversation's Bot line used, by name, in order. */
+  steps?: { name: string }[];
 };
 export type GroupPerson = {
   userId: string;
@@ -144,7 +153,14 @@ export const groupKeys = {
  */
 export function groupQueryOptions(
   channelId: string,
-  { shared = false }: { shared?: boolean } = {},
+  {
+    shared = false,
+    streamed,
+  }: {
+    shared?: boolean;
+    /** The running lines followed live right now (useSharedTurnStreams): no refresh for those. */
+    streamed?: () => ReadonlySet<string>;
+  } = {},
 ) {
   return queryOptions({
     queryKey: groupKeys.detail(channelId),
@@ -177,7 +193,9 @@ export function groupQueryOptions(
       };
     },
     refetchInterval: (query) =>
-      streamingReply(query.state.data, Date.now(), shared) ? 1_500 : false,
+      streamingReply(query.state.data, Date.now(), shared, streamed?.())
+        ? 1_500
+        : false,
   });
 }
 
@@ -193,16 +211,21 @@ export const GROUP_STREAM_MS = 10 * 60_000;
  * reply queued or running, begun within {@link GROUP_STREAM_MS}, or the person's last line not yet
  * answered (`awaitingFirstReply`, bounded the same way). A reply that says it is running past the
  * deadline is one the server gave up on; it used to be read for as long as it said so, for good.
+ *
+ * A running line in `streamed` is not one: its words reach the page as they come, from its run on the
+ * gateway (useSharedTurnStreams), and its turn frame reads the transcript again when it ends.
  */
 export function streamingReply(
   data: GroupConversation | undefined,
   now = Date.now(),
   shared = false,
+  streamed: ReadonlySet<string> = new Set(),
 ): boolean {
   return (
     (data?.messages.some(
       (message) =>
-        (message.status === "running" || message.status === "queued") &&
+        ((message.status === "running" && !streamed.has(message.id)) ||
+          message.status === "queued") &&
         now - Date.parse(message.createdAt) < GROUP_STREAM_MS,
     ) ??
       false) ||
@@ -341,6 +364,36 @@ export function createSharedConversationMutationOptions(
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+  });
+}
+
+/** What a member needs to follow one Bot's running turn in a shared conversation on the gateway. */
+export type SharedTurnJoin = {
+  joinToken: string;
+  clientUrl: string;
+  topic: string;
+};
+
+/**
+ * A join token for one Bot's thread in a shared conversation (createConversationJoinToken with
+ * `botId`). Asked for afresh for every connection: a token opens one socket.
+ */
+export function joinSharedTurnMutationOptions(channelId: string) {
+  return mutationOptions({
+    mutationFn: async (botId: string): Promise<SharedTurnJoin> => {
+      const joined = await createConversationJoinToken(
+        organizationId(),
+        channelId,
+        once(),
+        { botId },
+        { fallback: "Couldn't follow this reply live." },
+      );
+      return {
+        joinToken: joined.joinToken,
+        clientUrl: joined.realtime.clientUrl,
+        topic: joined.realtime.topic,
+      };
+    },
   });
 }
 

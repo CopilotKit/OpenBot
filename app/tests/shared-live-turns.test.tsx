@@ -1,0 +1,272 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
+import { GroupChat } from "@/components/channels/group-chat";
+import {
+  FollowRunContext,
+  MAX_LIVE_TURNS,
+} from "@/components/channels/use-shared-turn-streams";
+import { groupKeys } from "@/lib/groups";
+import type { AgUiFrameEvent } from "@/lib/live/run-reply";
+import type { followRun, RunEnd } from "@/lib/live/run-stream";
+import { queryClient } from "@/query-client";
+import { ME_PATH, meResponse } from "./accounts-api";
+import { approvalInboxResponse } from "./approvals-api";
+import { answerBotsList } from "./bots-api";
+import {
+  answerGroupRead,
+  conversationPath,
+  type GroupFixture,
+} from "./conversations-api";
+import { settleReactWork } from "./settle-react-work";
+
+const CHANNEL = "shared-live";
+const ADA = "ada";
+const PRIYA = {
+  userId: "priya",
+  email: "priya@example.test",
+  name: "Priya",
+  creator: true,
+};
+
+type Line = GroupFixture["messages"][number];
+const botLine = (over: Partial<Line>): Line => ({
+  id: "m1:ada",
+  ownerUserId: PRIYA.userId,
+  agentId: ADA,
+  text: "",
+  status: "running",
+  runId: "r1",
+  createdAt: new Date().toISOString(),
+  ...over,
+});
+let group: GroupFixture;
+const withMessages = (messages: Line[]): GroupFixture => ({
+  bots: [{ id: ADA, name: "Ada" }],
+  people: [PRIYA],
+  messages: [
+    {
+      id: "m1",
+      ownerUserId: PRIYA.userId,
+      agentId: null,
+      text: "go",
+      status: "completed",
+      createdAt: new Date().toISOString(),
+    },
+    ...messages,
+  ],
+});
+
+/** Every join-token request's body, in order. */
+const joins: unknown[] = [];
+let originalFetch: typeof fetch;
+
+/** The fake gateway: each follow, with what it was given and how to speak as the run. */
+type Followed = Parameters<typeof followRun>[0] & {
+  left: boolean;
+  say: (event: AgUiFrameEvent) => void;
+  end: (why: RunEnd) => void;
+};
+let followed: Followed[] = [];
+const fakeFollow: typeof followRun = (input) => {
+  const entry: Followed = {
+    ...input,
+    left: false,
+    say: (event) => act(() => input.onEvent(event)),
+    end: (why) => act(() => input.onEnd(why)),
+  };
+  followed.push(entry);
+  return () => {
+    entry.left = true;
+  };
+};
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === conversationPath(CHANNEL, "/join-tokens")) {
+      joins.push(JSON.parse(String(init?.body ?? "{}")));
+      return Response.json(
+        {
+          joinToken: `token-${joins.length}`,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          threadId: "t-ada",
+          runId: null,
+          realtime: {
+            clientUrl: "/api/intelligence/client",
+            topic: "thread:t-ada",
+          },
+        },
+        { status: 201 },
+      );
+    }
+    if (url.pathname === ME_PATH)
+      return meResponse({
+        user: { id: PRIYA.userId, role: "user", email: PRIYA.email },
+      });
+    const bots = answerBotsList(url, init, {
+      visible: [{ id: ADA, name: "Ada", avatarSeed: ADA }],
+    });
+    if (bots) return bots;
+    const read = answerGroupRead(url, init, CHANNEL, group);
+    if (read) return read;
+    const approvals = approvalInboxResponse(url.pathname, {
+      enabled: true,
+      requests: [],
+      rules: [],
+      teamRules: [],
+      questions: [],
+    });
+    if (approvals) return approvals;
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  joins.length = 0;
+  followed = [];
+});
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  GlobalRegistrator.unregister();
+});
+
+async function open() {
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <FollowRunContext.Provider value={fakeFollow}>
+        <GroupChat channelId={CHANNEL} shared />
+      </FollowRunContext.Provider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(view.queryByText("go")).not.toBeNull());
+  return view;
+}
+
+/** The transcript read's own interval, as the observer has it now. */
+function refreshEvery() {
+  const read = queryClient
+    .getQueryCache()
+    .find({ queryKey: groupKeys.detail(CHANNEL) });
+  const every = read?.observers[0]?.options.refetchInterval;
+  return typeof every === "function" && read ? every(read) : every;
+}
+
+const words = (delta: string, id: string): AgUiFrameEvent => ({
+  type: "TEXT_MESSAGE_CONTENT",
+  delta,
+  metadata: { cpki_event_id: id },
+});
+
+test("a running turn streams its words as they come", async () => {
+  group = withMessages([botLine({})]);
+  const view = await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  const run = followed[0] as Followed;
+  run.say(words("Every ", "e1"));
+  run.say(words("morning", "e2"));
+  expect(view.getByText("Every morning")).not.toBeNull();
+  // Streamed, the transcript is not read every second and a half for its words.
+  expect(refreshEvery()).toBe(false);
+});
+
+test("a turn joined midway is drawn from its own start only", async () => {
+  group = withMessages([botLine({ text: "Half of it so" })]);
+  const view = await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  const run = followed[0] as Followed;
+  expect(run.runId).toBe("r1");
+  expect(run.lastEventId).toBeNull();
+  expect(run.topic).toBe("thread:t-ada");
+  expect(run.joinToken).toBe("token-1");
+  expect(run.clientUrl).toMatch(/^ws:\/\/.*\/api\/intelligence\/client$/);
+  run.say(words("Half of it so far, and more", "e1"));
+  expect(view.getByText("Half of it so far, and more")).not.toBeNull();
+  expect(view.queryByText("Half of it so")).toBeNull();
+});
+
+test("the join asks for this Bot's turn", async () => {
+  group = withMessages([botLine({})]);
+  await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  expect(joins).toEqual([{ botId: ADA }]);
+});
+
+test("a dropped stream joins again from the last word drawn", async () => {
+  group = withMessages([botLine({})]);
+  const view = await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  const first = followed[0] as Followed;
+  first.say(words("Every ", "e1"));
+  first.say(words("morning", "e2"));
+  first.end("closed");
+  await waitFor(() => expect(followed).toHaveLength(2), { timeout: 4000 });
+  const second = followed[1] as Followed;
+  expect(second.lastEventId).toBe("e2");
+  expect(second.joinToken).toBe("token-2");
+  expect(joins).toHaveLength(2);
+  // What was drawn stays, and a replayed word is not drawn twice.
+  second.say(words("morning", "e2"));
+  second.say(words(", the keeper", "e3"));
+  expect(view.getByText("Every morning, the keeper")).not.toBeNull();
+});
+
+test("above four running turns the rest grow by refresh", async () => {
+  group = withMessages(
+    Array.from({ length: MAX_LIVE_TURNS + 1 }, (_, at) =>
+      botLine({ id: `m1:bot${at}`, runId: `r${at}` }),
+    ),
+  );
+  await open();
+  await waitFor(() => expect(followed).toHaveLength(MAX_LIVE_TURNS));
+  await settleReactWork();
+  expect(followed).toHaveLength(MAX_LIVE_TURNS);
+  // Oldest first: the newest turn is the one left to the refresh.
+  expect(followed.map((one) => one.runId)).toEqual(["r0", "r1", "r2", "r3"]);
+  await queryClient.refetchQueries({ queryKey: groupKeys.detail(CHANNEL) });
+  expect(refreshEvery()).toBe(1_500);
+});
+
+test("a turn that is no longer running stops being followed", async () => {
+  group = withMessages([botLine({})]);
+  const view = await open();
+  await waitFor(() => expect(followed).toHaveLength(1));
+  (followed[0] as Followed).say(words("Every morning", "e1"));
+  group = withMessages([
+    botLine({ status: "completed", text: "Every morning, in full." }),
+  ]);
+  await queryClient.refetchQueries({ queryKey: groupKeys.detail(CHANNEL) });
+  await waitFor(() => expect((followed[0] as Followed).left).toBe(true));
+  expect(view.getByText("Every morning, in full.")).not.toBeNull();
+});
+
+test("a finished turn lists the tools it used", async () => {
+  group = withMessages([
+    botLine({
+      status: "completed",
+      text: "Here it is.",
+      steps: [{ name: "lookup_weather" }],
+    }),
+  ]);
+  const view = await open();
+  const line = await view.findByText("Used 1 tool");
+  fireEvent.click(line);
+  await waitFor(() =>
+    expect(view.queryByText(/lookup.weather/i)).not.toBeNull(),
+  );
+  expect(followed).toHaveLength(0);
+});

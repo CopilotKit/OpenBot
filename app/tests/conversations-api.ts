@@ -213,6 +213,8 @@ export function messagesOf(group: Pick<GroupFixture, "messages">) {
       ...(message.stoppedBy === undefined
         ? {}
         : { stoppedBy: message.stoppedBy }),
+      ...(message.runId === undefined ? {} : { runId: message.runId }),
+      ...(message.steps === undefined ? {} : { steps: message.steps }),
     }))
     .reverse();
 }
