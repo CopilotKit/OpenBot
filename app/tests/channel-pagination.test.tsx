@@ -348,7 +348,7 @@ test("a failed page preserves rows and waits for an explicit retry", async () =>
   expect(requests.at(-1)).toBe(`${CONVERSATIONS_PATH}?cursor=last-page`);
 });
 
-test("New conversation is a header action and Artifacts precedes inline search", async () => {
+test("New conversation is a header action and Artifacts follows inline search", async () => {
   const view = renderSidebar();
   const action = await view.findByRole("button", { name: "New conversation" });
   expect(action.getAttribute("href")).toBe("/channel/new");
@@ -356,7 +356,7 @@ test("New conversation is a header action and Artifacts precedes inline search",
   const artifacts = view.getByRole("link", { name: "Artifacts" });
   const search = view.getByRole("textbox", { name: "Search conversations" });
   expect(
-    artifacts.compareDocumentPosition(search) &
+    search.compareDocumentPosition(artifacts) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });

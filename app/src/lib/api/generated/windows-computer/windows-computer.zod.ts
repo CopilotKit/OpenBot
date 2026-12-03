@@ -136,6 +136,32 @@ export const GetWindowsComputerResponse = zod
       .describe(
         "A teaching recording on the Windows computer, or idle when there is none.",
       ),
+    machine: zod
+      .union([
+        zod.object({
+          provider: zod
+            .string()
+            .describe(
+              "Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.",
+            ),
+          state: zod
+            .string()
+            .describe(
+              "Where it is: being created, ready, failed or being removed.",
+            ),
+          error: zod
+            .string()
+            .nullable()
+            .describe(
+              "Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.",
+            ),
+        }),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The Windows computer OpenBot manages for the caller, when it does. Null when none is managed, as when the caller connected their own.",
+      ),
   })
   .describe(
     "The caller's Windows computer in this organization, who is using it, and what is being recorded on it. Every Bot of theirs set to work on a Windows computer (computer: windows) works on this one.",
@@ -479,7 +505,7 @@ export const StopWindowsComputerRecordingResponse = zod
   );
 
 /**
- * Make a one-time code that connects a Windows computer to the caller: OpenBot's program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer's network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once.
+ * Make a one-time code that connects a Windows computer to the caller: OpenBot's program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer's network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once. While OpenBot has made a Windows computer for the caller, whatever its state, it is refused with WINDOWS_COMPUTER_MANAGED: a person has one Windows computer in an organization. One that failed is made again or removed by an admin; once it is removed (or forgotten), the caller may connect their own.
  * @summary Make a code that connects a Windows computer
  */
 
@@ -574,3 +600,277 @@ export const ExchangeWindowsComputerEnrollmentCodeResponse = zod.object({
       "The organization it is connected in, the one the code was made in.",
     ),
 });
+
+/**
+ * Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the Windows computers OpenBot manages
+ */
+
+export const ListWindowsComputersParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const listWindowsComputersQueryLimitDefault = 50;
+export const listWindowsComputersQueryLimitMax = 100;
+
+export const listWindowsComputersQueryCursorMax = 4096;
+
+export const listWindowsComputersQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListWindowsComputersQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listWindowsComputersQueryLimitMax)
+    .default(listWindowsComputersQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listWindowsComputersQueryCursorMax)
+    .regex(listWindowsComputersQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listWindowsComputersResponseNextCursorMax = 4096;
+
+export const listWindowsComputersResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListWindowsComputersResponse = zod.object({
+  machines: zod
+    .array(
+      zod
+        .object({
+          personId: zod.string().describe("The person it is for."),
+          provider: zod
+            .string()
+            .describe(
+              "Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.",
+            ),
+          state: zod
+            .string()
+            .describe(
+              "Where it is: being created, ready, failed or being removed.",
+            ),
+          stateSince: zod.iso
+            .datetime({ offset: true })
+            .describe("When it came to this state."),
+          error: zod
+            .string()
+            .nullable()
+            .describe(
+              "Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.",
+            ),
+          createdAt: zod.iso.datetime({ offset: true }),
+          createdBy: zod
+            .string()
+            .nullable()
+            .describe(
+              "The administrator who asked for it. Null when it was not asked for by a person.",
+            ),
+        })
+        .describe("A Windows computer OpenBot manages for one person."),
+    )
+    .describe("Newest first."),
+  nextCursor: zod
+    .string()
+    .max(listWindowsComputersResponseNextCursorMax)
+    .regex(listWindowsComputersResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+  creation: zod
+    .string()
+    .describe(
+      "Whether this OpenBot can make Windows computers (it is set up to). The limit is said when one is created.",
+    ),
+});
+
+/**
+ * Have OpenBot make the Windows computer of one person, so it connects by itself. It is made in the background: the answer, 202, says it is being created (state creating), and listWindowsComputers shows it become ready or fail. One that failed is made again in place, under the same names. A person has one: PERSON_NOT_FOUND when nobody with that id is in the organization, PERSON_ACCOUNT_BEING_DELETED while a deletion of their account that stopped partway is still finishing (a machine would stop it), WINDOWS_COMPUTER_EXISTS when they have one that has not failed, WINDOWS_COMPUTER_CONNECTED_BY_HAND when they connected their own with an enrollment code, and WINDOWS_COMPUTER_LIMIT when OpenBot is at its limit. Where OpenBot can't make Windows computers now, it is WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only an administrator of the organization may do this.
+ * @summary Create a person's Windows computer
+ */
+
+export const createPersonWindowsComputerPathPersonIdMax = 200;
+
+export const createPersonWindowsComputerPathPersonIdRegExp = new RegExp("\\S");
+
+export const CreatePersonWindowsComputerParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(createPersonWindowsComputerPathPersonIdMax)
+    .regex(createPersonWindowsComputerPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const createPersonWindowsComputerHeaderIdempotencyKeyMax = 128;
+
+export const CreatePersonWindowsComputerHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(createPersonWindowsComputerHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const CreatePersonWindowsComputerResponse = zod
+  .object({
+    personId: zod.string().describe("The person it is for."),
+    provider: zod
+      .string()
+      .describe(
+        "Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.",
+      ),
+    state: zod
+      .string()
+      .describe("Where it is: being created, ready, failed or being removed."),
+    stateSince: zod.iso
+      .datetime({ offset: true })
+      .describe("When it came to this state."),
+    error: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.",
+      ),
+    createdAt: zod.iso.datetime({ offset: true }),
+    createdBy: zod
+      .string()
+      .nullable()
+      .describe(
+        "The administrator who asked for it. Null when it was not asked for by a person.",
+      ),
+  })
+  .describe("A Windows computer OpenBot manages for one person.");
+
+/**
+ * Have OpenBot remove the Windows computer it made for one person. It is removed in the background: the answer, 202, says it is being removed (state removing): its VM, disk and NIC are deleted, its credentials revoked and the person's unused enrollment codes cancelled. Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete the VM, and this is refused with WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE: forget it instead (forgetPersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.
+ * @summary Remove a person's Windows computer
+ */
+
+export const removePersonWindowsComputerPathPersonIdMax = 200;
+
+export const removePersonWindowsComputerPathPersonIdRegExp = new RegExp("\\S");
+
+export const RemovePersonWindowsComputerParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(removePersonWindowsComputerPathPersonIdMax)
+    .regex(removePersonWindowsComputerPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const removePersonWindowsComputerHeaderIdempotencyKeyMax = 128;
+
+export const RemovePersonWindowsComputerHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(removePersonWindowsComputerHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const RemovePersonWindowsComputerResponse = zod
+  .object({
+    personId: zod.string().describe("The person it is for."),
+    provider: zod
+      .string()
+      .describe(
+        "Where OpenBot runs it. More providers may be added, so a client shows one it doesn't know by its name.",
+      ),
+    state: zod
+      .string()
+      .describe("Where it is: being created, ready, failed or being removed."),
+    stateSince: zod.iso
+      .datetime({ offset: true })
+      .describe("When it came to this state."),
+    error: zod
+      .string()
+      .nullable()
+      .describe(
+        "Why creating or removing it failed, when it did. A removing machine with an error is no longer being removed: remove it again.",
+      ),
+    createdAt: zod.iso.datetime({ offset: true }),
+    createdBy: zod
+      .string()
+      .nullable()
+      .describe(
+        "The administrator who asked for it. Null when it was not asked for by a person.",
+      ),
+  })
+  .describe("A Windows computer OpenBot manages for one person.");
+
+/**
+ * Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete a Windows computer's VM, so OpenBot forgets it instead: its credentials are revoked, the codes the person has not used are cancelled, and it is gone from the list at once. The VM stays in the cloud and is still billed there, named on the audit trail (computer.windows_removed, outcome forgotten) so it can be deleted there. Apps ask the admin to confirm that first. Where OpenBot can delete the VM, this is refused with WINDOWS_COMPUTER_REMOVABLE: remove it instead (removePersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.
+ * @summary Forget a person's Windows computer
+ */
+
+export const forgetPersonWindowsComputerPathPersonIdMax = 200;
+
+export const forgetPersonWindowsComputerPathPersonIdRegExp = new RegExp("\\S");
+
+export const ForgetPersonWindowsComputerParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(forgetPersonWindowsComputerPathPersonIdMax)
+    .regex(forgetPersonWindowsComputerPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const forgetPersonWindowsComputerHeaderIdempotencyKeyMax = 128;
+
+export const ForgetPersonWindowsComputerHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(forgetPersonWindowsComputerHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const ForgetPersonWindowsComputerResponse = zod.void();

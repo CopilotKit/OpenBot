@@ -1449,6 +1449,14 @@ components:
             it again with every part's value. Absent or false, send every run
             whole, as an OpenBot from before this refuses a run whose context
             is not a list (400).
+        managedWindowsComputers:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps the Windows computers it makes for
+            people (listWindowsComputers and the operations beside it): true
+            even while it can't make one right now, which the list's creation
+            says. Absent or false, those operations answer 404, so an app
+            shows nothing about them and doesn't ask.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         api:
@@ -2736,6 +2744,7 @@ components:
         botComputers: true
         computerStepsByReference: true
         runPartsByReference: true
+        managedWindowsComputers: false
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600

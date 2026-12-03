@@ -215,7 +215,10 @@ paths:
         in it stop working, and it leaves every member's list of
         organizations. Its members keep their accounts and their other
         organizations. Only an owner of this organization can. A person's own
-        organization and `default` stay, and are refused. A repeated request
+        organization and `default` stay, and are refused. So is one where
+        OpenBot has made a Windows computer for somebody, with 409, until an
+        admin removes or forgets it: OpenBot would otherwise lose track of a
+        VM that goes on running. A repeated request
         with the same Idempotency-Key returns the first result.
       security:
         - webSession: []
@@ -1407,8 +1410,9 @@ components:
     OrganizationStays:
       description: >-
         The organization can't be deleted: it is a person's own organization,
-        or it is `default`. Or the Idempotency-Key was used for a different
-        request.
+        or it is `default`, or OpenBot has made a Windows computer in it that
+        an admin has not removed or forgotten yet. Or the Idempotency-Key was
+        used for a different request.
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -1417,6 +1421,17 @@ components:
           schema:
             $ref: './common.yaml#/components/schemas/Problem'
           examples:
+            windowsComputers:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: This organization still has Windows computers OpenBot made. Remove or forget them under Computers first.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
             personal:
               value:
                 type: https://open.bot/errors/conflict
