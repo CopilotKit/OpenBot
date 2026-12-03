@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -151,8 +152,8 @@ const toneMicrophone = process.platform === "darwin";
 async function shot(page: Page, engine: Engine, source: Source, state: string) {
   if (!shots) return;
   await style(page);
-  // The new stylesheet restarts the box's 200ms fade; the picture is of where it lands.
-  await page.waitForTimeout(300);
+  // The new stylesheet restarts the box's fade; the picture is of where it lands.
+  await still(page);
   mkdirSync(shots, { recursive: true });
   await page.screenshot({
     path: join(shots, `send-while-dictating-${engine}-${source}-${state}.png`),
@@ -302,8 +303,14 @@ describe.skipIf(!asked)("Send while dictating", () => {
           });
           await send.waitFor({ timeout: 8000 });
           await until(() => send.isEnabled(), true);
-          // A second of the fake microphone, so the recording has audio in it.
-          await page.waitForTimeout(1000);
+          // A second of the fake microphone, by the recording's own timer, so it has audio in it.
+          await until(
+            () =>
+              page
+                .getByRole("timer", { name: "Recording duration" })
+                .textContent(),
+            "0:01",
+          );
           await shot(page, engine, "recording", "recording");
 
           await send.click();
