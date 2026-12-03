@@ -91,7 +91,7 @@ function RouteErrorScreen({
       <div className="-mt-12 flex w-full max-w-82 flex-col items-center p-4 text-center">
         <AgentOrb size="56px" />
         <h1 className="mt-8 text-balance font-medium text-2xl tracking-tight">
-          {chunk ? "This page didn't load" : "Something went wrong"}
+          {chunk ? "This page didn't load" : "This page couldn't be shown"}
         </h1>
         <p className="mt-3 text-balance text-muted-foreground text-sm">
           {chunk

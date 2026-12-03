@@ -13,6 +13,8 @@ export interface AuditFilters {
   bot?: string;
   actorUserId?: string;
   initiatorKind?: string[];
+  /** How the call was signed in, any of them: session, api-key or app-token. */
+  credentialKind?: string[];
   app?: string[];
   tool?: string[];
   effect?: AuditEffect;

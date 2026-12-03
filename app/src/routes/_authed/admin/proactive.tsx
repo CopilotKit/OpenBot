@@ -8,6 +8,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ForATeam, useEdition } from "@/components/edition/for-a-team";
+import { BotRows } from "@/components/manage/bot-switch-rows";
 import { IconChevronRight, IconRadar } from "@/components/icons";
 import {
   PageEmpty,
@@ -45,6 +46,9 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { useBotListScope } from "@/lib/agents/list-scope";
+import { type OwnedBot, whoseSentence } from "@/lib/agents/owners";
+import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import {
   setCapabilityMutationOptions,
   setEnterpriseSettingMutationOptions,
@@ -275,6 +279,14 @@ function Activity({
 }) {
   const [openBot, setOpenBot] = useState<string | undefined>();
   const bot = metrics.data?.bots.find((row) => row.botId === openBot);
+  // Every Bot in the organization with its owner, hidden ones too, to say whose each is.
+  const scope = useBotListScope();
+  const shown = useQuery(agentListQueryOptions(false, scope));
+  const hidden = useQuery(agentListQueryOptions(true, scope));
+  const roster = {
+    isPending: shown.isPending,
+    data: shown.data ? [...shown.data, ...(hidden.data ?? [])] : undefined,
+  };
 
   return (
     <PageSection
@@ -329,7 +341,39 @@ function Activity({
             <PageEmpty icon={IconRadar} title="No check-ins yet">
               A Bot starts checking in once somebody talks to it.
             </PageEmpty>
+          ) : roster.isPending ? null : roster.data ? (
+            /*
+             * A row per Bot saying whose it is, each person's copy of one Bot gathered under one
+             * row (`BotRows`): check-ins are counted per Bot, so each person's own General Assistant
+             * is a row of its own, and by name alone they all read "General Assistant".
+             */
+            <BotRows
+              bots={withOwners(metrics.data.bots, roster.data)}
+              copies={(group) => {
+                const items = group.reduce(
+                  (sum, one) => sum + one.metrics.items.raised,
+                  0,
+                );
+                const checkIns = group.reduce(
+                  (sum, one) => sum + ran(one.metrics),
+                  0,
+                );
+                return `${plural(checkIns, "check-in", "check-ins")}, ${plural(items, "item", "items")}.`;
+              }}
+              row={(one) => ({
+                note: [
+                  plural(one.metrics.peopleOn, "person", "people"),
+                  plural(ran(one.metrics), "check-in", "check-ins"),
+                  plural(one.metrics.items.raised, "item", "items"),
+                ].join(" · "),
+                render: (
+                  <button onClick={() => setOpenBot(one.id)} type="button" />
+                ),
+                action: <Acceptance bot={one.metrics} />,
+              })}
+            />
           ) : (
+            // Whose each Bot is couldn't be read: by name, as the counts are kept.
             <PageRows>
               {metrics.data.bots.map((row, index) => (
                 <Fragment key={row.botId}>
@@ -346,6 +390,11 @@ function Activity({
           bot={bot}
           days={days}
           onClose={() => setOpenBot(undefined)}
+          whose={
+            roster.data
+              ? whoseSentence(withOwners([bot], roster.data)[0] as CheckInBot)
+              : null
+          }
         />
       ) : null}
     </PageSection>
@@ -375,17 +424,52 @@ function BotRow({
         </ItemDescription>
       </ItemContent>
       <ItemActions>
-        {bot.acceptance === null ? (
-          <span className="text-muted-foreground text-sm">No answers yet</span>
-        ) : (
-          <span className="text-sm tabular-nums">
-            {percent(bot.acceptance)} started
-          </span>
-        )}
-        <IconChevronRight className="size-4 text-muted-foreground" />
+        <Acceptance bot={bot} />
       </ItemActions>
     </Item>
   );
+}
+
+/** How many items were started, and the chevron that opens the Bot's breakdown. */
+function Acceptance({ bot }: { bot: BotCheckInMetrics }) {
+  return (
+    <>
+      {bot.acceptance === null ? (
+        <span className="text-muted-foreground text-sm">No answers yet</span>
+      ) : (
+        <span className="text-sm tabular-nums">
+          {percent(bot.acceptance)} started
+        </span>
+      )}
+      <IconChevronRight className="size-4 text-muted-foreground" />
+    </>
+  );
+}
+
+/** A Bot's check-ins, with whose the Bot is as the list of every Bot says it. */
+type CheckInBot = OwnedBot & { metrics: BotCheckInMetrics };
+
+/**
+ * Each Bot's check-ins with its owner, from the list of every Bot in the organization. A Bot that
+ * list doesn't have (deleted since) keeps its own name and says nothing of whose it was.
+ */
+function withOwners(
+  bots: readonly BotCheckInMetrics[],
+  roster: readonly AgentProfile[],
+): CheckInBot[] {
+  const byId = new Map(roster.map((bot) => [bot.id, bot]));
+  return bots.map((metrics) => {
+    const known = byId.get(metrics.botId);
+    return {
+      id: metrics.botId,
+      name: metrics.name,
+      mine: known?.mine ?? false,
+      systemOwned: known?.systemOwned ?? false,
+      owner: known?.owner,
+      ownerless: known?.ownerless,
+      metrics,
+    };
+  });
 }
 
 /** One Bot's whole breakdown for the window. */
@@ -393,10 +477,13 @@ function BotDialog({
   bot,
   days,
   onClose,
+  whose,
 }: {
   bot: BotCheckInMetrics;
   days: Days;
   onClose: () => void;
+  /** Whose the Bot is, since each person's copy has the same name: "General Assistant is Sam Lee's". */
+  whose: string | null;
 }) {
   const reasons = (Object.keys(SKIPPED_BECAUSE) as CheckInSkipReason[]).filter(
     (reason) => bot.runs.skipped[reason] > 0,
@@ -410,7 +497,7 @@ function BotDialog({
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogTitle>{bot.name}</DialogTitle>
               <DialogDescription>
-                {`${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} check-ins on now.`}
+                {`${whose ? `${whose} ` : ""}${PERIODS[days]}. ${bot.peopleOn === 1 ? "1 person has" : `${bot.peopleOn} people have`} check-ins on now.`}
               </DialogDescription>
             </div>
           </div>
@@ -466,7 +553,7 @@ function BotDialog({
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="truncate text-muted-foreground text-xs">{label}</p>
+      <p className="text-pretty text-muted-foreground text-xs">{label}</p>
       <p className="mt-0.5 font-semibold text-xl tabular-nums">{value}</p>
     </div>
   );

@@ -32,7 +32,7 @@ export const getListAuditEventsResponseMock = (): AuditEventPage => ({
 });
 
 export const getExportAuditEventsResponseMock = (): string =>
-  'id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload\n0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}"\n';
+  'id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload,credentialKind,credentialId\n0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}",,\n';
 
 export const getGetAuditEventVocabularyResponseMock = (): AuditVocabulary => ({
   bots: [{ id: "research-assistant", name: "Research Assistant" }],

@@ -69,8 +69,8 @@ export function NoOrganizationPage({
   };
 
   return (
-    <div className="flex h-dvh w-full flex-col items-center justify-center">
-      <div className="flex w-full max-w-82 flex-col items-center p-4">
+    <div className="flex min-h-dvh w-full flex-col items-center">
+      <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
         <AgentOrb size="56px" />
         <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
           You're not in an organization

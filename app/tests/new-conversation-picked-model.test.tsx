@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import {
@@ -461,6 +462,11 @@ async function open(
     extraHTTPHeaders: { [PAGE_HEADER]: id },
   });
   page.on("pageerror", (error) => console.error(error));
+  // These cases pick from the full list of models and efforts: All models (lib/models/picker-mode.ts).
+  await page.addInitScript(
+    ([key, mode]) => window.localStorage.setItem(key, mode),
+    [PICKER_MODE_STORAGE_KEY, "all"],
+  );
   const [pathname, search = ""] = path.split("?");
   const query = new URLSearchParams(search);
   query.set("theme", theme);

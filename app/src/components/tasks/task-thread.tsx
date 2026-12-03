@@ -424,7 +424,7 @@ function TaskFrame({
     <div className="my-2 w-full max-w-md space-y-1.5" data-slot="task">
       <section
         aria-label={`Task: ${title}`}
-        className="w-full rounded-xl border border-border bg-card p-3 dark:border-transparent"
+        className="w-full rounded-xl border border-border bg-card p-3"
         data-slot="task-card"
         data-state={state}
         data-waiting={waiting}
@@ -596,9 +596,9 @@ export function TaskReport({
         kind === "needs"
           ? "border-warning/30 bg-warning/5"
           : stopped
-            ? "border-border bg-card dark:border-transparent"
+            ? "border-border bg-card"
             : "border-destructive/30 bg-destructive/5",
-        answered && "border-border bg-card opacity-80 dark:border-transparent",
+        answered && "border-border bg-card opacity-80",
       )}
       data-kind={kind}
       data-slot="task-report"
@@ -664,7 +664,7 @@ export function ThreadLinks({ threads }: { threads: LinkedThread[] }) {
   return (
     <ul
       aria-label="Task threads"
-      className="my-2 w-full max-w-md divide-y divide-border overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-md divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
     >
       {threads.map((thread) => (
         <ThreadLink key={thread.taskId} thread={thread} />
@@ -785,7 +785,7 @@ export function ReactionChips({ reactions }: { reactions: Reaction[] }) {
         return (
           <span
             aria-label={`${name} reacted ${reaction.emoji}`}
-            className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-card px-2 text-sm leading-none dark:border-transparent dark:bg-muted"
+            className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-card px-2 text-sm leading-none"
             key={`${reaction.agentId}:${reaction.emoji}`}
             role="img"
             title={`${name} reacted`}

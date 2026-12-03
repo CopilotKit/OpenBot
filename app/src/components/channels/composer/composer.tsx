@@ -90,6 +90,9 @@ import { useDictation } from "./use-dictation";
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
 
+/** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
+const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
+
 /**
  * The SDK's upload failure, derived rather than imported for the reason `attachments.ts` records
  * against the same derivation: `@copilotkit/shared` declares `AttachmentUploadError` and is not a
@@ -504,6 +507,12 @@ export function Composer({
   valueRef.current = value;
   /** The box as it was when live dictation began: each transcript replaces what came after it. */
   const liveBase = useRef<Segment[]>([]);
+  /**
+   * The box as live dictation last wrote it, kept as it is written rather than read back from
+   * `value`: Send waits for the last words, and sends these even if the render showing them has not
+   * happened yet. Typing lets dictation go, so nothing else writes the box while this is in use.
+   */
+  const liveLatest = useRef<Segment[]>([]);
   const dictation = useDictation(
     {
       onTranscript: (transcript, intent) => {
@@ -513,9 +522,12 @@ export function Composer({
       },
       onLiveStart: () => {
         liveBase.current = valueRef.current;
+        liveLatest.current = valueRef.current;
       },
       onLiveText: (transcript) => {
-        setValue(appendDictation(liveBase.current, transcript));
+        const next = appendDictation(liveBase.current, transcript);
+        liveLatest.current = next;
+        setValue(next);
       },
     },
     disabled || voiceCall?.active === true,
@@ -545,6 +557,8 @@ export function Composer({
    * would never arrive. Every upload refusal in the app comes through here.
    */
   const limits = attachmentLimits?.limits ?? DEFAULT_ATTACHMENT_LIMITS;
+  // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
+  const readsWhole = attachmentLimits?.readsWhole === true;
   /*
    * A ref, so the callbacks below that report a refusal keep their identity (the SDK config is
    * rebuilt from them) while still reaching the latest way to ask again.
@@ -1453,14 +1467,19 @@ export function Composer({
            * NOT FOR A DOCUMENT. A PDF's bytes are mostly fonts and layout, and an Office file's are
            * compressed, so its size says nothing about how many characters of text it holds, and a
            * one-page invoice would be warned about.
+           *
+           * AND NOT ON A SERVER WHOSE BOTS READ THE WHOLE FILE (`attachmentsReadWhole`). The Bot is
+           * shown the first part with the message and reads the rest page by page when it needs it,
+           * so the file is not cut and a warning saying it may be would be wrong.
            */
           mayTruncate:
+            !readsWhole &&
             attachment.status !== "uploading" &&
             attachment.size !== undefined &&
             !stagedIsDocument(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
-    [staged],
+    [staged, readsWhole],
   );
 
   const isBusy = pending || isSubmitting;
@@ -1540,7 +1559,7 @@ export function Composer({
       // sends: the person reads what was heard first, and the next Enter sends it. Asked before
       // anything else, so an empty box still stops listening.
       if (dictation.live.session.active) {
-        dictation.live.session.stop();
+        void dictation.live.session.stop();
         return;
       }
       // `canSendDraft` rather than `isEmpty`: a screenshot with no words is a message, and an
@@ -1737,6 +1756,39 @@ export function Composer({
     void submitDraft(value);
   }, [value, submitDraft]);
 
+  /**
+   * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.
+   *
+   * Enter only stops (see `submitDraft`), so the person can read what was heard first. The Send
+   * button is the other choice: it stops listening, waits for the recognizer's last words, then sends
+   * through `submitDraft` like any other send, with every one of its checks. "waiting" while the last
+   * words are on their way, "heard" once they are in. A failure sends nothing, and the notice above
+   * the box says why; so does a stop that heard nothing, with nothing else to send.
+   */
+  const [dictatedSend, setDictatedSend] = useState<"waiting" | "heard" | null>(
+    null,
+  );
+  const sendWhileDictating = () => {
+    if (dictatedSend) return;
+    // Still asking the system for permission: nothing has been heard, and the box is what goes.
+    if (dictation.live.state.phase === "preparing")
+      liveLatest.current = valueRef.current;
+    setDictatedSend("waiting");
+    void dictation.live.session
+      .stop()
+      .then((heard) => setDictatedSend(heard ? "heard" : null));
+  };
+  useEffect(() => {
+    if (dictatedSend !== "heard") return;
+    setDictatedSend(null);
+    const segments = liveLatest.current;
+    if (!canSendDraft(toDraft(segments, staged))) {
+      dictation.live.session.report(NOTHING_HEARD);
+      return;
+    }
+    void submitDraft(segments);
+  }, [dictatedSend, dictation.live.session, staged, submitDraft]);
+
   const wasDictating = useRef(false);
   /**
    * Put the caret back the moment the composer can accept it again.
@@ -1771,8 +1823,13 @@ export function Composer({
     promptAreaRef.current?.focus();
   }, [autoFocus, disabled, isBusy, dictation.busy, touchTyping]);
 
+  /** The Send button: the one way into the form's submit. Enter goes to `submitDraft` directly. */
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (dictation.live.session.active) {
+      sendWhileDictating();
+      return;
+    }
     void submitDraft(value);
   };
 
@@ -1816,12 +1873,13 @@ export function Composer({
   const sendable = canSendDraft(draft) && !tooManyStaged;
   /** Something to send, mid-turn, with a queue to put it in. */
   const parking = canQueue && sendable;
+  /*
+   * Live dictation does not turn Send off: the words are in the box as they are heard, and Send stops
+   * listening and sends them (`sendWhileDictating`). A recording does, because the box is hidden and
+   * its own controls have their own send.
+   */
   const canSend =
-    !disabled &&
-    !dictation.busy &&
-    !dictation.live.active &&
-    sendable &&
-    (!isBusy || canQueue);
+    !disabled && !dictation.busy && sendable && (!isBusy || canQueue);
   /** Live dictation began from the microphone: the caret goes to the end of the box, where Enter stops it. */
   const focusForDictation = useCallback(() => {
     promptAreaRef.current?.focus();
