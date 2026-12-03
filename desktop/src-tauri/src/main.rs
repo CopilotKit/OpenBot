@@ -14462,12 +14462,22 @@ The build is the commit it was built from, marked `-dirty` when the tree had unc
 and when; see `build_identity` in build.rs. macOS shows the version and the build on one line and
 the credits under them; Windows and Linux show the comments. Where OpenBot runs goes first in both.
 */
-fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata<'static> {
+fn about_openbot(
+    version: String,
+    runs: &[String],
+    this_app: Option<&str>,
+) -> tauri::menu::AboutMetadata<'static> {
     let built = build_description(
         env!("OPENBOT_BUILD_COMMIT"),
         env!("OPENBOT_BUILD_BRANCH"),
         env!("OPENBOT_BUILD_TIME").parse().unwrap_or_default(),
     );
+    // Connected to an OpenBot elsewhere, the app's own version is named above its build, under
+    // the OpenBot's release (`desktop_about::this_app`).
+    let built = match this_app {
+        Some(this_app) => format!("{this_app}\n{built}"),
+        None => built,
+    };
     let said = if runs.is_empty() {
         built
     } else {
@@ -14487,7 +14497,9 @@ fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata
 fn about_openbot_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> tauri::menu::AboutMetadata<'static> {
-    about_openbot(desktop_version(app), &desktop_about::lines_now(app))
+    let version = desktop_version(app);
+    let (runs, this_app) = desktop_about::lines_now(app, &version);
+    about_openbot(version, &runs, this_app.as_deref())
 }
 
 /// The first entry of each launch in the log file: which build, on what, where the log's UTC times
@@ -22101,7 +22113,7 @@ mod tests {
             build_description("397d98a", "", 0),
             "Built 1970-01-01 00:00 UTC from 397d98a"
         );
-        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[]);
+        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[], None);
         assert_eq!(
             about.short_version.as_deref(),
             Some("0.3.4-internal.892.g0c140734ecf0")
@@ -22161,7 +22173,11 @@ mod tests {
         .unwrap();
         let app = launched_at(&root, &config, "1.2.0");
         let credits = said(&app);
-        assert!(credits.starts_with("OpenBot Cloud\n\nBuilt "), "{credits}");
+        // Connected, the app's own version is named for what it is, above its build.
+        assert!(
+            credits.starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "),
+            "{credits}"
+        );
         assert!(!credits.contains("Self-Contained"));
 
         // Once it has said: the account too.
@@ -22169,24 +22185,30 @@ mod tests {
             app.handle(),
             "https://api.open.bot",
             "sam@example.com",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits.starts_with("OpenBot Cloud\nSigned in as sam@example.com\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
         // The sign-in ended: no account named.
         desktop_connected::session_ended(app.handle(), "api.open.bot");
-        assert!(said(&app).starts_with("OpenBot Cloud\n\nBuilt "));
+        assert!(said(&app).starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "));
 
-        // An account from another address than the one on record is never named here.
+        // An account from another address than the one on record is never named here, nor the
+        // release it said.
         desktop_connected::remember_account(
             app.handle(),
             "https://openbot.example.com",
             "sam@example.com",
+            Some("9.9.9"),
         );
         assert!(!said(&app).contains("sam@example.com"));
+        assert!(!said(&app).contains("9.9.9"));
 
         // OpenBot Cloud's staging copy: said to be staging, with its account.
         choice::write(
@@ -22204,11 +22226,13 @@ mod tests {
             app.handle(),
             "https://api-staging.open.bot",
             "sam@copilotkit.ai",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits
-                .starts_with("OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
@@ -22224,6 +22248,48 @@ mod tests {
         )
         .unwrap();
         assert!(said(&app).starts_with("OpenBot (Self-Contained)\n\nBuilt "));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /*
+    Reported from OpenBot Desktop 1.2.8 connected to OpenBot Cloud (2026-12-03): the page showed
+    Cloud's v1.2.10 and the app's banner offered OpenBot 1.2.9, which read as an update down to
+    1.2.9. About OpenBot now names both, each for what it is: the release OpenBot Cloud runs, as it
+    said with the account, and the app's own version.
+    */
+    #[test]
+    fn about_openbot_connected_names_clouds_release_and_the_apps_own() {
+        use openbot_desktop_lib::connected::choice;
+        let base = temp_root("about-openbot-versions");
+        let root = base.join("OpenBot");
+        let config = base.join("config");
+        choice::write(
+            &config,
+            &choice::Choice {
+                mode: choice::Mode::Connected,
+                address: Some("https://api.open.bot".into()),
+                organization_id: Some("org_mine".into()),
+                window: None,
+            },
+        )
+        .unwrap();
+        let app = launched_at(&root, &config, "1.2.8");
+        desktop_connected::remember_account(
+            app.handle(),
+            "https://api.open.bot",
+            "sam@example.com",
+            Some("1.2.10"),
+        );
+        let about = about_openbot_now(app.handle());
+        assert_eq!(about.short_version.as_deref(), Some("1.2.8"));
+        let credits = about.credits.unwrap();
+        assert!(
+            credits.starts_with(
+                "OpenBot Cloud v1.2.10\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.8\nBuilt "
+            ),
+            "{credits}"
+        );
+        assert_eq!(Some(credits), about.comments, "macOS and Windows say the same");
         let _ = std::fs::remove_dir_all(base);
     }
 

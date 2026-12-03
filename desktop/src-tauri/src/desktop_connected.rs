@@ -95,6 +95,8 @@ struct WindowShowing {
 struct SignedInAs {
     address: String,
     email: String,
+    /// The release that OpenBot said it runs, in the same answer, when it gave one.
+    version: Option<String>,
 }
 
 /// What the setup window shows when it loads after a connection ended, or after Settings asked to
@@ -1619,10 +1621,12 @@ fn learn_account<R: tauri::Runtime>(
             Some(organization) => Api::at(&address, credentials, organization),
             None => Api::open(&address, credentials, their_own_organization),
         };
-        match cloud.and_then(|cloud| cloud.account()) {
+        match cloud.and_then(|cloud| cloud.account_and_version()) {
             // Only while that sign-in still shows: one signed out meanwhile is not named.
-            Ok(account) if connected_address(&app).as_deref() == Some(address.as_str()) => {
-                remember_account(&app, &address, &account.email)
+            Ok((account, version))
+                if connected_address(&app).as_deref() == Some(address.as_str()) =>
+            {
+                remember_account(&app, &address, &account.email, version.as_deref())
             }
             Ok(_) => {}
             Err(detail) => log::warn!(
@@ -1637,15 +1641,18 @@ fn learn_account<R: tauri::Runtime>(
     });
 }
 
-/// The account the app is signed in to at `address`, for About, which is built again to say it.
+/// The account the app is signed in to at `address`, and the release that OpenBot runs when it
+/// said, for About, which is built again to say them.
 pub(crate) fn remember_account<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     address: &str,
     email: &str,
+    version: Option<&str>,
 ) {
     *state(app).connected.signed_in_as.lock().unwrap() = Some(SignedInAs {
         address: address.to_owned(),
         email: email.to_owned(),
+        version: version.map(str::to_owned),
     });
     crate::refresh_menus(app);
 }
@@ -1668,6 +1675,22 @@ pub fn signed_in_as<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Stri
         .as_ref()
         .filter(|known| known.address == address)
         .map(|known| known.email.clone())
+}
+
+/// The release the OpenBot the app is connected to runs, as it said with the account. None on
+/// this computer, before it has said, and for an answer from another address than the one on
+/// record.
+pub fn connected_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    let chosen = chosen(app);
+    let address = chosen.connected_to()?;
+    state(app)
+        .connected
+        .signed_in_as
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|known| known.address == address)
+        .and_then(|known| known.version.clone())
 }
 
 fn navigate<R: tauri::Runtime>(app: &tauri::AppHandle<R>, to: &str) -> Result<(), Problem> {

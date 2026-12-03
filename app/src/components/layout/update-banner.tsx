@@ -34,7 +34,8 @@ export function UpdateBanner() {
   const progress = offer.data?.installing ?? null;
   const busy = install.isPending || progress !== null;
 
-  const said = updateOffered(version, offer.data?.ready);
+  // Named for the app it updates: the page above can be an OpenBot elsewhere, on its own release.
+  const said = updateOffered(version, offer.data?.ready, "OpenBot Desktop");
 
   return (
     <aside
