@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
 import { desktopShell } from "@/lib/desktop/shell";
+import { embedConfig } from "@/lib/embed/config";
 import { failureOf } from "@/lib/load-failure";
 import { markConnectReturn } from "@/lib/plugins/connect-return";
 import {
@@ -256,7 +257,14 @@ export function useConnectInNewTab(
      * THROUGH COMPOSIO, OPENBOT'S STEP COMES FIRST: what the next pages will say, for a countdown,
      * and then the sign-in. Anything else goes straight there.
      */
-    const consent = await brokeredConsentFor(queryClient, serverId);
+    /*
+     * Embedded in another app's page, there is no step first: its page lives on the host's origin,
+     * which serves the host app and not OpenBot's, so the tab goes straight to the sign-in
+     * (lib/plugins/consent-tab.ts).
+     */
+    const consent = embedConfig()
+      ? null
+      : await brokeredConsentFor(queryClient, serverId);
     /*
      * IN OPENBOT DESKTOP'S WINDOW THE STEP IS A DIALOG HERE, and the sign-in opens after it. The
      * window opens no tab of its own: its tab is a stand-in that hands its address to the person's

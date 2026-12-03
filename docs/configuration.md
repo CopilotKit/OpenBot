@@ -830,6 +830,14 @@ sign-in routes, not only the embedded one, so list only host pages you control.
 **Switching people.** When the host signs a different person into the same browser, the previous
 person's session and their Recorders end.
 
+**Connecting apps.** Embedded, an app's sign-in opens in a tab of its own, and the host page stays
+where it is. When the person is done, the app sends them back to a page on OpenBot's public address
+that needs no sign-in and closes the tab (`returnTo: window`), and the embedded app reads the
+connection again once the person is back. The host page must let the browser open that tab: a
+`sandbox` on a frame around it needs `allow-popups`. Through Composio, the step OpenBot shows before
+the sign-in is left out when embedded, because no page of OpenBot's runs on the host's origin to show
+it.
+
 **Check a token.** Before wiring up a host, check one against the same rules:
 
 ```sh

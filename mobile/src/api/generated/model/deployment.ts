@@ -26,6 +26,8 @@ export interface Deployment {
   runStop?: boolean;
   /** Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it. */
   mobileConnections?: boolean;
+  /** Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it. */
+  windowConnections?: boolean;
   /** Whether conversations are kept between restarts. */
   durableHistory: boolean;
   /** The social sign-ins offered, by id. */

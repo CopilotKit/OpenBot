@@ -58,6 +58,12 @@ export type DeploymentCapabilities = {
    * what they use most of Admin under Settings too. A server from before the switch reads as `team`.
    */
   edition: "team" | "personal";
+  /**
+   * Whether an app's sign-in can come back to a page that closes the window it ran in
+   * (`returnTo: window`), which OpenBot embedded in another app's page asks for
+   * (lib/plugins/consent-tab.ts). Absent from a server older than it.
+   */
+  windowConnections?: boolean;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -386,6 +392,7 @@ export function deploymentCapabilitiesQueryOptions() {
         runPartsByReference: body.runPartsByReference === true,
         runStateByReference: body.runStateByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
+        windowConnections: body.windowConnections === true,
       };
     },
   });

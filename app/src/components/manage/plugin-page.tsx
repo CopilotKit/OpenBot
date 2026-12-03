@@ -90,6 +90,7 @@ import {
   grantPlugin,
   invalidatePlugins,
 } from "@/lib/plugins/mutations";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import {
   brokeredConnectionDescription,
   brokeredDisconnectNote,
@@ -467,10 +468,15 @@ export function PluginPage({
       if (!listed) await navigate(paths.plugins());
     },
   });
+  // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const connectSelf = useMutation({
     // Back to this page afterwards, not to the personal settings screen.
     ...connectAccountMutationOptions("admin"),
-    ...report,
+    onError: (thrown: Error) => {
+      consent.drop();
+      setError(thrown);
+    },
     /*
      * A full page navigation, not a fetch. The consent screen is the vendor's own and has to be
      * shown to this person in their own browser; there is deliberately nothing here that could
@@ -491,13 +497,14 @@ export function PluginPage({
           ? start.authorizationUrl
           : null;
       if (authorizationUrl === null) {
+        consent.drop();
         setError({
           message:
             "Couldn't start connecting, so nothing was connected. Try again, or check this app's setup if it keeps happening.",
         });
         return;
       }
-      window.location.href = authorizationUrl;
+      consent.go(authorizationUrl);
     },
   });
   /*
@@ -673,12 +680,18 @@ export function PluginPage({
       setDialog("instance");
       return;
     }
+    // Claimed on the click: adding it and reading the catalogue come before the sign-in.
+    consent.claim();
     if (await add()) await signInOnceAdded();
+    else consent.drop();
   };
 
   /** What is left once Connect has added it, for an app reached as you: the sign-in. */
   const signInOnceAdded = async () => {
-    if (auth !== "user-oauth") return;
+    if (auth !== "user-oauth") {
+      consent.drop();
+      return;
+    }
     const fresh = await queryClient.fetchQuery({
       ...appsQueryOptions(),
       staleTime: 0,
@@ -689,6 +702,7 @@ export function PluginPage({
       return;
     }
     // No client to consent against yet: its form, and the sign-in once it is saved.
+    consent.drop();
     connectAfterClient.current = true;
     setDialog("client");
   };
@@ -1398,6 +1412,7 @@ export function PluginPage({
                           disabled={connectSelf.isPending}
                           onClick={() => {
                             setError(null);
+                            consent.claim();
                             connectSelf.mutate(key);
                           }}
                           size="sm"
@@ -1426,6 +1441,7 @@ export function PluginPage({
                             disabled={connectSelf.isPending}
                             onClick={() => {
                               setError(null);
+                              consent.claim();
                               connectSelf.mutate(key);
                             }}
                             size="sm"
@@ -1905,20 +1921,24 @@ export function PluginPage({
               onClick={() => {
                 if (!server) {
                   // Opened by Connect: Save adds it, and an app reached as you goes on to its sign-in.
-                  void add().then((added) =>
-                    added ? signInOnceAdded() : undefined,
-                  );
+                  consent.claim();
+                  void add().then((added) => {
+                    if (added) return signInOnceAdded();
+                    consent.drop();
+                  });
                   return;
                 }
                 if (dialog === "client") {
                   const thenConnect = connectAfterClient.current;
                   connectAfterClient.current = false;
+                  if (thenConnect) consent.claim();
                   registerClient.mutate(
                     { serverId: key, ...client },
                     {
                       onSuccess: () => {
                         if (thenConnect) connectSelf.mutate(key);
                       },
+                      onError: () => consent.drop(),
                     },
                   );
                 }

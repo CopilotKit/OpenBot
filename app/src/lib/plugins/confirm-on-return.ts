@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { embedConfig } from "@/lib/embed/config";
 import { fromDirectory } from "./provider-vocabulary";
 import { pluginKeys } from "./queries";
 
@@ -12,6 +13,9 @@ let client: QueryClient | null = null;
 
 /**
  * Confirm an app's consent once OpenBot Desktop's window is back in front, whatever screen it is on.
+ * The same for OpenBot embedded in another app's page, where the consent ran in a tab of its own
+ * (lib/plugins/consent-tab.ts) that comes back to a page that closes it: the host page has the
+ * focus again once the person is done there.
  *
  * The window sends the consent to the person's default browser, and that browser comes back to
  * `/desktop-return`, which is not signed in and asks the API nothing. So the window, which is signed
@@ -30,7 +34,7 @@ export function confirmOnReturn(
   serverId: string,
   confirm: () => Promise<unknown>,
 ): void {
-  if (!desktopShell()) return;
+  if (!desktopShell() && embedConfig() === undefined) return;
   pending.set(serverId, confirm);
   client = queryClient;
   // One listener for every consent waiting, on whichever window this is.

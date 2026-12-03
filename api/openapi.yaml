@@ -32197,6 +32197,9 @@ components:
         mobileConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
+        windowConnections:
+          type: boolean
+          description: Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -36698,8 +36701,9 @@ components:
         - apps
         - desktop
         - mobile
+        - window
       default: connections
-      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection. Never an address. A client sends mobile only where getDeployment says mobileConnections.'
+      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection; window, a page that needs no sign-in and closes the window the sign-in ran in, for OpenBot embedded in another app''s page, which opened that window and reads the connection again once the person is back. Never an address. A client sends mobile only where getDeployment says mobileConnections, and window only where it says windowConnections.'
     ConnectionValues:
       type: object
       description: What the person typed into the boxes a form answer asked for, by each box's name. Sent once to the app and never logged or kept here.
@@ -37128,8 +37132,9 @@ components:
       enum:
         - apps
         - desktop
+        - window
       default: apps
-      description: 'Which of OpenBot''s own pages the app sends the administrator back to: apps, the app''s page for administrators; desktop, back to OpenBot Desktop. Never an address.'
+      description: 'Which of OpenBot''s own pages the app sends the administrator back to: apps, the app''s page for administrators; desktop, back to OpenBot Desktop; window, a page that needs no sign-in and closes the window the sign-in ran in (see ConnectionReturnTo). Never an address. A client sends window only where getDeployment says windowConnections.'
     ConnectSharedAppRequest:
       type: object
       additionalProperties: false

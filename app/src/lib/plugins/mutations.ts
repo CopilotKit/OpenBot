@@ -29,6 +29,7 @@ import { ClientError } from "@/lib/client";
 import { desktopShell } from "@/lib/desktop/shell";
 import { enterpriseKeys } from "@/lib/enterprise/queries";
 import { teamGrantKeys } from "@/lib/team-grants/queries";
+import { connectsInWindow } from "./consent-tab";
 import { confirmOnReturn } from "./confirm-on-return";
 import { pluginKeys } from "./queries";
 import { type SharedUseApproval, sharedUseKeys } from "./shared-use";
@@ -266,6 +267,7 @@ export function connectAccountMutationOptions(
           await startConnect(serverId, {
             returnTo,
             shared,
+            inWindow: await connectsInWindow(context.client),
             fallback: "Couldn't connect that account.",
           }),
         ),
@@ -294,6 +296,7 @@ export function connectAnotherAccountMutationOptions(
           await startConnect(serverId, {
             returnTo,
             another: true,
+            inWindow: await connectsInWindow(context.client),
             fallback: "Couldn't connect that account.",
           }),
         ),
@@ -323,7 +326,8 @@ function confirmedOnReturn(
 /**
  * One press of Connect, at the person's own connection or, for a Shared app, the app's shared one.
  * Where the person comes back to is one of OpenBot's own pages: the app's page for admins, the
- * person's connection page, or OpenBot Desktop when the press came from its window.
+ * person's connection page, OpenBot Desktop when the press came from its window, or, embedded in
+ * another app's page, a page that closes the sign-in's own window (`inWindow`, lib/plugins/consent-tab.ts).
  */
 function startConnect(
   serverId: string,
@@ -332,6 +336,7 @@ function startConnect(
     fallback: string;
     shared?: boolean;
     another?: boolean;
+    inWindow?: boolean;
     values?: Record<string, string>;
   },
 ): Promise<ApiConnectionStart> {
@@ -342,7 +347,11 @@ function startConnect(
       organizationId(),
       serverId,
       {
-        returnTo: desktopShell() ? "desktop" : "apps",
+        returnTo: desktopShell()
+          ? "desktop"
+          : press.inWindow
+            ? "window"
+            : "apps",
         ...(press.values ? { values: press.values } : {}),
       },
       headers,
@@ -351,9 +360,11 @@ function startConnect(
   const body: ConnectAppRequest = {
     returnTo: desktopShell()
       ? "desktop"
-      : press.returnTo === "admin"
-        ? "apps"
-        : "connections",
+      : press.inWindow
+        ? "window"
+        : press.returnTo === "admin"
+          ? "apps"
+          : "connections",
     ...(press.another ? { anotherAccount: true } : {}),
     ...(press.values ? { values: press.values } : {}),
   };
