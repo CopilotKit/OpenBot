@@ -649,6 +649,15 @@ export const BROUGHT_BOT_ASKING_GUIDANCE = asParagraphs(
  * messages had no thread replies and were all from this week; it had fetched no replies and read no
  * dates. A true summary with an invented aside is still a claim no result showed, so the rule names
  * the asides: no replies, nothing else, nothing newer.
+ *
+ * A RESULT IN PARTS IS READ TO ITS END. Found on OpenBot Desktop: a Bot asked about a 34-minute
+ * meeting got its transcript in three parts, each ending with the exact call for the next, read
+ * part 1, and summarized the meeting from it. It said only halfway down its reply that it had not
+ * read the rest, and asked why, said it had no good reason. The note after each part said to read
+ * every part "you need", which left the Bot to decide it needed one. So it is said here for any
+ * result that says it was cut or is one part of several, from an app, a file or anything later:
+ * read it all before a summary or an answer from it, and where that cannot be done, say what was
+ * not read first, not at the end, and do not present the answer as complete.
  */
 const HOW_TO_WORK_LINES = [
   "Use what you already have first: this conversation and earlier results in this run, then your",
@@ -665,6 +674,11 @@ const HOW_TO_WORK_LINES = [
   "it up first. Search for a person by the name you were given, not an address you guessed. A search",
   "that finds nothing has not shown there is nothing: try it another way, with fewer or different",
   "words, before you say something does not exist.",
+  "",
+  "When a result says it was cut, or that it is one part of several, read every part before you",
+  "summarize it or answer from it: what you have not read, you do not know. If you cannot read it",
+  "all, say what you did not read at the start of your reply, and do not present your answer as",
+  "complete.",
   "",
   "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
   "documents and workspace data, kept in an app beyond its public part. The web shows only the public",
