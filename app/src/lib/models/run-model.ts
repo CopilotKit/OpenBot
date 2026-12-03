@@ -148,6 +148,8 @@ export function useConversationModel(
 
   return {
     defaultModel: botDefault?.model,
+    /** The Bot's default whole, with its effort and connection: what the picker's Auto follows. */
+    defaultPick: botDefault,
     /** What the picker shows. Undefined until both the catalogue and the pick have loaded. */
     value:
       choosable && saved.data === undefined
@@ -250,6 +252,8 @@ export function useDraftModel(
   const requested = value ? requestFor(value, catalogue, botDefault) : null;
   return {
     defaultModel: botDefault?.model,
+    /** The Bot's default whole, with its effort and connection: what the picker's Auto follows. */
+    defaultPick: botDefault,
     value,
     /** What to save with the new conversation: nothing, when both are the defaults. */
     requested:

@@ -297,3 +297,110 @@ describe.skipIf(!asked)("the composer's model picker", () => {
             }
           }, 60_000);
 });
+
+/*
+ * Every mode's popup keeps to the message box, wherever the composer puts the picker: at the row's
+ * end (home) or at its start, after the plus (a conversation, a new conversation).
+ *
+ * Simplified and Auto draw their own popup, a popover, not the list's: it started at Base UI's 5px
+ * from a phone's edge, where the list keeps the page's 16px gutter. And every popup lined up with
+ * the trigger's far end: once the trigger named its model ("Claude Opus 5.5 · High"), a picker at
+ * the row's start opened out past the box's left side on a wide window, by 285px.
+ */
+const POPUP = {
+  all: "[data-slot=combobox-content]",
+  simplified: "[data-slot=model-picker-simple]",
+  auto: "[data-slot=model-picker-simple]",
+} as const;
+
+describe.skipIf(!asked)("the composer's popup, in each mode", () => {
+  for (const mode of ["all", "simplified", "auto"] as const)
+    for (const at of ["start", "end"] as const)
+      for (const engine of engines)
+        for (const theme of THEMES)
+          for (const window of WINDOWS)
+            test(`keep to the message box and the page's gutter, ${mode}, at the row's ${at}, in ${engine}, ${theme}, ${window.width}px`, async () => {
+              const browser = browsers.get(engine);
+              if (!browser) throw new Error(`no ${engine}`);
+              const page = await browser.newPage({
+                viewport: window,
+                colorScheme: theme,
+                reducedMotion: "reduce",
+              });
+              page.on("pageerror", (error) => console.error(error));
+              const figtree = join(
+                packageDir("@fontsource-variable/figtree"),
+                "files",
+              );
+              await page.route(`${ORIGIN}/**`, (route) => {
+                const path = new URL(route.request().url()).pathname;
+                if (path === "/screens.js")
+                  return route.fulfill({
+                    contentType: "text/javascript",
+                    body: script,
+                  });
+                const font = join(figtree, path.split("/").pop() ?? "");
+                if (path.startsWith("/files/") && existsSync(font))
+                  return route.fulfill({ path: font });
+                return route.fulfill({
+                  contentType: "text/html",
+                  body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+                });
+              });
+              try {
+                await page.goto(`${ORIGIN}/?mode=${mode}&at=${at}`);
+                const trigger = page.locator("[data-slot=composer-model]");
+                await trigger.waitFor();
+                await restyle(page);
+                await page.evaluate(() => document.fonts.ready);
+                await trigger.click();
+                await page.locator(POPUP[mode]).waitFor({ state: "attached" });
+                await page.mouse.move(0, 0);
+                await restyle(page);
+                if (shots) {
+                  mkdirSync(shots, { recursive: true });
+                  await page.screenshot({
+                    path: join(
+                      shots,
+                      `model-picker-${mode}-${at}-${engine}-${theme}-${window.width}.png`,
+                    ),
+                  });
+                }
+                const drawn = await page.evaluate((popup) => {
+                  const rect = document
+                    .querySelector(popup)
+                    ?.getBoundingClientRect();
+                  const box = document
+                    .querySelector(".rounded-2xl.border")
+                    ?.getBoundingClientRect();
+                  return {
+                    alongTheBox:
+                      rect && box
+                        ? rect.left >= box.left - 0.5 &&
+                          rect.right <= box.right + 0.5
+                        : false,
+                    inside: rect
+                      ? rect.left >= -0.5 &&
+                        rect.right <= innerWidth + 0.5 &&
+                        rect.top >= -0.5 &&
+                        rect.bottom <= innerHeight + 0.5
+                      : false,
+                    gutter: rect
+                      ? Math.round(
+                          Math.min(rect.left, innerWidth - rect.right),
+                        ) >= 16
+                      : false,
+                    sideways: document.documentElement.scrollWidth > innerWidth,
+                  };
+                }, POPUP[mode]);
+                expect(drawn).toEqual({
+                  alongTheBox: true,
+                  inside: true,
+                  gutter: true,
+                  sideways: false,
+                });
+              } finally {
+                await page.close();
+              }
+            }, 60_000);
+});

@@ -301,7 +301,7 @@ describe("a pull request push", () => {
     expect(decision.run.partial).toBe(false);
   });
 
-  test("an app change runs the app's jobs, not the native app, the TypeScript engine or the harnesses", () => {
+  test("an app change runs the app's jobs, not OpenBot Mobile, the TypeScript engine or the harnesses", () => {
     const decision = decide(
       "ci",
       PR,
@@ -321,7 +321,7 @@ describe("a pull request push", () => {
     ]);
   });
 
-  test("a Recorder change runs the code jobs, not the native app, the TypeScript engine or the harnesses", () => {
+  test("a Recorder change runs the code jobs, not OpenBot Mobile, the TypeScript engine or the harnesses", () => {
     const decision = decide(
       "ci",
       PR,
@@ -1107,7 +1107,7 @@ describe("a release PR", () => {
     "tests/release-policy.test.ts",
   ];
 
-  test("of only the release files runs the lint and the tests that read them", () => {
+  test("of only the release files runs the lint, the tests that read them, and the API spec's support window", () => {
     const decision = decide(
       "ci",
       RELEASE,
@@ -1120,7 +1120,10 @@ describe("a release PR", () => {
         },
       }),
     );
-    expect(running(decision)).toEqual(["partial", "static"]);
+    // `API spec` too: its support window counts a new deprecation from the release, so a sunset too
+    // close to it fails here rather than on main once it is published (v1.2.8 skipped it, and two
+    // sunsets 364 days after v1.2.8 failed main's checks after the release).
+    expect(running(decision)).toEqual(["api", "partial", "static"]);
     expect(decision.tests).toEqual(RELEASE_TESTS);
   });
 

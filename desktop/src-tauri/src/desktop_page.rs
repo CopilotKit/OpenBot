@@ -60,6 +60,9 @@
 //! refusal's sentence (`onepassword::Refusal::said`): one of the desktop's fixed sentences, or the
 //! OpenBot server's own problem sentence, cleaned. Never a value, a title or an id; and nothing
 //! about a fill is emitted (`desktop_onepassword`).
+//!
+//! And a downloaded file's Show in Finder (`show_download`): a file the window saved for the page,
+//! named by the number the page heard when it was saved (`downloads`), and never a path.
 
 use openbot_desktop_lib::{app_update, local_eval, local_eval_state, speech, stack};
 use tauri::Manager;
@@ -70,7 +73,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 46] = [
+pub const PERMISSIONS: [&str; 47] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -117,6 +120,7 @@ pub const PERMISSIONS: [&str; 46] = [
     "openbot-desktop:allow-move-to-cloud",
     "openbot-desktop:allow-onepassword-available",
     "openbot-desktop:allow-onepassword-fill",
+    "openbot-desktop:allow-show-download",
 ];
 
 /**
@@ -715,6 +719,18 @@ pub async fn onepassword_fill<R: tauri::Runtime>(
     crate::desktop_onepassword::fill_now(app, sign_in_request_id).await
 }
 
+/// A downloaded file's Show in Finder (or File Explorer): the file this window saved as `id`, which
+/// the page heard in `openbot:download`, selected in its folder. The page never names a path, and
+/// nothing but a file this window downloaded can be shown (`downloads`). Refused with a sentence for
+/// the page when it isn't there any more or the folder didn't open.
+#[tauri::command]
+pub async fn show_download<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: u64,
+) -> Result<(), String> {
+    crate::show_download_now(app, id).await
+}
+
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new(PLUGIN)
         .invoke_handler(tauri::generate_handler![
@@ -763,7 +779,8 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             set_organization,
             move_to_cloud,
             onepassword_available,
-            onepassword_fill
+            onepassword_fill,
+            show_download
         ])
         .build()
 }
@@ -800,7 +817,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 46);
+        assert_eq!(super::PERMISSIONS.len(), 47);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

@@ -33,6 +33,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { GONE_BOT } from "@/lib/agents/bot-names";
 import type { AuditFilterLabels } from "@/lib/audit/ask";
 import {
   type AuditOutcome,
@@ -198,6 +199,11 @@ type Names = {
   vocabularyFailed?: unknown;
   nameFor: (botId: string) => string;
 };
+
+/** A name the roster gave, or nothing when it has none: still loading, or the Bot is gone. */
+function rosterName(name: string): string | undefined {
+  return name && name !== GONE_BOT ? name : undefined;
+}
 
 function appName(key: string, names: Names): string {
   return (
@@ -369,7 +375,11 @@ function FilterOptions({
       );
     case "bot":
       return vocabulary?.bots.length
-        ? vocabulary.bots.map((bot) => tick("bot", bot.id, bot.name))
+        ? vocabulary.bots.map((bot) =>
+            // The roster's name for it, which says whose a name more than one Bot has is
+            // (lib/agents/bot-names.ts); the trail's own name for a Bot that is gone.
+            tick("bot", bot.id, rosterName(names.nameFor(bot.id)) ?? bot.name),
+          )
         : loading;
     case "actorUserId":
       return vocabulary?.people.length
