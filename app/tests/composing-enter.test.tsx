@@ -226,10 +226,10 @@ test("a boundary rule is not added by the Enter that confirms a composed charact
   expect(writes).toEqual([
     {
       request: "PUT /api/v2/organizations/default/boundaries",
+      // Typed in CEL, sent as CEL for OpenBot to move to Cedar, with its name beside it.
       body: {
-        ...POLICY,
-        deny: [rule],
-        labels: { [rule]: { name: "送信しない", description: "" } },
+        mode: "enforce",
+        rules: [{ effect: "forbid", cel: rule, name: "送信しない" }],
       },
     },
   ]);
