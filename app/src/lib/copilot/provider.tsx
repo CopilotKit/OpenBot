@@ -26,6 +26,7 @@ import { GalleryTools } from "./gallery-tools";
 import { GenerateImageTool } from "./generate-image-tool";
 import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
 import { HandoffTool } from "./handoff-tool";
+import { MemoryTools } from "./memory-tool";
 import { OrchestrationTools } from "./orchestration-tools";
 import { PlanTool } from "./plan-tool";
 import { SandboxedTools } from "./sandboxed-tools";
@@ -107,6 +108,8 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         <ArtifactTools />
         {/* A Bot offering a check-in on what the two of them just looked at. Runs on the server. */}
         <CheckInOfferTool />
+        {/* A Bot saving to the person's memory, and their one press to confirm it. Server-run. */}
+        <MemoryTools />
         {/* A Bot making a picture: its card, from the call and its stored answer. Runs on the server. */}
         <GenerateImageTool />
         {/* A Bot's checklist of a long job, open while it runs. Answered on the server. */}

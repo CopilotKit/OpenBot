@@ -156,6 +156,11 @@ export function outcomeOf(row: string | Row): AuditOutcome {
     if (payload.outcome === "failed" || payload.outcome === "stopped")
       return "did-not-happen";
   }
+  // A change to a person's memory says how it went in its payload: a Bot's ask refused, a read failed.
+  if (eventType.startsWith("memory.")) {
+    if (payload?.outcome === "refused") return "refused";
+    if (payload?.outcome === "failed") return "did-not-happen";
+  }
   if (eventType === "approval.person_decided" && payload?.decision === "deny")
     return "refused";
   if (
