@@ -189,7 +189,10 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         ) : null}
         {connected.isPending || !destinations ? null : destinations.length ===
           0 ? (
-          <PageEmpty icon={IconSend} title="No destinations connected" />
+          <PageEmpty icon={IconSend} title="No destinations connected">
+            Bots reach you here once you link Slack or Microsoft Teams, or
+            connect a phone.
+          </PageEmpty>
         ) : (
           <PageRows>
             {destinations.map((binding, index) => {

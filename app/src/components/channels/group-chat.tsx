@@ -394,7 +394,8 @@ function GroupLine({
           </p>
         ) : message.status === "failed" ? (
           <p className="text-sm text-destructive" role="alert">
-            {message.text || "This Bot couldn't answer."}
+            {message.text ||
+              "This Bot couldn't answer. Send your message again."}
           </p>
         ) : (
           <>

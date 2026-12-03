@@ -527,11 +527,15 @@ function Presenting({
       role="dialog"
       tabIndex={-1}
     >
-      <button
-        aria-label="Next slide"
-        className="min-h-0 flex-1 cursor-pointer p-4 outline-none"
+      {/* A click on the slide goes to the next one. It is not a button: a button's contents are not
+          read out, and the slide is what a screen reader has to read. The keyboard moves on with the
+          arrow keys and Space, and the Next slide button below does the same. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the stage's own keys (above) move the slides. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: see the comment above. */}
+      <div
+        className="min-h-0 flex-1 cursor-pointer p-4"
+        data-slot="slides-presenting-slide"
         onClick={() => go(current + 1)}
-        type="button"
       >
         <ScaledSlide fitHeight>
           <SlideCanvas
@@ -541,7 +545,7 @@ function Presenting({
             theme={theme}
           />
         </ScaledSlide>
-      </button>
+      </div>
       {notes && slide.notes ? (
         <div className="max-h-40 overflow-y-auto border-t border-border bg-background px-6 py-3 text-sm">
           <SlideMarkdown>{slide.notes}</SlideMarkdown>

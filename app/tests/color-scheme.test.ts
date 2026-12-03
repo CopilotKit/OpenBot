@@ -39,13 +39,9 @@ for (const file of sourceFiles()) {
  * lacks is a change to theme.css first.
  */
 const NOT_YET_ON_THE_SCHEME = new Set([
-  "components/browser/recording.tsx",
-  "components/channels/coding-tool-cards.tsx",
-  "components/channels/voice-call-widget.tsx",
   "components/component-preview.tsx",
   "components/computer/computer-view.tsx",
   "components/onboarding/organization-flow.tsx",
-  "components/routines/routine-runs.tsx",
 ]);
 
 describe("one color scheme", () => {

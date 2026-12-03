@@ -146,7 +146,7 @@ export function LearningSharing({
   /** The section's one verb: New skill. */
   action?: React.ReactNode;
   /**
-   * The page's other lists of skills (Workspace skills), drawn right after Your skills and before
+   * The page's other lists of skills (Organization skills), drawn right after Your skills and before
    * the sharing choice, so every list is read before the setting about them.
    */
   afterSkills?: React.ReactNode;

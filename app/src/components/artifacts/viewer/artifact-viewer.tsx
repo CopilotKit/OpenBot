@@ -120,7 +120,7 @@ export type ArtifactViewerProps = {
 
 /** What a person reads when an artifact can't be opened: gone, or never theirs to open. */
 export const NOT_THERE =
-  "This artifact isn't there, or it hasn't been shared with you.";
+  "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.";
 
 /**
  * What the viewer says when it can't read an artifact. Not there, not theirs, and (for somebody not
@@ -136,7 +136,10 @@ export function viewerFailure(error: unknown): string {
     (error.status === 404 || error.status === 403 || error.status === 401)
   )
     return NOT_THERE;
-  return loadFailure(error, "Couldn't load this artifact.") as string;
+  return loadFailure(
+    error,
+    "Couldn't load this artifact. Try again in a moment.",
+  ) as string;
 }
 
 /**

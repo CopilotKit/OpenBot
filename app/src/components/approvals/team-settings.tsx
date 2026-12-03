@@ -136,7 +136,7 @@ export function TeamApprovalSettings() {
                     : guidance.error
                       ? loadFailure(
                           guidance.error,
-                          "Couldn't load the guidance.",
+                          "Couldn't load the guidance. Try again in a moment.",
                         )
                       : (guidance.data ??
                         "None. Tell the reviewer what your organization needs a person for.")}
@@ -223,7 +223,9 @@ export function TeamApprovalSettings() {
       >
         {/* "None" only once the inbox has said so: a read that failed is said above instead. */}
         {inbox.data && teamRules.length === 0 ? (
-          <PageEmpty icon={IconChecklist} title="No organization rules" />
+          <PageEmpty icon={IconChecklist} title="No organization rules">
+            Until there is one, Bots follow each person's own rules.
+          </PageEmpty>
         ) : null}
         <PageRows>
           {teamRules.map((rule) => (
