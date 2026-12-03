@@ -22289,7 +22289,11 @@ mod tests {
             ),
             "{credits}"
         );
-        assert_eq!(Some(credits), about.comments, "macOS and Windows say the same");
+        assert_eq!(
+            Some(credits),
+            about.comments,
+            "macOS and Windows say the same"
+        );
         let _ = std::fs::remove_dir_all(base);
     }
 
