@@ -194,6 +194,20 @@ export function permitsEverything(rule: BoundaryRule): boolean {
 export function ruleLabel(rule: BoundaryRule): RuleLabel & {
   code: string | null;
 } {
+  const label = wordsOf(rule);
+  return { ...label, name: asTitle(label.name) };
+}
+
+/**
+ * A rule's name as a title: a label, like "Never submit a form", so a sentence it was written as
+ * loses its closing full stop. A question or an exclamation keeps its mark, and an ellipsis stays.
+ */
+function asTitle(name: string): string {
+  const trimmed = name.trim();
+  return /[^.]\.$/.test(trimmed) ? trimmed.slice(0, -1) : trimmed;
+}
+
+function wordsOf(rule: BoundaryRule): RuleLabel & { code: string | null } {
   if (rule.name)
     return {
       name: rule.name,

@@ -36,7 +36,7 @@ test("a rule named by the sentence it was written from says it once", () => {
         englishFrom: "authoring",
       }),
     ),
-  ).toEqual({ name: "Bots may only run ls.", description: "", code: null });
+  ).toEqual({ name: "Bots may only run ls", description: "", code: null });
   // A different sentence under the name is still shown.
   expect(
     ruleLabel(
@@ -59,7 +59,7 @@ test("a rule nobody described is named by the first sentence of OpenBot's readin
       }),
     ),
   ).toEqual({
-    name: "Stops a Bot opening a checkout page with an order number in its address.",
+    name: "Stops a Bot opening a checkout page with an order number in its address",
     description: "It matches any address with /checkout/ followed by digits.",
     code: null,
   });
@@ -71,7 +71,33 @@ test("a rule nobody described is named by the first sentence of OpenBot's readin
         englishFrom: "reading",
       }),
     ).name,
-  ).toBe("Stops a Bot opening example.org or its subdomains.");
+  ).toBe("Stops a Bot opening example.org or its subdomains");
+});
+
+test("every title reads as a label: a named rule and a rule titled by its English alike, with no closing full stop", () => {
+  const titles = [
+    rule({ name: "Never submit a form" }),
+    rule({
+      name: "Never open Facebook's main site.",
+      englishFrom: "authoring",
+    }),
+    rule({ english: "Bots may only run ls.", englishFrom: "authoring" }),
+    rule({
+      english:
+        "Stops a Bot saving a file with secret in its name. Other files are not affected.",
+      englishFrom: "reading",
+    }),
+    rule({ name: "Stop everything?" }),
+    rule({ name: "Wait..." }),
+  ].map((one) => ruleLabel(one).name);
+  expect(titles).toEqual([
+    "Never submit a form",
+    "Never open Facebook's main site",
+    "Bots may only run ls",
+    "Stops a Bot saving a file with secret in its name",
+    "Stop everything?",
+    "Wait...",
+  ]);
 });
 
 function converted(payload: Record<string, unknown>): AuditEvent {
