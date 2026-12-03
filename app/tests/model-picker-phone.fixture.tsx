@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ModelPick } from "@/lib/models/effort";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ModelCatalogue } from "@/lib/models/queries";
 
 /**
@@ -63,6 +64,8 @@ function Composer() {
   );
 }
 
+// The phone layout of the full list of models and efforts: All models (lib/models/picker-mode.ts).
+window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all");
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(

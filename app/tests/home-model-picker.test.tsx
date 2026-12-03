@@ -1,6 +1,13 @@
 import "./home-fallback-routing.fixture";
 
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -40,6 +47,7 @@ import {
   modelChoiceConversation,
 } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 /**
  * A MODEL PICKED ON THE HOME COMPOSER, BEFORE OPENBOT HAS PICKED THE BOT.
@@ -251,6 +259,8 @@ beforeAll(() => {
     },
   );
 });
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 
 afterEach(() => {
   cleanup();

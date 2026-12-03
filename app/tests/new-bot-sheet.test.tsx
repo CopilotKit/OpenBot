@@ -55,6 +55,7 @@ import {
 } from "./bots-api";
 import { catalogueBody, catalogueView } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 /*
  * `import.meta.glob` is Vite's, and `bun test` has no Vite. Stubbed as the other create tests stub
@@ -79,6 +80,8 @@ const { NewBotSheet } = await import("@/components/agents/new-bot-sheet");
  */
 
 beforeAll(() => GlobalRegistrator.register());
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();

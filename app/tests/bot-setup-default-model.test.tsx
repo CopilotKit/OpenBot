@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -30,6 +38,7 @@ import { queryClient } from "@/query-client";
 import { catalogueBody } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 // After the stub: a static import is hoisted and would load the real marks module first.
@@ -129,6 +138,8 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
   server.listen({ onUnhandledRequest: "error" });
 });
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(() => {
   cleanup();
   queryClient.clear();

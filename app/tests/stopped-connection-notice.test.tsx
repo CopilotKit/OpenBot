@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
@@ -15,6 +23,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const { StoppedConnectionNotice } = await import(
@@ -90,6 +99,8 @@ beforeAll(() => {
   server.listen({ onUnhandledRequest: "error" });
   setCurrentOrganization("default");
 });
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(() => {
   cleanup();
   queryClient.clear();

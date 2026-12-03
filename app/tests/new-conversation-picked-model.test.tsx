@@ -18,6 +18,7 @@ import {
 } from "./models-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 /**
  * A MODEL PICKED IN A NEW CONVERSATION WITH NOBODY IN TO:, BEFORE OPENBOT HAS PICKED THE BOT.
@@ -461,6 +462,11 @@ async function open(
     extraHTTPHeaders: { [PAGE_HEADER]: id },
   });
   page.on("pageerror", (error) => console.error(error));
+  // These cases pick from the full list of models and efforts: All models (lib/models/picker-mode.ts).
+  await page.addInitScript(
+    ([key, mode]) => window.localStorage.setItem(key, mode),
+    [PICKER_MODE_STORAGE_KEY, "all"],
+  );
   const [pathname, search = ""] = path.split("?");
   const query = new URLSearchParams(search);
   query.set("theme", theme);

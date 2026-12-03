@@ -1,0 +1,257 @@
+import { shownEffort, thinks } from "./effort";
+import type { ModelOption } from "./queries";
+
+/**
+ * Simplified's four sizes: the model picker as a slider, Small to Extra large, in place of the full
+ * list of a provider's models and their thinking efforts (All models).
+ *
+ * A size is a model and an effort. Each provider's models are sorted into lines by how big they are
+ * (`modelRank`), the newest model of each line stands for it (the catalogue lists newest first), and
+ * the four sizes are spread over the lines there are, with the effort rising with the size. So with
+ * the lines of 2026-12:
+ *
+ * | Provider | Small | Medium | Large | Extra large |
+ * | --- | --- | --- | --- | --- |
+ * | OpenAI | GPT-6 Luna, low | GPT-6.1 Terra, medium | GPT-6.2 Sol, high | GPT-6.2 Astra, extra high |
+ * | Anthropic | Haiku 5.5, low | Sonnet 5.5, medium | Opus 5.5, high | Fable 5.2, extra high |
+ * | Google (Gemini 4) | Hydrogen, low | Carbon, medium | Argon, high | Argon, extra high |
+ * | Google (Gemini 3) | Flash-Lite, low | Flash, medium | Pro, high | Pro, extra high |
+ * | xAI | Grok 4.7, low | Grok 4.7, medium | Grok 4.7, high | Grok 4.7, extra high |
+ *
+ * Nothing here names a model: a new version of a line (Opus 6, GPT-6.3 Sol) takes its line's place by
+ * being newest. A model whose id says nothing about its size is never a size, and stays in All
+ * models. A provider where nothing says its size (xAI, a server of your own) gets one model, its
+ * default, at four efforts; one whose default takes no effort has a single size (`oneSize`).
+ */
+
+export const MODEL_SIZES = ["small", "medium", "large", "xlarge"] as const;
+export type ModelSize = (typeof MODEL_SIZES)[number];
+
+export const SIZE_LABELS: Record<ModelSize, string> = {
+  small: "Small",
+  medium: "Medium",
+  large: "Large",
+  xlarge: "Extra large",
+};
+
+/** The effort each size asks its model for, where the model takes one. */
+const SIZE_EFFORT: Record<ModelSize, string> = {
+  small: "low",
+  medium: "medium",
+  large: "high",
+  xlarge: "xhigh",
+};
+
+/** Efforts from least to most, to find the nearest one a model takes. */
+const EFFORT_ORDER = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+/**
+ * Words in a model's id that say how big it is: 1 is a small model, 4 the largest a maker has. Where
+ * an id has several (`flash-lite`), the smallest wins.
+ */
+const SIZE_WORDS: Record<string, number> = {
+  // Anthropic's Claude lines.
+  haiku: 1,
+  sonnet: 2,
+  opus: 3,
+  fable: 4,
+  // OpenAI's GPT-6 lines, named for ever larger bodies: moon, earth, sun, stars.
+  luna: 1,
+  terra: 2,
+  sol: 3,
+  astra: 4,
+  // Google's Gemini 4 lines, named for ever heavier elements.
+  hydrogen: 1,
+  carbon: 2,
+  argon: 3,
+  // Google's lines before Gemini 4.
+  flash: 2,
+  pro: 3,
+  ultra: 4,
+  // What any maker calls a size.
+  nano: 0,
+  tiny: 0,
+  mini: 1,
+  small: 1,
+  lite: 1,
+  fast: 1,
+  instant: 1,
+  medium: 2,
+  large: 3,
+  heavy: 4,
+};
+
+/** An open model's parameter count (`llama-3.1-70b`), as a size. */
+function rankOfParameters(token: string): number | undefined {
+  const billions = /^(\d+(?:\.\d+)?)b$/.exec(token);
+  if (!billions) return undefined;
+  const count = Number(billions[1]);
+  return count < 15 ? 1 : count < 80 ? 2 : count < 300 ? 3 : 4;
+}
+
+const tokens = (id: string) => id.toLowerCase().split(/[-_/:\s]+/);
+
+/**
+ * How big a model is, from its id alone: a size word or a parameter count. Undefined when the id says
+ * nothing, unless the model is the plain one of a line its siblings name (`gpt-5.5` beside
+ * `gpt-5.5-mini` and `gpt-5.5-pro`), which sits between them.
+ */
+export function modelRank(
+  model: ModelOption,
+  siblings: readonly ModelOption[] = [],
+): number | undefined {
+  const ranks = tokens(model.id).flatMap((token) => {
+    const rank = SIZE_WORDS[token] ?? rankOfParameters(token);
+    return rank === undefined ? [] : [rank];
+  });
+  if (ranks.length > 0) return Math.min(...ranks);
+  const named = siblings.some(
+    (other) =>
+      other.id.startsWith(`${model.id}-`) && modelRank(other) !== undefined,
+  );
+  return named ? 2.5 : undefined;
+}
+
+/** The effort a size asks of a model: its own word, else the nearest it takes, the lesser on a tie. */
+export function effortForSize(
+  model: ModelOption,
+  size: ModelSize,
+): string | null {
+  if (!thinks(model)) return null;
+  const efforts = model.efforts ?? [];
+  const wanted = SIZE_EFFORT[size];
+  if (efforts.includes(wanted)) return wanted;
+  const at = (effort: string) => EFFORT_ORDER.indexOf(effort);
+  const known = efforts.filter((effort) => at(effort) >= 0);
+  if (known.length === 0) return efforts[0] ?? null;
+  return known.reduce((best, effort) => {
+    const gap = Math.abs(at(effort) - at(wanted));
+    const bestGap = Math.abs(at(best) - at(wanted));
+    return gap < bestGap || (gap === bestGap && at(effort) < at(best))
+      ? effort
+      : best;
+  });
+}
+
+/** One stop on the slider: a size, and the model and effort it runs. */
+export type SizeStep = {
+  size: ModelSize;
+  model: ModelOption;
+  effort: string | null;
+};
+
+export type SizeLadder = {
+  /** Small to Extra large, always four. */
+  steps: SizeStep[];
+  /** Every step runs the same: there is one size here, and the slider has nothing to choose. */
+  oneSize: boolean;
+};
+
+/**
+ * The newest model of each line, smallest line first. One maker's where the default's maker has
+ * lines of its own, so a gateway serving several makers doesn't mix them along one slider.
+ */
+function lines(
+  models: readonly ModelOption[],
+  defaultModel: ModelOption | undefined,
+): { rank: number; model: ModelOption }[] {
+  const vendor = defaultModel?.vendor;
+  const ranked = (pool: readonly ModelOption[]) => {
+    const newest = new Map<number, ModelOption>();
+    for (const model of pool) {
+      const rank = modelRank(model, pool);
+      // Newest first in the catalogue: the first of a line is its newest.
+      if (rank !== undefined && !newest.has(rank)) newest.set(rank, model);
+    }
+    return [...newest]
+      .sort(([a], [b]) => a - b)
+      .map(([rank, model]) => ({ rank, model }));
+  };
+  const own = vendor
+    ? ranked(models.filter((model) => model.vendor === vendor))
+    : [];
+  return own.length > 0 ? own : ranked(models);
+}
+
+/** Which line each size takes, for as many lines as there are. */
+function lineFor(size: ModelSize, count: number): number {
+  const at = MODEL_SIZES.indexOf(size);
+  if (count >= 4) return Math.round((at * (count - 1)) / 3);
+  // Fewer lines than sizes: the smallest line is Small, and the largest takes the sizes left over,
+  // told apart by their effort.
+  if (count === 3) return Math.min(at, 2);
+  if (count === 2) return at === 0 ? 0 : 1;
+  return 0;
+}
+
+/**
+ * The slider for one provider's models. Undefined where there is nothing to run: no models, or no
+ * line and no default to fall back on.
+ */
+export function sizeLadder(
+  models: readonly ModelOption[],
+  defaultId: string | undefined,
+): SizeLadder | undefined {
+  if (models.length === 0) return undefined;
+  const fallback = models.find((model) => model.id === defaultId) ?? models[0];
+  const found = lines(models, fallback);
+  const pool = found.length > 0 ? found.map(({ model }) => model) : [fallback];
+  const steps = MODEL_SIZES.map((size): SizeStep => {
+    const model = pool[lineFor(size, pool.length)] ?? fallback;
+    return { size, model, effort: effortForSize(model, size) };
+  });
+  const first = steps[0];
+  const oneSize = steps.every(
+    (step) =>
+      step.model.id === first.model.id &&
+      shownEffort(step.model, step.effort) ===
+        shownEffort(first.model, first.effort),
+  );
+  return { steps, oneSize };
+}
+
+/**
+ * The size a pick reads as. Exactly a step's model and effort, that step. Otherwise (a pick made in
+ * All models) the step on the same model with the nearest effort, then the step whose model is
+ * nearest in size. Undefined for a model whose id says nothing of its size and runs on no step.
+ */
+export function sizeOf(
+  ladder: SizeLadder,
+  pick: { model: string; effort: string | null },
+  models: readonly ModelOption[],
+): ModelSize | undefined {
+  const option = models.find((model) => model.id === pick.model);
+  const running = shownEffort(option, pick.effort) ?? null;
+  const exact = ladder.steps.find(
+    (step) =>
+      step.model.id === pick.model &&
+      (shownEffort(step.model, step.effort) ?? null) === running,
+  );
+  if (exact) return exact.size;
+  const at = (effort: string | null) =>
+    effort === null ? -1 : EFFORT_ORDER.indexOf(effort);
+  const sameModel = ladder.steps.filter((step) => step.model.id === pick.model);
+  if (sameModel.length > 0)
+    return sameModel.reduce((best, step) =>
+      Math.abs(at(step.effort) - at(running)) <
+      Math.abs(at(best.effort) - at(running))
+        ? step
+        : best,
+    ).size;
+  if (!option) return undefined;
+  const rank = modelRank(option, models);
+  if (rank === undefined) return undefined;
+  return ladder.steps.reduce((best, step) => {
+    const gap = Math.abs((modelRank(step.model, models) ?? 0) - rank);
+    const bestGap = Math.abs((modelRank(best.model, models) ?? 0) - rank);
+    return gap < bestGap ? step : best;
+  }).size;
+}
