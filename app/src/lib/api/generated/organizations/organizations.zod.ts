@@ -781,7 +781,7 @@ export const CancelOrganizationInvitationHeader = zod.object({
 export const CancelOrganizationInvitationResponse = zod.void();
 
 /**
- * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent is the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
+ * Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller's own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.
  * @summary Read an organization's plan
  */
 
@@ -796,6 +796,8 @@ export const GetOrganizationPlanParams = zod.object({
 
 export const getOrganizationPlanResponseFreeRunsUsedPercentMin = 0;
 export const getOrganizationPlanResponseFreeRunsUsedPercentMax = 100;
+
+export const getOrganizationPlanResponseFreeRunsUsedMin = 0;
 
 export const getOrganizationPlanResponseAddCardUrlMax = 2048;
 
@@ -817,7 +819,21 @@ export const GetOrganizationPlanResponse = zod
       .max(getOrganizationPlanResponseFreeRunsUsedPercentMax)
       .optional()
       .describe(
-        "How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count of runs is never sent.",
+        "How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.",
+      ),
+    freeRunsUsed: zod
+      .int()
+      .min(getOrganizationPlanResponseFreeRunsUsedMin)
+      .optional()
+      .describe(
+        "How many of the reading person's free runs are used: the same count that decides when their runs need the plan, across every organization they are in. Never more than freeRunsLimit. Present exactly when freeRunsUsedPercent is; absent otherwise, and absent from a server that predates it.",
+      ),
+    freeRunsLimit: zod
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        "How many free runs each person gets, the number freeRunsUsed counts up to. Once freeRunsUsed reaches it, the person's runs need the organization to be on the plan. Present exactly when freeRunsUsed is, while runs are left too; absent otherwise. freeRunsAllowance keeps its own narrower rule.",
       ),
     freeRunsAllowance: zod
       .int()
