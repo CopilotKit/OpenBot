@@ -15,8 +15,9 @@ from pathlib import Path
 
 RUNS_DIR = Path(__file__).parent / "runs"
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
-# A bullet or heading line that starts with a name, optionally in backticks: "- Card: ...", "### `Chart`".
-ITEM = re.compile(r"^\s*(?:[-*+]\s+|#{2,6}\s+)`?([A-Za-z][\w.-]*)`?")
+# A bullet or heading line that starts with a name, optionally in backticks, bold or quotes:
+# "- Card: ...", "### `Chart`", and as CopilotKit's guide writes them, '- **Box**: ...' and '- "chat" (...)'.
+ITEM = re.compile(r"^\s*(?:[-*+]\s+|#{2,6}\s+)(?:\*\*|`|\")?([A-Za-z][\w.-]*)")
 
 
 def text_of(content) -> str:

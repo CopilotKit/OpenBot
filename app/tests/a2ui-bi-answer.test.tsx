@@ -337,20 +337,23 @@ describe.skipIf(!asked)("a Business Intelligence Bot's answer", () => {
       // One answer, still where it was drawn: before the follow-up question.
       expect(await page.locator(SURFACE).count()).toBe(1);
       expect(
-        await page.evaluate((selector) => {
-          const surface = document.querySelector(selector);
-          const question = [...document.querySelectorAll("*")].find(
-            (element) =>
-              element.childElementCount === 0 &&
-              element.textContent === "Show me bookings by month instead.",
-          );
-          return Boolean(
-            surface &&
-              question &&
-              surface.compareDocumentPosition(question) &
-                Node.DOCUMENT_POSITION_FOLLOWING,
-          );
-        }, SURFACE),
+        await page.evaluate(
+          ([selector, followUp]) => {
+            const surface = document.querySelector(selector);
+            const question = [...document.querySelectorAll("*")].find(
+              (element) =>
+                element.childElementCount === 0 &&
+                element.textContent === followUp,
+            );
+            return Boolean(
+              surface &&
+                question &&
+                surface.compareDocumentPosition(question) &
+                  Node.DOCUMENT_POSITION_FOLLOWING,
+            );
+          },
+          [SURFACE, BOOKINGS.followUp] as const,
+        ),
       ).toBe(true);
 
       const redrawn = await answer(page);

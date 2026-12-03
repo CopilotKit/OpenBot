@@ -6,9 +6,9 @@ import type { Message } from "@ag-ui/core";
  * on what changed. Read by a2ui-bi-answer.fixture.tsx, which draws it, and a2ui-bi-answer.test.tsx,
  * which checks what it draws.
  *
- * The figures are placeholders, all in BOOKINGS: swap the sample dataset's in there and every figure
- * the card shows, and every one the test expects, follows. The sentences are beside them, since they
- * name figures too.
+ * The figures are the sample dataset's (examples/business-intelligence/sample-data, "Expected
+ * answers"), all in BOOKINGS: every figure the card shows, and every one the test expects, follows from
+ * them. The sentences are beside them, since they name figures too.
  */
 export const BOOKINGS = {
   metric: "Bookings",
@@ -19,23 +19,23 @@ export const BOOKINGS = {
   source: "Sample RevOps data (opportunities)",
   /** Largest first, by this quarter: the chart ranks them in this order. */
   byRegion: [
-    { region: "North America", q3: 6_100_000, q2: 6_330_000 },
-    { region: "EMEA", q3: 4_850_000, q2: 3_650_000 },
-    { region: "APAC", q3: 2_400_000, q2: 2_380_000 },
-    { region: "LATAM", q3: 860_000, q2: 530_000 },
+    { region: "North America", q3: 4_040_200, q2: 4_250_100 },
+    { region: "EMEA", q3: 3_675_000, q2: 2_620_000 },
+    { region: "APAC", q3: 1_660_000, q2: 1_679_800 },
+    { region: "LATAM", q3: 839_900, q2: 750_000 },
   ],
   /** This quarter's months, in order. They add up to the quarter's total. */
   byMonth: [
-    { month: "Jul", bookings: 4_320_000 },
-    { month: "Aug", bookings: 4_580_000 },
-    { month: "Sep", bookings: 5_310_000 },
+    { month: "Jul", bookings: 2_125_700 },
+    { month: "Aug", bookings: 3_676_600 },
+    { month: "Sep", bookings: 4_412_800 },
   ],
-  question: "How did bookings do in Q3 2026, by region?",
+  question: "What were bookings by region last quarter, and what changed?",
   answer:
-    "Q3 2026 bookings came to $14.2M, up 10.2% on Q2. EMEA drove the gain, up 33% to $4.9M, while North America slipped 4% and APAC held flat. LATAM is still the smallest region but grew fastest.",
-  followUp: "Show me bookings by month instead.",
+    "Q3 2026 bookings came to $10.2M, up 9.8% on Q2. EMEA drove the gain, up 40.3% to $3.7M on two large Privileged Access deals, while North America slipped 4.9% after two enterprise deals moved into Q4. APAC held flat and LATAM grew 12%.",
+  followUp: "Show me that by month instead.",
   followUpAnswer:
-    "Bookings rose every month of the quarter, from $4.3M in July to $5.3M in September. September was the strongest month, as late-quarter deals in EMEA closed.",
+    "Bookings rose every month of the quarter, from $2.1M in July to $4.4M in September, when 44 deals closed.",
 } as const;
 
 const money = new Intl.NumberFormat("en-US", {
