@@ -57,7 +57,9 @@ describe.skipIf(!asked)("removed from the organization while in it", () => {
           const server = new FakeServer();
           const page = await open(engine, look, server, "/");
           try {
-            await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
+            await page
+              .getByRole("heading", { level: 1, name: "Home" })
+              .waitFor();
             // An admin removes them.
             server.removed = refusal;
             await go(page, "/routines");
@@ -68,7 +70,9 @@ describe.skipIf(!asked)("removed from the organization while in it", () => {
             await bar
               .getByText(NOTICE, { exact: true })
               .waitFor({ timeout: 8_000 });
-            await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
+            await page
+              .getByRole("heading", { level: 1, name: "Home" })
+              .waitFor();
             // Shot before anything else is asserted.
             await shoot(
               page,
