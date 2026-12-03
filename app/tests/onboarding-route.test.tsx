@@ -969,7 +969,8 @@ test.each([
  * the list of steps, and the browser's Forward and Back bring the step back and send nothing. Book a
  * demo sends one opened; coming back to the step after it, its calendar still there, sends nothing
  * more. A reload starts the step again, and Book a demo pressed there is a second opening, under
- * the same event id on the server (the person, the action and the place).
+ * the same event id on the server that UTC day (the person, the organization, the action, the
+ * place, the surface and the day).
  */
 test("coming back to onboarding's step without pressing Book a demo sends nothing, and each press of Book a demo is one opened", async () => {
   localEvaluation = true;

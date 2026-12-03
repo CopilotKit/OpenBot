@@ -169,24 +169,31 @@ WHERE event IN ('oss.runtime.openbot.nudge_shown',
 GROUP BY nudge, place, moment;
 
 -- G. OpenBot for Business in the web app, OpenBot Desktop's main window included:
--- people opening it and people booking a call in its calendar, per place, by
--- distinct event_id. An event_id is one person, action and place on one
--- deployment: opening again, or booking again, from the same place sends the
--- same id again, and the same person on another deployment has another user_id
--- pseudonym, so another id. These are people per deployment, added up. The
--- surface is not in the id: one person opening from the same place in a browser
--- and in Desktop's window is one id, so business_surface splits events, not
--- people. Booked is Calendly's own message from the calendar; the booking itself
--- is Calendly's record, which carries the same place as utm_content. OpenBot
+-- opening it and booking a call in its calendar, per place and surface. An
+-- event_id is one person, organization, action, place, surface and UTC day on
+-- one deployment: opening again, or booking again, from the same place, in the
+-- same organization and on the same surface that day sends the same id again.
+-- So distinct event_id counts person-days (per organization), and distinct
+-- deployment_id + user_id counts people; the same person on another deployment
+-- has another user_id pseudonym. Booked is Calendly's own message from the
+-- calendar and says where a call was booked: count the bookings themselves from
+-- Calendly's record, which carries the same place as utm_content. OpenBot
 -- Cloud's sign-in screen sends neither. Desktop's setup window counts its own
 -- booker (oss.desktop.business_opened and business_booked), which this leaves
 -- out; its events name the place `place`, so a funnel across both reads it as
 -- coalesce(properties.business_place, properties.place).
 SELECT properties.business_place AS place,
+       properties.business_surface AS surface,
        count(DISTINCT if(event='oss.runtime.openbot.business_opened',
-                         properties.event_id, NULL)) AS people_opened,
+                         properties.event_id, NULL)) AS opened_person_days,
        count(DISTINCT if(event='oss.runtime.openbot.business_booked',
-                         properties.event_id, NULL)) AS people_booked
+                         properties.event_id, NULL)) AS booked_person_days,
+       count(DISTINCT if(event='oss.runtime.openbot.business_opened',
+                         concat(properties.deployment_id, ':',
+                                properties.user_id), NULL)) AS people_opened,
+       count(DISTINCT if(event='oss.runtime.openbot.business_booked',
+                         concat(properties.deployment_id, ':',
+                                properties.user_id), NULL)) AS people_booked
 FROM events
 WHERE event IN ('oss.runtime.openbot.business_opened',
                 'oss.runtime.openbot.business_booked')
@@ -195,4 +202,4 @@ WHERE event IN ('oss.runtime.openbot.business_opened',
        OR (properties.environment='unknown'
            AND coalesce(properties.openbot_version,'unknown')!='unknown'))
   AND properties.event_id IS NOT NULL
-GROUP BY place;
+GROUP BY place, surface;
