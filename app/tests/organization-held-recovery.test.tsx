@@ -66,7 +66,7 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
           const server = new FakeServer();
           const page = await open(engine, look, server, "/");
           try {
-            await page.getByRole("heading", { name: "Home" }).waitFor();
+            await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
             server.holdSaid = hold.said;
             server.retryAfterSeconds = 1;
             server.holdFromFirstRefusal(HOLD_MS);
@@ -122,7 +122,7 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
           server.cloudTerms = true;
           const page = await open(engine, look, server, "/");
           try {
-            await page.getByRole("heading", { name: "Home" }).waitFor();
+            await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
             server.holdSaid = hold.said;
             server.retryAfterSeconds = 1;
             // Held until the test has looked at all of the hold page, then let go by the test: no

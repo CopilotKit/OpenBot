@@ -111,7 +111,7 @@ describe.skipIf(!asked)(
           const server = new FakeServer();
           const page = await open(engine, look, server, "/");
           try {
-            await page.getByRole("heading", { name: "Home" }).waitFor();
+            await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
             await go(page, "/propose-bot");
             const create = page.getByRole("button", { name: "Create it" });
             await create.waitFor();
@@ -131,7 +131,7 @@ describe.skipIf(!asked)(
           const server = new FakeServer();
           const page = await open(engine, look, server, "/");
           try {
-            await page.getByRole("heading", { name: "Home" }).waitFor();
+            await page.getByRole("heading", { level: 1, name: "Home" }).waitFor();
             await go(page, "/propose-bot");
             await page.getByRole("button", { name: "Create it" }).click();
             await page

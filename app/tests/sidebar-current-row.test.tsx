@@ -219,6 +219,9 @@ async function showStrip(page: Page, width: Width) {
   const account = page.getByRole("button", { name: /Dana Fresh/ });
   if (width < 768) {
     await page.getByRole("button", { name: "Show sidebar" }).first().click();
+    // Home's orb opens the strip where Show sidebar was pressed: the pointer leaves it, so what is
+    // read is the strip and not the hover this click left on Home.
+    await page.mouse.move(width - 4, 4);
   }
   await account.waitFor();
   await style(page);
