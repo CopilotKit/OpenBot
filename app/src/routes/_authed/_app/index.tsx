@@ -182,8 +182,18 @@ function RouteComponent() {
    * not true of it. A Bots list that fails to load is said under the composer already.
    */
   const personal = capabilities.data?.edition === "personal";
+  const { ask, bot } = useSearch({ strict: false });
+  /** The Bot the box is locked to (`?bot=`), from the person's own roster: a stale id is no Bot. */
+  const lockedBot = bot ? agents?.find((agent) => agent.id === bot) : undefined;
+  /*
+   * Where the box keeps its unsent words: home's own, and each locked Bot's box its own. One key for
+   * the box and for the start that sends from it, so a sent message's words are let go: the start
+   * forgot home's draft while a locked box kept its words under the Bot's, and coming back to that
+   * Bot's New conversation found the message already sent still in the box.
+   */
+  const draftKey = lockedBot ? `home-bot-${lockedBot.id}` : "home";
   // The box's message is kept in its draft until its conversation has it; a suggestion has no draft.
-  const typedStart = useStartChannel("home");
+  const typedStart = useStartChannel(draftKey);
   const { pending } = typedStart;
   const suggested = useStartChannel();
   const router = useRouter();
@@ -193,9 +203,6 @@ function RouteComponent() {
   // while this page is open (somebody who came back here before it failed is looking at it).
   const [restored, setRestored] = useState(takeFailedStart);
   // Read once, as the box reads its words once: the words a link handed over (`ask`).
-  const { ask, bot } = useSearch({ strict: false });
-  /** The Bot the box is locked to (`?bot=`), from the person's own roster: a stale id is no Bot. */
-  const lockedBot = bot ? agents?.find((agent) => agent.id === bot) : undefined;
   const [asked] = useState(ask);
   const [restores, setRestores] = useState(0);
   const [error, setError] = useState<Failure | null>(restored?.error ?? null);
@@ -431,7 +438,7 @@ function RouteComponent() {
               holdsFilesUntilSent
               // An unsent first message stays in the box when somebody looks elsewhere: each Bot's
               // box keeps its own.
-              draftKey={lockedBot ? `home-bot-${lockedBot.id}` : "home"}
+              draftKey={draftKey}
               attachmentLimits={attachmentLimits}
               modelPicker={
                 <ModelPicker

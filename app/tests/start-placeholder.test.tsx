@@ -14,13 +14,19 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotLookProvider } from "@/components/agents/bot-look";
+import {
+  readSavedDraft,
+  savedDraftKey,
+} from "@/components/channels/composer/saved-draft";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { authKeys } from "@/lib/auth/queries";
 import {
   beginPendingStart,
   endPendingStart,
   settlePendingStart,
 } from "@/lib/channels/pending-start";
 import { deploymentKeys } from "@/lib/deployment/queries";
+import { queryClient as appQueryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
 import { CONVERSATIONS_PATH, ROUTE_PATH } from "./conversations-api";
@@ -241,4 +247,51 @@ test("sent from home, left before it was made, and come back to: the conversatio
 
   expect(await view.findByText("The conversation")).toBeTruthy();
   expect(view.router.state.location.pathname).toBe("/channel/channel-made");
+});
+
+test("sent from a Bot's own box, its words are gone when the box is opened again", async () => {
+  // Drafts are kept per person; with nobody signed in nothing is kept, and there is nothing to test.
+  appQueryClient.setQueryData(authKeys.currentUser(), { id: "person-1" });
+  const made: string[] = [];
+  answer = async (url, init) => {
+    if (url === CONVERSATIONS_PATH && init?.method === "POST") {
+      made.push(String(init.body));
+      return Response.json(
+        {
+          conversation: {
+            id: "channel-bot",
+            name: "Knowledge",
+            botIds: ["knowledge"],
+            threadId: "thread-bot",
+            active: true,
+            lastMessageAt: null,
+          },
+        },
+        { status: 201 },
+      );
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+  try {
+    const view = renderAt("/?bot=knowledge", { home: true });
+    const user = userEvent.setup({ document: view.container.ownerDocument });
+    await user.type(
+      await view.findByRole("textbox", { name: "Message" }),
+      "What were our Q3 numbers?",
+    );
+    const kept = savedDraftKey("home-bot-knowledge") as string;
+    await waitFor(() => expect(readSavedDraft(kept)).toBeDefined());
+
+    await user.click(await view.findByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(made).toHaveLength(1));
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe("/channel/channel-bot"),
+    );
+
+    // The Bot's box keeps nothing of a message it sent: opened again, it starts empty.
+    expect(readSavedDraft(kept)).toBeUndefined();
+  } finally {
+    appQueryClient.removeQueries({ queryKey: authKeys.currentUser() });
+    window.localStorage.clear();
+  }
 });
