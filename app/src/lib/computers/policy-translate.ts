@@ -5,7 +5,7 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 export type RuleCompile = { ok: true } | { ok: false; error: string };
 
 /**
- * A boundary the deployment's model wrote from an admin's description, in Cedar.
+ * A boundary the deployment's model wrote from an admin's description.
  *
  * `explanation` is a second reading of `rule` by a call that never saw the description, so it says
  * what the rule does rather than what was asked for. Null when the rule does not compile.
@@ -22,21 +22,17 @@ export type PolicyTranslation = {
 };
 
 /**
- * Description in, Cedar rule out. A plain function rather than a mutation: nothing is saved and
- * nothing is cached. The server records the request on the trail; saving the rule is still the
- * admin's own act.
- *
- * Asked for in Cedar, the language rules are written in now. A request without `language` still
- * gets CEL, for the apps released before Cedar.
+ * Description in, rule out. A plain function rather than a mutation: nothing is saved and nothing is
+ * cached. The server records the request on the trail; saving the rule is still the admin's own act.
  */
 export async function translatePolicyRule(
   text: string,
 ): Promise<PolicyTranslation> {
   const translation = await translateBoundary(
     organizationId(),
-    { text, language: "cedar" },
+    { text },
     { "Idempotency-Key": idempotencyKey() },
-    { fallback: "Couldn't write the rule. Try again, or write it yourself." },
+    { fallback: "Couldn't write the rule. Try again, or write it in CEL." },
   );
   // A rule that doesn't compile comes back with the compiler's words in `compile.error`.
   return translation as PolicyTranslation;

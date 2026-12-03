@@ -4,7 +4,6 @@
 import type { BoundaryRuleLabel } from "./boundaryRuleLabel";
 
 /**
- * Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.
- * @deprecated
+ * Each rule's name and description, keyed by the rule's own text.
  */
 export type BoundariesLabels = { [key: string]: BoundaryRuleLabel };

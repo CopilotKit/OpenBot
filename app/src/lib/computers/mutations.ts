@@ -7,7 +7,6 @@ import {
   stopComputer,
   updateComputer,
 } from "@/lib/api/generated/computers/computers";
-import type { BoundariesInput } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { clearActivity } from "./activity";
@@ -166,15 +165,11 @@ export function restoreSettled(queryClient: QueryClient, botId: string) {
  */
 export type PolicyAuthoring = { source: "english"; text: string };
 
-/**
- * What a save sends: the mode and every rule, in order, as records (`rules`). The CEL lists the API
- * still takes from older apps are left out, so a rule that has no CEL form is never dropped.
- */
-export type ActionPolicyInput = BoundariesInput;
-
 export function saveActionPolicyMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (next: ActionPolicyInput): Promise<ActionPolicy> =>
+    mutationFn: (
+      next: ActionPolicy & { authoring?: PolicyAuthoring },
+    ): Promise<ActionPolicy> =>
       replaceBoundaries(
         organizationId(),
         next,

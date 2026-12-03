@@ -99,8 +99,8 @@ export function DescribeField({
 /**
  * "Describe the rule": a sentence in, a rule out, written by the deployment's own model.
  *
- * It fills nothing in by itself. `onWritten` hands the rule, in Cedar, to the screen, which puts it
- * in the rule field where the admin reads it, edits it if they want, and saves it themselves. A description that
+ * It fills nothing in by itself. `onWritten` hands the rule to the screen, which puts it in the CEL
+ * field where the admin reads it, edits it if they want, and saves it themselves. A description that
  * only grants permission comes back as an allow rule, which these screens cannot add, so it is
  * answered here and never handed on.
  */
