@@ -555,8 +555,41 @@ describe.skipIf(!asked)("an unsent reply stays with its conversation", () => {
           },
         ]);
         await draftShown(page);
-        // Give the browser's storage its write before the page goes.
-        await page.waitForTimeout(300);
+        // The chips appear before the file bytes are written. Reload only
+        // after a separate IndexedDB transaction can read back both files.
+        await page.evaluate(async () => {
+          const name = "openbot-composer-drafts";
+          const deadline = performance.now() + 10_000;
+          while (performance.now() < deadline) {
+            if ((await indexedDB.databases()).some((db) => db.name === name)) {
+              const saved = await new Promise<boolean>((resolve, reject) => {
+                const open = indexedDB.open(name);
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                  const db = open.result;
+                  const read = db.transaction("held-files");
+                  const files = read
+                    .objectStore("held-files")
+                    .get("openbot:composer-draft:default:dana:home");
+                  read.oncomplete = () => {
+                    db.close();
+                    const names = files.result?.map(
+                      (file: { name: string }) => file.name,
+                    );
+                    resolve(names?.join(",") === "brief.png,notes.txt");
+                  };
+                  read.onabort = () => {
+                    db.close();
+                    reject(read.error);
+                  };
+                };
+              });
+              if (saved) return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          throw new Error("The home draft files were not written to IndexedDB");
+        });
         await page.reload();
         await draftShown(page);
         await shoot(page, "5-home-reloaded", engine);
