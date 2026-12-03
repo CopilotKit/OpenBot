@@ -5,7 +5,11 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
 import { configureEmbed, resetEmbedForTests } from "@/lib/embed/config";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { createConsentTab } from "@/lib/plugins/consent-tab";
+import { confirmOnReturn } from "@/lib/plugins/confirm-on-return";
+import {
+  createConsentTab,
+  resetConsentTabsForTests,
+} from "@/lib/plugins/consent-tab";
 import { authorizeActionMutationOptions } from "@/lib/plugins/grants";
 import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
 
@@ -24,13 +28,17 @@ const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
   resetEmbedForTests();
+  resetConsentTabsForTests();
 });
 
 const getAssertion = async () => "assertion";
 const START = "https://vendor.example.com/authorize?state=s";
 
-/** A server that offers (or not) `windowConnections`, recording each connect and authorize body. */
-function server(offersWindow: boolean) {
+/**
+ * A server that offers (or not) `windowConnections`, recording each connect and authorize body.
+ * `perAction`: its apps are authorized action by action (Arcade), whose verifier needs a session.
+ */
+function server(offersWindow: boolean, perAction = false) {
   const bodies: { path: string; body: Record<string, unknown> }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(
@@ -50,6 +58,8 @@ function server(offersWindow: boolean) {
         edition: "team",
         ...(offersWindow ? { windowConnections: true } : {}),
       });
+    if (url.pathname.endsWith("/app-setup"))
+      return json({ authorizesPerAction: perAction });
     if (init?.method === "POST") {
       bodies.push({
         path: url.pathname,
@@ -68,6 +78,11 @@ function embed() {
   configureEmbed({ apiBaseUrl: "https://openbot.example.com", getAssertion });
 }
 
+/** A press made on the host page: the consent tab claimed on the click, as a screen claims it. */
+function pressed() {
+  createConsentTab({ embedded: () => true, ...fakeWindow() }).claim();
+}
+
 async function connect(returnTo: "settings" | "admin", shared = false) {
   setCurrentOrganization("default");
   const options = connectAccountMutationOptions(returnTo, shared);
@@ -78,6 +93,7 @@ async function connect(returnTo: "settings" | "admin", shared = false) {
 test("embedded, and offered, a connect asks to come back to a page that closes its window", async () => {
   const bodies = server(true);
   embed();
+  pressed();
   await connect("settings");
   expect(bodies.at(-1)?.body.returnTo).toBe("window");
 });
@@ -85,6 +101,7 @@ test("embedded, and offered, a connect asks to come back to a page that closes i
 test("embedded, an administrator's connect of an app's shared account comes back the same way", async () => {
   const bodies = server(true);
   embed();
+  pressed();
   await connect("admin", true);
   expect(bodies.at(-1)?.body.returnTo).toBe("window");
 });
@@ -92,6 +109,7 @@ test("embedded, an administrator's connect of an app's shared account comes back
 test("embedded, an action's consent comes back the same way", async () => {
   const bodies = server(true);
   embed();
+  pressed();
   setCurrentOrganization("default");
   const options = authorizeActionMutationOptions("settings");
   await options.mutationFn?.(
@@ -112,6 +130,31 @@ test("not embedded, a connect comes back to OpenBot's own pages as before", asyn
 test("embedded, against a server that doesn't offer it, a connect never sends window", async () => {
   const bodies = server(false);
   embed();
+  pressed();
+  await connect("settings");
+  expect(bodies.at(-1)?.body.returnTo).toBe("connections");
+});
+
+/*
+ * WITH NO TAB HELD, THE PAGE THE SIGN-IN COMES BACK TO MUST BE ONE IT CAN USE. A press whose tab the
+ * browser blocked, or a connect a page started by itself, opens the sign-in in the host page; a page
+ * that closes its tab can't close that one, so it would strand the person there.
+ */
+test("embedded, with no tab held, a connect comes back to OpenBot's own pages as before", async () => {
+  const bodies = server(true);
+  embed();
+  await connect("settings");
+  expect(bodies.at(-1)?.body.returnTo).toBe("connections");
+  createConsentTab({ embedded: () => true, ...fakeWindow(true) }).claim();
+  await connect("settings");
+  expect(bodies.at(-1)?.body.returnTo).toBe("connections");
+});
+
+// Their consent ends at OpenBot's verifier, which needs the person's session: not in a tab of its own.
+test("embedded, where apps are authorized action by action, a connect never sends window", async () => {
+  const bodies = server(true, true);
+  embed();
+  pressed();
   await connect("settings");
   expect(bodies.at(-1)?.body.returnTo).toBe("connections");
 });
@@ -175,6 +218,17 @@ test("embedded, a claimed tab is closed when the press is refused or needs no si
   expect(win.opened[0]?.tab.closed).toBe(true);
 });
 
+test("embedded, a claimed tab the person closed before the sign-in opens a new one, and never the host page", () => {
+  const win = fakeWindow();
+  const consent = createConsentTab({ embedded: () => true, ...win });
+  consent.claim();
+  const first = win.opened[0]?.tab;
+  if (first) first.closed = true;
+  consent.go(START);
+  expect(win.opened.map((o) => o.url)).toEqual(["", START]);
+  expect(win.page.href).toBe("https://host.example.com/apps");
+});
+
 test("embedded and blocked, the sign-in still opens, in the host page, as before", () => {
   const win = fakeWindow(true);
   const consent = createConsentTab({ embedded: () => true, ...win });
@@ -216,4 +270,32 @@ test("no screen sends its own page to an app's sign-in", () => {
       leaves: false,
     });
   }
+});
+
+/*
+ * THE CONFIRM WAITS FOR THE ANSWER IT IS WAITING FOR. Embedded, the person may come back to the host
+ * page before they finish in the sign-in's tab; that return asked too early, and the account the
+ * vendor holds was never recorded once they did finish. So a confirm that hears "not yet" asks again
+ * the next time the page has the focus, and stops once it hears "connected".
+ */
+test("embedded, a confirm that is too early asks again at the next return, and stops once connected", async () => {
+  server(true);
+  embed();
+  setCurrentOrganization("default");
+  const answers = [{ connected: false }, { connected: true }];
+  let asked = 0;
+  confirmOnReturn(new QueryClient(), "gmail", async () => {
+    asked++;
+    return answers.shift() ?? { connected: true };
+  });
+  const comeBack = async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  await comeBack();
+  expect(asked).toBe(1);
+  await comeBack();
+  expect(asked).toBe(2);
+  await comeBack();
+  expect(asked).toBe(2);
 });

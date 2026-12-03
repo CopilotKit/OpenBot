@@ -680,10 +680,18 @@ export function PluginPage({
       setDialog("instance");
       return;
     }
-    // Claimed on the click: adding it and reading the catalogue come before the sign-in.
-    consent.claim();
-    if (await add()) await signInOnceAdded();
-    else consent.drop();
+    /*
+     * Claimed on the click, for an app reached as you: adding it and reading the catalogue come
+     * before the sign-in. Let go of where nothing opens one, a refusal or a failed read among them.
+     */
+    if (auth === "user-oauth") consent.claim();
+    try {
+      if (await add()) await signInOnceAdded();
+      else consent.drop();
+    } catch (thrown) {
+      consent.drop();
+      throw thrown;
+    }
   };
 
   /** What is left once Connect has added it, for an app reached as you: the sign-in. */
@@ -1921,11 +1929,13 @@ export function PluginPage({
               onClick={() => {
                 if (!server) {
                   // Opened by Connect: Save adds it, and an app reached as you goes on to its sign-in.
-                  consent.claim();
-                  void add().then((added) => {
-                    if (added) return signInOnceAdded();
-                    consent.drop();
-                  });
+                  if (auth === "user-oauth") consent.claim();
+                  void add()
+                    .then((added) => {
+                      if (added) return signInOnceAdded();
+                      consent.drop();
+                    })
+                    .catch(() => consent.drop());
                   return;
                 }
                 if (dialog === "client") {

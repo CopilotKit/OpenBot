@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { appSetupQueryOptions } from "@/lib/apps/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -47,10 +48,34 @@ const browserWindow: ConsentTabWindow = {
   },
 };
 
+/**
+ * The tabs claimed for presses and not yet sent anywhere, across every screen: what
+ * {@link connectsInWindow} asks, as the press's request goes out, whether a tab is there for the
+ * sign-in. One press is on its way at a time, so this is that press's.
+ */
+const held = new Set<Window>();
+
+/** Whether a tab claimed on a press is open and waiting for the sign-in. */
+function holdsConsentTab(): boolean {
+  for (const tab of held) if (!tab.closed) return true;
+  return false;
+}
+
+/** Forget every claimed tab, between tests. */
+export function resetConsentTabsForTests(): void {
+  held.clear();
+}
+
 export function createConsentTab(
   win: ConsentTabWindow = browserWindow,
 ): ConsentTab {
   let claimed: Window | null = null;
+  const release = () => {
+    if (claimed) held.delete(claimed);
+    const tab = claimed;
+    claimed = null;
+    return tab;
+  };
   /*
    * `noopener` can't be passed to `open`: it makes it answer null, which can't be told from a
    * blocked tab and can't be navigated later. The opener is severed on the handle instead, so the
@@ -64,30 +89,38 @@ export function createConsentTab(
   return {
     claim() {
       if (!win.embedded()) return;
-      claimed?.close();
+      release()?.close();
       claimed = openTab("");
+      if (claimed) held.add(claimed);
     },
     go(url) {
       if (!win.embedded()) {
         win.navigate(url);
         return;
       }
-      const tab = claimed;
-      claimed = null;
+      const tab = release();
       if (tab && !tab.closed) {
         tab.location.replace(url);
         return;
       }
       /*
-       * BLOCKED, THE SIGN-IN STILL OPENS. A browser that refused the tab on the click may let one
-       * open now; one that refuses again leaves only this page, which is how the sign-in always
-       * opened, and better than a press that does nothing.
+       * THE PERSON CLOSED THE TAB BEFORE THE SIGN-IN WAS READY. The request asked for the page that
+       * closes a tab, so the sign-in opens in a new one if the browser lets it, and never in the
+       * host page, which that page could not close.
+       */
+      if (tab) {
+        openTab(url);
+        return;
+      }
+      /*
+       * NO TAB WAS HELD (the browser blocked it on the click, or the page started the press itself),
+       * so the request asked for OpenBot's own pages ({@link connectsInWindow}). The sign-in opens in
+       * a tab if the browser lets it now; otherwise in this page, which is how it always opened.
        */
       if (!openTab(url)) win.navigate(url);
     },
     drop() {
-      claimed?.close();
-      claimed = null;
+      release()?.close();
     },
   };
 }
@@ -99,19 +132,33 @@ export function useConsentTab(): ConsentTab {
 
 /**
  * Whether this press asks the vendor to send the person back to a page that closes the sign-in's
- * window (`returnTo: window`): embedded, and only where the server says it has that page
- * (`windowConnections`). A server older than it has none, and the sign-in comes back to OpenBot's
- * own pages as before, in the tab of its own.
+ * tab (`returnTo: window`). Only when all of these hold, and otherwise the sign-in comes back to
+ * OpenBot's own pages, as before:
+ *
+ * - Embedded in another app's page.
+ * - A tab claimed on the press is there for the sign-in. With none (the browser blocked it, or the
+ *   page started the press itself) the sign-in opens in the host page, and a page that closes its
+ *   tab could not close that one.
+ * - The server has that page (`windowConnections`). A server older than it does not.
+ * - The apps here are not authorized action by action (Arcade): that consent ends at OpenBot's
+ *   verifier, which needs the person's session, and a tab of its own has none.
  */
 export async function connectsInWindow(
   queryClient: QueryClient,
 ): Promise<boolean> {
-  if (embedConfig() === undefined) return false;
-  const capabilities = await queryClient
+  if (embedConfig() === undefined || !holdsConsentTab()) return false;
+  const [capabilities, setup] = await Promise.all([
     // Cached for good once read (configuration, not data), so this asks the server once.
-    .fetchQuery(deploymentCapabilitiesQueryOptions())
-    .catch(() => null);
-  return capabilities?.windowConnections === true;
+    queryClient
+      .fetchQuery(deploymentCapabilitiesQueryOptions())
+      .catch(() => null),
+    queryClient.fetchQuery(appSetupQueryOptions()).catch(() => null),
+  ]);
+  return (
+    capabilities?.windowConnections === true &&
+    setup !== null &&
+    setup.authorizesPerAction !== true
+  );
 }
 
 /** Read every plugin list again, as a screen does once the person is back from a sign-in. */
