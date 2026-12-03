@@ -569,6 +569,8 @@ describe("deleting your account", () => {
     expect(
       within(acme).queryByRole("button", { name: "Open its settings" }),
     ).toBeNull();
+    // No empty actions area: on a phone it would wrap onto a line of its own under the words.
+    expect(acme.querySelector("[data-slot=item-actions]")).toBeNull();
     expect(
       app.view
         .getByRole("button", { name: "Delete account" })

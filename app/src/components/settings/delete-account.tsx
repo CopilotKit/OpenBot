@@ -143,7 +143,7 @@ export function DeleteAccountSection() {
       ) : blockers.length > 0 ? (
         <PageRows>
           {blockers.map((blocker, index) => (
-            <Fragment key={blocker.organizationId}>
+            <Fragment key={`${blocker.organizationId}:${blocker.reason}`}>
               <BlockerRow blocker={blocker} />
               {index !== blockers.length - 1 && <Separator />}
             </Fragment>
@@ -180,33 +180,31 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
           {blockerWords(blocker)}
         </ItemDescription>
       </ItemContent>
-      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them. */}
-      <ItemActions className="max-sm:basis-full">
-        {settledInItsSettings(blocker) ? (
+      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them.
+          A blocker with nothing to do here (a Windows computer an admin settles) has no actions at all,
+          so its row keeps no empty line under the words. */}
+      {settledInItsSettings(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
           <OpenOrganizationSettings organizationId={blocker.organizationId} />
-        ) : settledByLeaving(blocker) ? (
-          <>
-            <Button
-              onClick={() => setLeaving(true)}
-              size="sm"
-              variant="outline"
-            >
-              Leave organization
-            </Button>
-            <LeaveOrganizationDialog
-              onLeft={() =>
-                void queryClient.invalidateQueries({
-                  queryKey: accountDeletionKeys.all,
-                })
-              }
-              onOpenChange={setLeaving}
-              open={leaving}
-              organization={organization}
-              returnTo="/settings"
-            />
-          </>
-        ) : null}
-      </ItemActions>
+        </ItemActions>
+      ) : settledByLeaving(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
+          <Button onClick={() => setLeaving(true)} size="sm" variant="outline">
+            Leave organization
+          </Button>
+          <LeaveOrganizationDialog
+            onLeft={() =>
+              void queryClient.invalidateQueries({
+                queryKey: accountDeletionKeys.all,
+              })
+            }
+            onOpenChange={setLeaving}
+            open={leaving}
+            organization={organization}
+            returnTo="/settings"
+          />
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }
