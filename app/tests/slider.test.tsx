@@ -101,6 +101,18 @@ test("each part carries its data-slot, as every primitive does", () => {
     expect(container.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
 });
 
+test("the default look measures as shadcn's base-nova Slider: a h-1 track and a size-3 thumb", () => {
+  // A stock shadcn component keeps its sizes here; only its corner and shadow steps may change
+  // (docs/design-system.md). Drawn at h-1.5 and size-4, the new-york sizes, it measured otherwise.
+  const { container } = render(<Stops committed={[]} />);
+  const track = container.querySelector('[data-slot="slider-track"]');
+  const thumb = container.querySelector('[data-slot="slider-thumb"]');
+  expect(track?.className).toContain("data-[orientation=horizontal]:h-1 ");
+  expect(track?.className).not.toContain("h-1.5");
+  expect(thumb?.className.split(" ")).toContain("size-3");
+  expect(thumb?.className.split(" ")).not.toContain("size-4");
+});
+
 test("steps marks each stop with a dot and draws no filled range", () => {
   const { container } = render(
     <Slider

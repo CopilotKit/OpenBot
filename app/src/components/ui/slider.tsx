@@ -12,7 +12,7 @@ const sliderTrackVariants = cva(
     variants: {
       variant: {
         default:
-          "data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:w-1.5",
+          "data-[orientation=horizontal]:h-1 data-[orientation=vertical]:w-1",
         steps:
           "data-[orientation=horizontal]:h-5 data-[orientation=vertical]:w-5",
       },
@@ -26,7 +26,7 @@ const sliderThumbVariants = cva(
   {
     variants: {
       variant: {
-        default: "size-4 border",
+        default: "size-3 border",
         steps: "size-6 border-2",
       },
     },
@@ -38,9 +38,11 @@ const sliderThumbVariants = cva(
 const MOST_STOPS = 12;
 
 /**
- * shadcn's Slider, in its Base UI flavor. Two changes are the look's (docs/app-guidelines.md,
- * "The look"): the thumb is `bg-background`, a token, not `bg-white`, and as a control pressed on a
- * surface it takes `shadow-xs`, as the Switch's knob does.
+ * shadcn's Slider, in its Base UI flavor (base-nova, as the other primitives): a `h-1` track and a
+ * `size-3` thumb. Three changes are the look's (docs/app-guidelines.md, "The look"): the thumb is
+ * `bg-background`, a token, not `bg-white`; as a control pressed on a surface it takes `shadow-xs`,
+ * as the Switch's knob does; and its edge is `primary`, not shadcn's `ring`, since the ring's color
+ * marks focus alone.
  *
  * One is for the keyboard. Base UI focuses the `input` inside a thumb, never the thumb, so a ring on
  * the thumb's own `:focus-visible` never showed: the ring is drawn when the thumb has the focus
