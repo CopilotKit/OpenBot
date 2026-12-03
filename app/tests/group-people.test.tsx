@@ -168,14 +168,17 @@ test("adding someone finds them among the organization's members as they type, a
   fireEvent.click(await view.findByRole("button", { name: "2 people" }));
   const user = userEvent.setup({ document });
   await user.type(
-    await view.findByRole("combobox", { name: "Name or email" }),
+    await view.findByRole("combobox", {
+      name: "Add a person by name or email",
+    }),
     "a",
   );
-  // Alex is in the group already, and says so; Sam is offered.
-  const alex = await view.findByRole("option", { name: /^Alex,/ });
+  // Alex is in the group already, and says so; Sam is offered, and invited with Invite.
+  const alex = await view.findByRole("option", { name: /Alex/ });
   expect(alex.getAttribute("aria-disabled")).toBe("true");
   expect(alex.textContent).toContain("In this group");
-  await user.click(await view.findByRole("option", { name: /^Sam,/ }));
+  await user.click(await view.findByRole("option", { name: /Sam/ }));
+  await user.click(view.getByRole("button", { name: "Invite" }));
   await waitFor(() =>
     expect(requests).toContain(
       'POST /api/v2/organizations/default/conversations/group-1/members {"email":"sam@example.test"}',

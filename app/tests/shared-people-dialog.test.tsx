@@ -8,11 +8,17 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { answerBotsList } from "./bots-api";
 import { answerGroupRead, type GroupFixture } from "./conversations-api";
+import {
+  MEMBERS_PATH,
+  membersResponse,
+  organizationMember,
+} from "./organizations-api";
 import { settleReactWork } from "./settle-react-work";
 
 const CHANNEL = "shared-dialog";
@@ -59,6 +65,8 @@ beforeAll(() => {
       writes.push([method, url.pathname]);
       if (url.pathname.endsWith("/bots"))
         return Response.json({ botId: "grace" }, { status: 201 });
+      if (url.pathname.endsWith("/members"))
+        return Response.json({ personId: "usr_sam" }, { status: 201 });
       return new Response(null, { status: 204 });
     }
     if (url.pathname.endsWith("/deployment"))
@@ -73,6 +81,11 @@ beforeAll(() => {
       return meResponse({
         user: { id: me.userId, role: "user", email: me.email },
       });
+    if (url.pathname === MEMBERS_PATH)
+      return membersResponse(String(input), [
+        organizationMember("Marcus", MARCUS.email, "member", { id: "marcus" }),
+        organizationMember("Sam", "sam@example.test", "member"),
+      ]);
     const bots = answerBotsList(url, init, { visible });
     if (bots) return bots;
     const read = answerGroupRead(url, init, CHANNEL, group);
@@ -131,17 +144,56 @@ test("the person who started it can take a Bot out, but not the last one", async
   expect(view.queryByRole("button", { name: "Remove Ada" })).toBeNull();
 });
 
-test("adding a Bot says everyone here can ask it before it is added", async () => {
+/** Type into the invite box and pick what is offered by that name. */
+async function pick(
+  view: ReturnType<typeof render>,
+  typed: string,
+  name: RegExp,
+) {
+  await userEvent.type(await view.findByRole("combobox"), typed);
+  fireEvent.click(await view.findByRole("option", { name }));
+}
+
+test("everyone in it is one list, people and then Bots, with one box to invite more", async () => {
+  group = withBots(["ada", "grace"]);
+  const view = await openDialog(true);
+  await view.findByText("In this conversation");
+  const titles = [...document.querySelectorAll('[data-slot="item-title"]')].map(
+    (title) => title.textContent,
+  );
+  expect(titles).toEqual(["You", "Marcus", "Ada", "Grace"]);
+  expect(view.getByRole("combobox")).not.toBeNull();
+  expect(view.getByRole("button", { name: "Invite" })).not.toBeNull();
+});
+
+test("inviting a person from the box adds them, and someone already here can't be picked", async () => {
   group = withBots(["ada"]);
   const view = await openDialog(true);
-  fireEvent.click(await view.findByRole("button", { name: "Add Grace" }));
+  await userEvent.type(await view.findByRole("combobox"), "a");
+  const marcus = await view.findByRole("option", { name: /Marcus/ });
+  expect(marcus.getAttribute("aria-disabled")).toBe("true");
+  expect(marcus.textContent).toContain("In this conversation");
+  fireEvent.click(await view.findByRole("option", { name: /Sam/ }));
+  fireEvent.click(view.getByRole("button", { name: "Invite" }));
+  await waitFor(() =>
+    expect(writes).toContainEqual([
+      "POST",
+      `/api/v2/organizations/default/conversations/${CHANNEL}/members`,
+    ]),
+  );
+});
+
+test("inviting a Bot says everyone here can ask it before it is added", async () => {
+  group = withBots(["ada"]);
+  const view = await openDialog(true);
+  await pick(view, "gr", /Grace/);
   expect(
     await view.findByText(
       "Everyone in this conversation will be able to ask Grace here.",
     ),
   ).not.toBeNull();
   expect(writes).toEqual([]);
-  fireEvent.click(view.getByRole("button", { name: "Add" }));
+  fireEvent.click(view.getByRole("button", { name: "Invite" }));
   await waitFor(() =>
     expect(
       writes.some(
@@ -151,7 +203,7 @@ test("adding a Bot says everyone here can ask it before it is added", async () =
   );
 });
 
-test("a Bot connected from outside OpenBot says so before it is added", async () => {
+test("a Bot connected from outside OpenBot says so before it is invited", async () => {
   visible = [
     VISIBLE[0] as VisibleBot,
     {
@@ -161,7 +213,7 @@ test("a Bot connected from outside OpenBot says so before it is added", async ()
   ];
   group = withBots(["ada"]);
   const view = await openDialog(true);
-  fireEvent.click(await view.findByRole("button", { name: "Add Grace" }));
+  await pick(view, "gr", /Grace/);
   expect(
     await view.findByText(/Grace is connected from outside OpenBot/),
   ).not.toBeNull();

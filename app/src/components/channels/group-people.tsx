@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
-import { IconUser, IconUsers } from "@/components/icons";
-import { PeopleTypeahead } from "@/components/teams/people-typeahead";
+import { IconUsers } from "@/components/icons";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { InviteField } from "@/components/channels/invite-field";
+import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,19 +28,19 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   addGroupBotMutationOptions,
   addGroupMemberMutationOptions,
-  type GroupBot,
   groupQueryOptions,
   removeGroupBotMutationOptions,
   removeGroupMemberMutationOptions,
 } from "@/lib/groups";
 import { failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
-import type { OrganizationPerson } from "@/lib/teams/queries";
 
 /**
- * Who is in a group, from its top bar: how many people, and a dialog listing them where the creator
- * can take someone out, anyone else can leave, and anyone in it can add a member of the
- * organization, found by name or address as they type. Everyone added sees the whole conversation.
+ * Who is in a group, from its top bar: how many people, and a dialog listing everyone in it, people
+ * and then Bots, with one box under the list to invite more, as a chat app's member list does. The
+ * creator can take someone out and anyone else can leave. Anyone in it invites a member of the
+ * organization, found by name or address as they type; in a shared conversation, one of their own
+ * Bots too. Everyone added sees the whole conversation.
  */
 export function GroupPeopleButton({
   channelId,
@@ -64,7 +66,6 @@ export function GroupPeopleButton({
   const removeBot = useMutation(
     removeGroupBotMutationOptions(queryClient, channelId),
   );
-  const [addedBot, setAddedBot] = useState<string | null>(null);
   const me = useQuery(currentUserQueryOptions()).data;
   const add = useMutation(
     addGroupMemberMutationOptions(queryClient, channelId),
@@ -73,9 +74,9 @@ export function GroupPeopleButton({
     removeGroupMemberMutationOptions(queryClient, channelId),
   );
   const [open, setOpen] = useState(false);
-  // Chosen and not yet answered, and the last person added, for a screen reader.
+  // Invited and not yet answered, and who was last brought in, for the line under the box.
   const [adding, setAdding] = useState<ReadonlySet<string>>(new Set());
-  const [last, setLast] = useState<OrganizationPerson | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
   const people = group.data?.people ?? [];
   // Who is in it already, by id and by address, so they are offered as such.
   const inGroup = new Set(
@@ -86,6 +87,18 @@ export function GroupPeopleButton({
     (person) => person.creator && person.userId === me?.id,
   );
   const count = `${people.length} ${people.length === 1 ? "person" : "people"}`;
+  const bots = group.data.bots;
+  const inIt = new Set(bots.map((bot) => bot.id));
+  // A Bot is invited only into a shared conversation; a group takes people, and becomes shared.
+  const invitable = shared ? mine.filter((bot) => !inIt.has(bot.id)) : [];
+  const seedOf = (botId: string) =>
+    mine.find((bot) => bot.id === botId)?.avatarSeed ?? botId;
+  const mayRemoveBot = (botId: string) =>
+    // The person who started it, or the Bot's owner (the server's own rule), and never the last.
+    shared &&
+    bots.length > 1 &&
+    (iCreated || mine.some((bot) => bot.id === botId && bot.mine));
+  const error = add.error ?? remove.error ?? addBot.error ?? removeBot.error;
 
   return (
     <>
@@ -105,9 +118,8 @@ export function GroupPeopleButton({
               {shared ? "In this conversation" : "People in this group"}
             </DialogTitle>
             <DialogDescription>
-              {shared
-                ? "Everyone here sees the whole conversation and can ask any Bot in it."
-                : "Everyone here sees the whole conversation and can ask any Bot in it."}
+              Everyone here sees the whole conversation and can ask any Bot in
+              it.
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4 grid gap-4 overflow-y-auto">
@@ -119,8 +131,8 @@ export function GroupPeopleButton({
                   <Fragment key={person.userId}>
                     {index > 0 ? <Separator /> : null}
                     <Item size="sm" variant="muted">
-                      <ItemMedia variant="icon">
-                        <IconUser />
+                      <ItemMedia>
+                        <PersonAvatar person={{ ...person, image: null }} />
                       </ItemMedia>
                       <ItemContent>
                         <ItemTitle>
@@ -155,181 +167,104 @@ export function GroupPeopleButton({
                   </Fragment>
                 );
               })}
+              {bots.map((bot) => (
+                <Fragment key={bot.id}>
+                  <Separator />
+                  <Item size="sm" variant="muted">
+                    <ItemMedia>
+                      <BotOrb name={bot.name} seed={seedOf(bot.id)} size={32} />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{bot.name}</ItemTitle>
+                      <ItemDescription>Bot</ItemDescription>
+                    </ItemContent>
+                    {mayRemoveBot(bot.id) ? (
+                      <ItemActions>
+                        <Button
+                          aria-label={`Remove ${bot.name}`}
+                          disabled={removeBot.isPending}
+                          onClick={() => removeBot.mutate(bot.id)}
+                          size="sm"
+                          variant="outline"
+                        >
+                          Remove
+                        </Button>
+                      </ItemActions>
+                    ) : null}
+                  </Item>
+                </Fragment>
+              ))}
             </div>
-            {shared ? (
-              <SharedBots
-                addedBot={addedBot}
-                bots={group.data.bots}
-                canRemove={(botId) =>
-                  // The person who started it, or the Bot's owner (the server's own rule).
-                  iCreated || mine.some((bot) => bot.id === botId && bot.mine)
+            <Separator />
+            <div className="grid gap-2">
+              {/*
+                Somebody is invited from the organization's own members, found as they are typed:
+                nobody outside it can be found or added here.
+              */}
+              <InviteField
+                bots={invitable}
+                onInvite={(choice) => {
+                  setAdded(null);
+                  if (choice.kind === "bot") {
+                    const { bot } = choice;
+                    addBot.mutate(bot.id, {
+                      onSuccess: () =>
+                        setAdded(
+                          `${bot.name} was added. Everyone here can ask it now.`,
+                        ),
+                    });
+                    return;
+                  }
+                  const { person } = choice;
+                  setAdding((now) => new Set([...now, person.id]));
+                  add.mutate(person.email, {
+                    onSuccess: () =>
+                      setAdded(`${personName(person)} was added.`),
+                    onSettled: () =>
+                      setAdding(
+                        (now) =>
+                          new Set([...now].filter((one) => one !== person.id)),
+                      ),
+                  });
+                }}
+                pending={add.isPending || addBot.isPending}
+                placeholder={
+                  shared
+                    ? "Add a person or a Bot"
+                    : "Add a person by name or email"
                 }
-                mine={mine}
-                onAdd={(bot) =>
-                  addBot.mutate(bot.id, {
-                    onSuccess: () => setAddedBot(bot.name),
-                  })
+                unavailable={(person) =>
+                  inGroup.has(person.id) ||
+                  inGroup.has(person.email.toLowerCase()) ||
+                  adding.has(person.id)
+                    ? shared
+                      ? "In this conversation"
+                      : "In this group"
+                    : person.email.trim()
+                      ? null
+                      : "Hasn't signed in yet"
                 }
-                onRemove={(botId) => removeBot.mutate(botId)}
-                pending={addBot.isPending || removeBot.isPending}
               />
-            ) : null}
-            {!shared && offersShared ? (
-              <p className="text-sm text-muted-foreground">
-                Adding someone makes this a shared conversation. Its Bots will
-                work for everyone here, without your own accounts or memory.
-              </p>
-            ) : null}
-            {/*
-              Somebody is added from the organization's own members, found as they are typed:
-              nobody outside it can be found or added here.
-            */}
-            <PeopleTypeahead
-              announcement={
-                last ? `${personName(last)} added to this group` : undefined
-              }
-              autoFocus={false}
-              label="People to add to this group"
-              onChoose={(person) => {
-                setAdding((now) => new Set([...now, person.id]));
-                add.mutate(person.email, {
-                  onSuccess: () => setLast(person),
-                  onSettled: () =>
-                    setAdding(
-                      (now) =>
-                        new Set([...now].filter((one) => one !== person.id)),
-                    ),
-                });
-              }}
-              unavailable={(person) =>
-                inGroup.has(person.id) ||
-                inGroup.has(person.email.toLowerCase()) ||
-                adding.has(person.id)
-                  ? "In this group"
-                  : person.email.trim()
-                    ? null
-                    : "Hasn't signed in yet"
-              }
-            />
-            {add.error || remove.error || addBot.error || removeBot.error ? (
+              {!shared && offersShared ? (
+                <p className="text-sm text-muted-foreground">
+                  Adding someone makes this a shared conversation. Its Bots will
+                  work for everyone here, without your own accounts or memory.
+                </p>
+              ) : null}
+              {added ? (
+                <p className="text-xs text-muted-foreground" role="status">
+                  {added}
+                </p>
+              ) : null}
+            </div>
+            {error ? (
               <p className="text-destructive text-sm" role="alert">
-                {failureSaid(
-                  add.error ?? remove.error ?? addBot.error ?? removeBot.error,
-                )}
+                {failureSaid(error)}
               </p>
             ) : null}
           </DialogBody>
         </DialogContent>
       </Dialog>
     </>
-  );
-}
-
-/** A shared conversation's Bots, and the reader's own Bots that can be added to it. */
-function SharedBots({
-  bots,
-  mine,
-  canRemove,
-  onAdd,
-  onRemove,
-  pending,
-  addedBot,
-}: {
-  bots: GroupBot[];
-  mine: { id: string; name: string; endpoint?: string | null }[];
-  canRemove: (botId: string) => boolean;
-  onAdd: (bot: { id: string; name: string }) => void;
-  onRemove: (botId: string) => void;
-  pending: boolean;
-  addedBot: string | null;
-}) {
-  const inIt = new Set(bots.map((bot) => bot.id));
-  const addable = mine.filter((bot) => !inIt.has(bot.id));
-  /*
-   * Adding a Bot shares it with everyone here, so what that means is said first and the Bot is added
-   * only once the person says so.
-   */
-  const [choosing, setChoosing] = useState<(typeof mine)[number] | null>(null);
-  return (
-    <div className="grid gap-2">
-      <div className="overflow-hidden rounded-lg">
-        {bots.map((bot, index) => (
-          <Fragment key={bot.id}>
-            {index > 0 ? <Separator /> : null}
-            <Item size="sm" variant="muted">
-              <ItemContent>
-                <ItemTitle>{bot.name}</ItemTitle>
-              </ItemContent>
-              {canRemove(bot.id) && bots.length > 1 ? (
-                <ItemActions>
-                  <Button
-                    aria-label={`Remove ${bot.name}`}
-                    disabled={pending}
-                    onClick={() => onRemove(bot.id)}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Remove
-                  </Button>
-                </ItemActions>
-              ) : null}
-            </Item>
-          </Fragment>
-        ))}
-      </div>
-      {choosing ? (
-        <div className="grid gap-2">
-          <p className="text-sm text-muted-foreground">
-            Everyone in this conversation will be able to ask {choosing.name}{" "}
-            here.
-          </p>
-          {choosing.endpoint ? (
-            <p className="text-sm text-muted-foreground">
-              {choosing.name} is connected from outside OpenBot, so what is said
-              to it here is sent there too.
-            </p>
-          ) : null}
-          <div className="flex justify-end gap-2">
-            <Button
-              onClick={() => setChoosing(null)}
-              size="sm"
-              variant="outline"
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={pending}
-              onClick={() => {
-                onAdd(choosing);
-                setChoosing(null);
-              }}
-              size="sm"
-            >
-              Add
-            </Button>
-          </div>
-        </div>
-      ) : addable.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {addable.map((bot) => (
-            <Button
-              aria-label={`Add ${bot.name}`}
-              disabled={pending}
-              key={bot.id}
-              onClick={() => setChoosing(bot)}
-              size="sm"
-              variant="outline"
-            >
-              {bot.name}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-      {addedBot && !choosing ? (
-        <p className="text-xs text-muted-foreground" role="status">
-          {addedBot} was added. Everyone here can ask it now.
-        </p>
-      ) : null}
-    </div>
   );
 }
