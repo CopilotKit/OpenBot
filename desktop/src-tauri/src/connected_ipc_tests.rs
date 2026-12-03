@@ -565,6 +565,78 @@ mod connected_ipc {
         }
     }
 
+    /// A model sign-in in a setup on this computer (Cloudflare's, #1932, through `begin_model_oauth`
+    /// as xAI's, which sends nothing of its own): the window's `model_chosen` changes no setup
+    /// session, so a quit or a crash on the AI screen during or after the sign-in abandons that setup
+    /// at the AI screen until `activated`, in a first setup and in one started by choosing
+    /// OpenBot (Self-Contained) on a first screen shown again after a connection. Once OpenBot is
+    /// running here (`activated`), neither is `setup_abandoned`. The window's events are its own JSON
+    /// (`modelChoiceEvent` in `telemetry.ts`).
+    #[test]
+    fn a_model_sign_in_on_this_computer_is_abandoned_until_activated() {
+        use openbot_desktop_lib::telemetry::{CredentialPath, EventData, Provider, Step};
+        let viewed = |step: &str| serde_json::json!({ "kind": "step_viewed", "step": step });
+        let cloudflare = serde_json::json!({
+            "kind": "model_chosen", "provider": "cloudflare", "credential_path": "oauth",
+            "custom_base_url": false
+        });
+        let step = |step| EventData::StepViewed { step };
+        let chosen = EventData::ModelChosen {
+            provider: Provider::Cloudflare,
+            credential_path: CredentialPath::Oauth,
+            custom_base_url: false,
+        };
+        for after_connection in [false, true] {
+            for activated in [false, true] {
+                for crash in [false, true] {
+                    let data = temp_root("openbot-model-sign-in-telemetry");
+                    let shell = launched_with_usage_data(after_connection, &data);
+                    let mut recorded = vec![step(Step::Welcome)];
+                    if after_connection {
+                        // Change from Settings, then OpenBot (Self-Contained) chosen there.
+                        window_says(&shell, &viewed("connect_openbot"));
+                        assert_eq!(
+                            shell.ask(SETUP, "use_this_computer"),
+                            Ok(serde_json::Value::Null)
+                        );
+                        window_says(&shell, &viewed("welcome"));
+                        recorded.extend([step(Step::ConnectOpenbot), step(Step::Welcome)]);
+                    }
+                    // The AI screen, then the sign-in: a quit while the browser is open leaves the
+                    // same record as one after it, without `model_chosen`.
+                    window_says(&shell, &viewed("model"));
+                    window_says(&shell, &cloudflare);
+                    recorded.extend([step(Step::Model), chosen.clone()]);
+                    if activated {
+                        desktop_telemetry::record(shell.handle(), EventData::Activated);
+                        recorded.push(EventData::Activated);
+                    }
+                    let what = format!(
+                        "after a connection {after_connection}, activated {activated}, crash {crash}"
+                    );
+                    let abandoned: Vec<EventData> = (!activated)
+                        .then_some(EventData::SetupAbandoned { step: Step::Model })
+                        .into_iter()
+                        .collect();
+                    let mut left = recorded.clone();
+                    if !crash {
+                        desktop_telemetry::shutdown(shell.handle());
+                        left.extend(abandoned.clone());
+                    }
+                    assert_eq!(queued(&shell), left, "{what}: on exit");
+                    let next = relaunched(&shell, &data);
+                    let mut expected = recorded;
+                    expected.extend(abandoned);
+                    expected.push(step(Step::Welcome));
+                    assert_eq!(queued(&next), expected, "{what}: next launch");
+                    drop(shell);
+                    drop(next);
+                    let _ = std::fs::remove_dir_all(&data);
+                }
+            }
+        }
+    }
+
     /// A connected app whose last run left a setup session open (an earlier version, which started
     /// one at every launch, then a crash): its first launch with the connection on record closes
     /// that session as it opens its usage data, and queues no `setup_abandoned` for it. With no
