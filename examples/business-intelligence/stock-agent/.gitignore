@@ -1,6 +1,0 @@
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-# Recorded run inputs: what a client sent. Can hold conversation content, so never committed.
-runs/

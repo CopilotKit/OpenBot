@@ -1,6 +1,5 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
-import { Switch, Text, View } from "react-native";
 import { ApiError, everyPage, ORGANIZATION_ID } from "../src/api";
 import {
   deleteBotGrant,
@@ -10,17 +9,21 @@ import {
 import { listSkills } from "../src/api/generated/skills/skills";
 import { authClient } from "../src/auth";
 import {
-  card,
-  heading,
-  muted,
-  Problem,
-  Screen,
+  Notice,
+  Row,
+  Rows,
+  ScrollScreen,
   Section,
-  useAction,
-} from "../src/ui";
+  Text,
+  Toggle,
+  LoadMore,
+} from "../src/components";
+import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
+import { useLoadPages } from "../src/use-load-pages";
+import { usePull } from "../src/use-pull";
 
-/** What a Bot can use: skills switched on and off here, connected tools listed. */
+/** Apps: what a Bot can use. Its skills are switched on and off here; its connected tools are listed. */
 export default function PluginsScreen() {
   const { botId = "" } = useLocalSearchParams<{ botId: string }>();
   const { data: session, isPending } = authClient.useSession();
@@ -41,18 +44,23 @@ export default function PluginsScreen() {
       ),
     };
   }, [botId]);
-  const granted = useLoad(loadGranted, Boolean(session && botId));
-  // Every skill this person can see, page after page.
-  const loadCatalogue = useCallback(
-    async () => ({
-      skills: await everyPage(
-        (page) => listSkills(ORGANIZATION_ID, page),
-        (page) => page.skills,
-      ),
-    }),
-    [],
+  // Read again with the Bot, as the socket says it changed.
+  const granted = useLoad(
+    { queryKey: ["bots", botId, "grants"], queryFn: loadGranted },
+    Boolean(session && botId),
   );
-  const catalogue = useLoad(loadCatalogue, Boolean(session));
+  // The skills this person can see, a page at a time: the catalogue can run long.
+  const catalogue = useLoadPages(
+    {
+      queryKey: ["skills", "catalogue"],
+      readPage: async (page) => {
+        const answer = await listSkills(ORGANIZATION_ID, page);
+        return { items: answer.skills, nextCursor: answer.nextCursor };
+      },
+    },
+    Boolean(session),
+  );
+  const pull = usePull(granted.refresh, catalogue.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   const on = new Set(granted.data?.skills.map((skill) => skill.slug));
 
@@ -73,64 +81,68 @@ export default function PluginsScreen() {
       await granted.refresh();
     });
 
+  const skills = catalogue.data;
+  const tools = granted.data?.tools;
   return (
-    <Screen
-      refreshing={granted.pending || catalogue.pending}
-      onRefresh={() => {
-        void granted.refresh();
-        void catalogue.refresh();
-      }}
-    >
-      <Text style={heading}>Plugins</Text>
-      <Problem message={action.error || granted.error || catalogue.error} />
+    <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
+      <Notice
+        message={action.error || granted.error || catalogue.error || undefined}
+      />
       <Section title="Skills">
-        {catalogue.data?.skills.length === 0 && (
-          <Text style={muted}>No skills yet.</Text>
-        )}
-        {catalogue.data?.skills.map((skill) => (
-          <View
-            key={skill.slug}
-            style={[
-              card,
-              { flexDirection: "row", alignItems: "center", gap: 12 },
-            ]}
-          >
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ fontWeight: "600" }}>
-                {skill.title} (/{skill.slug})
-              </Text>
-              <Text style={muted}>{skill.summary}</Text>
-            </View>
-            <Switch
-              accessibilityLabel={`Use ${skill.title}`}
-              value={on.has(skill.slug)}
-              disabled={Boolean(action.busy) || !granted.data}
-              onValueChange={(enabled) => {
-                void setSkill(skill.slug, enabled);
-              }}
-            />
-          </View>
-        ))}
+        {skills?.length === 0 ? (
+          <Text tone="muted" className="px-1 text-sm">
+            No skills yet.
+          </Text>
+        ) : null}
+        {skills?.length ? (
+          <Rows iconless>
+            {skills.map((skill) => (
+              <Row
+                key={skill.slug}
+                title={skill.title}
+                description={skill.summary || `/${skill.slug}`}
+                trailing={
+                  <Toggle
+                    label={`Use ${skill.title}`}
+                    value={on.has(skill.slug)}
+                    disabled={Boolean(action.busy) || !granted.data}
+                    onValueChange={(enabled) => {
+                      void setSkill(skill.slug, enabled);
+                    }}
+                  />
+                }
+              />
+            ))}
+          </Rows>
+        ) : null}
+        <LoadMore
+          more={catalogue.more}
+          loading={catalogue.loadingMore}
+          onPress={() => void catalogue.loadMore()}
+        />
       </Section>
       <Section title="Connected tools">
-        <Text style={muted}>
+        {tools?.length === 0 ? (
+          <Text tone="muted" className="px-1 text-sm">
+            No connected tools.
+          </Text>
+        ) : null}
+        {tools?.length ? (
+          <Rows iconless>
+            {tools.map((tool) => (
+              <Row
+                key={tool.ref}
+                title={tool.ref}
+                description={tool.description || undefined}
+              />
+            ))}
+          </Rows>
+        ) : null}
+        <Text variant="caption" tone="muted" className="px-1 leading-4">
           Connecting an app needs its sign-in, so add and remove tools in
           OpenBot on your computer.
         </Text>
-        {granted.data?.tools.length === 0 && (
-          <Text style={muted}>No connected tools.</Text>
-        )}
-        {granted.data?.tools.map((tool) => (
-          <View key={tool.ref} style={card}>
-            <Text style={{ fontWeight: "600" }}>{tool.ref}</Text>
-            {tool.description ? (
-              <Text numberOfLines={3} style={muted}>
-                {tool.description}
-              </Text>
-            ) : null}
-          </View>
-        ))}
       </Section>
-    </Screen>
+    </ScrollScreen>
   );
 }

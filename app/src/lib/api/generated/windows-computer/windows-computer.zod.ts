@@ -680,6 +680,20 @@ export const ListWindowsComputersResponse = zod.object({
             .describe(
               "The administrator who asked for it. Null when it was not asked for by a person.",
             ),
+          person: zod
+            .object({
+              email: zod.string().describe("The address they sign in with."),
+              name: zod
+                .string()
+                .nullable()
+                .describe(
+                  "What OpenBot calls them. Null when nothing has named them.",
+                ),
+            })
+            .optional()
+            .describe(
+              "Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.",
+            ),
         })
         .describe("A Windows computer OpenBot manages for one person."),
     )
@@ -764,6 +778,20 @@ export const CreatePersonWindowsComputerResponse = zod
       .describe(
         "The administrator who asked for it. Null when it was not asked for by a person.",
       ),
+    person: zod
+      .object({
+        email: zod.string().describe("The address they sign in with."),
+        name: zod
+          .string()
+          .nullable()
+          .describe(
+            "What OpenBot calls them. Null when nothing has named them.",
+          ),
+      })
+      .optional()
+      .describe(
+        "Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.",
+      ),
   })
   .describe("A Windows computer OpenBot manages for one person.");
 
@@ -831,6 +859,20 @@ export const RemovePersonWindowsComputerResponse = zod
       .nullable()
       .describe(
         "The administrator who asked for it. Null when it was not asked for by a person.",
+      ),
+    person: zod
+      .object({
+        email: zod.string().describe("The address they sign in with."),
+        name: zod
+          .string()
+          .nullable()
+          .describe(
+            "What OpenBot calls them. Null when nothing has named them.",
+          ),
+      })
+      .optional()
+      .describe(
+        "Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.",
       ),
   })
   .describe("A Windows computer OpenBot manages for one person.");

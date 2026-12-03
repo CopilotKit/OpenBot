@@ -4,6 +4,7 @@ import { Fragment, useEffect, useId, useState } from "react";
 import {
   IconChevronDown,
   IconChevronRight,
+  IconExternalLink,
   IconSearch,
 } from "@/components/icons";
 import {
@@ -76,6 +77,7 @@ import {
   employeePaysForOthers,
   employeeTrialUsedUp,
   organizationNeedsCard,
+  type PlanStatus,
   trialRunningLow,
   usePlan,
 } from "@/lib/plan/queries";
@@ -83,7 +85,10 @@ import {
   COPILOTKIT_EMPLOYEE_LINE,
   cardAction,
   OTHERS_NEED_A_CARD,
+  PRICING_ROW,
+  PRICING_URL,
   planSummary,
+  runsUsed,
   trialUsed,
   WHEN_USED_UP,
 } from "@/lib/plan/words";
@@ -193,15 +198,39 @@ function NameRow({
  * owner or an admin while Bots can't run (`addCardUrl`, the server's verdict). Nothing, and no
  * divider, where no plan is needed or while it is read.
  *
- * On the free trial it shows how much of it is used, as a bar and a percentage
- * (`freeRunsUsedPercent`, the person's own share), and a line on what happens at 100%. Never a
- * count or a limit: the server sends neither while runs are left. From 80% used it offers the card
- * under the bar, where the server sent the way to add one (`addCardUrl`). A CopilotKit employee
- * who has used it all keeps the full bar, with the line that says their runs are free.
+ * On the free trial it shows how much of it is used, as a bar and the person's own count of Bot
+ * runs: "212 of 500 Bot runs used" (`freeRunsUsed` of `freeRunsLimit`, the very count the server
+ * bills by), or a percentage from a server that sends no count. Then a line on what happens at the
+ * end. From 80% used it offers the card under the bar, where the server sent the way to add one
+ * (`addCardUrl`). A CopilotKit employee who has used it all keeps the full bar, with the line that
+ * says their runs are free. A Pricing row follows it, opening the pricing page in a new tab.
  */
 function PlanRow() {
   const plan = usePlan();
   if (!plan?.required) return null;
+  return (
+    <>
+      <PlanStanding plan={plan} />
+      <Separator />
+      <Item
+        render={
+          <a href={PRICING_URL} rel="noopener noreferrer" target="_blank" />
+        }
+        size="sm"
+      >
+        <ItemContent>
+          <ItemTitle>Pricing</ItemTitle>
+          <ItemDescription>{PRICING_ROW}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <IconExternalLink className="size-4 shrink-0 text-muted-foreground" />
+        </ItemActions>
+      </Item>
+    </>
+  );
+}
+
+function PlanStanding({ plan }: { plan: PlanStatus }) {
   const used =
     plan.status === "free" && typeof plan.freeRunsUsedPercent === "number"
       ? plan.freeRunsUsedPercent
@@ -220,7 +249,12 @@ function PlanRow() {
                 Free trial
               </ProgressLabel>
               <ProgressValue className="text-foreground">
-                {() => trialUsed(used)}
+                {() =>
+                  typeof plan.freeRunsUsed === "number" &&
+                  typeof plan.freeRunsLimit === "number"
+                    ? runsUsed(plan.freeRunsUsed, plan.freeRunsLimit)
+                    : trialUsed(used)
+                }
               </ProgressValue>
             </Progress>
             {/* An employee's runs never pause: they get their own line once it is all used. */}

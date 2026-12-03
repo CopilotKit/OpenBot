@@ -33,6 +33,14 @@ import {
  * keeps every part it is given before anything runs. Kept for the page's life, in memory: the first
  * request of a page carries each part, and every one after it the hashes.
  *
+ * THE STATE. A run also carries the Bot's state as the last run left it, and a stock LangGraph Bot
+ * keeps the run's tools and context there twice: about 520 KB a message. Where the server says
+ * `runStateByReference`, the state's large pieces go by hash too, from the first run after the one
+ * that left them: this page never changes a Bot's state itself, so the state it holds is the state
+ * a run ended on, which the server kept as that run ended. A piece the server doesn't hold after all
+ * (a run from before it kept states, a piece gone after 30 days) is refused like any part, and the
+ * run goes again carrying it, so it is held from then on.
+ *
  * WHEN THE SERVER DISAGREES. A part the server no longer holds is refused before anything runs
  * (409 `RUN_PARTS_NEEDED`), and the request goes again once, carrying every part. Any other 409 (a
  * conversation already answering) goes back to the SDK as it came. A server that refuses the form
@@ -99,16 +107,19 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
   if (existing) return existing;
   const sending: Fetch = async (url, init) => {
     const run = runOf(url, init);
-    const offered =
-      queries.getQueryData<DeploymentCapabilities>(
-        deploymentKeys.capabilities(),
-      )?.runPartsByReference === true;
+    const capabilities = queries.getQueryData<DeploymentCapabilities>(
+      deploymentKeys.capabilities(),
+    );
+    const offered = capabilities?.runPartsByReference === true;
     if (!run || !offered || formRefused) return send(url, init);
+    // The state this page holds is the state a run ended on, which the server kept as it ended.
+    const stateHeld =
+      capabilities?.runStateByReference === true ? () => true : undefined;
     const post = async (whole: boolean) => {
       const { body, carried } = await byReference(
         run,
         (hash) => held.has(hash),
-        { whole },
+        { whole, ...(stateHeld ? { stateHeld } : {}) },
       );
       const response = await send(url, { ...init, body: JSON.stringify(body) });
       if (response.ok) for (const hash of carried) held.add(hash);

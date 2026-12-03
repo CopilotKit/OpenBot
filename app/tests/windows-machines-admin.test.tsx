@@ -57,6 +57,8 @@ type Machine = {
   error: string | null;
   createdAt: string;
   createdBy: string | null;
+  /** Who it is for, from an OpenBot whose list names them. */
+  person?: { email: string; name: string | null };
 };
 
 const machine = (
@@ -122,7 +124,8 @@ function serving() {
       });
     }
     const person = /\/people\/([^/]+)$/.exec(url.pathname);
-    if (person && method === "GET")
+    if (person && method === "GET") {
+      calls.push(`GET person ${person[1]}`);
       return Response.json({
         person: {
           id: person[1],
@@ -136,6 +139,7 @@ function serving() {
           configuredAdmin: false,
         },
       });
+    }
     const forgetOf = /\/people\/([^/]+)\/windows-computer\/forget$/.exec(
       url.pathname,
     );
@@ -297,6 +301,34 @@ test("shows the machines of every page", async () => {
   expect(await view.findByText("Bob Kahn")).toBeTruthy();
   expect(calls).toContain("GET list first");
   expect(calls).toContain("GET list page-1");
+});
+
+test("each row is named by the list itself, with no request per person", async () => {
+  pages = [
+    [
+      {
+        ...machine("ada", "ready"),
+        person: { email: "ada@example.com", name: "Ada Lovelace" },
+      },
+      {
+        ...machine("bob", "creating"),
+        person: { email: "bob@example.com", name: null },
+      },
+    ],
+  ];
+  const view = await draw();
+  expect(await view.findByText("Ada Lovelace")).toBeTruthy();
+  // Nothing has named Bob: his address stands in, as People shows him.
+  expect(await view.findByText("bob@example.com")).toBeTruthy();
+  await settleReactWork();
+  expect(calls.filter((call) => call.startsWith("GET person"))).toEqual([]);
+});
+
+test("an OpenBot whose list doesn't name the person is asked per row", async () => {
+  pages = [[machine("ada", "ready")]];
+  const view = await draw();
+  expect(await view.findByText("Ada Lovelace")).toBeTruthy();
+  expect(calls).toContain("GET person ada");
 });
 
 test("Retry asks OpenBot to make it again", async () => {

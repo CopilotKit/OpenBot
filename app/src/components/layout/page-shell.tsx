@@ -130,18 +130,25 @@ export function PageShell({
     />
   );
 
+  /*
+   * The Back link is often a name somebody chose (a Bot's, on every page under it), and a name can
+   * be 80 characters. It takes the bar's width and no more, and gives way with an ellipsis, as a
+   * long name does in the sidebar; the link still says the whole name to a screen reader.
+   */
+  const backClass = "min-w-0 max-w-full shrink";
+  const backLabel = <span className="truncate">{back?.label}</span>;
   const barRow = bar ? (
     <div className="max-w-7xl w-full h-14 flex items-center gap-1 px-3">
       {showToggle ? <SidebarToggle /> : null}
       {!back ? null : back.disabled ? (
-        <Button disabled variant="ghost">
+        <Button className={backClass} disabled variant="ghost">
           <IconChevronLeft />
-          {back.label}
+          {backLabel}
         </Button>
       ) : (
         <Button
           // In the phone app, a whole tap target: 44px tall in the bar's 56.
-          className={shell ? "h-11" : undefined}
+          className={shell ? cn(backClass, "h-11") : backClass}
           onClick={
             shell
               ? (event: React.MouseEvent) => {
@@ -153,7 +160,7 @@ export function PageShell({
           render={(props) => <Link {...back.linkProps} {...props} />}
         >
           <IconChevronLeft />
-          {back.label}
+          {backLabel}
         </Button>
       )}
     </div>

@@ -931,7 +931,7 @@ paths:
         - People
       operationId: revokePersonAccess
       summary: Remove a person's access
-      description: 'Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can''t sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and never to the organization''s owner. Removing somebody already removed retires anything left and records nothing new.'
+      description: 'Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can''t sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and never to the organization''s owner. While OpenBot has made a Windows computer for the person here, removing them is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first, so no billed machine is left without its owner. Removing somebody already removed retires anything left and records nothing new.'
       security:
         - webSession: []
         - appOAuth:
@@ -963,7 +963,7 @@ paths:
         '404':
           $ref: '#/components/responses/PersonNotFound'
         '409':
-          $ref: '#/components/responses/PersonConflict'
+          $ref: '#/components/responses/PersonRemovalConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -2066,7 +2066,7 @@ paths:
         - People
       operationId: createCompanySignInTicket
       summary: Get a ticket to link a company account from an app
-      description: 'Return an address for a browser to link the person''s company account at one of the organization''s identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to the phone app once the account is linked. The address carries a ticket, never the app''s own sign-in. The ticket is the person''s, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser''s sign-in does: the provider must give the person''s own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.'
+      description: 'Return an address for a browser to link the person''s company account at one of the organization''s identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to OpenBot Mobile once the account is linked. The address carries a ticket, never the app''s own sign-in. The ticket is the person''s, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser''s sign-in does: the provider must give the person''s own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -10977,7 +10977,7 @@ paths:
         - Notification settings
       operationId: listNotificationTransports
       summary: List the ways OpenBot can reach people here
-      description: 'Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once the OpenBot phone app''s project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person''s settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return the ways this deployment can reach a person outside OpenBot. One appears only once it is set up where OpenBot runs: push is always there for browsers (web push, saveWebPushSubscription) and reaches phones once OpenBot Mobile''s project is set up, Slack and Microsoft Teams need the OpenTag pairing, and text messages need Twilio. A person''s settings keep their choice for one that is not, for when it is. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -13400,7 +13400,7 @@ paths:
         - Organizations
       operationId: removeOrganizationMember
       summary: Remove a member, or leave an organization
-      description: End somebody's membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot's settings keep as an admin of it. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.
+      description: 'End somebody''s membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot''s settings keep as an admin of it. While OpenBot has made a Windows computer for the person in the organization, ending their membership, or leaving, is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.'
       security:
         - webSession: []
         - appOAuth:
@@ -13425,7 +13425,7 @@ paths:
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
-          $ref: '#/components/responses/OwnerStays'
+          $ref: '#/components/responses/MemberStays'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -13595,7 +13595,7 @@ paths:
       operationId: getOrganizationPlan
       x-openbot-singleton: true
       summary: Read an organization's plan
-      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent is the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.'
+      description: 'Say whether this OpenBot needs an organization to be on a plan before its Bots run, and where this organization stands for the caller: on the free allowance with runs left, on the plan, behind on a payment, or needing a card. The free allowance is a number of runs each person gets, across every organization they are in, so freeRunsUsedPercent and freeRunsUsed are the caller''s own. An OpenBot that needs no plan (every self-hosted install and OpenBot Desktop) answers not_required. Any member can read it. addCardUrl is where an owner or an admin goes, in the browser, to add a card and start or keep the plan; it is null for everyone else.'
       security:
         - webSession: []
         - appOAuth:
@@ -13816,7 +13816,7 @@ paths:
         - People
       operationId: getAccountDeletion
       summary: Read what stops the caller's account being deleted
-      description: 'Return what stops the caller''s account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization''s address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot''s one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person''s own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.'
+      description: 'Return what stops the caller''s account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization''s address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot''s one organization is run), where they make another member an admin. An organization where OpenBot made the person a Windows computer, or their own organization when it holds one made for somebody who has left it, is listed too (windows_computer), until an admin removes or forgets it. Other memberships end with the account and block nothing; so does the person''s own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -25943,6 +25943,67 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+      - $ref: '#/components/parameters/ConversationRunId'
+    post:
+      tags:
+        - Conversations
+      operationId: stopConversationRun
+      summary: Stop a Bot's run in a conversation
+      description: 'Stop one of a Bot''s runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The run had ended already, and how it ended.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunResponse'
+              examples:
+                finished:
+                  $ref: '#/components/examples/ConversationRunResponseExample'
+        '202':
+          description: The run is being stopped. Its outcome is null until it ends.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationRunResponse'
+              examples:
+                stopping:
+                  $ref: '#/components/examples/ConversationRunStoppingExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationRunNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -32097,6 +32158,12 @@ components:
         voice:
           type: boolean
           description: Whether a person can talk to a Bot.
+        runStop:
+          type: boolean
+          description: Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.
+        mobileConnections:
+          type: boolean
+          description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -32134,6 +32201,9 @@ components:
         runPartsByReference:
           type: boolean
           description: 'Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation (`/api/copilotkit/agent/{botId}/connect`), may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part''s `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A request naming a part the server doesn''t hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part''s value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400).'
+        runStateByReference:
+          type: boolean
+          description: 'Whether, where `runPartsByReference` is true, a run or a join of a conversation may also send the large pieces of its `state` by reference: each one under `openbotRunParts.state`, a list of `{ "path", "hash", "value"? }` where `path` is the keys that lead to the piece from the top of `state` (none for the whole state) and `hash` is the SHA-256, in hex, of the piece''s JSON, with `null` sent in `state` where each piece sits. Which pieces go is the shared rule in `shared/run-parts.ts` (`stateParts`). The server keeps the state every run ends on, so the pieces of a state the server''s own runs left may be named by hash from the next run on; it puts each piece back where it sat before the run goes anywhere, so the state each Bot is sent is the state as it would have been sent whole. A piece it doesn''t hold is refused like any part, 409 RUN_PARTS_NEEDED, and nothing runs: send the run again with every value. Absent or false, send `state` whole, as an OpenBot from before this refuses a run that names its state''s pieces (400).'
         managedWindowsComputers:
           type: boolean
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
@@ -34005,7 +34075,7 @@ components:
           type: string
           enum:
             - app
-          description: 'app when the phone app asks: once the company account is linked, the browser is sent back to the app at openbotmobile://company-sign-in/linked, which ends its sign-in session. Without it the browser stays on a page saying the account is linked. Nothing else is a place to go back to.'
+          description: 'app when OpenBot Mobile asks: once the company account is linked, the browser is sent back to the app at openbotmobile://company-sign-in/linked, which ends its sign-in session. Without it the browser stays on a page saying the account is linked. Nothing else is a place to go back to.'
     CompanySignInTicket:
       type: object
       required:
@@ -34482,6 +34552,27 @@ components:
         personId:
           type: string
           description: The person who is now in the conversation.
+    DrawnComponent:
+      type: object
+      description: One gallery component a Bot drew in a message.
+      required:
+        - toolCallId
+        - name
+        - arguments
+      properties:
+        toolCallId:
+          type: string
+          minLength: 1
+          description: The tool call that drew it, as the run's TOOL_CALL events name it.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 'The component, as listComponents names it: showBarChart, showTable, askChoice and so on.'
+        arguments:
+          type: object
+          additionalProperties: true
+          description: What the Bot gave the component, as it sent it. An object the Bot's arguments could not be read into is empty.
     Attachment:
       type: object
       description: A file held for a message, or sent with one.
@@ -34578,6 +34669,12 @@ components:
           type: integer
           minimum: 0
           description: How many tools the Bot called in this message, when it called any.
+        components:
+          type: array
+          maxItems: 50
+          description: 'The gallery components the Bot drew in this message (a chart, a table, a card, a question), in the order it drew them. Each is one of the Bot''s tool calls, named as listComponents names a component, with the arguments the Bot gave it, so a client draws it again with its own renderer for that name. A client skips a name it does not know, and draws a component''s arguments only as far as it can read them: they are the Bot''s, and may be partial. Absent when the Bot drew none, and from a server older than this field.'
+          items:
+            $ref: '#/components/schemas/DrawnComponent'
         files:
           type: array
           maxItems: 20
@@ -36554,8 +36651,9 @@ components:
         - connections
         - apps
         - desktop
+        - mobile
       default: connections
-      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop. Never an address.'
+      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection. Never an address. A client sends mobile only where getDeployment says mobileConnections.'
     ConnectionValues:
       type: object
       description: What the person typed into the boxes a form answer asked for, by each box's name. Sent once to the app and never logged or kept here.
@@ -40873,7 +40971,15 @@ components:
           type: integer
           minimum: 0
           maximum: 100
-          description: How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count of runs is never sent.
+          description: How much of the reading person's free allowance is used, from 0 to 100. The allowance is the person's own, across every organization they are in. Rounded down, so it reads 100 only once every free run is used. Present only while required is true and status is neither active nor trialing; absent otherwise. The count itself is freeRunsUsed, out of freeRunsLimit.
+        freeRunsUsed:
+          type: integer
+          minimum: 0
+          description: 'How many of the reading person''s free runs are used: the same count that decides when their runs need the plan, across every organization they are in. Never more than freeRunsLimit. Present exactly when freeRunsUsedPercent is; absent otherwise, and absent from a server that predates it.'
+        freeRunsLimit:
+          type: integer
+          minimum: 1
+          description: How many free runs each person gets, the number freeRunsUsed counts up to. Once freeRunsUsed reaches it, the person's runs need the organization to be on the plan. Present exactly when freeRunsUsed is, while runs are left too; absent otherwise. freeRunsAllowance keeps its own narrower rule.
         freeRunsAllowance:
           type: integer
           minimum: 1
@@ -41004,7 +41110,8 @@ components:
             - only_owner
             - owner_must_leave
             - only_admin
-          description: 'only_owner: the person is its only owner, so they make another member an owner or delete the organization. owner_must_leave: it has other owners, so the person leaves it. only_admin: it has no owner and the person is its only admin, so they make another member an admin. A later OpenBot may add a reason; read one you don''t know as having to leave it.'
+            - windows_computer
+          description: 'only_owner: the person is its only owner, so they make another member an owner or delete the organization. owner_must_leave: it has other owners, so the person leaves it. only_admin: it has no owner and the person is its only admin, so they make another member an admin. windows_computer: OpenBot made a Windows computer there for the person, or, in the person''s own organization, for somebody who has left it, so an admin of it removes or forgets the computer first; leaving doesn''t settle it. A later OpenBot may add a reason; read one you don''t know as having to leave it.'
     AccountDeletion:
       type: object
       description: Where deleting the caller's account stands. blockers is the server's verdict; a client renders it and never recomputes it.
@@ -46096,6 +46203,22 @@ components:
             - string
             - 'null'
           description: The administrator who asked for it. Null when it was not asked for by a person.
+        person:
+          type: object
+          additionalProperties: false
+          required:
+            - email
+            - name
+          description: 'Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.'
+          properties:
+            email:
+              type: string
+              description: The address they sign in with.
+            name:
+              type:
+                - string
+                - 'null'
+              description: What OpenBot calls them. Null when nothing has named them.
     WindowsComputerMachinePage:
       type: object
       additionalProperties: false
@@ -52481,6 +52604,49 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    PersonRemovalConflict:
+      description: 'The removal would leave the organization without a way back in: an administrator removing their own access, or somebody the deployment''s configuration names as an administrator. Or OpenBot has made a Windows computer for the person here, which an admin removes or forgets first (WINDOWS_COMPUTER_STILL_THERE). Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ownAccess:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can't remove your own access.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: OpenBot made Ada Lovelace a Windows computer here. Remove or forget it under Computers first.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ServiceTermsConflict:
       description: The version sent isn't the current one, so the person has to read the new terms first (SERVICE_TERMS_CHANGED). Or this OpenBot has no terms to agree to (SERVICE_TERMS_NONE). Or the Idempotency-Key was already used for a different request.
       headers:
@@ -54964,6 +55130,38 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    MemberStays:
+      description: 'The person stays in the organization: they own it, or this OpenBot''s settings keep them as an admin of it (CONFLICT). The members list says who, as removable. Or OpenBot has made a Windows computer for them here, which an admin removes or forgets first (WINDOWS_COMPUTER_STILL_THERE).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            owner:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: They own this organization, so they stay a member of it.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: OpenBot made Ada Lovelace a Windows computer in Acme. An admin removes or forgets it under Computers first.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     OwnerStays:
       description: 'The person stays in the organization: they own it, or this OpenBot''s settings keep them as an admin of it. The members list says who, as removable.'
       headers:
@@ -55210,7 +55408,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AccountDeletionConflict:
-      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person''s own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE). Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
+      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person''s own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE): blockers lists each such organization with the reason windows_computer, as getAccountDeletion does. Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -55256,6 +55454,10 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+                blockers:
+                  - organizationId: org_acme
+                    organizationName: Acme
+                    reason: windows_computer
             windowsComputerLeftBehind:
               value:
                 type: https://open.bot/errors/windows-computer-still-there
@@ -55267,6 +55469,10 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+                blockers:
+                  - organizationId: org_acme
+                    organizationName: Acme
+                    reason: windows_computer
             reused:
               value:
                 type: https://open.bot/errors/idempotency-key-conflict
@@ -60208,6 +60414,7 @@ components:
         botComputers: true
         computerStepsByReference: true
         runPartsByReference: true
+        runStateByReference: true
         managedWindowsComputers: false
         attachmentLimits:
           imageBytes: 104857600
@@ -62853,6 +63060,8 @@ components:
         required: true
         status: free
         freeRunsUsedPercent: 42
+        freeRunsUsed: 212
+        freeRunsLimit: 500
         trialEndsAt: null
         renewsAt: null
         addCardUrl: null
@@ -62862,6 +63071,8 @@ components:
         required: true
         status: none
         freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
         freeRunsAllowance: 500
         trialEndsAt: null
         renewsAt: null
@@ -62872,6 +63083,8 @@ components:
         required: true
         status: free
         freeRunsUsedPercent: 100
+        freeRunsUsed: 500
+        freeRunsLimit: 500
         freeRunsAllowance: 500
         copilotKitEmployee: true
         trialEndsAt: null
@@ -65034,6 +65247,13 @@ components:
           id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
           outcome: succeeded
           endedAt: '2026-11-14T12:04:10.000Z'
+    ConversationRunStoppingExample:
+      summary: A run being stopped
+      value:
+        run:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
     ConversationApprovalPageExample:
       summary: One conversation's only approval, answered, on the last page.
       value:
