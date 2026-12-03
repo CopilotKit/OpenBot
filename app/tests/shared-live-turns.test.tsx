@@ -16,6 +16,7 @@ import {
 } from "@/components/channels/use-shared-turn-streams";
 import { groupKeys } from "@/lib/groups";
 import type { AgUiFrameEvent } from "@/lib/live/run-reply";
+import { deliverSharedLive } from "@/lib/live/shared-live";
 import type { followRun, RunEnd } from "@/lib/live/run-stream";
 import { queryClient } from "@/query-client";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -294,4 +295,19 @@ test("a streamed turn is read on no timer, not even by the header's list of peop
   });
   expect(every.length).toBeGreaterThan(1);
   expect(every.every((interval) => !interval)).toBe(true);
+});
+
+test("someone else typing shows above the box", async () => {
+  group = withMessages([]);
+  const view = await open();
+  await settleReactWork();
+  act(() =>
+    deliverSharedLive({
+      kind: "typing",
+      conversationId: CHANNEL,
+      personId: "grace",
+      name: "Grace",
+    }),
+  );
+  expect(view.getByText("Grace is typing…")).not.toBeNull();
 });

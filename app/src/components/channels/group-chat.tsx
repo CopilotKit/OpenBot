@@ -51,6 +51,7 @@ import { SentFileCard } from "./sent-file-card";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import { ToolActivity, type ToolGroup } from "./tool-activity";
 import { streamedLines, useSharedTurnStreams } from "./use-shared-turn-streams";
+import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
 
 /** A conversation that is not shared follows no run. */
 const NO_LINES: readonly GroupMessage[] = [];
@@ -99,6 +100,9 @@ export function GroupChat({
   const messages = group.data?.messages ?? [];
   const live = useSharedTurnStreams(channelId, shared ? messages : NO_LINES);
   streamed.current = streamedLines(live);
+  // Who else is typing, and saying so as the person types: a shared conversation only.
+  const sayTyping = useSayTyping(channelId);
+  const typing = typingLine(useWhoIsTyping(channelId, me?.id));
   const working = messages.some(
     (message) => message.status === "running" || message.status === "queued",
   );
@@ -342,6 +346,15 @@ export function GroupChat({
             />
           </div>
         ) : null}
+        {shared && typing ? (
+          <p
+            aria-live="polite"
+            className="mx-5 mb-1 text-xs text-muted-foreground"
+            data-slot="typing-line"
+          >
+            {typing}
+          </p>
+        ) : null}
         <Composer
           agents={toAgentOptions(bots)}
           className="relative mt-auto w-full"
@@ -355,6 +368,7 @@ export function GroupChat({
           // While it waits, what is sent next answers it (below), and the box says so.
           {...(question && !shared ? ANSWER_PROMPT : {})}
           severalAgents={shared}
+          {...(shared ? { onTyping: sayTyping } : {})}
           onSubmit={async (draft) => {
             if (!draft.text) return;
             if (
