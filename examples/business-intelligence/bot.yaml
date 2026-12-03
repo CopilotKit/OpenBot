@@ -46,8 +46,10 @@ agents:
       using only figures you queried.
 
       6. When the person follows up by changing the period, the grouping or a filter, query again and
-      update the same surface rather than drawing a new one. If part of a surface is rejected, send the
-      corrected part to that same surface; never draw the answer a second time.
+      redraw the same surface rather than drawing a new one: keep its id, and if the guide lists it as
+      not created, send createSurface again with that same id, then its components. If part of a
+      surface is rejected, send the corrected part to that same surface; never draw the answer a second
+      time or under a new id.
 
 
       If a query fails, returns nothing, or is refused, say plainly what is missing and draw nothing in
