@@ -105,11 +105,27 @@ describe("the primitives keep the look", () => {
       /outline:\s*"([^"]*)"/.exec(source("button.tsx"))?.[1] ?? "";
     expect(outline.split(/\s+/)).toContain("shadow-xs");
     expect(has("switch.tsx", "shadow-xs")).toBe(true);
-    expect(
-      classes(source("tabs.tsx")).some((name) =>
-        name.endsWith("data-active:shadow-xs"),
-      ),
-    ).toBe(true);
+  });
+
+  /*
+   * Tabs are pills on a pill, as the design draws them (components/ui/tabs.tsx), in regular
+   * `muted-foreground` words. The chosen tab is flat: a `card` on the list's `muted`, with no line
+   * and no shadow. A tab not chosen takes a
+   * darker fill under the pointer. Focus is the button's solid ring.
+   */
+  test("a row of tabs is a pill, its chosen tab flat, its focus the solid ring", () => {
+    const all = classes(source("tabs.tsx"));
+    expect(all).toContain("rounded-full");
+    expect(all).toContain("data-active:bg-card");
+    expect(all).toContain("text-muted-foreground");
+    expect(all).toContain("font-normal");
+    expect(all.filter((name) => /(^|:)shadow-/.test(name))).toEqual([]);
+    expect(all).not.toContain("data-active:border-border");
+    expect(all.some((name) => name.includes("hover:not-data-active:bg-"))).toBe(
+      true,
+    );
+    expect(all).toContain("focus-visible:ring-ring");
+    expect(all.filter((name) => /(^|:)ring-ring\/\d+$/.test(name))).toEqual([]);
   });
 
   test("a sidebar row keeps shadcn's sizes, and a page's menu has its own beside them", () => {
