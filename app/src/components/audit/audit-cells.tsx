@@ -23,6 +23,7 @@ import {
 } from "react";
 import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
 import { silenceOf } from "@/lib/audit/silence";
+import { turnedAwayLine } from "@/lib/audit/turned-away";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { atStart } from "@/lib/manage-paths";
 import { modelNamer } from "@/lib/models/names";
@@ -887,6 +888,9 @@ export function decisionDetails(
     typeof payload.reason === "string"
   )
     lines.push(payload.reason);
+  // Why an account deletion or a link code was turned away, in words, never the stored code.
+  const turnedAway = turnedAwayLine(event);
+  if (turnedAway) lines.push(turnedAway);
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
     lines.push(`${payload.reason}, reported by the Bot itself`);
   if (event.eventType === "computer.limit_reached")

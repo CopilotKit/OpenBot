@@ -62,6 +62,10 @@ export const REFUSED_EVENT_TYPES = [
    * view, which asks for these types, never showed one.
    */
   "model.refused",
+  /** An account deletion an organization stopped: it needs the person, or holds a Windows computer of theirs. */
+  "account.deletion_refused",
+  /** A Slack or Teams link code that linked nobody: expired, posted where others saw it, or not allowed. */
+  "delivery.link_refused",
 ] as const;
 
 /**
@@ -101,6 +105,10 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * had been.
    */
   "component.function_failed",
+  /** An export for a move that stopped before it was ready: nothing left this OpenBot. */
+  "move.export_failed",
+  /** An import that stopped partway. Applying it again goes on from where it stopped. */
+  "move.import_failed",
 ] as const;
 
 /**
