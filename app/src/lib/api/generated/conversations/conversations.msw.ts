@@ -18,6 +18,7 @@ import type {
   ConversationMemberPage,
   ConversationMessagePage,
   ConversationPage,
+  ConversationPresencePage,
   ConversationResponse,
   ConversationRunResponse,
   ConversationThread,
@@ -162,6 +163,40 @@ export const getDecideConversationApprovalResponseMock = (): Approval => ({
 
 export const getRespondToConversationQuestionResponseMock =
   (): QuestionAnswer => ({ id: "question_3b9a5f8e", continueHere: false });
+
+export const getListConversationPresenceResponseMock =
+  (): ConversationPresencePage => ({
+    people: [
+      {
+        personId: "usr_9b1c6f0e",
+        name: "Ana Ruiz",
+        since: "2026-11-14T12:00:00.000Z",
+      },
+      {
+        personId: "usr_2c4d8a1b",
+        name: "Sam Lee",
+        since: "2026-11-14T12:01:10.000Z",
+      },
+    ],
+    nextCursor: null,
+  });
+
+export const getJoinConversationPresenceResponseMock =
+  (): ConversationPresencePage => ({
+    people: [
+      {
+        personId: "usr_9b1c6f0e",
+        name: "Ana Ruiz",
+        since: "2026-11-14T12:00:00.000Z",
+      },
+      {
+        personId: "usr_2c4d8a1b",
+        name: "Sam Lee",
+        since: "2026-11-14T12:01:10.000Z",
+      },
+    ],
+    nextCursor: null,
+  });
 
 export const getListConversationWaitsResponseMock =
   (): ConversationWaitPage => ({
@@ -808,6 +843,132 @@ export const getRespondToConversationQuestionMockHandler = (
   );
 };
 
+export const getListConversationPresenceMockHandler = (
+  overrideResponse?:
+    | ConversationPresencePage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<ConversationPresencePage> | ConversationPresencePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/presence",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListConversationPresenceResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getJoinConversationPresenceMockHandler = (
+  overrideResponse?:
+    | ConversationPresencePage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<ConversationPresencePage> | ConversationPresencePage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/presence",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getJoinConversationPresenceResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getLeaveConversationPresenceMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/presence",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getSendConversationTypingMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+          }>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string; conversationId: string }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/typing",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
 export const getListConversationWaitsMockHandler = (
   overrideResponse?:
     | ConversationWaitPage
@@ -1299,6 +1460,10 @@ export const getConversationsMock = () => [
   getRemoveConversationMemberMockHandler(),
   getDecideConversationApprovalMockHandler(),
   getRespondToConversationQuestionMockHandler(),
+  getListConversationPresenceMockHandler(),
+  getJoinConversationPresenceMockHandler(),
+  getLeaveConversationPresenceMockHandler(),
+  getSendConversationTypingMockHandler(),
   getListConversationWaitsMockHandler(),
   getRemoveConversationBotMockHandler(),
   getAddConversationBotMockHandler(),

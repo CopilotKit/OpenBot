@@ -143,6 +143,10 @@ channels:
         $ref: "#/components/messages/ArtifactActivity"
       conversationTurn:
         $ref: "#/components/messages/ConversationTurn"
+      conversationPresence:
+        $ref: "#/components/messages/ConversationPresence"
+      conversationTyping:
+        $ref: "#/components/messages/ConversationTyping"
   artifactEvents:
     address: /api/v2/organizations/{organizationId}/artifacts/{artifactId}/events
     title: Artifact events
@@ -619,6 +623,8 @@ operations:
       - $ref: "#/channels/conversationEvents/messages/dataChanged"
       - $ref: "#/channels/conversationEvents/messages/artifactActivity"
       - $ref: "#/channels/conversationEvents/messages/conversationTurn"
+      - $ref: "#/channels/conversationEvents/messages/conversationPresence"
+      - $ref: "#/channels/conversationEvents/messages/conversationTyping"
   sendArtifactEvents:
     action: send
     title: Tell an artifact's open viewers that its access changed
@@ -1026,6 +1032,18 @@ components:
         waiting, finished, stopped or withdrawn.
       payload:
         $ref: "#/components/schemas/ConversationTurn"
+    ConversationPresence:
+      name: conversationPresence
+      title: Presence
+      summary: Who has a shared conversation open changed. Carries the whole list.
+      payload:
+        $ref: "#/components/schemas/ConversationPresenceFrame"
+    ConversationTyping:
+      name: conversationTyping
+      title: Typing
+      summary: Somebody is typing in a shared conversation.
+      payload:
+        $ref: "#/components/schemas/ConversationTypingFrame"
     ConversationResync:
       name: conversationResync
       title: Resync
@@ -1616,6 +1634,70 @@ components:
             runId:
               type: string
               description: The run the turn is, once it has started.
+    ConversationPresenceFrame:
+      type: object
+      description: >-
+        Who has a shared conversation open changed. It carries the whole list
+        each time, so a client replaces what it shows. Sent only on a socket
+        opened with the capability shared-conversations, to the members who
+        have the conversation open (joinConversationPresence).
+      required:
+        - conversationId
+        - organizationId
+        - present
+      properties:
+        conversationId:
+          type: string
+          description: The shared conversation.
+        organizationId:
+          type: string
+          description: The organization it is in.
+        present:
+          type: array
+          maxItems: 100
+          description: The people who have it open now, longest open first.
+          items:
+            type: object
+            required:
+              - personId
+              - name
+            properties:
+              personId:
+                type: string
+                description: The person.
+              name:
+                type: string
+                description: Their name, as the conversation shows it.
+    ConversationTypingFrame:
+      type: object
+      description: >-
+        Somebody is typing in a shared conversation. Sent only on a socket
+        opened with the capability shared-conversations, to the members who
+        have the conversation open, never to the person typing. Nothing is
+        kept: stop showing it a few seconds after the last one.
+      required:
+        - conversationId
+        - organizationId
+        - typing
+      properties:
+        conversationId:
+          type: string
+          description: The shared conversation.
+        organizationId:
+          type: string
+          description: The organization it is in.
+        typing:
+          type: object
+          required:
+            - personId
+            - name
+          properties:
+            personId:
+              type: string
+              description: The person typing.
+            name:
+              type: string
+              description: Their name, as the conversation shows it.
     ArtifactActivity:
       type: object
       description: >-

@@ -4048,6 +4048,163 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/presence:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags:
+        - Conversations
+      operationId: listConversationPresence
+      summary: List who has a shared conversation open
+      description: Return one page of the people who have the shared conversation open right now, the caller included, longest open first. Somebody counts as open until they stop saying so (joinConversationPresence) for 60 seconds. Empty while the organization has presence turned off. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the people who have it open.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationPresencePage'
+              examples:
+                two:
+                  $ref: '#/components/examples/ConversationPresenceExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    put:
+      tags:
+        - Conversations
+      operationId: joinConversationPresence
+      summary: Say the caller has a shared conversation open
+      description: 'Say the caller has the shared conversation open, and keep saying it: send this on opening it and again every 20 seconds while it stays open. The server forgets a person after 60 seconds without it. It is safe to say again. A change in who has it open reaches the members who have it open as conversationPresence on the conversation events socket. Answers the people who have it open now. While the organization has presence turned off, nothing is recorded and the list is always empty. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The people who have it open now, the first page.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationPresencePage'
+              examples:
+                two:
+                  $ref: '#/components/examples/ConversationPresenceExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    delete:
+      tags:
+        - Conversations
+      operationId: leaveConversationPresence
+      summary: Say the caller closed a shared conversation
+      description: Say the caller closed the shared conversation, so the others stop seeing them at once instead of after 60 seconds. Closing one not open changes nothing. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The caller no longer has it open.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/typing:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: sendConversationTyping
+      summary: Say the caller is typing in a shared conversation
+      description: 'Say the caller is typing a message in the shared conversation. Send it at most every 3 seconds while they type. Nothing is kept: the members who have the conversation open are told, as conversationTyping on the conversation events socket, and stop showing it a few seconds after the last one. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The others who have it open are told.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/waits:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -34545,6 +34702,44 @@ components:
         continueHere:
           type: boolean
           description: True when the question is closed and the open conversation runs the answer as its next turn. False when the server carries the Bot's work on with the answer.
+    ConversationPresent:
+      type: object
+      description: One person who has a shared conversation open.
+      required:
+        - personId
+        - name
+        - since
+      properties:
+        personId:
+          type: string
+          description: The person.
+        name:
+          type: string
+          description: Their name, as the conversation shows it.
+        since:
+          type: string
+          format: date-time
+          description: When they opened it.
+    ConversationPresencePage:
+      type: object
+      description: One page of who has a shared conversation open right now.
+      required:
+        - people
+        - nextCursor
+      properties:
+        people:
+          type: array
+          maxItems: 100
+          description: The people who have it open, the caller included, longest open first.
+          items:
+            $ref: '#/components/schemas/ConversationPresent'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.
     QuestionPart:
       type: object
       description: One decision inside a question, answered on its own.
@@ -60134,6 +60329,17 @@ components:
       value:
         id: question_3b9a5f8e
         continueHere: false
+    ConversationPresenceExample:
+      summary: Two people have the conversation open.
+      value:
+        people:
+          - personId: usr_9b1c6f0e
+            name: Ana Ruiz
+            since: '2026-11-14T12:00:00.000Z'
+          - personId: usr_2c4d8a1b
+            name: Sam Lee
+            since: '2026-11-14T12:01:10.000Z'
+        nextCursor: null
     ConversationWaitPageExample:
       summary: One question a Bot is waiting on, asked while it worked for one person.
       value:

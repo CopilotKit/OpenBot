@@ -36,6 +36,10 @@ const NEW = [
   "listConversationWaits",
   "respondToConversationQuestion",
   "decideConversationApproval",
+  "listConversationPresence",
+  "joinConversationPresence",
+  "leaveConversationPresence",
+  "sendConversationTyping",
 ];
 
 test("each shared conversation operation exists once and says it is for shared conversations", () => {
@@ -125,4 +129,11 @@ test("the events socket says when a turn changes, as an open list of states", ()
     "withdrawn",
   ]);
   expect(status.enum).toBeUndefined();
+});
+
+test("presence and typing reach the socket as their own messages", () => {
+  expect(asyncSchema("ConversationPresenceFrame").required).toContain(
+    "present",
+  );
+  expect(asyncSchema("ConversationTypingFrame").required).toContain("typing");
 });

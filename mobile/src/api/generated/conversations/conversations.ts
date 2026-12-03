@@ -15,6 +15,7 @@ import type {
   ConversationMemberPage,
   ConversationMessagePage,
   ConversationPage,
+  ConversationPresencePage,
   ConversationResponse,
   ConversationRunResponse,
   ConversationThread,
@@ -26,6 +27,7 @@ import type {
   DeleteConversationParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
+  ListConversationPresenceParams,
   ListConversationWaitsParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
@@ -704,6 +706,120 @@ export const respondToConversationQuestion = async (
         ...getHeaders(options?.headers),
       },
       body: JSON.stringify(respondToConversationQuestionRequest),
+    },
+  );
+};
+
+export const getListConversationPresenceUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence`;
+};
+
+/**
+ * Return one page of the people who have the shared conversation open right now, the caller included, longest open first. Somebody counts as open until they stop saying so (joinConversationPresence) for 60 seconds. Empty while the organization has presence turned off. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary List who has a shared conversation open
+ */
+export const listConversationPresence = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationPresencePage> => {
+  return apiRequest<ConversationPresencePage>(
+    getListConversationPresenceUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getJoinConversationPresenceUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence`;
+};
+
+/**
+ * Say the caller has the shared conversation open, and keep saying it: send this on opening it and again every 20 seconds while it stays open. The server forgets a person after 60 seconds without it. It is safe to say again. A change in who has it open reaches the members who have it open as conversationPresence on the conversation events socket. Answers the people who have it open now. While the organization has presence turned off, nothing is recorded and the list is always empty. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Say the caller has a shared conversation open
+ */
+export const joinConversationPresence = async (
+  organizationId: string,
+  conversationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationPresencePage> => {
+  return apiRequest<ConversationPresencePage>(
+    getJoinConversationPresenceUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "PUT",
+    },
+  );
+};
+
+export const getLeaveConversationPresenceUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence`;
+};
+
+/**
+ * Say the caller closed the shared conversation, so the others stop seeing them at once instead of after 60 seconds. Closing one not open changes nothing. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Say the caller closed a shared conversation
+ */
+export const leaveConversationPresence = async (
+  organizationId: string,
+  conversationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getLeaveConversationPresenceUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
+};
+
+export const getSendConversationTypingUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/typing`;
+};
+
+/**
+ * Say the caller is typing a message in the shared conversation. Send it at most every 3 seconds while they type. Nothing is kept: the members who have the conversation open are told, as conversationTyping on the conversation events socket, and stop showing it a few seconds after the last one. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Say the caller is typing in a shared conversation
+ */
+export const sendConversationTyping = async (
+  organizationId: string,
+  conversationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getSendConversationTypingUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
     },
   );
 };

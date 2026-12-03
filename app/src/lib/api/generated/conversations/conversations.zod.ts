@@ -1289,6 +1289,241 @@ export const RespondToConversationQuestionResponse = zod.object({
 });
 
 /**
+ * Return one page of the people who have the shared conversation open right now, the caller included, longest open first. Somebody counts as open until they stop saying so (joinConversationPresence) for 60 seconds. Empty while the organization has presence turned off. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary List who has a shared conversation open
+ */
+
+export const listConversationPresencePathConversationIdRegExp = new RegExp(
+  "\\S",
+);
+
+export const ListConversationPresenceParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(listConversationPresencePathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const listConversationPresenceQueryLimitDefault = 50;
+export const listConversationPresenceQueryLimitMax = 100;
+
+export const listConversationPresenceQueryCursorMax = 4096;
+
+export const listConversationPresenceQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListConversationPresenceQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listConversationPresenceQueryLimitMax)
+    .default(listConversationPresenceQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listConversationPresenceQueryCursorMax)
+    .regex(listConversationPresenceQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listConversationPresenceResponsePeopleMax = 100;
+
+export const listConversationPresenceResponseNextCursorMax = 4096;
+
+export const listConversationPresenceResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListConversationPresenceResponse = zod
+  .object({
+    people: zod
+      .array(
+        zod
+          .object({
+            personId: zod.string().describe("The person."),
+            name: zod
+              .string()
+              .describe("Their name, as the conversation shows it."),
+            since: zod.iso
+              .datetime({ offset: true })
+              .describe("When they opened it."),
+          })
+          .describe("One person who has a shared conversation open."),
+      )
+      .max(listConversationPresenceResponsePeopleMax)
+      .describe(
+        "The people who have it open, the caller included, longest open first.",
+      ),
+    nextCursor: zod
+      .string()
+      .max(listConversationPresenceResponseNextCursorMax)
+      .regex(listConversationPresenceResponseNextCursorRegExp)
+      .nullable()
+      .describe(
+        "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+      ),
+  })
+  .describe("One page of who has a shared conversation open right now.");
+
+/**
+ * Say the caller has the shared conversation open, and keep saying it: send this on opening it and again every 20 seconds while it stays open. The server forgets a person after 60 seconds without it. It is safe to say again. A change in who has it open reaches the members who have it open as conversationPresence on the conversation events socket. Answers the people who have it open now. While the organization has presence turned off, nothing is recorded and the list is always empty. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Say the caller has a shared conversation open
+ */
+
+export const joinConversationPresencePathConversationIdRegExp = new RegExp(
+  "\\S",
+);
+
+export const JoinConversationPresenceParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(joinConversationPresencePathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const joinConversationPresenceHeaderIdempotencyKeyMax = 128;
+
+export const JoinConversationPresenceHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(joinConversationPresenceHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const joinConversationPresenceResponsePeopleMax = 100;
+
+export const joinConversationPresenceResponseNextCursorMax = 4096;
+
+export const joinConversationPresenceResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const JoinConversationPresenceResponse = zod
+  .object({
+    people: zod
+      .array(
+        zod
+          .object({
+            personId: zod.string().describe("The person."),
+            name: zod
+              .string()
+              .describe("Their name, as the conversation shows it."),
+            since: zod.iso
+              .datetime({ offset: true })
+              .describe("When they opened it."),
+          })
+          .describe("One person who has a shared conversation open."),
+      )
+      .max(joinConversationPresenceResponsePeopleMax)
+      .describe(
+        "The people who have it open, the caller included, longest open first.",
+      ),
+    nextCursor: zod
+      .string()
+      .max(joinConversationPresenceResponseNextCursorMax)
+      .regex(joinConversationPresenceResponseNextCursorRegExp)
+      .nullable()
+      .describe(
+        "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+      ),
+  })
+  .describe("One page of who has a shared conversation open right now.");
+
+/**
+ * Say the caller closed the shared conversation, so the others stop seeing them at once instead of after 60 seconds. Closing one not open changes nothing. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Say the caller closed a shared conversation
+ */
+
+export const leaveConversationPresencePathConversationIdRegExp = new RegExp(
+  "\\S",
+);
+
+export const LeaveConversationPresenceParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(leaveConversationPresencePathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const leaveConversationPresenceHeaderIdempotencyKeyMax = 128;
+
+export const LeaveConversationPresenceHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(leaveConversationPresenceHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const LeaveConversationPresenceResponse = zod.void();
+
+/**
+ * Say the caller is typing a message in the shared conversation. Send it at most every 3 seconds while they type. Nothing is kept: the members who have the conversation open are told, as conversationTyping on the conversation events socket, and stop showing it a few seconds after the last one. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
+ * @summary Say the caller is typing in a shared conversation
+ */
+
+export const sendConversationTypingPathConversationIdRegExp = new RegExp("\\S");
+
+export const SendConversationTypingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(sendConversationTypingPathConversationIdRegExp)
+    .describe("The conversation's id."),
+});
+
+export const sendConversationTypingHeaderIdempotencyKeyMax = 128;
+
+export const SendConversationTypingHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(sendConversationTypingHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const SendConversationTypingResponse = zod.void();
+
+/**
  * Return one page of the questions and approvals a shared conversation's Bots are waiting on, oldest first. Anyone in the conversation may answer each, on the operations beside this one. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found.
  * @summary List what a shared conversation's Bots are waiting for
  */
