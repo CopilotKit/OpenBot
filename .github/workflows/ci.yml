@@ -682,6 +682,7 @@ jobs:
             app/tests/component-bots-layout.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/composer-send-while-dictating.test.tsx
             app/tests/composer-touch-return.test.tsx
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
