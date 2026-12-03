@@ -295,7 +295,9 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     await page.close();
   });
 
-  test("in WebKit, the arrow and the keyboard each reach the last option", async () => {
+  // The arrow and the keyboard are two tests, each with its own page: together, with WebKit's first
+  // launch inside the first, they ran past the per-test time on a busy runner.
+  test("in WebKit, the arrow reaches the last option", async () => {
     const byArrow = await opened({ engine: "webkit" });
     const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
     await arrow.waitFor({ state: "visible", timeout: 3_000 });
@@ -311,7 +313,9 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     expect(await showing(byArrow, "Nothing")).toBe(true);
     await shoot(byArrow, "arrow-webkit-light");
     await byArrow.close();
+  });
 
+  test("in WebKit, the keyboard reaches the last option", async () => {
     const byKeys = await opened({ engine: "webkit" });
     await byKeys.keyboard.press("ArrowDown");
     await byKeys.keyboard.press("ArrowDown");
