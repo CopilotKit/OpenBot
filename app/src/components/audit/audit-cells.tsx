@@ -950,8 +950,10 @@ function policyChangeLines(payload: Record<string, unknown>): string[] {
  * A boundary rule moved to Cedar, or kept in CEL, as the conversion records it: one row per rule.
  * Null for any other row.
  */
-type PolicyConversion = {
+export type PolicyConversion = {
   name: string | null;
+  /** How it was moved: `exact`, by OpenBot from the rule itself; `model`, written from its English. */
+  tier: string | null;
   cel: string | null;
   cedar: string | null;
   english: string | null;
@@ -961,7 +963,7 @@ type PolicyConversion = {
   converted: boolean;
 };
 
-function conversionOf(event: AuditEvent): PolicyConversion | null {
+export function conversionOf(event: AuditEvent): PolicyConversion | null {
   if (event.eventType !== "computer.policy_converted") return null;
   const payload = event.payload ?? {};
   const text = (value: unknown) =>
@@ -969,6 +971,7 @@ function conversionOf(event: AuditEvent): PolicyConversion | null {
   const number = (value: unknown) => (typeof value === "number" ? value : 0);
   return {
     name: text(payload.name),
+    tier: text(payload.tier),
     cel: text(payload.cel),
     cedar: text(payload.cedar),
     english: text(payload.english),
@@ -984,8 +987,10 @@ function conversionOf(event: AuditEvent): PolicyConversion | null {
  * checked, and the sentence it was rewritten from. The rule's old and new text are drawn under them,
  * stacked ({@link ConversionTexts}).
  */
-function conversionLines(conversion: PolicyConversion): string[] {
+export function conversionLines(conversion: PolicyConversion): string[] {
   const checked = conversion.checked.toLocaleString();
+  const actions = (count: number) =>
+    `${count.toLocaleString()} test action${count === 1 ? "" : "s"}`;
   return [
     ...(conversion.name ? [`Rule: ${conversion.name}`] : []),
     conversion.converted
@@ -997,10 +1002,13 @@ function conversionLines(conversion: PolicyConversion): string[] {
           : "The new version didn't decide every test action as before, so the old rule still applies.",
     ...(conversion.converted && conversion.caseOnly > 0
       ? [
-          `Capital letters no longer matter, so it also stops ${conversion.caseOnly.toLocaleString()} test actions it let through before.`,
+          `Capital letters no longer matter, so it also stops ${actions(conversion.caseOnly)} it let through before.`,
         ]
       : []),
-    ...(conversion.english ? [`Written from: “${conversion.english}”`] : []),
+    // Only a rule the model wrote was written from words; one moved exactly was moved as it was.
+    ...(conversion.english && conversion.tier === "model"
+      ? [`Written from: “${conversion.english}”`]
+      : []),
   ];
 }
 

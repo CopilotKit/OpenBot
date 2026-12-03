@@ -197,7 +197,10 @@ export function ruleLabel(rule: BoundaryRule): RuleLabel & {
   if (rule.name)
     return {
       name: rule.name,
-      description: rule.description || rule.english || "",
+      // Its English under its name, unless the name is that English.
+      description:
+        rule.description ||
+        (rule.english && rule.english !== rule.name ? rule.english : ""),
       code: null,
     };
   const template = templateOf(rule);
@@ -207,6 +210,18 @@ export function ruleLabel(rule: BoundaryRule): RuleLabel & {
       description: template.description,
       code: null,
     };
+  // OpenBot's own reading of a rule nobody described: its first sentence, which says what it
+  // stops, is the row's name, and the rest is said under it.
+  if (rule.english && rule.englishFrom === "reading") {
+    const [first, ...rest] = rule.english
+      .trim()
+      .split(/(?<=[.!?])\s+(?=[A-Z])/);
+    return {
+      name: first ?? rule.english,
+      description: rest.join(" ") || rule.description || "",
+      code: null,
+    };
+  }
   if (rule.english)
     return {
       name: rule.english,
