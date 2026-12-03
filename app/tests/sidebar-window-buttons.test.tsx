@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { ListConnectionsResponse } from "@/lib/api/generated/connections/connections.zod";
 import { ListImportsResponse } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud.zod";
 import { GetPreferencesResponse } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
+import { launchBrowserEngines } from "./browser-engines";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 
@@ -30,8 +31,8 @@ import { still } from "./page-still";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/sidebar-window-buttons.test.tsx
  *
- * Chromium always, WebKit too (the engine OpenBot Desktop's Mac window draws with) when
- * `OPENBOT_APP_ENGINES` names it. With OPENBOT_APP_SHOTS=<dir> it saves each case's corner, with
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit (the engine OpenBot Desktop's
+ * Mac window draws with) or both. With OPENBOT_APP_SHOTS=<dir> it saves each case's corner, with
  * the buttons' area outlined, as sidebar-window-buttons-<engine>-<case>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -372,11 +373,11 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 });
 
 afterAll(async () => {

@@ -9,6 +9,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { ownBrowsersAsked } from "./browser-engines";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
 
@@ -21,7 +22,8 @@ import { test } from "./renderer-crash";
  * With OPENBOT_APP_SHOTS=<dir> every page is saved as kinds-<kind>-<theme>-<width>.png, beside the
  * app's own gallery cards (kinds-reference-…), to look at side by side.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");

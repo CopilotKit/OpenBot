@@ -11,7 +11,7 @@
  *
  * Three shapes of change come out small:
  *
- * - Test files only. The suite's shards are skipped and the changed test files run on their own,
+ * - Test files only, with none removed. The suite's shards are skipped and changed files run on their own,
  *   with any test that names one of them, in `tests (changed files)`; `format, lint, types` still
  *   runs, since it formats, lints and type checks the tests. A test file that drives a real browser
  *   runs in one there.
@@ -25,7 +25,8 @@
  *
  * main's own run of a commit the merge queue merged runs none of CI's checks again: the queue's run
  * tested that very commit, so it skips them and names that run (decideMainPush), keeping only the
- * jobs that write a cache the push changed the key of. A push the queue did not test (an admin's
+ * jobs that write a cache the push changed the key of, and macOS startup when the queue ran only
+ * Windows. A push the queue did not test (an admin's
  * merge, a direct push) runs everything. A merge group (decideMergeGroup) runs nothing when all it
  * changes is files no check reads (CHANGELOG.md, docs no test names); otherwise each job is decided
  * from two histories, main's and the queued pull request's, and runs unless nothing it reads changed
@@ -41,14 +42,20 @@
  *   bun scripts/ci-changes.ts ci|desktop
  *
  * Env: GITHUB_EVENT_PATH, GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY,
- * GITHUB_RUN_ID and GH_TOKEN, as Actions sets them, and WORKFLOW_NAME (`github.workflow`). Writes one
+ * GITHUB_RUN_ID and GH_TOKEN, as Actions sets them, and WORKFLOW_NAME (`github.workflow`).
+ * CI_HISTORY_BUDGET_MS can shorten the 45000 ms historical-proof deadline (0..45000); each remote
+ * history call is limited to the remaining time or 5000 ms, whichever is less. The optional queued
+ * PR lookup's API call has a separate 5000 ms deadline and the fetch of its head 15000 ms, both
+ * shortened by the same override (0 skips them); a fetch that fails or runs out is named in the
+ * summary. Writes one
  * output per job (`true` to run it), the changed tests as JSON arrays, and `queue_run` (the merge
  * queue's run that stands in for this one, or empty) to $GITHUB_OUTPUT, and what it decided and why
  * to $GITHUB_STEP_SUMMARY.
  */
 
 import { randomBytes } from "node:crypto";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { changedFiles } from "./release-candidate-check";
 import {
@@ -179,6 +186,8 @@ const appInputs = matcher(
   "tests/**",
   "desktop/src/**",
   "scripts/**",
+  // connect-your-ai's browser fixture reads the API's own response examples.
+  "api/openapi.yaml",
   "package.json",
   "bun.lock",
   "bunfig.toml",
@@ -262,11 +271,13 @@ export const CI_RULES: Rule[] = [
     // the packages the app imports and its own tests, and no server: a pull request runs it when one
     // of those changes. A merge group and main run it every time.
     output: "app_browser_webkit",
-    // Every shard, as the suite's: the list passed only once all of them did.
-    checks: Array.from(
-      { length: WEBKIT_SHARDS },
-      (_, index) =>
-        `app (real browser, WebKit) (shard ${index + 1} of ${WEBKIT_SHARDS})`,
+    // Every shard of both engines must pass before the expanded list is reusable.
+    checks: ["Chromium", "WebKit"].flatMap((engine) =>
+      Array.from(
+        { length: WEBKIT_SHARDS },
+        (_, index) =>
+          `app (real browser, ${engine}) (shard ${index + 1} of ${WEBKIT_SHARDS})`,
+      ),
     ),
     reads: (path) => (isCode(path) && appInputs(path)) || ciInputs(path),
   },
@@ -326,13 +337,16 @@ export const CI_RULES: Rule[] = [
   },
 ];
 
-/** The suite: every shard must have passed on the commit it stands in from. */
+/** The suite: every shard and the aggregate count/floor check must have passed. */
 export const SUITE_RULE: Rule = {
   output: "suite",
-  checks: Array.from(
-    { length: SHARDS },
-    (_, index) => `tests (shard ${index + 1} of ${SHARDS})`,
-  ),
+  checks: [
+    ...Array.from(
+      { length: SHARDS },
+      (_, index) => `tests (shard ${index + 1} of ${SHARDS})`,
+    ),
+    "tests",
+  ],
   reads: isCode,
 };
 
@@ -384,6 +398,8 @@ export type PullRequest = {
   headRepository: string;
   repository: string;
   head: string;
+  /** The actual CI checkout (a PR's synthetic merge). Desktop's jobs test the head itself. */
+  checkout?: string;
   base: string;
 };
 
@@ -394,6 +410,8 @@ export type Deps = {
   ancestors: (head: string) => string[];
   /** The job names that passed on a commit in this workflow's runs, the current run left out. */
   passed: (sha: string) => Set<string>;
+  /** Actual checkout trees where these jobs passed, rather than the run's PR head SHA. */
+  testedTrees?: (sha: string, checks: string[]) => string[];
   /** What changed between two commits. */
   diff: (from: string, to: string) => Change[];
   /** The suite's test files that name any of these paths. */
@@ -462,6 +480,20 @@ export function rulesOf(workflow: Workflow): Rule[] {
   return workflow === "ci" ? [...CI_RULES, SUITE_RULE] : DESKTOP_RULES;
 }
 
+/** Full fixed-list jobs still need the browser files changed outside those lists. No history read. */
+function fullDecision(
+  workflow: Workflow,
+  why: string,
+  deps: Pick<Deps, "read" | "mentions">,
+  currentChanges: () => Change[],
+): Decision {
+  const decision = everything(rulesOf(workflow), why);
+  if (workflow === "ci") {
+    decideSuite(decision, undefined, () => undefined, deps, currentChanges);
+  }
+  return decision;
+}
+
 /**
  * Decides every job of a workflow for one pull request push. `pr` undefined is any other event,
  * which runs everything.
@@ -474,7 +506,12 @@ export function decide(
   const rules = rulesOf(workflow);
   if (!pr) return everything(rules, "Not a pull request: everything runs.");
   if (pr.labels.includes("full-ci")) {
-    return everything(rules, "Labelled full-ci: everything runs.");
+    return fullDecision(
+      workflow,
+      "Labelled full-ci: everything runs.",
+      deps,
+      () => deps.diff(pr.base, pr.checkout ?? pr.head),
+    );
   }
 
   if (releaseShaped(pr)) {
@@ -490,13 +527,19 @@ export function decide(
     // A release PR that changes more than the release files is checked like any other PR.
   }
 
-  return decideFrom(workflow, pr.head, [deps.ancestors(pr.head)], deps);
+  const checkout = workflow === "ci" ? (pr.checkout ?? pr.head) : pr.head;
+  const histories = [deps.ancestors(checkout)];
+  if (workflow === "ci" && checkout !== pr.head)
+    histories.push(deps.ancestors(pr.head));
+  return decideFrom(workflow, checkout, histories, deps, () =>
+    deps.diff(pr.base, checkout),
+  );
 }
 
 /**
  * Decides every job for the tree at `head`, from the commits where each job last passed. `histories`
- * are lists of commits newest first, each a line of first parents: for a pull request its own, for a
- * merge group main's and the pull request's. A job is skipped when, along any one of them, nothing it
+ * are lists of commits newest first, each a line of first parents: CI uses the checkout/main and PR
+ * lines, Desktop the PR head alone. A job is skipped when, along any one of them, nothing it
  * reads changed between the newest commit where it passed and `head`: its inputs are then the very
  * files a passing run already checked.
  */
@@ -505,6 +548,7 @@ function decideFrom(
   head: string,
   histories: string[][],
   deps: Deps,
+  currentChanges?: () => Change[],
 ): Decision {
   const rules = rulesOf(workflow);
   const passedAt = new Map<string, Set<string>>();
@@ -516,16 +560,32 @@ function decideFrom(
     }
     return names;
   };
-  /** Along each history, the newest commit where every one of these checks passed. */
-  const baselinesOf = (checks: string[]) =>
-    histories
-      .map((ancestors) =>
-        ancestors.find((sha) => {
-          const names = passed(sha);
-          return checks.every((check) => names.has(check));
-        }),
-      )
-      .filter((sha): sha is string => sha !== undefined);
+  /** Visit each history at the same depth before looking farther back on either one. */
+  const baselinesOf = (checks: string[]) => {
+    const baselines: string[][] = histories.map(() => []);
+    const found = new Set<number>();
+    const depth = Math.max(0, ...histories.map((history) => history.length));
+    for (let index = 0; index < depth; index++) {
+      for (const [lane, ancestors] of histories.entries()) {
+        if (found.has(lane)) continue;
+        const sha = ancestors[index];
+        if (!sha) continue;
+        const trees = deps.testedTrees
+          ? deps.testedTrees(sha, checks)
+          : checks.every((check) => passed(sha).has(check))
+            ? [sha]
+            : [];
+        if (trees.length > 0) found.add(lane);
+        for (const tree of trees) {
+          baselines[lane].push(tree);
+          if (since(tree).length === 0) return baselines.flat();
+        }
+      }
+      if (found.size === histories.length) break;
+    }
+    // Equal-input ties prefer the checkout/main lane, independent of interleaved discovery order.
+    return baselines.flat();
+  };
   const changesSince = new Map<string, Change[]>();
   const since = (sha: string) => {
     let changes = changesSince.get(sha);
@@ -574,8 +634,11 @@ function decideFrom(
       changes.filter(
         (change) => !manualOnly(change.path) && rule.reads(change.path),
       ).length;
-    return usable.reduce((best, changes) =>
-      readBy(changes) < readBy(best) ? changes : best,
+    return (
+      usable.find((changes) => changes.length === 0) ??
+      usable.reduce((best, changes) =>
+        readBy(changes) < readBy(best) ? changes : best,
+      )
     );
   };
 
@@ -610,6 +673,7 @@ function decideFrom(
         (change) =>
           !change.deleted &&
           isBunTest(change.path) &&
+          isBrowserTest(change.path, deps) &&
           (deps.read(change.path)?.includes("OPENBOT_APP_ENGINES") ?? false),
       );
       if (webkitTest) {
@@ -619,7 +683,13 @@ function decideFrom(
         );
       }
     }
-    decideSuite(decision, changesFor(SUITE_RULE), changesFor, deps);
+    decideSuite(
+      decision,
+      changesFor(SUITE_RULE),
+      changesFor,
+      deps,
+      currentChanges,
+    );
   }
   return decision;
 }
@@ -629,12 +699,20 @@ function decideSuite(
   decision: Decision,
   suiteChanges: Change[] | undefined,
   changesFor: (rule: Rule) => Change[] | undefined,
-  deps: Deps,
+  deps: Pick<Deps, "read" | "mentions">,
+  currentChanges?: () => Change[],
 ) {
   const { run, reasons } = decision;
   const code = suiteChanges?.filter((change) => isCode(change.path));
-  run.suite = !suiteChanges || (code?.length ?? 0) > 0;
-  if (suiteChanges && code && code.length > 0) {
+  const removed = suiteChanges?.filter(
+    (change) => change.deleted && isBunTest(change.path),
+  );
+  run.suite = !suiteChanges || (code?.length ?? 0) + (removed?.length ?? 0) > 0;
+  if (suiteChanges && removed && removed.length > 0) {
+    reasons.push(
+      `suite: runs, ${describe(removed)} removed; the aggregate test floor must be checked again.`,
+    );
+  } else if (suiteChanges && code && code.length > 0) {
     reasons.push(`suite: runs, ${describe(code)} changed.`);
   } else if (suiteChanges) {
     reasons.push(
@@ -642,13 +720,24 @@ function decideSuite(
     );
   }
 
-  // The test files to run on their own: the ones changed since the suite last passed, and every test
-  // that names a changed file. Those the full suite or the browser job runs anyway are left out.
+  // Non-browser tests can reuse the suite. Browser jobs run fixed file lists, so changed browser
+  // files remain candidates even when those jobs run. Each browser rule has its own passing tree.
   const candidates = new Set<string>();
-  const add = (changes: Change[] | undefined, browser: boolean) => {
+  const webkit = new Set<string>();
+  const add = (
+    changes: Change[] | undefined,
+    browser: boolean,
+    fullJob = false,
+    forceWebKit = false,
+    covered?: Set<string>,
+  ) => {
     if (!changes) return;
     const named = changes
-      .filter((change) => !manualOnly(change.path))
+      .filter(
+        (change) =>
+          !manualOnly(change.path) &&
+          (!fullJob || isTestFile(change.path) || isDocs(change.path)),
+      )
       .map((change) => change.path);
     const files = [
       ...changes
@@ -657,28 +746,73 @@ function decideSuite(
       ...deps.mentions(named),
     ];
     for (const file of files) {
-      if (isBunTest(file) && isBrowserTest(file, deps) === browser)
+      if (
+        isBunTest(file) &&
+        isBrowserTest(file, deps) === browser &&
+        !covered?.has(file)
+      ) {
         candidates.add(file);
+        if (forceWebKit && !file.startsWith("desktop/")) webkit.add(file);
+      }
     }
   };
   if (!run.suite) add(suiteChanges, false);
-  if (!run.app_browser) {
+  let current: Change[] | undefined;
+  // A job that runs its full list covers the changed files in that list, whichever rule's changes
+  // name them: running them again in `tests (changed files)` repeats work (the desktop setup
+  // window's file alone is 12 minutes).
+  const runningJobs = Object.entries(BROWSER_JOBS)
+    .filter(([output]) => run[output])
+    .flatMap(([, jobs]) => jobs);
+  const coveredByRunning =
+    runningJobs.length > 0
+      ? fullBrowserFiles(deps, runningJobs)
+      : new Set<string>();
+  for (const output of ["app_browser", "app_browser_webkit"]) {
+    // Without a historical pass, full jobs still cannot cover edited files outside their lists.
+    // Only then fall back to this PR/group's diff; an old PR edit may already have passed later.
+    let changes = changesFor(
+      CI_RULES.find((rule) => rule.output === output) as Rule,
+    );
+    if (!changes) {
+      current ??= currentChanges?.().filter(
+        (change) => !isIgnored(change.path),
+      );
+      changes = current;
+    }
     add(
-      changesFor(
-        CI_RULES.find((rule) => rule.output === "app_browser") as Rule,
-      ),
+      changes,
       true,
+      run[output],
+      output === "app_browser_webkit",
+      coveredByRunning,
     );
   }
+  // Passing fixed lists prove nothing about files outside them, even when an older passing tree
+  // is restored exactly. Keep those files owed by this PR/group's own diff until they join a list.
+  current ??= currentChanges?.().filter((change) => !isIgnored(change.path));
+  add(current, true, true, true, fullBrowserFiles(deps));
 
+  const coveredByCrossBrowser = run.app_browser_webkit
+    ? fullBrowserFiles(deps, ["app-browser-webkit"])
+    : new Set<string>();
   for (const file of [...candidates].sort()) {
+    if (
+      !file.startsWith("desktop/") &&
+      coveredByCrossBrowser.has(file) &&
+      isBrowserTest(file, deps)
+    )
+      continue;
     if (!isBrowserTest(file, deps)) {
       decision.tests.push(file);
     } else if (file.startsWith("desktop/")) {
       decision.desktopBrowserTests.push(file);
     } else {
       decision.browserTests.push(file);
-      if (deps.read(file)?.includes("OPENBOT_APP_ENGINES")) {
+      if (
+        webkit.has(file) ||
+        deps.read(file)?.includes("OPENBOT_APP_ENGINES")
+      ) {
         decision.webkitTests.push(file);
       }
     }
@@ -699,11 +833,130 @@ function decideSuite(
   }
 }
 
-/** A test that drives a real browser, which `bun test` alone skips. */
-function isBrowserTest(file: string, deps: Pick<Deps, "read">): boolean {
+/** The real-browser jobs each browser rule's output runs, by job id in ci.yml. */
+const BROWSER_JOBS: Record<string, string[]> = {
+  app_browser: ["app-browser", "app-browser-desktop"],
+  app_browser_webkit: ["app-browser-webkit"],
+};
+
+/** Only literal full arrays in the current browser jobs prove file coverage. Unknown is no proof. */
+function fullBrowserFiles(
+  deps: Pick<Deps, "read">,
+  jobs = ["app-browser", "app-browser-webkit", "app-browser-desktop"],
+): Set<string> {
+  const files = new Set<string>();
+  try {
+    const workflow = Bun.YAML.parse(
+      deps.read(".github/workflows/ci.yml") ?? "",
+    ) as {
+      jobs?: Record<
+        string,
+        {
+          name?: string;
+          if?: unknown;
+          strategy?: { matrix?: Record<string, unknown> };
+          env?: Record<string, unknown>;
+          steps?: { run?: string; if?: unknown }[];
+        }
+      >;
+    } | null;
+    for (const id of jobs) {
+      const job = workflow?.jobs?.[id];
+      const matrix = job?.strategy?.matrix;
+      const engineExpression = ["$", "{{ matrix.engine }}"].join("");
+      const shardExpression = ["$", "{{ matrix.shard }}"].join("");
+      // This one supported shard contract schedules every shard of both engines together.
+      // A partial/dynamic matrix or a divisor counting engines as shards proves no full array.
+      const completeShards =
+        id === "app-browser-webkit" &&
+        job?.name ===
+          `app (real browser, ${engineExpression}) (shard ${shardExpression} of 3)` &&
+        job.if === "needs.changes.outputs.app_browser_webkit == 'true'" &&
+        JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
+          '["engine","shard"]' &&
+        JSON.stringify(matrix?.engine) === '["Chromium","WebKit"]' &&
+        JSON.stringify(matrix?.shard) === "[1,2,3]" &&
+        job.env?.TEST_SHARD === `${shardExpression}/3`;
+      for (const step of job?.steps ?? []) {
+        const run = step.run;
+        if (
+          typeof run !== "string" ||
+          step.if !== undefined ||
+          run.includes("<<") ||
+          /^(?:[ \t]*)(?:if|case|for|while|until)\b/m.test(run)
+        )
+          continue;
+        const commands = run
+          .split("\n")
+          .filter((line) => /^[ \t]*bun[ \t]+test\b/.test(line));
+        if (
+          !commands.some((command) => {
+            const words = command.trim().split(/\s+/);
+            return (
+              words[0] === "bun" &&
+              words[1] === "test" &&
+              words.at(-1) === `"\${files[@]}"` &&
+              words
+                .slice(2, -1)
+                .every(
+                  (flag) =>
+                    /^--parallel(?:=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*"))?$/.test(
+                      flag,
+                    ) ||
+                    /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(
+                      flag,
+                    ) ||
+                    (completeShards && flag === '--shard="$TEST_SHARD"'),
+                )
+            );
+          })
+        )
+          continue;
+        if ((run.match(/^[ \t]*files(?:\+|\[[^\]]+\])?=/gm) ?? []).length !== 1)
+          continue;
+        const body = run.match(
+          /^[ \t]*files=\([ \t]*\r?\n([\s\S]*?)^[ \t]*\)[ \t]*\r?$/m,
+        )?.[1];
+        if (!body) continue;
+        const paths = body
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line && !line.startsWith("#"));
+        if (
+          !paths.every(
+            (path) =>
+              /^(?:[\w.-]+\/)*[\w.-]+\.test\.tsx?$/.test(path) &&
+              !path.split("/").includes(".."),
+          )
+        )
+          continue;
+        // The desktop setup window's job runs from desktop/ (docker's --workdir), so its paths are
+        // desktop's; the decision names files from the repository root.
+        const root = id === "app-browser-desktop" ? "desktop/" : "";
+        for (const path of paths) files.add(`${root}${path}`);
+      }
+    }
+    return files;
+  } catch {
+    // An unreadable or unrecognised manifest must leave every changed browser file owed.
+    return new Set();
+  }
+}
+
+const browserMarkerRoot = matcher(
+  "app/tests/**",
+  "desktop/src/**",
+  "desktop/tests/**",
+  "extension/tests/**",
+  "tests/**",
+);
+
+/** Frontend/root tests may opt in by marker; explicit browser filenames opt in anywhere. */
+export function isBrowserTest(file: string, deps: Pick<Deps, "read">): boolean {
   return (
     file.endsWith(".browser.test.ts") ||
-    (deps.read(file)?.includes("OPENBOT_APP_BROWSER") ?? false)
+    (browserMarkerRoot(file) &&
+      (deps.read(file)?.includes("OPENBOT_APP_BROWSER") ?? false))
   );
 }
 
@@ -791,9 +1044,9 @@ export function queueRunAt(
 
 /**
  * Decides main's run of CI for a push. A commit the merge queue merged is the very commit the queue's
- * run tested, so when that run passed nothing is run again but the jobs that write a cache whose key
- * this push changed. `pushed` is the files the push changed, or undefined when they could not be read,
- * which runs every cache writer. Any other push (an admin's merge past the queue, a direct push) runs
+ * run tested, so when that run passed only startup coverage omitted by the queue and the jobs that
+ * write a cache whose key this push changed run. `pushed` is the files the push changed, or undefined
+ * when they could not be read, which runs every cache writer. Any other push (an admin's merge past the queue, a direct push) runs
  * everything, as before.
  */
 export function decideMainPush(
@@ -801,6 +1054,7 @@ export function decideMainPush(
   sha: string,
   repository: string,
   pushed: string[] | undefined,
+  queueJobs?: (run: CiRun) => ApiJob[],
 ): Decision & { queueRun?: CiRun } {
   const queueRun = queueRunAt(runs, sha, repository);
   if (!queueRun) {
@@ -814,6 +1068,30 @@ export function decideMainPush(
   const reasons = [
     `Tested in the merge queue: ${queueRun.html_url}. Its checks are not run again on the same commit.`,
   ];
+  // A queue that runs startup omits macOS. Only an explicitly skipped Windows job (or the whole
+  // matrix) proves it reused a baseline for both platforms. Missing/unreadable jobs owe startup too.
+  try {
+    const startup = queueJobs?.(queueRun)
+      .filter(
+        (job) =>
+          job.name === "startup (windows-latest)" ||
+          job.name === `startup (\${{ matrix.os }})`,
+      )
+      .sort((a, b) => (b.run_attempt ?? 0) - (a.run_attempt ?? 0))[0];
+    run.startup = startup?.conclusion !== "skipped";
+    if (run.startup) {
+      reasons.push(
+        startup?.conclusion === "success"
+          ? "startup: runs, the merge queue tested Windows but omitted macOS."
+          : "startup: runs, the merge queue's skipped startup could not be proved.",
+      );
+    }
+  } catch (error) {
+    run.startup = true;
+    reasons.push(
+      `startup: runs, the merge queue's jobs could not be read: ${String(error)}.`,
+    );
+  }
   for (const writer of CACHE_WRITERS) {
     const changed = pushed?.filter(writer.key);
     if (changed && changed.length === 0) continue;
@@ -873,11 +1151,15 @@ export function decideDesktopMainPush(
 export type MergeGroup = {
   /** The group's commit: main, or the groups queued ahead, with this pull request on top. */
   head: string;
+  /** The event's base commit, before the queued changes. */
+  base?: string;
   /** The queued pull request, or undefined when it could not be read. */
   pr?: {
     labels: string[];
     /** Its head commit when that commit's history was fetched, from this repository only. */
     head?: string;
+    /** Why there is no head, said in the run's summary: a fork, or a fetch that failed or ran out. */
+    noHead?: string;
   };
 };
 
@@ -909,6 +1191,32 @@ export function decideMergeGroup(
   group?: MergeGroup,
 ): Decision & { ignoredOnly: boolean } {
   const rules = rulesOf(workflow);
+  const currentChanges = () => {
+    if (group?.base && deps.diff) return deps.diff(group.base, group.head);
+    if (changed)
+      return changed.map((path) => ({
+        path,
+        deleted: deps.read(path) === undefined,
+      }));
+    throw new Error(
+      "Could not determine this merge group's changed browser files.",
+    );
+  };
+  const full = (why: string) => ({
+    ...fullDecision(workflow, why, deps, currentChanges),
+    ignoredOnly: false,
+  });
+  if (!group?.pr) {
+    return full(
+      "A merge group whose pull request could not be read: everything runs.",
+    );
+  }
+  // The explicit override applies even when every changed file is a document.
+  if (group?.pr?.labels.includes("full-ci")) {
+    return full(
+      "A merge group of a pull request labelled full-ci: everything runs.",
+    );
+  }
   // A file no job's rule reads: CHANGELOG.md, and the docs. A test that names a doc still runs.
   const unread = (path: string) =>
     isIgnored(path) ||
@@ -951,10 +1259,6 @@ export function decideMergeGroup(
     }
     return decision;
   }
-  const full = (why: string) => ({
-    ...everything(rulesOf(workflow), why),
-    ignoredOnly: false,
-  });
   if (!changed) {
     return full(
       "A merge group whose files could not be read: everything runs.",
@@ -964,11 +1268,6 @@ export function decideMergeGroup(
   if (!group || !ancestors || !passed || !diff || !releaseViolations) {
     return full("A merge group: everything runs.");
   }
-  if (!group.pr) {
-    return full(
-      "A merge group whose pull request could not be read: everything runs.",
-    );
-  }
   if (group.pr.labels.includes("full-ci")) {
     return full(
       "A merge group of a pull request labelled full-ci: everything runs.",
@@ -976,18 +1275,25 @@ export function decideMergeGroup(
   }
   const histories = [ancestors(group.head)];
   if (group.pr?.head) histories.push(ancestors(group.pr.head));
-  const decision = decideFrom(workflow, group.head, histories, {
-    ancestors,
-    passed,
-    diff,
-    releaseViolations,
-    mentions: deps.mentions,
-    read: deps.read,
-  });
+  const decision = decideFrom(
+    workflow,
+    group.head,
+    histories,
+    {
+      ancestors,
+      passed,
+      testedTrees: deps.testedTrees,
+      diff,
+      releaseViolations,
+      mentions: deps.mentions,
+      read: deps.read,
+    },
+    () => diff(group.base ?? histories[0]?.[1] ?? group.head, group.head),
+  );
   decision.reasons.unshift(
     group.pr?.head
       ? "A merge group: each job runs unless nothing it reads changed since it passed on main or on the pull request."
-      : "A merge group: each job runs unless nothing it reads changed since it passed on main.",
+      : `A merge group: each job runs unless nothing it reads changed since it passed on main. The pull request's own runs are not used${group.pr?.noHead ? `: ${group.pr.noHead}` : ""}.`,
   );
   return { ...decision, ignoredOnly: false };
 }
@@ -1002,9 +1308,17 @@ function describe(changes: Change[]): string {
 // ---------------------------------------------------------------------------------------------
 // Running it in Actions.
 
-function exec(cmd: string[], allowFailure = false): string {
-  const result = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0 && !allowFailure) {
+function exec(
+  cmd: string[],
+  allowedExitCode?: number,
+  timeout?: number,
+): string {
+  const result = Bun.spawnSync(cmd, {
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout,
+  });
+  if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);
   }
   return result.stdout.toString();
@@ -1013,9 +1327,76 @@ function exec(cmd: string[], allowFailure = false): string {
 type ApiRun = {
   id: number;
   path: string;
+  event: string;
+  head_branch: string | null;
+  run_attempt: number;
   head_repository?: { full_name?: string } | null;
 };
-type ApiJob = { name: string; conclusion: string | null };
+type ApiJob = {
+  name: string;
+  conclusion: string | null;
+  run_attempt?: number;
+  id?: number;
+};
+
+/** Every page and attempt: a partial rerun retains the jobs that did not rerun. */
+function jobsOf(
+  repository: string,
+  run: Pick<CiRun, "id">,
+  command: (cmd: string[]) => string = exec,
+): ApiJob[] {
+  const pages = JSON.parse(
+    command([
+      "gh",
+      "api",
+      "--paginate",
+      "--slurp",
+      `repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
+    ]),
+  ) as { jobs: ApiJob[] }[];
+  return pages.flatMap((page) => page.jobs);
+}
+
+/** The run API's SHA proves CI's PR head only when checkout explicitly used it (Desktop). */
+export function testedCheckout(
+  workflow: Workflow,
+  head: string,
+  event: string,
+  proof?: string,
+): string | undefined {
+  const sha = /^[0-9a-f]{40}$/;
+  if (!sha.test(head)) return undefined;
+  if (
+    workflow === "desktop" ||
+    ["push", "merge_group", "schedule", "workflow_dispatch"].includes(event)
+  )
+    return head;
+  if (event === "pull_request" && sha.test(proof?.trim() ?? ""))
+    return proof?.trim();
+  return undefined;
+}
+
+/**
+ * One monotonic deadline for optional remote proof commands, with a shorter test override. Each
+ * command gets the remaining time or `perCommandMs`, whichever is less.
+ */
+function historyCommands(maximumMs: number, perCommandMs = 5_000) {
+  const requested = process.env.CI_HISTORY_BUDGET_MS;
+  const budgetMs =
+    requested !== undefined && /^\d+$/.test(requested)
+      ? Math.min(maximumMs, Number(requested))
+      : maximumMs;
+  const deadline = performance.now() + budgetMs;
+  const remaining = () => Math.max(0, Math.floor(deadline - performance.now()));
+  return {
+    remaining,
+    run: (cmd: string[]) => {
+      const timeout = Math.min(perCommandMs, remaining());
+      if (timeout <= 0) throw new Error("Historical CI proof budget exhausted");
+      return exec(cmd, undefined, timeout);
+    },
+  };
+}
 
 function liveDeps(
   workflow: Workflow,
@@ -1024,22 +1405,24 @@ function liveDeps(
   trustedRepositories: string[],
 ): Deps {
   const trusted = trustedRepositories.map((name) => name.toLowerCase());
-  return {
-    ancestors: (head) =>
-      exec([
-        "git",
-        "rev-list",
-        "--first-parent",
-        `--max-count=${MAX_ANCESTORS}`,
-        head,
-      ])
-        .split("\n")
-        .filter(Boolean),
-    passed: (sha) => {
-      const names = new Set<string>();
-      const runs = (
+  const { remaining, run: historyCommand } = historyCommands(45_000);
+  const browserChecks = new Set(
+    CI_RULES.filter((rule) =>
+      ["app_browser", "app_browser_webkit"].includes(rule.output),
+    ).flatMap((rule) => rule.checks),
+  );
+  const records = new Map<string, Map<string, Set<string>>>();
+  const recordsAt = (sha: string): Map<string, Set<string>> => {
+    const cached = records.get(sha);
+    if (cached) return cached;
+    const trees = new Map<string, Set<string>>();
+    records.set(sha, trees);
+    if (remaining() <= 0) return trees;
+    let runs: ApiRun[];
+    try {
+      runs = (
         JSON.parse(
-          exec([
+          historyCommand([
             "gh",
             "api",
             `repos/${repository}/actions/runs?head_sha=${sha}&per_page=100`,
@@ -1051,20 +1434,113 @@ function liveDeps(
           run.id !== currentRun &&
           trusted.includes(run.head_repository?.full_name?.toLowerCase() ?? ""),
       );
-      for (const run of runs) {
-        const jobs = JSON.parse(
-          exec([
+    } catch {
+      return trees;
+    }
+    for (const run of runs) {
+      if (remaining() <= 0) break;
+      let tree = testedCheckout(workflow, sha, run.event);
+      if (workflow === "ci" && run.event === "pull_request") {
+        // Actions attributes this run to the PR head, but checkout tested its temporary merge.
+        // Runs before this proof existed, expired artifacts and unreachable trees never stand in.
+        const directory = mkdtempSync(join(tmpdir(), "openbot-ci-tree-"));
+        try {
+          historyCommand([
             "gh",
-            "api",
-            `repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
-          ]),
-        ).jobs as ApiJob[];
-        for (const job of jobs) {
-          if (job.conclusion === "success") names.add(job.name);
+            "run",
+            "download",
+            String(run.id),
+            "--repo",
+            repository,
+            "--name",
+            `ci-tested-tree-${run.id}`,
+            "--dir",
+            directory,
+          ]);
+          tree = testedCheckout(
+            workflow,
+            sha,
+            run.event,
+            readFileSync(join(directory, "ci-tested-tree.txt"), "utf8"),
+          );
+          if (!tree) continue;
+          const present = () => {
+            try {
+              // cat-file may lazily fetch an absent object in a partial clone, so it shares the
+              // remote-history deadline too. Missing objects still get the explicit fetch below.
+              historyCommand(["git", "cat-file", "-e", `${tree}^{commit}`]);
+              return true;
+            } catch {
+              return false;
+            }
+          };
+          if (!present()) {
+            historyCommand([
+              "git",
+              "fetch",
+              "--no-tags",
+              "--filter=blob:none",
+              "origin",
+              tree,
+            ]);
+            if (!present()) continue;
+          }
+        } catch {
+          continue;
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
         }
       }
-      return names;
-    },
+      if (!tree) continue;
+      try {
+        const names = trees.get(tree) ?? new Set<string>();
+        const jobs = jobsOf(repository, run, historyCommand);
+        // A fixed browser list cannot discharge a failed unlisted-file obligation. Failed-only
+        // reruns retain older jobs, so only the latest partial result establishes that coverage.
+        const partial = jobs
+          .filter((job) => job.name === "tests (changed files)")
+          .sort(
+            (a, b) =>
+              (b.run_attempt ?? 0) - (a.run_attempt ?? 0) ||
+              (b.id ?? 0) - (a.id ?? 0),
+          )[0];
+        const browserCovered =
+          workflow !== "ci" ||
+          // Only supported producers discover PR changes or test the protected main branch.
+          ((["pull_request", "merge_group"].includes(run.event) ||
+            (run.event === "push" && run.head_branch === "main")) &&
+            (partial?.conclusion === "success" ||
+              partial?.conclusion === "skipped"));
+        for (const job of jobs)
+          if (
+            job.conclusion === "success" &&
+            (browserCovered || !browserChecks.has(job.name))
+          )
+            names.add(job.name);
+        trees.set(tree, names);
+      } catch {
+        // An unreadable run is no proof; earlier completed/cached proofs remain usable.
+      }
+    }
+    return trees;
+  };
+  return {
+    testedTrees: (sha, checks) =>
+      [...recordsAt(sha)]
+        .filter(([, names]) => checks.every((check) => names.has(check)))
+        .map(([tree]) => tree),
+    ancestors: (head) =>
+      exec([
+        "git",
+        "rev-list",
+        "--first-parent",
+        `--max-count=${MAX_ANCESTORS}`,
+        head,
+      ])
+        .split("\n")
+        .filter(Boolean),
+    passed: (sha) =>
+      new Set([...recordsAt(sha).values()].flatMap((names) => [...names])),
     diff: (from, to) => {
       const out = exec([
         "git",
@@ -1099,7 +1575,7 @@ function liveDeps(
           "*.test.ts",
           "*.test.tsx",
         ],
-        true,
+        1,
       )
         .split("\0")
         .filter((file) => file && isBunTest(file));
@@ -1167,9 +1643,10 @@ function queuedPull(
 ): MergeGroup["pr"] | undefined {
   const number = queuedPullRequest(headRef);
   if (number === undefined) return undefined;
+  const { run } = historyCommands(5_000);
   try {
     const pull = JSON.parse(
-      exec(["gh", "api", `repos/${repository}/pulls/${number}`]),
+      run(["gh", "api", `repos/${repository}/pulls/${number}`]),
     ) as {
       labels?: { name: string }[];
       head: { sha: string; repo?: { full_name?: string } | null };
@@ -1177,21 +1654,29 @@ function queuedPull(
     const labels = (pull.labels ?? []).map((label) => label.name);
     const ours =
       pull.head.repo?.full_name?.toLowerCase() === repository.toLowerCase();
-    if (!ours || !/^[0-9a-f]{40}$/.test(pull.head.sha)) return { labels };
-    // Its commits and trees, as the pull request's own `changes` job fetches them.
-    const fetched = Bun.spawnSync([
-      "git",
-      "fetch",
-      "--no-tags",
-      "--filter=blob:none",
-      "origin",
-      `+refs/pull/${number}/head:refs/remotes/origin/queued-pr`,
-    ]);
-    const has =
-      fetched.exitCode === 0 &&
-      Bun.spawnSync(["git", "cat-file", "-e", `${pull.head.sha}^{commit}`])
-        .exitCode === 0;
-    return has ? { labels, head: pull.head.sha } : { labels };
+    if (!ours || !/^[0-9a-f]{40}$/.test(pull.head.sha))
+      return { labels, noHead: "it comes from another repository" };
+    // Its commits and trees, on a deadline of their own: a fetch slower than the API call's five
+    // seconds used to drop the pull request's history without a word, and every job it had passed
+    // ran again in the queue. Failed lookups keep the labels already read.
+    const { run: fetchCommand } = historyCommands(15_000, 15_000);
+    try {
+      fetchCommand([
+        "git",
+        "fetch",
+        "--no-tags",
+        "--filter=blob:none",
+        "origin",
+        `+refs/pull/${number}/head:refs/remotes/origin/queued-pr`,
+      ]);
+      fetchCommand(["git", "cat-file", "-e", `${pull.head.sha}^{commit}`]);
+      return { labels, head: pull.head.sha };
+    } catch (error) {
+      return {
+        labels,
+        noHead: `its head could not be fetched: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
   } catch {
     return undefined;
   }
@@ -1222,13 +1707,21 @@ function pushedFiles(
 ): string[] | undefined {
   if (!before || /^0+$/.test(before)) return undefined;
   try {
-    const files = (
-      JSON.parse(
-        exec(["gh", "api", `repos/${repository}/compare/${before}...${sha}`]),
-      ).files ?? []
-    ).map((file: { filename: string }) => file.filename) as string[];
+    const files = (JSON.parse(
+      exec(["gh", "api", `repos/${repository}/compare/${before}...${sha}`]),
+    ).files ?? []) as { filename: string; previous_filename?: string }[];
     // The compare API lists at most 300 files.
-    return files.length < 300 ? files : undefined;
+    if (files.length >= 300) return undefined;
+    // A rename removes its old path too. A source file moved into docs must not look docs-only.
+    return [
+      ...new Set(
+        files.flatMap((file) =>
+          file.previous_filename
+            ? [file.filename, file.previous_filename]
+            : [file.filename],
+        ),
+      ),
+    ];
   } catch {
     return undefined;
   }
@@ -1250,6 +1743,7 @@ if (import.meta.main) {
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   let decision: Decision & { queueRun?: CiRun; ignoredOnly?: boolean };
+  let fallbackChanges: { base: string; head: string } | undefined;
   try {
     const event = (
       process.env.GITHUB_EVENT_PATH
@@ -1263,8 +1757,30 @@ if (import.meta.main) {
       headRepository: pull.head.repo?.full_name ?? "",
       repository,
       head: pull.head.sha,
+      checkout: workflow === "ci" ? process.env.GITHUB_SHA : undefined,
       base: pull.base.sha,
     };
+    if (workflow === "ci" && pr) {
+      fallbackChanges = { base: pr.base, head: pr.checkout ?? pr.head };
+    } else if (
+      workflow === "ci" &&
+      eventName === "merge_group" &&
+      event.merge_group
+    ) {
+      fallbackChanges = {
+        base: event.merge_group.base_sha,
+        head: event.merge_group.head_sha,
+      };
+    }
+    if (
+      workflow === "ci" &&
+      ["pull_request", "merge_group"].includes(eventName) &&
+      (!fallbackChanges?.base || !fallbackChanges.head)
+    ) {
+      throw new Error(
+        "The event does not identify the base and checkout needed to check changed browser files.",
+      );
+    }
     // main's own run of a push. Not the release's call of these checks, which sees the push that
     // published it as its event too: `github.workflow` there is the caller's, Publish release.
     const mainPush =
@@ -1289,6 +1805,7 @@ if (import.meta.main) {
         sha,
         repository,
         pushedFiles(repository, event.before, sha),
+        (run) => jobsOf(repository, run),
       );
     } else if (eventName === "merge_group" && event.merge_group) {
       decision = decideMergeGroup(
@@ -1304,6 +1821,7 @@ if (import.meta.main) {
         ]),
         {
           head: event.merge_group.head_sha,
+          base: event.merge_group.base_sha,
           pr: queuedPull(repository, event.merge_group.head_ref),
         },
       );
@@ -1322,11 +1840,27 @@ if (import.meta.main) {
       );
     }
   } catch (error) {
-    // Unable to decide is never a reason to skip: everything runs.
-    decision = everything(
-      rulesOf(workflow),
-      `Could not decide, so everything runs: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    const why = `Could not decide, so everything runs: ${error instanceof Error ? error.message : String(error)}`;
+    if (
+      workflow === "ci" &&
+      ["pull_request", "merge_group"].includes(eventName)
+    ) {
+      // Historical API evidence may fail while the event's local Git diff remains readable.
+      // If that diff fails too, fail changes rather than claim fixed lists cover unknown files.
+      if (!fallbackChanges) throw error;
+      const local = liveDeps(
+        workflow,
+        repository,
+        Number(process.env.GITHUB_RUN_ID ?? 0),
+        [repository],
+      );
+      const { base, head } = fallbackChanges;
+      decision = fullDecision(workflow, why, local, () =>
+        local.diff(base, head),
+      );
+    } else {
+      decision = everything(rulesOf(workflow), why);
+    }
   }
   for (const [output, value] of Object.entries(decision.run)) {
     writeOutput(output, String(value));

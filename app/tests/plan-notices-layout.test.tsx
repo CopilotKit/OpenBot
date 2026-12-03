@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
 
 /**
@@ -17,7 +18,8 @@ import { still } from "./page-still";
  * With OPENBOT_APP_SHOTS=<dir> it also saves each scene and state as plan-<scene>-<state>.png, and
  * the trial's screens in light and dark, wide and on a phone, beside one of the app's own dialogs.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");

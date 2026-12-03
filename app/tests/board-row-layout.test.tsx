@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { ownBrowsersAsked } from "./browser-engines";
 
 /**
  * A Needs you board row keeps its words readable at every width the board is drawn at.
@@ -20,7 +21,8 @@ import { compile } from "tailwindcss";
  * With OPENBOT_APP_SHOTS=<dir> it also saves the rows at each width, light and dark, in each
  * browser, as board-row-<browser>-<width>-<theme>.png.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");

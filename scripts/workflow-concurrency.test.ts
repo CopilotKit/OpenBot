@@ -1,6 +1,6 @@
 /**
  * A pull request's newer push cancels the run of the push before it, in every workflow a pull
- * request starts, and nothing else is ever cancelled.
+ * request starts. A label can also start a complete replacement CI run.
  *
  * CI waits on the 16-core runners. A pull request pushed again while its run is in progress leaves
  * that run spending minutes on a commit nobody will merge, so each workflow's `concurrency` cancels
@@ -31,7 +31,7 @@ type Workflow = {
   concurrency?:
     | string
     | { group?: string; "cancel-in-progress"?: boolean | string };
-  jobs?: Record<string, { uses?: string }>;
+  jobs?: Record<string, { uses?: string; if?: string }>;
 };
 
 const files = readdirSync(directory)
@@ -276,7 +276,7 @@ describe("main, a release branch, a tag, a schedule and a manual run are never c
   });
 });
 
-describe("a pull request labelled while its run is in progress keeps that run", () => {
+describe("only full-ci starts a CI replacement; any other label preserves the active run", () => {
   const labelled = pullRequestWorkflows.filter((file) =>
     triggers(file).pull_request?.types?.includes("labeled"),
   );
@@ -285,7 +285,29 @@ describe("a pull request labelled while its run is in progress keeps that run", 
       action: "labeled",
       label: "full-ci",
     });
-    expect(concurrency(file, label)?.cancel).toBe(false);
+    if (file === "ci.yml") {
+      // CI runs its normal decision/check graph for every label, including the full-ci override.
+      // Replacing the active run is safe because the new run supplies every required obligation.
+      expect(triggers(file).pull_request?.types).toContain("labeled");
+      expect(workflow(file).jobs?.changes?.if).toBeUndefined();
+      expect(workflow(file).jobs?.verify?.if).toBe("always()");
+      expect(concurrency(file, label)?.group).toBe(
+        concurrency(file, pullRequest(file, 101, "same-push"))?.group,
+      );
+      expect(concurrency(file, label)?.cancel).toBe(true);
+      // Any other label (a reviewer's `windows-signing`, a release PR's `release`) waits for the
+      // run in progress in the same group instead of cancelling it, then finds its checks passed.
+      const other = pullRequest(file, 101, "same-push", {
+        action: "labeled",
+        label: "windows-signing",
+      });
+      expect(concurrency(file, other)?.group).toBe(
+        concurrency(file, pullRequest(file, 101, "same-push"))?.group,
+      );
+      expect(concurrency(file, other)?.cancel).toBe(false);
+    } else {
+      expect(concurrency(file, label)?.cancel).toBe(false);
+    }
   });
 });
 
