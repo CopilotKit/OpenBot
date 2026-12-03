@@ -108,9 +108,9 @@ so you explain it once.
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
 the conversation, so they reach nothing that is only yours. Name a Bot with @ to ask it, and everyone
 watches its answer arrive word by word, with the tools it uses as it uses them. The faces in the
-header are the people who have it open now, and a line above the box says who is typing. Whoever
-started it chooses what happens to a message that names no Bot: nobody answers, or OpenBot picks the
-Bot that fits.
+header are the people who have it open now, and a line above the box says who is typing. A message
+that names no Bot goes to the one Bot that fits, which OpenBot picks. When the people are talking to
+each other, no Bot answers. In a conversation with only Bots, OpenBot always picks one of them.
 
 ## Your vault
 

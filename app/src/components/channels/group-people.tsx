@@ -35,7 +35,6 @@ import {
 import { failureSaid } from "@/lib/load-failure";
 import { personName } from "@/lib/organizations/words";
 import type { OrganizationPerson } from "@/lib/teams/queries";
-import { WhenNobodyNamedRow } from "./when-nobody-named";
 
 /**
  * Who is in a group, from its top bar: how many people, and a dialog listing them where the creator
@@ -158,9 +157,6 @@ export function GroupPeopleButton({
                 );
               })}
             </div>
-            {shared ? (
-              <WhenNobodyNamedRow channelId={channelId} canChange={iCreated} />
-            ) : null}
             {shared ? (
               <SharedBots
                 addedBot={addedBot}

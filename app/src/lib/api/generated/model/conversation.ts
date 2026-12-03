@@ -26,6 +26,4 @@ export interface Conversation {
   work?: ConversationWork[];
   /** Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability. */
   shared?: boolean;
-  /** On a shared conversation, who answers a message that names no Bot: nobody, or a Bot OpenBot picks from the conversation's Bots. Absent means nobody. Only sent to a request that names the shared-conversations capability. */
-  whenNobodyNamed?: string;
 }

@@ -434,12 +434,6 @@ export const CreateConversationResponse = zod.object({
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
-      whenNobodyNamed: zod
-        .string()
-        .optional()
-        .describe(
-          "On a shared conversation, who answers a message that names no Bot: nobody, or a Bot OpenBot picks from the conversation's Bots. Absent means nobody. Only sent to a request that names the shared-conversations capability.",
-        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
@@ -613,12 +607,6 @@ export const GetConversationResponse = zod.object({
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
         ),
-      whenNobodyNamed: zod
-        .string()
-        .optional()
-        .describe(
-          "On a shared conversation, who answers a message that names no Bot: nobody, or a Bot OpenBot picks from the conversation's Bots. Absent means nobody. Only sent to a request that names the shared-conversations capability.",
-        ),
     })
     .describe("A conversation between the caller and one or more Bots."),
 });
@@ -670,12 +658,6 @@ export const UpdateConversationBody = zod.object({
     .boolean()
     .optional()
     .describe("Whether the caller has it pinned."),
-  whenNobodyNamed: zod
-    .enum(["nobody", "openbot-picks"])
-    .optional()
-    .describe(
-      "On a shared conversation, who answers a message that names no Bot. Only the person who started it may change it; anyone else is refused (403). On a conversation that is not shared it is not valid (400).",
-    ),
 });
 
 export const UpdateConversationResponse = zod
@@ -690,12 +672,6 @@ export const UpdateConversationResponse = zod
       .boolean()
       .optional()
       .describe("Whether the caller has it pinned, when that was changed."),
-    whenNobodyNamed: zod
-      .string()
-      .optional()
-      .describe(
-        "Who answers a message that names no Bot, when that was changed.",
-      ),
   })
   .describe("What was changed, as it now stands.");
 
@@ -2153,7 +2129,7 @@ export const ListConversationMessagesResponse = zod.object({
 });
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people and nobody answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation the Bots the message names answer in turn, or the one given as botId; a message that names none is answered by one Bot, which OpenBot picks. In a shared conversation the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is answered by one Bot, which OpenBot picks after the message is stored, or, with other people in the conversation, by none when they are talking to each other. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
  * @summary Send a message for the server to answer
  */
 
@@ -2219,7 +2195,7 @@ export const SendConversationMessageBody = zod.object({
     .max(sendConversationMessageBodyBotIdMax)
     .nullish()
     .describe(
-      "The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names.",
+      "The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for the ones the message names, or, naming none, the one OpenBot picks.",
     ),
   botIds: zod
     .array(
@@ -2242,7 +2218,7 @@ export const SendConversationMessageResponse = zod.object({
   queued: zod
     .boolean()
     .describe(
-      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, since nobody answers it.",
+      "True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot and OpenBot picks who answers it after it is stored.",
     ),
 });
 

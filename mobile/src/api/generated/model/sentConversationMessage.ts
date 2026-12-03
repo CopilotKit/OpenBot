@@ -5,6 +5,6 @@
 export interface SentConversationMessage {
   /** The message's id. */
   id?: string;
-  /** True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot, since nobody answers it. */
+  /** True when the message is waiting for its answer. False when the same message was already accepted, and in a shared conversation when the message named no Bot and OpenBot picks who answers it after it is stored. */
   queued: boolean;
 }

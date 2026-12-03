@@ -17,7 +17,7 @@ export interface SendConversationMessageRequest {
    */
   text: string;
   /**
-   * The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names.
+   * The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for the ones the message names, or, naming none, the one OpenBot picks.
    * @minLength 1
    * @maxLength 200
    * @nullable

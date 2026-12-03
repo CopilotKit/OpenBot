@@ -22,7 +22,6 @@ import {
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
-import { channelQueryOptions } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
 import {
   awaitingFirstReply,
@@ -53,7 +52,6 @@ import { TeamBotConsentCard } from "./team-bot-consent";
 import { ToolActivity, type ToolGroup } from "./tool-activity";
 import { useSharedTurnStreams } from "./use-shared-turn-streams";
 import { typingLine, useSayTyping, useWhoIsTyping } from "./use-typing";
-import { emptySharedSentence, whenNobodyNamedOf } from "./when-nobody-named";
 
 /** A conversation that is not shared follows no run. */
 const NO_LINES: readonly GroupMessage[] = [];
@@ -104,11 +102,6 @@ export function GroupChat({
   streamed.current = live.streamed;
   // Who else is typing, and saying so as the person types: a shared conversation only.
   const sayTyping = useSayTyping(channelId);
-  // What a message naming nobody does, said in the empty transcript.
-  const whenNobodyNamed = whenNobodyNamedOf(
-    useQuery({ ...channelQueryOptions(channelId), enabled: shared }).data
-      ?.whenNobodyNamed,
-  );
   const typing = typingLine(useWhoIsTyping(channelId, me?.id));
   const working = messages.some(
     (message) => message.status === "running" || message.status === "queued",
@@ -239,9 +232,10 @@ export function GroupChat({
         >
           {messages.length === 0 ? (
             <p className="text-sm text-muted-foreground">
+              {/* A message that names no Bot goes to one Bot OpenBot picks (or, shared, maybe none). */}
               {shared
-                ? emptySharedSentence(whenNobodyNamed)
-                : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. Every Bot answers in turn; start with @Name to ask just one.`}
+                ? "Say something to everyone here. Name a Bot with @ to ask it, or OpenBot picks one when your message is for a Bot."
+                : `Say something to ${bots.map((bot) => bot.name).join(" and ")}. OpenBot picks one of them to answer, or start with @Name to choose.`}
             </p>
           ) : null}
           {messages.map((message) =>

@@ -125,31 +125,6 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
 }
 
 /**
- * Who answers a shared conversation's message that names no Bot: nobody, or a Bot OpenBot picks.
- * Only the person who started it may change it; the server refuses anybody else.
- */
-export function setWhenNobodyNamedMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      channelId: string;
-      whenNobodyNamed: "nobody" | "openbot-picks";
-    }) => {
-      await updateConversation(
-        organizationId(),
-        variables.channelId,
-        { whenNobodyNamed: variables.whenNobodyNamed },
-        once(),
-        { fallback: "Couldn't change who answers. Try again in a moment." },
-      );
-    },
-    onSuccess: (_, variables) =>
-      queryClient.invalidateQueries({
-        queryKey: channelKeys.detail(variables.channelId),
-      }),
-  });
-}
-
-/**
  * Name a conversation, or clear its name with an empty one so it goes back to its summary.
  *
  * Only the person who started it may; the server refuses anybody else, and the roster's `canRename`

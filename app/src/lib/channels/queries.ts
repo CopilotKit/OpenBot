@@ -52,11 +52,6 @@ export type AgentChannel = {
   workAt?: string;
   /** Present and true for a shared conversation: its Bots work for it, its people read every reply. */
   shared?: boolean;
-  /**
-   * A shared conversation's answer to a message that names no Bot: `nobody` (also when absent or a
-   * value this app doesn't know) or `openbot-picks`.
-   */
-  whenNobodyNamed?: string;
 };
 
 /**

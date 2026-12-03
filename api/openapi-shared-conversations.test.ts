@@ -139,12 +139,17 @@ test("presence and typing reach the socket as their own messages", () => {
   expect(asyncSchema("ConversationTypingFrame").required).toContain("typing");
 });
 
-test("who answers a message that names nobody is a setting of the conversation", () => {
-  const sent = schema("UpdateConversationRequest").properties.whenNobodyNamed;
-  expect(sent.enum).toEqual(["nobody", "openbot-picks"]);
-  for (const name of ["Conversation", "UpdatedConversation"]) {
-    const read = schema(name).properties.whenNobodyNamed;
-    expect(read["x-extensible-enum"]).toEqual(["nobody", "openbot-picks"]);
-    expect(read.enum).toBeUndefined();
-  }
+test("who answers a message that names nobody is not a setting: OpenBot picks", () => {
+  for (const name of [
+    "Conversation",
+    "UpdateConversationRequest",
+    "UpdatedConversation",
+  ])
+    expect(schema(name).properties.whenNobodyNamed).toBeUndefined();
+  const send = JSON.stringify(
+    spec.paths[
+      "/api/v2/organizations/{organizationId}/conversations/{conversationId}/messages"
+    ]?.post,
+  );
+  expect(send).toContain("one Bot, which OpenBot picks");
 });

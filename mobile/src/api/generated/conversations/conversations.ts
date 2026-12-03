@@ -1016,7 +1016,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people and nobody answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation the Bots the message names answer in turn, or the one given as botId; a message that names none is answered by one Bot, which OpenBot picks. In a shared conversation the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is answered by one Bot, which OpenBot picks after the message is stored, or, with other people in the conversation, by none when they are talking to each other. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (
