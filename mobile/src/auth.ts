@@ -104,7 +104,9 @@ function loadMetadata(): Promise<Metadata> {
     } catch {
       throw new SignInError(UNREACHABLE);
     }
-    if (response.status >= 500) throw new SignInError(UNREACHABLE);
+    // Refused as too many (the deployment's rate limit) is not a server too old: it is one to try again in a moment.
+    if (response.status >= 500 || response.status === 429)
+      throw new SignInError(UNREACHABLE);
     if (!response.ok) throw new SignInError(SERVER_TOO_OLD);
     return readMetadata(await response.json().catch(() => null), __DEV__);
   })();
