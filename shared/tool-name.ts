@@ -32,6 +32,7 @@ import { UPDATE_PLAN_TOOL } from "./plan";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
+import { SEND_FILE_CONTENTS_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
 import { lowerFirst, nameInWords } from "./tool-name-words";
 import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
@@ -1005,6 +1006,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path",
+  },
+  // A file a Bot sent with its contents, from wherever it made it. Read as the computer's send is.
+  [SEND_FILE_CONTENTS_TOOL]: {
+    running: "Sending a file",
+    done: "Sent a file",
+    attempted: "Send a file",
+    failed: "Didn't send a file",
   },
   // A Bot's checklist of a long job. The app draws it as one (plan-tool.tsx); where it does not, a
   // line. Its answer is a note for the model.

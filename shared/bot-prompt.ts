@@ -13,7 +13,7 @@ import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
 import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
-import { SEND_FILE_TOOL } from "./send-file";
+import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
 
 const OPENING_A_PAGE_LINES = [
@@ -384,8 +384,20 @@ const SEND_FILE_LINES = [
 ];
 
 /**
+ * Sending a file made anywhere else, with its contents (`send_file`). Every Bot holds it. Found by a
+ * customer's connected Bot, which made a report on its own machine and told the person to pick it up
+ * from a path there.
+ */
+const SEND_CONTENTS_LINES = [
+  "The person cannot open any path on your machine. When you make a file for them anywhere OpenBot",
+  "can't reach, or write one out yourself, call send_file with its name and contents so it arrives in",
+  "the conversation. Never tell them to pick a file up from a path.",
+];
+
+/**
  * How a Bot delivers its work, in its own section ("artifacts") after how it answers, for a run that
- * holds the artifact tools, the computer's send-file tool, or both.
+ * holds the artifact tools, the computer's send-file tool, the tool that sends a file's contents, or
+ * any of them together.
  *
  * EVERY BOT THAT HOLDS THEM, WHATEVER RUNS IT, keyed on the run's tools as `delegatingGuidance` is: a
  * built-in Bot and a connected AG-UI Bot are offered the same tools and told the same words, and a run
@@ -397,7 +409,8 @@ export function artifactsGuidance(
   const holds = (name: string) => tools.some((tool) => tool.name === name);
   const artifacts = holds(ARTIFACT_CREATE_TOOL);
   const sends = holds(SEND_FILE_TOOL);
-  if (!artifacts && !sends) return [];
+  const sendsContents = holds(SEND_FILE_CONTENTS_TOOL);
+  if (!artifacts && !sends && !sendsContents) return [];
   return promptSection(
     "artifacts",
     [
@@ -405,8 +418,10 @@ export function artifactsGuidance(
         ...(artifacts
           ? [...ARTIFACT_LINES, "", ...fileLines(holds("computer_run_command"))]
           : []),
-        ...(artifacts && sends ? [""] : []),
+        ...(artifacts && (sends || sendsContents) ? [""] : []),
         ...(sends ? SEND_FILE_LINES : []),
+        ...(sends && sendsContents ? [""] : []),
+        ...(sendsContents ? SEND_CONTENTS_LINES : []),
       ]),
       // What a page can ask its viewer for (window.openbot), word for word as the page runtime
       // answers it, so a Bot writing a page knows it whatever runs the Bot.
