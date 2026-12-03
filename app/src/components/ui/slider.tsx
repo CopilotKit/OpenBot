@@ -22,7 +22,7 @@ const sliderTrackVariants = cva(
 );
 
 const sliderThumbVariants = cva(
-  "relative block shrink-0 select-none rounded-full border-primary bg-background shadow-xs ring-ring/50 transition-[color,box-shadow] after:absolute after:-inset-2 hover:ring-3 focus-visible:outline-hidden focus-visible:ring-3 active:ring-3 data-disabled:pointer-events-none",
+  "relative block shrink-0 select-none rounded-full border-primary bg-background shadow-xs outline-hidden ring-ring/50 transition-[color,box-shadow] after:absolute after:-inset-2 hover:ring-3 has-focus-visible:ring-3 active:ring-3 data-disabled:pointer-events-none",
   {
     variants: {
       variant: {
@@ -41,6 +41,10 @@ const MOST_STOPS = 12;
  * shadcn's Slider, in its Base UI flavor. Two changes are the look's (docs/app-guidelines.md,
  * "The look"): the thumb is `bg-background`, a token, not `bg-white`, and as a control pressed on a
  * surface it takes `shadow-xs`, as the Switch's knob does.
+ *
+ * One is for the keyboard. Base UI focuses the `input` inside a thumb, never the thumb, so a ring on
+ * the thumb's own `:focus-visible` never showed: the ring is drawn when the thumb has the focus
+ * (`has-focus-visible`).
  *
  * One is for a screen reader. Base UI draws the slider itself as an `input` inside each thumb, so a
  * name given to the root never reached it: `aria-label` is handed on to the thumbs, and
