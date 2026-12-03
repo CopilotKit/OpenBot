@@ -20,6 +20,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -221,6 +222,41 @@ test("a Bot's default model is set on Setup, read back, and put back on OpenBot'
       "OpenBot's default · GPT-5.5 · Medium",
     ),
   ).toBeTruthy();
+});
+
+/*
+ * Auto is a conversation's: it follows the default, saved as no pick. A Bot's default has its own
+ * way to follow OpenBot's default ("Use OpenBot's default"), and its picker saves what it shows, so
+ * Auto there saved a fixed model under a switch that said OpenBot picks. With Auto on in the
+ * composer, "Choose a model for this Bot" opened collapsed to that switch, with no model to choose.
+ */
+test("choosing a Bot's default offers no Auto, even with Auto on in the composer", async () => {
+  window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "auto");
+  const view = draw(BOT);
+  const row = await (await modelSection(view)).findByRole("button", {
+    name: /Default model/,
+  });
+  fireEvent.click(row);
+  const dialog = within(await view.findByRole("dialog"));
+  fireEvent.click(
+    dialog.getByRole("radio", { name: /^Choose a model for this Bot/ }),
+  );
+  // The way last used with Auto off: Simplified, its trigger naming a size and the model.
+  const trigger = await dialog.findByRole("button", { name: /^Model: / });
+  expect(trigger.getAttribute("aria-label")).not.toBe("Model: Auto");
+  const user = userEvent.setup({ document });
+  await user.click(trigger);
+  // The popup opens on the slider, with no Auto switch over it.
+  await waitFor(() =>
+    expect(
+      document.querySelector(
+        '[data-slot="model-picker-simple"] input[type="range"]',
+      ),
+    ).not.toBeNull(),
+  );
+  expect(view.queryByRole("switch", { name: "Auto" })).toBeNull();
+  // And the composer keeps Auto.
+  expect(window.localStorage.getItem(PICKER_MODE_STORAGE_KEY)).toBe("auto");
 });
 
 test("a saved default the catalogue no longer offers says new conversations use OpenBot's default", async () => {

@@ -115,6 +115,7 @@ export function SimplePicker({
   selectedConnection,
   effort,
   autoOffered,
+  withAuto,
   onAuto,
   onChange,
   onModeChange,
@@ -136,6 +137,8 @@ export function SimplePicker({
   effort: string | null;
   /** Whether there is a default for Auto to follow. */
   autoOffered: boolean;
+  /** Whether the Auto switch is drawn at all (the picker's `offerAuto`). */
+  withAuto: boolean;
   onAuto: (on: boolean) => void;
   onChange: (pick: ModelPick) => void;
   onModeChange: (mode: ManualMode) => void;
@@ -287,11 +290,13 @@ export function SimplePicker({
         side={showValue ? "bottom" : "top"}
         sideOffset={8}
       >
-        <AutoRow offered={autoOffered} on={auto} onAuto={onAuto} />
+        {withAuto ? (
+          <AutoRow offered={autoOffered} on={auto} onAuto={onAuto} />
+        ) : null}
         {auto ? null : (
           <>
             <ManualModeChoice
-              className="border-t pt-3"
+              className={withAuto ? "border-t pt-3" : undefined}
               mode="simplified"
               onModeChange={onModeChange}
             />

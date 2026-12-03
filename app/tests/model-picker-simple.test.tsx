@@ -12,7 +12,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
-import type { ModelPick } from "@/lib/models/effort";
+import { type ModelPick, requestFor } from "@/lib/models/effort";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type {
   CatalogueConnection,
@@ -228,6 +228,106 @@ test("choosing All models lists every model, in the same popup, and this browser
   expect(window.localStorage.getItem(PICKER_MODE_STORAGE_KEY)).toBe(
     "simplified",
   );
+});
+
+/*
+ * A Bot's own default, whole: a model on a connection at an effort. Auto picked the model alone, at
+ * its own effort and on the default connection, so a conversation with a Bot whose default thinks
+ * High was pinned at the model's own effort (saved as a pick, no longer following), and a Bot whose
+ * default is on another connection had no Auto at all.
+ */
+function BotComposer({
+  botDefault,
+  start,
+  picks,
+}: {
+  botDefault: ModelPick;
+  start: ModelPick;
+  picks: ModelPick[];
+}) {
+  const [value, setValue] = useState<ModelPick>(start);
+  return (
+    <ModelPicker
+      catalogue={CATALOGUE}
+      connectMore={false}
+      defaultModel={botDefault.model}
+      defaultPick={botDefault}
+      onChange={(pick) => {
+        picks.push(pick);
+        setValue(pick);
+      }}
+      value={value}
+    />
+  );
+}
+
+test("Auto follows a Bot's default on another connection: it shows as Auto, and turning it on picks that default whole", async () => {
+  const botDefault: ModelPick = {
+    model: "claude-opus-5-5",
+    effort: "high",
+    connection: "anthropic",
+  };
+  window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "auto");
+  const following = render(
+    <BotComposer botDefault={botDefault} picks={[]} start={botDefault} />,
+    { wrapper },
+  );
+  // Following the Bot's default: Auto.
+  following.getByRole("button", { name: "Model: Auto" });
+  following.unmount();
+
+  // Pinned to another model, Auto is off; on, it goes back to the Bot's default as it is.
+  window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "simplified");
+  const picks: ModelPick[] = [];
+  const user = userEvent.setup({ document });
+  const view = render(
+    <BotComposer
+      botDefault={botDefault}
+      picks={picks}
+      start={{ model: "gpt-6.2-sol", effort: "high", connection: "openai" }}
+    />,
+    { wrapper },
+  );
+  await user.click(view.getByRole("button", { name: /^Model: Large/ }));
+  const popup = await view.findByRole("dialog");
+  const auto = within(popup).getByRole("switch", { name: "Auto" });
+  expect(auto.getAttribute("aria-disabled")).not.toBe("true");
+  await user.click(auto);
+  await waitFor(() => expect(picks.at(-1)).toEqual(botDefault));
+  // Saved as no pick, so the conversation keeps following the Bot's default.
+  expect(requestFor(botDefault, CATALOGUE, botDefault)).toEqual({
+    model: null,
+    effort: null,
+  });
+  await view.findByRole("button", { name: "Model: Auto" });
+});
+
+test("Auto keeps the effort of a Bot's default on the default connection", async () => {
+  const botDefault: ModelPick = {
+    model: "gpt-6.2-astra",
+    effort: "high",
+    connection: "openai",
+  };
+  window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "simplified");
+  const picks: ModelPick[] = [];
+  const user = userEvent.setup({ document });
+  const view = render(
+    <BotComposer
+      botDefault={botDefault}
+      picks={picks}
+      start={{ model: "gpt-6-luna", effort: "low", connection: "openai" }}
+    />,
+    { wrapper },
+  );
+  await user.click(view.getByRole("button", { name: /^Model: Extra small/ }));
+  const popup = await view.findByRole("dialog");
+  await user.click(within(popup).getByRole("switch", { name: "Auto" }));
+  await waitFor(() => expect(picks.at(-1)).toEqual(botDefault));
+  // Not the model at its own effort (Low), which was saved as a pick of its own.
+  expect(requestFor(picks.at(-1) as ModelPick, CATALOGUE, botDefault)).toEqual({
+    model: null,
+    effort: null,
+  });
 });
 
 test("Auto puts the conversation back on the default model and collapses the picker to its switch", async () => {

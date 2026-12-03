@@ -1,4 +1,6 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { useMemo, useRef, useState } from "react";
+import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import {
   IconAlertTriangle,
   IconCheck,
@@ -6,8 +8,6 @@ import {
   IconCpu,
   IconPlus,
 } from "@/components/icons";
-import { useMemo, useRef, useState } from "react";
-import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Combobox,
@@ -52,8 +52,8 @@ import type {
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
 import {
-  ConnectionMark,
   AutoRow,
+  ConnectionMark,
   ManualModeChoice,
   ModelMark,
   messageBox,
@@ -147,6 +147,8 @@ export function ModelPicker({
   onChange,
   allowSingle,
   defaultModel,
+  defaultPick,
+  offerAuto = true,
   showValue = false,
   disabled,
   saving,
@@ -162,6 +164,17 @@ export function ModelPicker({
    */
   connectMore?: boolean;
   defaultModel?: string;
+  /**
+   * The default a conversation follows when nothing is picked, whole: a Bot's own default, with its
+   * effort and its connection. Auto picks exactly this, so the pick is saved as no pick and keeps
+   * following it. Without it, Auto follows `defaultModel` at its own effort on the default connection.
+   */
+  defaultPick?: ModelPick;
+  /**
+   * Whether the Auto switch is offered. Off where the picker chooses a Bot's own default: there
+   * "Use OpenBot's default" is the way to follow the default, and Auto would save a fixed model.
+   */
+  offerAuto?: boolean;
   /** The settings field displays the value on its trigger. */
   showValue?: boolean;
   value: ModelPick | undefined;
@@ -188,28 +201,41 @@ export function ModelPicker({
    * What Auto runs: the default model at its own effort, on the default connection. None where there
    * is no default to follow (several connections, none the default, or a default that can't run).
    */
+  // A Bot's own default is followed whole, on its own connection and at its own effort.
+  const autoConnection = grouped
+    ? connectionOf(catalogue, defaultPick?.connection ?? null)
+    : undefined;
   const autoModels = grouped
-    ? fallback?.ready
-      ? fallback.models
+    ? autoConnection?.ready
+      ? autoConnection.models
       : []
     : catalogue.models;
-  const autoId = defaultModel ?? fallback?.default ?? catalogue.default;
-  const autoModel = autoModels.find((model) => model.id === autoId);
+  const autoId =
+    defaultPick?.model ??
+    defaultModel ??
+    fallback?.default ??
+    catalogue.default;
+  const autoEffort = defaultPick?.effort ?? null;
+  const autoModel = offerAuto
+    ? autoModels.find((model) => model.id === autoId)
+    : undefined;
   const autoPick = autoModel
     ? {
         model: autoModel,
         pick: {
           model: autoModel.id,
-          effort: null,
-          ...(grouped && fallback ? { connection: fallback.id } : {}),
+          effort: autoEffort,
+          ...(grouped && autoConnection
+            ? { connection: autoConnection.id }
+            : {}),
         },
       }
     : undefined;
   const isAuto =
     autoModel !== undefined &&
     value?.model === autoModel.id &&
-    (!grouped || (value.connection ?? fallback?.id) === fallback?.id) &&
-    shownEffort(autoModel, value.effort) === shownEffort(autoModel, null);
+    (!grouped || (value.connection ?? fallback?.id) === autoConnection?.id) &&
+    shownEffort(autoModel, value.effort) === shownEffort(autoModel, autoEffort);
 
   /*
    * What shows: Auto while it is on and the pick is the default it follows. A conversation already on
@@ -270,11 +296,13 @@ export function ModelPicker({
         showValue={showValue}
         stopped={stopped}
         autoOffered={autoPick !== undefined}
+        withAuto={offerAuto}
       />
     ) : (
       <SimplePicker
         {...opening}
         autoOffered={autoPick !== undefined}
+        withAuto={offerAuto}
         catalogue={catalogue}
         className={className}
         connections={connections}
@@ -413,6 +441,7 @@ function Picker({
   onModeChange,
   onAuto,
   autoOffered,
+  withAuto,
 }: {
   catalogue: ModelCatalogue;
   connectMore: boolean;
@@ -437,6 +466,8 @@ function Picker({
   onAuto: (on: boolean) => void;
   /** Whether Auto has a default to follow. */
   autoOffered: boolean;
+  /** Whether the Auto switch is drawn at all (`offerAuto`). */
+  withAuto: boolean;
 }) {
   const grouped = connections.length > 0;
   const selectedTab = connections.find(({ id }) => id === selectedConnection);
@@ -711,9 +742,11 @@ function Picker({
         {effortsOnly ? null : (
           // Across every column, over the search and the lists: Auto, and the ways to choose.
           <div className="col-span-full row-start-1 flex flex-col gap-3 border-b px-3 pt-3 pb-1">
-            <AutoRow offered={autoOffered} on={false} onAuto={onAuto} />
+            {withAuto ? (
+              <AutoRow offered={autoOffered} on={false} onAuto={onAuto} />
+            ) : null}
             <ManualModeChoice
-              className="border-t pt-3"
+              className={withAuto ? "border-t pt-3" : undefined}
               mode="all"
               onModeChange={onModeChange}
             />
