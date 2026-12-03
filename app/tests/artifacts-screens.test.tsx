@@ -1371,7 +1371,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
       // The viewer reads the record again on its own; the next read is refused.
       await page
         .getByText(
-          "This artifact isn't there, or it hasn't been shared with you.",
+          "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
       expect(await page.getByText("Couldn't load").count()).toBe(0);
@@ -1399,7 +1399,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
       });
       await page
         .getByText(
-          "This artifact isn't there, or it hasn't been shared with you.",
+          "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
     } finally {

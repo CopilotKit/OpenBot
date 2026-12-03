@@ -318,7 +318,7 @@ test("Edit is the page's one action, and the switch and Delete are rows of its a
   expect(header?.querySelector('[role="switch"]')).toBeNull();
   const actions = view
     .getByRole("switch", {
-      name: "Enable the routine scheduled Weekdays at 09:00",
+      name: "Turn on the routine scheduled Weekdays at 09:00",
     })
     .closest('[data-slot="page-rows"]');
   const remove = view.getByRole("button", {

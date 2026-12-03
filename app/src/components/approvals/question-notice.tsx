@@ -191,7 +191,7 @@ function QuestionParts({
             <QuestionnaireChoices className="gap-1.5">
               {part.options.map((option) => (
                 <QuestionnaireChoice
-                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card dark:bg-card"
+                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card"
                   key={option}
                   value={option}
                 >
@@ -202,7 +202,7 @@ function QuestionParts({
           ) : null}
           <QuestionnaireInput
             aria-label={`${part.header}, in your own words`}
-            className="min-h-9 bg-card dark:bg-card"
+            className="min-h-9 bg-card"
             placeholder={
               part.options ? "Or answer in your own words" : "Your answer"
             }
@@ -269,11 +269,11 @@ export function QuestionNotice({
           <span className="font-medium text-foreground">{botName}</span> is
           waiting on your answer
         </p>
-        <p className="whitespace-pre-wrap text-sm leading-snug">
+        <p className="whitespace-pre-wrap text-sm leading-snug [overflow-wrap:anywhere]">
           {question.question}
         </p>
         {question.why ? (
-          <p className="whitespace-pre-wrap text-muted-foreground text-sm">
+          <p className="whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">
             {question.why}
           </p>
         ) : null}

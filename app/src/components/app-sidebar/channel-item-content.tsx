@@ -1,5 +1,5 @@
-import { IconPinFilled } from "@/components/icons";
 import { ChannelAvatar } from "@/components/channels/avatar";
+import { IconPinFilled } from "@/components/icons";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -58,7 +58,7 @@ export function ChannelItemContent({
   ) : null;
   const pin = pinned ? (
     <IconPinFilled
-      className="size-3 shrink-0 text-muted-foreground/70"
+      className="size-3 shrink-0 text-muted-foreground"
       data-slot="pinned"
     />
   ) : null;
@@ -74,7 +74,7 @@ export function ChannelItemContent({
   const time = statusText ? (
     <>
       <span
-        className="min-w-0 max-w-2/5 shrink truncate whitespace-nowrap text-[12px] leading-4 text-muted-foreground"
+        className="min-w-0 max-w-2/5 shrink truncate whitespace-nowrap text-xs text-muted-foreground"
         data-slot="status"
         title={statusText}
       >
@@ -88,7 +88,7 @@ export function ChannelItemContent({
     </>
   ) : lastMessageAt ? (
     <span
-      className="sr-only shrink-0 whitespace-nowrap text-[12px] leading-4 text-muted-foreground/70 group-hover/row:not-sr-only group-focus-visible/row:not-sr-only pointer-coarse:not-sr-only max-md:not-sr-only"
+      className="sr-only shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground group-hover/row:not-sr-only group-focus-visible/row:not-sr-only pointer-coarse:not-sr-only max-md:not-sr-only"
       data-slot="last-used"
     >
       {lastMessageAt}
@@ -132,7 +132,7 @@ export function ChannelItemContent({
   }
 
   const primaryText = `text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`;
-  const secondaryText = "text-[12px] leading-4 text-muted-foreground";
+  const secondaryText = "text-xs text-muted-foreground";
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">

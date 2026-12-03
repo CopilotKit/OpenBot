@@ -47,6 +47,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   minimumClients: { desktop: "1.2.0" },
   launcherApi: 1,
   extensionApi: 1,
+  desktopSignIns: [],
 });
 
 export const getGetOrganizationSettingsResponseMock =

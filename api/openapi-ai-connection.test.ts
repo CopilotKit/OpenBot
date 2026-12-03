@@ -244,6 +244,7 @@ test("a switch names only a provider OpenBot offers, and a retired one saved bef
     "anthropic",
     "google",
     "xai",
+    "cloudflare",
     "trustedrouter",
     "privatemode",
     "openai-compatible",

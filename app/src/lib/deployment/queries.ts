@@ -211,6 +211,7 @@ export const deploymentKeys = {
   all: ["deployment"] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
+  desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   compatibility: (app: CompatibleApp) =>
     [
       "deployment",
@@ -274,6 +275,30 @@ export function attachmentLimitsQueryOptions() {
         fallback: "Couldn't load how large a file may be.",
       });
       return attachmentLimitsFrom(body.attachmentLimits);
+    },
+  });
+}
+
+/**
+ * The model providers whose sign-in OpenBot Desktop runs and this server then serves
+ * (`desktopSignIns`). A sign-in Desktop runs is offered only where the server names it here: Desktop
+ * can be newer than the OpenBot it started, and signing a person in to a provider that OpenBot does
+ * not serve would end in every model call refused.
+ *
+ * Read again every so often, like the attachment limits, because the OpenBot can be upgraded while
+ * the page stays open. A server that doesn't say, or couldn't be read, names none.
+ */
+export function desktopSignInsQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.desktopSignIns(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }): Promise<readonly string[]> => {
+      const body = await readDeployment({
+        signal,
+        fallback: "Couldn't load which sign-ins OpenBot serves.",
+      });
+      return body.desktopSignIns ?? [];
     },
   });
 }
