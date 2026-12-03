@@ -6,6 +6,7 @@ import {
   type SizeLadder,
   sizeLadder,
   sizeOf,
+  stopFor,
 } from "@/lib/models/sizes";
 
 /*
@@ -67,9 +68,10 @@ const read = (ladder: SizeLadder | undefined) =>
   );
 
 describe("the sizes of the providers OpenBot Cloud offers", () => {
-  test("OpenAI: Luna, Terra, Sol and Astra, the newest of each", () => {
+  test("OpenAI: Luna, Terra, Sol and Astra, the newest of each, Luna thinking harder for Small", () => {
     expect(read(sizeLadder(OPENAI, "gpt-6.1-terra"))).toEqual([
-      "small: gpt-6-luna · low",
+      "xsmall: gpt-6-luna · low",
+      "small: gpt-6-luna · medium",
       "medium: gpt-6.1-terra · medium",
       "large: gpt-6.2-sol · high",
       "xlarge: gpt-6.2-astra · xhigh",
@@ -78,7 +80,8 @@ describe("the sizes of the providers OpenBot Cloud offers", () => {
 
   test("Anthropic: Haiku, Sonnet, Opus and Fable, the newest of each", () => {
     expect(read(sizeLadder(ANTHROPIC, "claude-sonnet-5-5"))).toEqual([
-      "small: claude-haiku-5-5 · low",
+      "xsmall: claude-haiku-5-5 · low",
+      "small: claude-haiku-5-5 · medium",
       "medium: claude-sonnet-5-5 · medium",
       "large: claude-opus-5-5 · high",
       "xlarge: claude-fable-5-2 · xhigh",
@@ -90,7 +93,8 @@ describe("the sizes of the providers OpenBot Cloud offers", () => {
       .map((id) => model(id, "google"))
       .concat(model("gemini-3.8-flash", "google"));
     expect(read(sizeLadder(gemini, "gemini-4-carbon"))).toEqual([
-      "small: gemini-4-hydrogen · low",
+      "xsmall: gemini-4-hydrogen · low",
+      "small: gemini-4-hydrogen · medium",
       "medium: gemini-4-carbon · medium",
       "large: gemini-4-argon · high",
       "xlarge: gemini-4-argon · xhigh",
@@ -104,17 +108,19 @@ describe("the sizes of the providers OpenBot Cloud offers", () => {
       "gemini-3.5-flash-lite",
     ].map((id) => model(id, "google"));
     expect(read(sizeLadder(gemini, "gemini-3.8-flash"))).toEqual([
-      "small: gemini-3.5-flash-lite · low",
+      "xsmall: gemini-3.5-flash-lite · low",
+      "small: gemini-3.5-flash-lite · medium",
       "medium: gemini-3.8-flash · medium",
       "large: gemini-3.1-pro-preview · high",
       "xlarge: gemini-3.1-pro-preview · xhigh",
     ]);
   });
 
-  test("xAI: no id says its size, so its default model at four efforts", () => {
+  test("xAI: no id says its size, so its default model at its four efforts, with no Small", () => {
     const ladder = sizeLadder(XAI, "grok-4.7");
+    // Small would repeat Extra small, and thinking harder would repeat Medium: it isn't offered.
     expect(read(ladder)).toEqual([
-      "small: grok-4.7 · low",
+      "xsmall: grok-4.7 · low",
       "medium: grok-4.7 · medium",
       "large: grok-4.7 · high",
       "xlarge: grok-4.7 · xhigh",
@@ -126,7 +132,7 @@ describe("the sizes of the providers OpenBot Cloud offers", () => {
 describe("models nobody has told it about", () => {
   test("a new version of a line takes the line's place by being newest", () => {
     const next = [model("claude-opus-6", "anthropic"), ...ANTHROPIC];
-    expect(read(sizeLadder(next, "claude-sonnet-5-5"))?.[2]).toBe(
+    expect(read(sizeLadder(next, "claude-sonnet-5-5"))?.[3]).toBe(
       "large: claude-opus-6 · high",
     );
   });
@@ -156,7 +162,8 @@ describe("models nobody has told it about", () => {
       (id) => model(id, "openai"),
     );
     expect(read(sizeLadder(line, "gpt-5.5"))).toEqual([
-      "small: gpt-5.5-nano · low",
+      "xsmall: gpt-5.5-nano · low",
+      "small: gpt-5.5-nano · medium",
       "medium: gpt-5.5-mini · medium",
       "large: gpt-5.5 · high",
       "xlarge: gpt-5.5-pro · xhigh",
@@ -179,11 +186,64 @@ describe("models nobody has told it about", () => {
   test("a server of your own with one model that takes no effort has one size", () => {
     const ladder = sizeLadder([model("my-model", "custom", [])], "my-model");
     expect(ladder?.oneSize).toBe(true);
-    expect(ladder?.steps.every((step) => step.effort === null)).toBe(true);
+    expect(read(ladder)).toEqual(["xsmall: my-model · -"]);
   });
 
   test("no models, no sizes", () => {
     expect(sizeLadder([], undefined)).toBeUndefined();
+  });
+});
+
+describe("no two sizes run the same", () => {
+  test("Extra small takes no thinking where the model offers none", () => {
+    const grok = [
+      model(
+        "grok-4.3",
+        "xai",
+        ["none", "low", "medium", "high", "xhigh"],
+        "low",
+      ),
+    ];
+    expect(read(sizeLadder(grok, "grok-4.3"))).toEqual([
+      "xsmall: grok-4.3 · none",
+      "small: grok-4.3 · low",
+      "medium: grok-4.3 · medium",
+      "large: grok-4.3 · high",
+      "xlarge: grok-4.3 · xhigh",
+    ]);
+  });
+
+  test("a largest line that thinks only low or high has no Extra large", () => {
+    const gemini = [
+      model("gemini-3.1-pro", "google", ["low", "high"]),
+      model("gemini-3.8-flash", "google"),
+      model("gemini-3.5-flash-lite", "google"),
+    ];
+    expect(read(sizeLadder(gemini, "gemini-3.8-flash"))).toEqual([
+      "xsmall: gemini-3.5-flash-lite · low",
+      "small: gemini-3.5-flash-lite · medium",
+      "medium: gemini-3.8-flash · medium",
+      "large: gemini-3.1-pro · high",
+    ]);
+  });
+
+  test("every ladder of the catalogue's providers runs a different model or effort at each stop", () => {
+    for (const [models, fallback] of [
+      [OPENAI, "gpt-6.1-terra"],
+      [ANTHROPIC, "claude-sonnet-5-5"],
+      [XAI, "grok-4.7"],
+    ] as const) {
+      const runs = (sizeLadder(models, fallback) as SizeLadder).steps.map(
+        (step) => `${step.model.id}/${step.effort}`,
+      );
+      expect(new Set(runs).size).toBe(runs.length);
+    }
+  });
+
+  test("a size a ladder doesn't offer sits at the nearest it does, the smaller on a tie", () => {
+    const xai = sizeLadder(XAI, "grok-4.7") as SizeLadder;
+    expect(xai.steps[stopFor(xai, "small")]?.size).toBe("xsmall");
+    expect(xai.steps[stopFor(xai, "large")]?.size).toBe("large");
   });
 });
 
@@ -200,6 +260,10 @@ describe("the effort a size asks for", () => {
   test("none for a model that takes no effort", () => {
     expect(effortForSize(ANTHROPIC[9], "small")).toBeNull();
   });
+
+  test("Extra small asks for the least the model takes", () => {
+    expect(effortForSize(OPENAI[0], "xsmall")).toBe("low");
+  });
 });
 
 describe("the size a pick reads as", () => {
@@ -215,6 +279,9 @@ describe("the size a pick reads as", () => {
     expect(
       sizeOf(ladder, { model: "claude-haiku-5-5", effort: "max" }, ANTHROPIC),
     ).toBe("small");
+    expect(
+      sizeOf(ladder, { model: "claude-haiku-5-5", effort: "low" }, ANTHROPIC),
+    ).toBe("xsmall");
   });
 
   test("a model no step runs reads as the step nearest its size", () => {

@@ -7,7 +7,7 @@ import { useCallback, useSyncExternalStore } from "react";
  *   picker collapses to its Auto switch.
  * - With Auto off, one of two ways to choose, in the order the picker lists them:
  *   - `all`: every model and its thinking efforts, as the picker always offered them.
- *   - `simplified`: a slider of four sizes, Small to Extra large, on one provider
+ *   - `simplified`: a slider of five sizes, Extra small to Extra large, on one provider
  *     (lib/models/sizes.ts).
  *
  * Simplified unless this browser chose otherwise. Turning Auto off goes back to the way last used.

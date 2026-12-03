@@ -2,40 +2,53 @@ import { shownEffort, thinks } from "./effort";
 import type { ModelOption } from "./queries";
 
 /**
- * Simplified's four sizes: the model picker as a slider, Small to Extra large, in place of the full
+ * Simplified's sizes: the model picker as a slider, Extra small to Extra large, in place of the full
  * list of a provider's models and their thinking efforts (All models).
  *
  * A size is a model and an effort. Each provider's models are sorted into lines by how big they are
  * (`modelRank`), the newest model of each line stands for it (the catalogue lists newest first), and
- * the four sizes are spread over the lines there are, with the effort rising with the size. So with
- * the lines of 2026-12:
+ * the sizes are spread over the lines there are, with the effort rising with the size: Extra small is
+ * the smallest line at the least thinking it takes. No two sizes run the same: a size that would
+ * repeat the one before thinks one step harder, or, where that would repeat the next, isn't offered,
+ * so a provider can have fewer than five. With the lines of 2026-12:
  *
- * | Provider | Small | Medium | Large | Extra large |
- * | --- | --- | --- | --- | --- |
- * | OpenAI | GPT-6 Luna, low | GPT-6.1 Terra, medium | GPT-6.2 Sol, high | GPT-6.2 Astra, extra high |
- * | Anthropic | Haiku 5.5, low | Sonnet 5.5, medium | Opus 5.5, high | Fable 5.2, extra high |
- * | Google (Gemini 4) | Hydrogen, low | Carbon, medium | Argon, high | Argon, extra high |
- * | Google (Gemini 3) | Flash-Lite, low | Flash, medium | Pro, high | Pro, extra high |
- * | xAI | Grok 4.7, low | Grok 4.7, medium | Grok 4.7, high | Grok 4.7, extra high |
+ * | Provider | Extra small | Small | Medium | Large | Extra large |
+ * | --- | --- | --- | --- | --- | --- |
+ * | OpenAI | GPT-6 Luna, low | GPT-6 Luna, medium | GPT-6.1 Terra, medium | GPT-6.2 Sol, high | GPT-6.2 Astra, extra high |
+ * | Anthropic | Haiku 5.5, low | Haiku 5.5, medium | Sonnet 5.5, medium | Opus 5.5, high | Fable 5.2, extra high |
+ * | Google (Gemini 4) | Hydrogen, low | Hydrogen, medium | Carbon, medium | Argon, high | Argon, extra high |
+ * | Google (Gemini 3) | Flash-Lite, low | Flash-Lite, medium | Flash, medium | Pro, high | Pro, extra high |
+ * | xAI | Grok 4.7, low | (none) | Grok 4.7, medium | Grok 4.7, high | Grok 4.7, extra high |
  *
  * Nothing here names a model: a new version of a line (Opus 6, GPT-6.3 Sol) takes its line's place by
  * being newest. A model whose id says nothing about its size is never a size, and stays in All
  * models. A provider where nothing says its size (xAI, a server of your own) gets one model, its
- * default, at four efforts; one whose default takes no effort has a single size (`oneSize`).
+ * default, at its efforts; one whose default takes no effort has a single size (`oneSize`).
  */
 
-export const MODEL_SIZES = ["small", "medium", "large", "xlarge"] as const;
+export const MODEL_SIZES = [
+  "xsmall",
+  "small",
+  "medium",
+  "large",
+  "xlarge",
+] as const;
 export type ModelSize = (typeof MODEL_SIZES)[number];
 
 export const SIZE_LABELS: Record<ModelSize, string> = {
+  xsmall: "Extra small",
   small: "Small",
   medium: "Medium",
   large: "Large",
   xlarge: "Extra large",
 };
 
-/** The effort each size asks its model for, where the model takes one. */
+/**
+ * The effort each size asks its model for, where the model takes one. Extra small asks for none, and
+ * so gets the least the model takes.
+ */
 const SIZE_EFFORT: Record<ModelSize, string> = {
+  xsmall: "none",
   small: "low",
   medium: "medium",
   large: "high",
@@ -141,6 +154,10 @@ export function effortForSize(
   });
 }
 
+/** Where an effort falls, least first; -1 for none or one the list doesn't know. */
+const effortAt = (effort: string | null | undefined) =>
+  effort ? EFFORT_ORDER.indexOf(effort) : -1;
+
 /** One stop on the slider: a size, and the model and effort it runs. */
 export type SizeStep = {
   size: ModelSize;
@@ -149,9 +166,9 @@ export type SizeStep = {
 };
 
 export type SizeLadder = {
-  /** Small to Extra large, always four. */
+  /** Extra small to Extra large, smallest first: five, or fewer where sizes would repeat. */
   steps: SizeStep[];
-  /** Every step runs the same: there is one size here, and the slider has nothing to choose. */
+  /** One step: there is one size here, and the slider has nothing to choose. */
   oneSize: boolean;
 };
 
@@ -181,15 +198,40 @@ function lines(
   return own.length > 0 ? own : ranked(models);
 }
 
+/**
+ * Which line each size takes, for fewer lines than sizes: Extra small and Small share the smallest,
+ * and the largest takes what is left over, the sizes on one line told apart by their effort.
+ */
+const FEWER_LINES: Record<number, number[]> = {
+  4: [0, 0, 1, 2, 3],
+  3: [0, 0, 1, 2, 2],
+  2: [0, 0, 1, 1, 1],
+};
+
 /** Which line each size takes, for as many lines as there are. */
 function lineFor(size: ModelSize, count: number): number {
   const at = MODEL_SIZES.indexOf(size);
-  if (count >= 4) return Math.round((at * (count - 1)) / 3);
-  // Fewer lines than sizes: the smallest line is Small, and the largest takes the sizes left over,
-  // told apart by their effort.
-  if (count === 3) return Math.min(at, 2);
-  if (count === 2) return at === 0 ? 0 : 1;
-  return 0;
+  if (count >= MODEL_SIZES.length)
+    return Math.round((at * (count - 1)) / (MODEL_SIZES.length - 1));
+  return FEWER_LINES[count]?.[at] ?? 0;
+}
+
+/** Two steps run the same: one model, at one effort. */
+function sameRun(a: SizeStep, b: SizeStep): boolean {
+  return (
+    a.model.id === b.model.id &&
+    (shownEffort(a.model, a.effort) ?? null) ===
+      (shownEffort(b.model, b.effort) ?? null)
+  );
+}
+
+/** `step`, thinking one step harder than `below` on the same model. Undefined where it can't. */
+function oneUp(step: SizeStep, below: SizeStep): SizeStep | undefined {
+  const floor = effortAt(shownEffort(below.model, below.effort));
+  const next = (step.model.efforts ?? [])
+    .filter((effort) => effortAt(effort) > floor)
+    .sort((a, b) => effortAt(a) - effortAt(b))[0];
+  return next ? { ...step, effort: next } : undefined;
 }
 
 /**
@@ -204,18 +246,41 @@ export function sizeLadder(
   const fallback = models.find((model) => model.id === defaultId) ?? models[0];
   const found = lines(models, fallback);
   const pool = found.length > 0 ? found.map(({ model }) => model) : [fallback];
-  const steps = MODEL_SIZES.map((size): SizeStep => {
+  const wanted = MODEL_SIZES.map((size): SizeStep => {
     const model = pool[lineFor(size, pool.length)] ?? fallback;
     return { size, model, effort: effortForSize(model, size) };
   });
-  const first = steps[0];
-  const oneSize = steps.every(
-    (step) =>
-      step.model.id === first.model.id &&
-      shownEffort(step.model, step.effort) ===
-        shownEffort(first.model, first.effort),
-  );
-  return { steps, oneSize };
+  // No two sizes run the same. One that repeats the size before it thinks one step harder, unless
+  // that repeats the size after it: then it isn't offered.
+  const steps: SizeStep[] = [];
+  wanted.forEach((step, at) => {
+    const before = steps.at(-1);
+    if (!before || !sameRun(step, before)) {
+      steps.push(step);
+      return;
+    }
+    const harder = oneUp(step, before);
+    const after = wanted[at + 1];
+    if (harder && !(after && sameRun(harder, after))) steps.push(harder);
+  });
+  return { steps, oneSize: steps.length === 1 };
+}
+
+/**
+ * The stop a size sits at on a ladder: its own, or, where the ladder doesn't offer it, the nearest
+ * offered, the smaller on a tie.
+ */
+export function stopFor(ladder: SizeLadder, size: ModelSize): number {
+  const wanted = MODEL_SIZES.indexOf(size);
+  let best = 0;
+  ladder.steps.forEach((step, at) => {
+    const gap = Math.abs(MODEL_SIZES.indexOf(step.size) - wanted);
+    const bestGap = Math.abs(
+      MODEL_SIZES.indexOf(ladder.steps[best]?.size ?? "medium") - wanted,
+    );
+    if (gap < bestGap) best = at;
+  });
+  return best;
 }
 
 /**
@@ -236,8 +301,7 @@ export function sizeOf(
       (shownEffort(step.model, step.effort) ?? null) === running,
   );
   if (exact) return exact.size;
-  const at = (effort: string | null) =>
-    effort === null ? -1 : EFFORT_ORDER.indexOf(effort);
+  const at = effortAt;
   const sameModel = ladder.steps.filter((step) => step.model.id === pick.model);
   if (sameModel.length > 0)
     return sameModel.reduce((best, step) =>

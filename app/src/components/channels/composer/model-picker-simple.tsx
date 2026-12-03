@@ -27,12 +27,12 @@ import type {
   ModelOption,
 } from "@/lib/models/queries";
 import {
-  MODEL_SIZES,
   type ModelSize,
   SIZE_LABELS,
   type SizeStep,
   sizeLadder,
   sizeOf,
+  stopFor,
 } from "@/lib/models/sizes";
 import { cn } from "@/lib/utils";
 import {
@@ -96,7 +96,7 @@ function ModelLine({
  * line, and the trigger says "Auto" alone: no maker, no model. Off, the choice of All models or
  * Simplified unfolds under it.
  *
- * SIMPLIFIED: a slider of four sizes, Small to Extra large, on one provider, as ChatGPT draws its
+ * SIMPLIFIED: a slider of five sizes, Extra small to Extra large, on one provider, as ChatGPT draws its
  * thinking slider. The sizes and what each runs are lib/models/sizes.ts. Over the slider, the size and
  * the model it runs, and a row of providers where several are connected; another provider keeps the
  * size. A pick made in All models that no size runs is shown by its size where its model says one,
@@ -173,7 +173,7 @@ export function SimplePicker({
       ? sizeOf(ladder, { model: selected.id, effort }, models)
       : undefined;
 
-  const settled = size ? MODEL_SIZES.indexOf(size) : 1;
+  const settled = ladder ? stopFor(ladder, size ?? "medium") : 0;
   const stop = moving ?? settled;
   /** The stop being dragged to, which the heading follows until it settles. */
   const movingTo: SizeStep | undefined =
@@ -196,7 +196,7 @@ export function SimplePicker({
     // The provider in use, unless nothing is picked on it yet: then pressing it picks its Medium.
     if (!next.ready || (selected && next.id === connection?.id)) return;
     const there = sizeLadder(next.models, next.default);
-    const step = there?.steps[size ? MODEL_SIZES.indexOf(size) : 1];
+    const step = there?.steps[stopFor(there, size ?? "medium")];
     if (step) pickStep(step, next.id);
   };
 
@@ -353,9 +353,9 @@ export function SimplePicker({
                   aria-label="Model size"
                   disabled={disabled || ladder.oneSize}
                   getAriaValueText={(_, value) =>
-                    SIZE_LABELS[MODEL_SIZES[value] ?? "medium"]
+                    SIZE_LABELS[ladder.steps[value]?.size ?? "medium"]
                   }
-                  max={MODEL_SIZES.length - 1}
+                  max={ladder.steps.length - 1}
                   min={0}
                   onValueChange={(value) => setMoving(value as number)}
                   onValueCommitted={(value) => {

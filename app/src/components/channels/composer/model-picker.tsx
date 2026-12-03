@@ -107,7 +107,7 @@ function DefaultTag() {
  * AUTO, OR TWO WAYS TO CHOOSE, remembered by this browser (lib/models/picker-mode.ts). An Auto
  * switch tops either popup. On, OpenBot picks: the conversation follows the default model, the popup
  * is the switch alone, and the trigger says "Auto". Off, the choice of All models or Simplified
- * unfolds under it. Simplified is a slider of four sizes on one provider (model-picker-simple.tsx,
+ * unfolds under it. Simplified is a slider of five sizes on one provider (model-picker-simple.tsx,
  * with Auto), and its trigger says the maker's mark and the size ("Large"). All models, below, is
  * every model and its efforts, and its trigger says the model and effort ("GPT-6.1 Terra · High"),
  * cut short in the composer so the send and dictation controls keep their room.
