@@ -523,6 +523,7 @@ function NewConversation({ composition }: { composition: string }) {
             <ModelPicker
               catalogue={pickable ? models.data : undefined}
               defaultModel={draftModel.defaultModel}
+              defaultPick={draftModel.defaultPick}
               onChange={draftModel.choose}
               value={draftModel.value}
             />

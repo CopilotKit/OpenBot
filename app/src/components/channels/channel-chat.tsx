@@ -3320,6 +3320,7 @@ export function ChannelChat({
               <ModelPicker
                 catalogue={picksModel ? models.data : undefined}
                 defaultModel={runModel.defaultModel}
+                defaultPick={runModel.defaultPick}
                 disabled={!channel.active}
                 onChange={runModel.choose}
                 saving={runModel.saving}
