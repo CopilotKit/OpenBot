@@ -577,6 +577,48 @@ export const BROUGHT_BOT_ASKING_GUIDANCE = asParagraphs(
 );
 
 /**
+ * The computer when the person asks for it, an app's connection failed or not.
+ *
+ * FOUND IN DOGFOODING. Gusto could not be connected on the deployment, so the person asked the Bot to
+ * try with its computer instead, and it answered "I can't use the computer as a workaround for
+ * Gusto's app connection." Nothing in the Bot's own caution said that: we did. Every answer about an
+ * app ends "Do not browse to its website or ask them to sign in there", and the apps guidance says
+ * "Do not browse to its website instead" for any app the Bot does not hold. Those lines are right
+ * for what a Bot picks for itself (a connector reaches the app as the person, and the browser is
+ * signed in as nobody), and they had no word for the person asking. Read last, beside "switched off
+ * on this deployment", they read as a rule against the website.
+ *
+ * So every Bot is told that the person asking decides it, including when an app could not be
+ * connected, and that an app switched off here is not a rule against its website. The rules that
+ * keep it safe are said with it, because they still hold: a sign-in is handed to the person in the
+ * browser (no password asked for), OpenBot's approvals still ask, and a site this deployment blocks
+ * in the browser stays blocked (the policy-refusal paragraph in `ACTING_LINES`). It may be offered
+ * once when a connection fails, never pressed: the connection is still the better path when it
+ * works. Worded for a Bot with a computer, since every Bot gets these rules, with or without one.
+ *
+ * The server says {@link BROWSE_WHEN_ASKED} after each of those "do not browse" lines, so the rule
+ * and its exception are read together, wherever the rule is said.
+ */
+const COMPUTER_WHEN_ASKED_LINES = [
+  "When you have a computer and the person asks you to do something on it or in its browser, do it",
+  "that way, including when an app could not be connected or its connection did not work. A rule",
+  "against browsing to an app's website is about what you choose yourself, never a reason to refuse",
+  "them, and an app that is switched off or cannot be connected here is not a rule against its",
+  "website. Everything else still holds: when a site needs them to sign in, hand them the browser",
+  "rather than asking for a password, OpenBot still asks before what it always asks about, and",
+  "anything this deployment blocks in your browser stays blocked. When an app could not be connected",
+  "or keeps failing and you have a computer, you may offer once to try it in your browser instead,",
+  "without pressing it.",
+];
+
+/**
+ * Said after each "do not browse to its website" a Bot is told about an app, so that rule is never
+ * read as a refusal of the person. See `COMPUTER_WHEN_ASKED_LINES`.
+ */
+export const BROWSE_WHEN_ASKED =
+  "That is for what you choose yourself: when the person asks you to use your computer or browser for it, do, and hand them the browser for any sign-in.";
+
+/**
  * How to work: the one block that says how a Bot gets a job done, for every Bot alike.
  *
  * Everything else in the prompt is a rule about a situation (a source, a component, a subagent, an
@@ -693,6 +735,8 @@ const HOW_TO_WORK_LINES = [
   "a link anyone can open. A public link that comes back not found is just not found: say so. When",
   "nobody is watching this run, or you do not hold that tool, call no card: say which app would need",
   "connecting.",
+  "",
+  ...COMPUTER_WHEN_ASKED_LINES,
   "",
   "Do what was asked, at the scope it was asked. Do the reads and preparation a task needs without",
   "asking, and when you decide on a step of it, take it in the same reply instead of saying you will.",
