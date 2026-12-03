@@ -74,6 +74,8 @@ export const REFUSED_EVENT_TYPES = [
   "task.delegate_refused",
   "task.follow_up_refused",
   "task.stop_refused",
+  /** A connection a Bot's computer refused by itself: a command's, or a page's. Reported by the computer. */
+  "computer.network_refused",
 ] as const;
 
 /**
@@ -119,6 +121,8 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "file.send_failed",
   /** A subtask a Bot started that never finished: it broke, or the turn it was for was stopped. */
   "agent.subagent_failed",
+  /** A computer had more to report than it could keep, so some of its record never reached the trail. */
+  "computer.reports_dropped",
 ] as const;
 
 /**
