@@ -417,7 +417,9 @@ jobs:
       # The app's real-browser tests: a running step's words
       # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
       # step's orb drawn whole under the step dashes, a conversation's rail of turns clear of the
-      # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
+      # Bot's text, one frame around an interface drawn in a Card, a Business Intelligence Bot's
+      # headline figure and bar chart drawn from the standard components and redrawn in place by a
+      # follow-up, the page under the update banner
       # holding still as an update gets ready, Home's message box holding still while the
       # microphone's notice shows, a reply staying where it was written once its turn is over,
       # every skin's top-left corner clear of the Mac window's buttons, OpenDots' Bots badge on its
@@ -459,6 +461,7 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/a2ui-bi-answer.test.tsx
             app/tests/a2ui-frame.test.tsx
             app/tests/account-row-layout.test.tsx
             app/tests/admin-people-remove-layout.test.tsx
@@ -590,7 +593,9 @@ jobs:
   # is reached" row, through the app OpenBot is part of (named by its token endpoint's host) and
   # through Microsoft Entra, with no token to paste.
   # And Report a bug, Your bug reports and Admin's Bug reports, wide and on a phone, light and dark,
-  # held against Add credential and the Vault: a file taken, one refused, the report saved. In the image, as above:
+  # held against Add credential and the Vault: a file taken, one refused, the report saved.
+  # And the account menu with OpenBot on this computer saying so in place of the stand-in email,
+  # and its Connect to an OpenBot opening Settings → Computer at Connection. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
@@ -731,6 +736,7 @@ jobs:
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-scrolls-layout.test.tsx
+            app/tests/self-contained-account-menu.test.tsx
             app/tests/service-terms.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
