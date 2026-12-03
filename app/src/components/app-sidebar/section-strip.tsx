@@ -9,7 +9,11 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BrandName } from "@/components/edition/brand-name";
-import { Strip, StripItem } from "@/components/layout/strip";
+import {
+  Strip,
+  StripItem,
+  stripItemClassName,
+} from "@/components/layout/strip";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import { OrganizationMenuItems } from "@/components/organizations/organization-menu";
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
@@ -34,6 +38,7 @@ import {
 } from "@/lib/organizations/queries";
 import {
   CONVERSATIONS,
+  HOME,
   type SectionId,
   sectionHasPanel,
   useOpenSection,
@@ -60,12 +65,27 @@ const STRIP_NAMES: Partial<Record<string, string>> = {
   [CONVERSATIONS]: "Chats",
 };
 
-/** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */
+/**
+ * OpenBot's orb at the top of the strip. It goes home, as the product's name did, and home is a
+ * section like the others: on it the orb is drawn open, as a section's icon is, and Home's panel is
+ * beside the strip. Pressed on home, it opens that panel again if it was hidden or another section's
+ * was showing.
+ */
 function HomeOrb() {
+  const { section, page, show } = useOpenSection();
+  const { setOpen, isMobile } = useSidebar();
+  const open = section === HOME;
   return (
     <Link
+      aria-current={page === HOME ? "page" : undefined}
       aria-label={appConfig.brand.productName}
-      className="flex size-9 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
+      className={stripItemClassName}
+      data-active={open ? "" : undefined}
+      onClick={() => {
+        // A narrow window's sheet shows the strip and the panel together: nothing to open.
+        if (!isMobile) setOpen(true);
+        show(HOME);
+      }}
       to="/"
     >
       <div aria-hidden="true">

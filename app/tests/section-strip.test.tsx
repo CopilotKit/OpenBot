@@ -240,7 +240,7 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
  * scrolled, and the Bots panel took its top three again on every visit.
  */
 test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
-  const { view, user } = renderApp("/");
+  const { view, user } = renderApp("/channel/new");
   const heading = await view.findByRole("heading", {
     level: 2,
     name: "Conversations",
@@ -274,7 +274,7 @@ test("a panel the person closed stays closed, in storage too, after a page with 
 });
 
 test("clicking the open Conversations icon hides its panel, and clicking it again shows it", async () => {
-  const { view, user } = renderApp("/");
+  const { view, user } = renderApp("/channel/new");
   const conversations = await view.findByRole("button", { name: "Chats" });
   expect(sidebarState(view)).toBe("expanded");
   await user.click(conversations);

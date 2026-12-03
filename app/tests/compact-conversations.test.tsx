@@ -221,7 +221,8 @@ function renderPanel() {
       ),
       notFoundComponent: () => null,
     }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    // A new conversation's page, which is Conversations': home has its own panel.
+    history: createMemoryHistory({ initialEntries: ["/channel/new"] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>

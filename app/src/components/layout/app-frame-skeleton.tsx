@@ -19,6 +19,7 @@ import {
 } from "@/lib/navigation";
 import {
   CONVERSATIONS,
+  HOME,
   type SectionId,
   type SectionRoute,
   sectionForPath,
@@ -48,6 +49,7 @@ const SECTION_ROUTES: readonly SectionRoute[] = beforeCapabilities(
   .map((item) => ({ id: item.id, to: item.to }));
 
 const PANEL_TITLES: Partial<Record<SectionId, string>> = {
+  [HOME]: "Home",
   [CONVERSATIONS]: "Conversations",
   bots: "Bots",
 };
