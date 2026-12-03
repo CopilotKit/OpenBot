@@ -351,6 +351,25 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
   // What an admin asked the trail, in their words.
   if (event.eventType === "audit.asked" || event.eventType === "what_if.asked")
     return typeof payload.question === "string" ? payload.question : "";
+  // Where the computer's network rules stopped a connection, and how often before it was reported.
+  if (
+    event.eventType === "computer.network_refused" &&
+    typeof payload.host === "string"
+  ) {
+    const where =
+      typeof payload.port === "number"
+        ? `${payload.host}:${payload.port}`
+        : payload.host;
+    return typeof payload.count === "number" && payload.count > 1
+      ? `${where} · ${payload.count} times`
+      : where;
+  }
+  // How much the retention policy deleted.
+  if (
+    event.eventType === "audit.retention_swept" &&
+    typeof payload.deleted === "number"
+  )
+    return `${payload.deleted} ${payload.deleted === 1 ? "row" : "rows"}`;
   // Which permission, for whom: one sentence can save several switches, each a row of its own.
   if (event.eventType === "capability.changed")
     return permissionSubject(payload);
@@ -889,6 +908,15 @@ export function decisionDetails(
     lines.push(payload.reason);
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
     lines.push(`${payload.reason}, reported by the Bot itself`);
+  // What the computer or OpenBot did by itself says why, in the words the computer or OpenBot used.
+  if (
+    (event.eventType === "computer.network_refused" ||
+      event.eventType === "computer.replaced" ||
+      event.eventType === "computer.reports_dropped" ||
+      event.eventType === "audit.retention_swept") &&
+    typeof payload.reason === "string"
+  )
+    lines.push(payload.reason);
   if (event.eventType === "computer.limit_reached")
     lines.push(...computerLimitLines(payload));
   const notConnected = connectPromptOf(event);
@@ -1366,6 +1394,13 @@ const DECISIONS: Record<string, string> = {
   // Not "Allowed": nobody asked. The computer was idle, and its files and sign-ins are kept.
   "computer.suspended": "Turned off while idle",
   "computer.resumed": "Started again",
+  // Not "Allowed": nobody asked. OpenBot replaced it, and its files and sign-ins are kept.
+  "computer.replaced": "Replaced by OpenBot",
+  "computer.network_refused": "Blocked by the network rules",
+  "computer.terminal_command": "Typed by a person in control",
+  "computer.reports_dropped": "Some of the record was lost",
+  // Nothing was decided: the retention policy deleted rows past its window, and this row says how many.
+  "audit.retention_swept": "Deleted by the retention policy",
 
   "component.granted": "Granted to this Bot",
   "component.revoked": "Taken away from this Bot",

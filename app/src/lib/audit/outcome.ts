@@ -62,6 +62,8 @@ export const REFUSED_EVENT_TYPES = [
    * view, which asks for these types, never showed one.
    */
   "model.refused",
+  /** A connection a Bot's computer refused by itself: a command's, or a page's. Reported by the computer. */
+  "computer.network_refused",
 ] as const;
 
 /**
@@ -101,6 +103,8 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * had been.
    */
   "component.function_failed",
+  /** A computer had more to report than it could keep, so some of its record never reached the trail. */
+  "computer.reports_dropped",
 ] as const;
 
 /**
