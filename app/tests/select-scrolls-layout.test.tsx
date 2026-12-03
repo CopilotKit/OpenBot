@@ -25,13 +25,19 @@ import { still } from "./page-still";
  * Rendered in a real Chromium, because what is cut and what scrolls is the browser's layout to
  * decide. The select is the real primitive with the app's stylesheet.
  *
- *   OPENBOT_APP_BROWSER=1 bun test app/tests/select-scrolls-layout.test.tsx
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/select-scrolls-layout.test.tsx
  *
- * Chromium, plus WebKit for the arrow and the keyboard, and Chromium under each skin.
+ * Chromium, and Chromium under each skin. OPENBOT_APP_ENGINES=chromium,webkit adds WebKit for the
+ * arrow and the keyboard, as CI's WebKit job has it; without it WebKit is not asked for, so a run
+ * on a machine that installed only Chromium doesn't fail to launch it.
  *
  * With OPENBOT_APP_SHOTS=<dir> each open select is saved as select-scrolls-arrow-<case>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
+const webkitAsked = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
+  .split(",")
+  .map((engine) => engine.trim())
+  .includes("webkit");
 // A browser opens a page per case, and the arrow scrolls only while it is hovered.
 setDefaultTimeout(20_000);
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -297,37 +303,43 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
 
   // The arrow and the keyboard are two tests, each with its own page: together, with WebKit's first
   // launch inside the first, they ran past the per-test time on a busy runner.
-  test("in WebKit, the arrow reaches the last option", async () => {
-    const byArrow = await opened({ engine: "webkit" });
-    const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
-    await arrow.waitFor({ state: "visible", timeout: 3_000 });
-    await arrow.hover();
-    // Base UI scrolls only on a move that moved (`movementX`/`movementY`), as a real pointer's
-    // does. Playwright's WebKit reports every synthetic move as 0, 0, so the move is sent as one.
-    await arrow.evaluate((element) =>
-      element.dispatchEvent(
-        new MouseEvent("mousemove", { bubbles: true, movementY: 2 }),
-      ),
-    );
-    await scrolledTo(byArrow, "Nothing");
-    expect(await showing(byArrow, "Nothing")).toBe(true);
-    await shoot(byArrow, "arrow-webkit-light");
-    await byArrow.close();
-  });
+  test.skipIf(!webkitAsked)(
+    "in WebKit, the arrow reaches the last option",
+    async () => {
+      const byArrow = await opened({ engine: "webkit" });
+      const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
+      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      await arrow.hover();
+      // Base UI scrolls only on a move that moved (`movementX`/`movementY`), as a real pointer's
+      // does. Playwright's WebKit reports every synthetic move as 0, 0, so the move is sent as one.
+      await arrow.evaluate((element) =>
+        element.dispatchEvent(
+          new MouseEvent("mousemove", { bubbles: true, movementY: 2 }),
+        ),
+      );
+      await scrolledTo(byArrow, "Nothing");
+      expect(await showing(byArrow, "Nothing")).toBe(true);
+      await shoot(byArrow, "arrow-webkit-light");
+      await byArrow.close();
+    },
+  );
 
-  test("in WebKit, the keyboard reaches the last option", async () => {
-    const byKeys = await opened({ engine: "webkit" });
-    await byKeys.keyboard.press("ArrowDown");
-    await byKeys.keyboard.press("ArrowDown");
-    await scrolledTo(byKeys, "Nothing");
-    expect(await showing(byKeys, "Nothing")).toBe(true);
-    await byKeys.keyboard.press("Enter");
-    await byKeys.waitForFunction(() => document.body.dataset.chosen);
-    expect(await byKeys.evaluate(() => document.body.dataset.chosen)).toBe(
-      "nothing",
-    );
-    await byKeys.close();
-  });
+  test.skipIf(!webkitAsked)(
+    "in WebKit, the keyboard reaches the last option",
+    async () => {
+      const byKeys = await opened({ engine: "webkit" });
+      await byKeys.keyboard.press("ArrowDown");
+      await byKeys.keyboard.press("ArrowDown");
+      await scrolledTo(byKeys, "Nothing");
+      expect(await showing(byKeys, "Nothing")).toBe(true);
+      await byKeys.keyboard.press("Enter");
+      await byKeys.waitForFunction(() => document.body.dataset.chosen);
+      expect(await byKeys.evaluate(() => document.body.dataset.chosen)).toBe(
+        "nothing",
+      );
+      await byKeys.close();
+    },
+  );
 
   for (const skin of SKINS)
     for (const theme of ["light", "dark"] as const)
