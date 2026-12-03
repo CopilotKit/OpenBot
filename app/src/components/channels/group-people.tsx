@@ -50,7 +50,11 @@ export function GroupPeopleButton({
   shared?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const group = useQuery(groupQueryOptions(channelId, { shared }));
+  // The transcript reads the conversation on a timer while it needs to; the list of people only reads it.
+  const group = useQuery({
+    ...groupQueryOptions(channelId, { shared }),
+    refetchInterval: false,
+  });
   const offersShared =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.sharedConversations ===
     true;

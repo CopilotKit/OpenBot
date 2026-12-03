@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { GroupChat } from "@/components/channels/group-chat";
+import { GroupPeopleButton } from "@/components/channels/group-people";
 import {
   FollowRunContext,
   MAX_LIVE_TURNS,
@@ -269,4 +270,28 @@ test("a finished turn lists the tools it used", async () => {
     expect(view.queryByText(/lookup.weather/i)).not.toBeNull(),
   );
   expect(followed).toHaveLength(0);
+});
+
+test("a streamed turn is read on no timer, not even by the header's list of people", async () => {
+  group = withMessages([botLine({})]);
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <FollowRunContext.Provider value={fakeFollow}>
+        <GroupPeopleButton channelId={CHANNEL} shared />
+        <GroupChat channelId={CHANNEL} shared />
+      </FollowRunContext.Provider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(view.queryByText("go")).not.toBeNull());
+  await waitFor(() => expect(followed).toHaveLength(1));
+  await queryClient.refetchQueries({ queryKey: groupKeys.detail(CHANNEL) });
+  const read = queryClient
+    .getQueryCache()
+    .find({ queryKey: groupKeys.detail(CHANNEL) });
+  const every = (read?.observers ?? []).map((observer) => {
+    const interval = observer.options.refetchInterval;
+    return typeof interval === "function" && read ? interval(read) : interval;
+  });
+  expect(every.length).toBeGreaterThan(1);
+  expect(every.every((interval) => !interval)).toBe(true);
 });
