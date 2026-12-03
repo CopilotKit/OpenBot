@@ -392,8 +392,16 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
   // Which task, by the title its card shows, or by what the Bot called one nobody could find; which
   // subtask, by the work it was given.
   if (event.eventType.startsWith("task.")) {
-    if (typeof payload.title === "string") return payload.title;
-    if (typeof payload.asked === "string") return payload.asked;
+    if (typeof payload.title === "string" && payload.title.trim())
+      return payload.title;
+    // What the Bot called it, unless that was the task's id: a raw id is never the task's name.
+    if (
+      typeof payload.asked === "string" &&
+      payload.asked !== payload.task &&
+      !UUID.test(payload.asked.trim())
+    )
+      return payload.asked;
+    return "";
   }
   if (
     event.eventType.startsWith("agent.subagent_") &&
@@ -703,6 +711,7 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     approvalText(event) ??
     (legacy?.outcome === "requested" ? "Asked for" : undefined) ??
     notConnectedText(event) ??
+    (heldForReview(event) ? "Waiting for a person" : undefined) ??
     CHANGE_OUTCOME_WORDS[changeOutcomeOf(payload) ?? ""] ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
@@ -711,6 +720,75 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
         ? "Did not happen"
         : "Allowed")
   );
+}
+
+/** Why an allowed action was not carried out, where the row's outcome alone says it. */
+const NOT_CARRIED_OUT_WORDS: Readonly<Record<string, string>> = {
+  abandoned: "OpenBot couldn't carry it out after trying several times.",
+  left: "The conversation couldn't go on, so it wasn't carried out.",
+};
+
+/** The checks just before an allowed action ran, in a person's words. The server's are the Bot's. */
+const RECHECK_WORDS: readonly (readonly [RegExp, string])[] = [
+  [
+    /has not been given the tool/i,
+    "The Bot no longer had this action when it came to run.",
+  ],
+  [
+    /rule that allowed this was removed/i,
+    "The rule that allowed it was removed before it ran.",
+  ],
+  [
+    /action or resolved target has changed/i,
+    "What it would act on changed after it was allowed.",
+  ],
+];
+
+/** A stored action or app name (`notes/create_note`): never in a sentence a person reads. */
+const STORED_REF = /\b[\w.-]+\/[\w.-]+\b/;
+
+/**
+ * The line under "Not done", said once and in a person's words. The row keeps the sentence the Bot
+ * was told ("Not done: This Bot has not been given the tool notes/create_note. Ask the person
+ * again…"), and drawn as it stood it said "Not done" twice and named the action by its stored name.
+ */
+function notCarriedOutLine(
+  payload: Record<string, unknown>,
+): string | undefined {
+  const outcome = typeof payload.outcome === "string" ? payload.outcome : "";
+  const own = NOT_CARRIED_OUT_WORDS[outcome];
+  if (own) return own;
+  if (typeof payload.reason !== "string" || !payload.reason.trim())
+    return undefined;
+  const why = outcomeForPerson(payload.reason)
+    .replace(/^Not (?:done|run)\s*[:.]\s*/i, "")
+    .trim();
+  for (const [pattern, words] of RECHECK_WORDS)
+    if (pattern.test(why)) return words;
+  if (!why || STORED_REF.test(why))
+    return outcome === "recheck_refused"
+      ? "It was checked again just before it ran, and turned down."
+      : "It was turned down when it came to run.";
+  return `${why.charAt(0).toUpperCase()}${why.slice(1)}`;
+}
+
+/**
+ * A memory a Bot formed, or an app's read brought in, that no Bot is given until the person confirms
+ * it. Nothing was allowed yet: it waits for the person, as an approval that is asked and not yet
+ * answered does, and reads in the same words. Drawn as "Allowed", it said the planted fact was in.
+ */
+function heldForReview(event: AuditEvent): boolean {
+  const payload = event.payload ?? {};
+  if (payload.reviewState !== "unreviewed") return false;
+  if (event.eventType === "memory.remembered")
+    return payload.outcome === "waiting_for_review";
+  // A read that only took things out leaves nothing waiting.
+  if (event.eventType === "memory.imported")
+    return (
+      payload.outcome === "imported" &&
+      (typeof payload.written !== "number" || payload.written > 0)
+    );
+  return false;
 }
 
 /**
@@ -955,12 +1033,16 @@ export function decisionDetails(
     lines.push(outcomeForPerson(gate.reason));
   if (
     (event.eventType === "approval.withdrawn" ||
-      // Why it asked, and why an allowed action was then not done, as a withdrawal says why.
-      event.eventType === "approval.requested" ||
-      event.eventType === "approval.not_carried_out") &&
+      // Why it asked, as a withdrawal says why.
+      event.eventType === "approval.requested") &&
     typeof payload.reason === "string"
   )
     lines.push(outcomeForPerson(payload.reason));
+  // Why an allowed action was then not done, once, under "Not done".
+  if (event.eventType === "approval.not_carried_out") {
+    const why = notCarriedOutLine(payload);
+    if (why) lines.push(why);
+  }
   /*
    * Why this run was offered what it was, which is the only part of a discovery row that cannot be
    * worked out from the numbers. "Nothing declared" and "selector unavailable" both offer everything
@@ -1486,6 +1568,9 @@ const DISCOVERY_REASONS: Record<string, string> = {
   "nothing-chosen": "No skill applied, so all were offered",
   selected: "Chosen by skill",
 };
+
+/** An id as the server mints them for tasks and most rows: never a name to put on screen. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Target types whose id is a name worth putting on screen; anything else falls through. */
 const NAMED_TARGETS = new Set([
