@@ -1,5 +1,0 @@
-# Built from data/*.csv by build-db.py (serve.sh does it when missing).
-revops.duckdb
-revops.duckdb.wal
-revops.duckdb.building
-revops.duckdb.building.wal

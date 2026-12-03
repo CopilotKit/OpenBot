@@ -417,9 +417,7 @@ jobs:
       # The app's real-browser tests: a running step's words
       # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
       # step's orb drawn whole under the step dashes, a conversation's rail of turns clear of the
-      # Bot's text, one frame around an interface drawn in a Card, a Business Intelligence Bot's
-      # headline figure and bar chart drawn from the standard components and redrawn in place by a
-      # follow-up, the page under the update banner
+      # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
       # holding still as an update gets ready, Home's message box holding still while the
       # microphone's notice shows, a reply staying where it was written once its turn is over,
       # every skin's top-left corner clear of the Mac window's buttons, OpenDots' Bots badge on its
@@ -461,7 +459,6 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
-            app/tests/a2ui-bi-answer.test.tsx
             app/tests/a2ui-frame.test.tsx
             app/tests/account-row-layout.test.tsx
             app/tests/admin-people-remove-layout.test.tsx
