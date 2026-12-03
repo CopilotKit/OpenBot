@@ -76,11 +76,11 @@ export function HomePanel({ hidden = false }: { hidden?: boolean }) {
                 return (
                   <SidebarMenuItem key={bot.botId}>
                     <SidebarMenuButton
+                      className="h-9 gap-2.5 rounded-lg px-2.5 hover:bg-foreground/5"
                       render={(props) => (
                         <Link
                           {...props}
                           aria-label={`${bot.name}: ${summary}`}
-                          className="h-9 gap-2.5 rounded-lg px-2.5 hover:bg-foreground/5"
                           title={summary}
                           to={noticePath(bot)}
                         >

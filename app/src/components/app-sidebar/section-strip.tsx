@@ -23,6 +23,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { useSidebar } from "@/components/ui/sidebar";
+import { cn } from "@/lib/utils";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
@@ -79,7 +80,9 @@ function HomeOrb() {
     <Link
       aria-current={page === HOME ? "page" : undefined}
       aria-label={appConfig.brand.productName}
-      className={stripItemClassName}
+      // The open bar at the strip's left edge, level with the sections' bars: 10px left of the
+      // centered square, where the account's is 6px.
+      className={cn(stripItemClassName, "data-active:before:-left-2.5")}
       data-active={open ? "" : undefined}
       onClick={() => {
         // A narrow window's sheet shows the strip and the panel together: nothing to open.

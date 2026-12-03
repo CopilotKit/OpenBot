@@ -239,6 +239,30 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
  * Found in review: switching panels unmounted the one left, so going back lost where it was
  * scrolled, and the Bots panel took its top three again on every visit.
  */
+test("home is a section of its own: the orb is drawn open, Home's panel is beside it, and the orb opens it again", async () => {
+  const { view, user } = renderApp("/");
+  await view.findByRole("heading", { level: 2, name: "Home" });
+  const orb = view.container.querySelector<HTMLElement>(
+    '[data-slot="strip"] a[href="/"]',
+  );
+  expect(orb?.hasAttribute("data-active")).toBe(true);
+  expect(orb?.getAttribute("aria-current")).toBe("page");
+  // No section's icon is open beside it.
+  expect(
+    view.container.querySelectorAll('[data-slot="strip-item"][data-active]'),
+  ).toHaveLength(0);
+  // Nothing waits on the person here, and the panel says so.
+  expect(view.getByText("Nothing needs you right now.")).toBeTruthy();
+
+  await user.click(view.getByRole("button", { name: "Chats" }));
+  await view.findByRole("heading", { level: 2, name: "Conversations" });
+  expect(orb?.hasAttribute("data-active")).toBe(false);
+
+  await user.click(orb as HTMLElement);
+  await view.findByRole("heading", { level: 2, name: "Home" });
+  expect(orb?.hasAttribute("data-active")).toBe(true);
+});
+
 test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
   const { view, user } = renderApp("/channel/new");
   const heading = await view.findByRole("heading", {
