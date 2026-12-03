@@ -50,6 +50,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useDropBrokerReturn } from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
+import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
@@ -109,14 +110,8 @@ export function addedByMe(
   return addedBy.trim().toLowerCase() === email.trim().toLowerCase();
 }
 
-/**
- * What a disconnect says when OpenBot ended its own copy of the sign-in but the app couldn't be
- * asked to end it there: the app offers no way to, or didn't answer. Said plainly, so nobody
- * believes they ended access the app still lists.
- */
-export function disconnectedHere(title: string, where: string): string {
-  return `Disconnected. No Bot can use your ${title} account now. To remove OpenBot from it too, use your ${where} account's third-party access settings.`;
-}
+// The sentence after a disconnect the app couldn't be asked to carry out, shared with the app's page.
+export { disconnectedHere };
 
 /** The longest action name this page will repeat back. Real ones are far shorter. */
 const MAX_LANDED_ACTION = 200;
