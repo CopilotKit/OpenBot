@@ -223,22 +223,20 @@ describe("screenPickedFiles", () => {
     );
   });
 
-  test("still refuses the older Office formats by name", () => {
-    const result = screenPickedFiles(
-      [
-        file("old.doc", "application/msword"),
-        file("old.xls", "application/vnd.ms-excel"),
-        file("macros.xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12"),
-      ],
-      { alreadyStaged: 0, limits },
-    );
+  /*
+   * The older Office formats go to the server, which refuses them by their bytes (an OLE file, or a
+   * package naming a macro-enabled main part). The file dialog still does not offer them.
+   */
+  test("leaves the older Office formats to the server, and the dialog does not offer them", () => {
+    const picked = [
+      file("old.doc", "application/msword"),
+      file("old.xls", "application/vnd.ms-excel"),
+      file("macros.xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12"),
+    ];
+    const result = screenPickedFiles(picked, { alreadyStaged: 0, limits });
 
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected.map(({ reason }) => reason)).toEqual([
-      "'old.doc' isn't a file type you can attach.",
-      "'old.xls' isn't a file type you can attach.",
-      "'macros.xlsm' isn't a file type you can attach.",
-    ]);
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual(picked);
     const offered = FILE_PICKER_ACCEPT.split(",");
     for (const legacy of [".doc", ".xls", ".ppt", ".xlsm"])
       expect(offered).not.toContain(legacy);
@@ -288,33 +286,59 @@ describe("screenPickedFiles", () => {
     expect(result.rejected[0].reason).toMatch(/too large|larger than/);
   });
 
-  test("a claim that names a format it does not accept is still refused here", () => {
-    // The fall-through is only for claims that name NOTHING. `application/zip` names a format, and
-    // `sniffMimeType` hands that name straight back for the server to refuse by name, so refusing
-    // it at pick time is the two halves agreeing rather than disagreeing.
-    const zip = file("archive.zip", "application/zip");
-    const result = screenPickedFiles([zip], { alreadyStaged: 0, limits });
+  /**
+   * EvoPointBio's protein structures and molecules. Each is plain text, and the browser's type for
+   * it is whatever the computer registered for the extension: Linux calls a `.pdb`
+   * `chemical/x-pdb`, and a Windows machine with chemistry software installed names `.mol` and
+   * `.cif` too. The server takes every one of them as text, so this screen must not refuse them by
+   * that name.
+   */
+  test("lets a text file the browser names as another format through for the server to read", () => {
+    const picked = [
+      file("model2.pdb", "chemical/x-pdb"),
+      file("model2.pdb", "application/x-pilot"),
+      file("1crn.cif", "chemical/x-cif"),
+      file("water.xyz", "chemical/x-xyz"),
+      file("water.mol", "chemical/x-mdl-molfile"),
+      file("plate-layout.xml", "application/xml"),
+      file("pipeline.yaml", "application/yaml"),
+      file("run.sh", "application/x-sh"),
+    ];
+    const result = screenPickedFiles(picked, { alreadyStaged: 0, limits });
 
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual(picked);
   });
 
-  test("rejects an unsupported file type with a reason distinct from the SVG one", () => {
+  test("holds a file the browser names as another format to the larger ceiling", () => {
+    const huge = sized("model2.pdb", "chemical/x-pdb", MAX_IMAGE_BYTES + 1);
+    const result = screenPickedFiles([huge], { alreadyStaged: 0, limits });
+
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected[0].reason).toBe(
+      "'model2.pdb' is too large. The limit is 8MB.",
+    );
+  });
+
+  test("a zip goes to the server, which refuses it by its bytes", () => {
     const zip = file("archive.zip", "application/zip");
     const result = screenPickedFiles([zip], { alreadyStaged: 0, limits });
 
-    expect(result.accepted).toEqual([]);
-    expect(result.rejected[0].reason).not.toMatch(/SVG/);
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual([zip]);
   });
 
   test("reports one rejection per bad file, each naming its own file", () => {
     const svg = file("a.svg", "image/svg+xml");
-    const zip = file("b.zip", "application/zip");
-    const result = screenPickedFiles([svg, zip], { alreadyStaged: 0, limits });
+    const heic = file("b.heic", "image/heic");
+    const result = screenPickedFiles([svg, heic], { alreadyStaged: 0, limits });
 
     expect(result.rejected).toHaveLength(2);
     expect(result.rejected[0].name).toBe("a.svg");
-    expect(result.rejected[1].name).toBe("b.zip");
+    expect(result.rejected[1].name).toBe("b.heic");
+    expect(result.rejected[1].reason).toBe(
+      "'b.heic' isn't a supported image format.",
+    );
   });
 
   test("counts the cap after kind and size, against already-staged files", () => {
