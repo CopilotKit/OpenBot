@@ -1,0 +1,140 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { cleanup, render } from "@testing-library/react";
+import { AuditPage } from "@/components/manage/audit-page";
+import { agentKeys } from "@/lib/agents/queries";
+import {
+  DID_NOT_HAPPEN_EVENT_TYPES,
+  outcomeOf,
+  REFUSED_EVENT_TYPES,
+} from "@/lib/audit/outcome";
+import { deploymentKeys } from "@/lib/deployment/queries";
+import { OTHER_BOT, WORK_BOT, WORK_ROWS } from "./bot-work-audit-rows";
+import { seedAuditPage } from "./seed-audit-page";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * "Nothing leaves no trace": a Bot starting, telling and stopping a task, a file it pulled and never
+ * sent, a subtask that never finished, and a hop a routine started each left no row, or a row that
+ * lost where its chain began. Now each is on Activity in words, with how it ended, and the ones that
+ * didn't happen are drawn as such, never as Allowed.
+ */
+
+beforeAll(() => GlobalRegistrator.register());
+afterEach(() => cleanup());
+afterAll(async () => {
+  await settleReactWork();
+  await GlobalRegistrator.unregister();
+});
+
+async function renderAdmin() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  queryClient.setQueryData(deploymentKeys.capabilities(), {
+    generativeUi: true,
+    selfHostBanner: false,
+    localEvaluation: false,
+    edition: "team",
+  });
+  seedAuditPage(queryClient, "", { events: WORK_ROWS });
+  queryClient.setQueryData(agentKeys.list(false), [
+    { id: WORK_BOT, name: "Notes" },
+    { id: OTHER_BOT, name: "Research" },
+  ]);
+  queryClient.setQueryData(agentKeys.list(true), []);
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => <AuditPage /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  await view.findByText("Decision");
+  return view;
+}
+
+/** Each row's What, its Bot, and its Decision with the lines under it, as drawn. */
+function drawn(container: HTMLElement) {
+  return [...container.querySelectorAll("tbody tr")].map((tr) => ({
+    what: tr.querySelector("[data-column=what]")?.children[0]?.textContent,
+    bot: tr.querySelector("[data-column=bot]")?.children[0]?.textContent,
+    decision: [
+      ...(tr.querySelector("[data-column=decision]")?.children ?? []),
+    ].map((line) => line.textContent),
+  }));
+}
+
+test("a file never sent is a refusal or a failure, and a subtask that never finished did not happen", () => {
+  expect(outcomeOf("file.send_refused")).toBe("refused");
+  expect(REFUSED_EVENT_TYPES as readonly string[]).toContain(
+    "file.send_refused",
+  );
+  expect(outcomeOf("file.send_failed")).toBe("did-not-happen");
+  expect(outcomeOf("agent.subagent_failed")).toBe("did-not-happen");
+  expect(DID_NOT_HAPPEN_EVENT_TYPES as readonly string[]).toEqual(
+    expect.arrayContaining(["file.send_failed", "agent.subagent_failed"]),
+  );
+});
+
+test("Activity draws a Bot's task actions, a file it couldn't send, a subtask, and a hop with where its chain began", async () => {
+  const view = await renderAdmin();
+  expect(drawn(view.container)).toEqual([
+    { what: "Stop a task", bot: "Notes", decision: ["Task stopped"] },
+    { what: "Tell a task more", bot: "Notes", decision: ["Sent to the task"] },
+    { what: "Start a task", bot: "Notes", decision: ["Task started"] },
+    {
+      what: "Send a file",
+      bot: "Notes",
+      decision: [
+        "Not sent",
+        "huge.csv is larger than the 1 MB limit for files sent in a conversation. Nothing was sent.",
+      ],
+    },
+    {
+      what: "Send a file",
+      bot: "Notes",
+      decision: [
+        "Couldn't send it",
+        "Couldn't send q3.csv. Try again in a moment.",
+      ],
+    },
+    {
+      what: "Do a subtask",
+      bot: "Notes",
+      decision: [
+        "Didn't finish",
+        "Your model provider turned down the request. Try again, or ask an admin if it keeps happening.",
+      ],
+    },
+    { what: "Start a subtask", bot: "Notes", decision: ["Started"] },
+    {
+      what: "Hand work to another Bot",
+      bot: "Notes",
+      decision: ["Allowed"],
+    },
+  ]);
+  expect(view.container.textContent).toContain(
+    "Handed on by Notes, started by a routine",
+  );
+  // Which task, by its card's title, and which subtask, by the work it was given.
+  expect(view.container.textContent?.match(/Check the venue/g)?.length).toBe(3);
+  expect(
+    view.container.textContent?.match(/Read the broken ledger/g)?.length,
+  ).toBe(2);
+  // No stored name reaches the page.
+  expect(view.container.textContent).not.toMatch(
+    /task\.delegated|file\.send|subagent_/,
+  );
+});

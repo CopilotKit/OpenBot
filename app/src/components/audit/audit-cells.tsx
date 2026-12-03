@@ -357,6 +357,14 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
   // Which team, by the name it had then: every team event keeps it, so a deleted team is still named.
   if (event.eventType.startsWith("team.") && typeof payload.team === "string")
     return payload.team;
+  // Which task, by the title its card shows; which subtask, by the work it was given.
+  if (event.eventType.startsWith("task.") && typeof payload.title === "string")
+    return payload.title;
+  if (
+    event.eventType.startsWith("agent.subagent_") &&
+    typeof payload.task === "string"
+  )
+    return payload.task;
   if (!storedNames) {
     const words = subjectWords(event);
     if (words !== undefined) return words;
@@ -493,6 +501,21 @@ function personOf(event: AuditEvent): string | undefined {
 }
 
 /**
+ * What started the chain a hop belongs to, from the `origin` its row carries, when that was not a
+ * person: the row's actor already names the person. Undefined for a row with no origin.
+ */
+function chainBeganWith(origin: unknown): string | undefined {
+  const kind =
+    origin && typeof origin === "object"
+      ? (origin as { kind?: unknown }).kind
+      : undefined;
+  if (kind === "routine") return "a routine";
+  if (kind === "responsibility") return "a goal";
+  if (kind === "memory") return "a memory source";
+  return undefined;
+}
+
+/**
  * Who started a row, as the row's Started by filter and its line under the Bot both say it.
  * `deployment` is what OpenBot itself is called on this screen: "this deployment" in Admin, and
  * "OpenBot" in the personal edition's Activity, which is anybody's page. A person is named where
@@ -508,10 +531,13 @@ export function startedByText(
   switch (initiatorKindOf(event)) {
     case "routine":
       return "A routine";
-    case "handoff":
-      return event.initiatorId
+    case "handoff": {
+      const by = event.initiatorId
         ? `Handed on by ${nameFor(event.initiatorId)}`
         : "Handed on";
+      const began = chainBeganWith(event.payload?.origin);
+      return began ? `${by}, started by ${began}` : by;
+    }
     case "memory":
       return "A memory source";
     case "responsibility":
@@ -889,6 +915,22 @@ export function decisionDetails(
     lines.push(payload.reason);
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
     lines.push(`${payload.reason}, reported by the Bot itself`);
+  // Why a file never reached the person, in the words they were told, and why a subtask ended.
+  if (
+    (event.eventType === "file.send_refused" ||
+      event.eventType === "file.send_failed") &&
+    typeof payload.reason === "string"
+  )
+    lines.push(payload.reason);
+  if (
+    event.eventType === "agent.subagent_failed" &&
+    typeof payload.reason === "string"
+  )
+    lines.push(
+      payload.reason === "stopped"
+        ? "The turn it was working for was stopped."
+        : payload.reason,
+    );
   if (event.eventType === "computer.limit_reached")
     lines.push(...computerLimitLines(payload));
   const notConnected = connectPromptOf(event);
@@ -1402,6 +1444,19 @@ const DECISIONS: Record<string, string> = {
 
   "configuration.changed": "Configuration changed",
   "credential.created": "Credential saved",
+
+  // A file pulled from the Bot's computer that never reached the person. The reason is under it.
+  "file.send_refused": "Not sent",
+  "file.send_failed": "Couldn't send it",
+  // A Bot working a task thread for the person.
+  "task.delegated": "Task started",
+  "task.followed_up": "Sent to the task",
+  "task.stopped": "Task stopped",
+  // A subtask from its start to how it ended.
+  "agent.subagent_started": "Started",
+  "agent.subagent_finished": "Finished",
+  "agent.subagent_handed_back": "Handed back to the conversation",
+  "agent.subagent_failed": "Didn't finish",
 };
 
 function hostOf(url: string): string {
