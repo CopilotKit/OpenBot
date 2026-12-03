@@ -9,19 +9,23 @@ const TASK_LABEL: Record<string, string> = {
 };
 
 /** Top to bottom, as on the web: what to read, what to answer, what to retry. */
-const WAITS_ON_YOU: readonly string[] = [
+export const WAITS_ON_YOU = [
   "ready_for_review",
   "needs_input",
   "failed",
-];
+] as const;
+
+const rank = (status: string) =>
+  (WAITS_ON_YOU as readonly string[]).indexOf(status);
+const waits = (status: string) => rank(status) >= 0;
 
 /** The tasks that wait on the person, in the order they are listed, newest first within each. */
 export function waitingTasks(tasks: readonly Task[]): Task[] {
   return tasks
-    .filter((task) => WAITS_ON_YOU.includes(task.status))
+    .filter((task) => waits(task.status))
     .sort(
       (a, b) =>
-        WAITS_ON_YOU.indexOf(a.status) - WAITS_ON_YOU.indexOf(b.status) ||
+        rank(a.status) - rank(b.status) ||
         Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
     );
 }

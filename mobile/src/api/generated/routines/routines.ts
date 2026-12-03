@@ -37,7 +37,7 @@ export const getListRoutinesUrl = (
 };
 
 /**
- * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
  * @summary List routines
  */
 export const listRoutines = async (
@@ -139,6 +139,28 @@ export const readRoutineSentence = async (
     },
     body: JSON.stringify(routineSentence),
   });
+};
+
+export const getGetRoutineUrl = (organizationId: string, routineId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/routines/${encodeURIComponent(String(routineId))}`;
+};
+
+/**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
+export const getRoutine = async (
+  organizationId: string,
+  routineId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RoutineResponse> => {
+  return apiRequest<RoutineResponse>(
+    getGetRoutineUrl(organizationId, routineId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export const getUpdateRoutineUrl = (

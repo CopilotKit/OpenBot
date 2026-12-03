@@ -18,9 +18,123 @@ address carries only that code.
 A server from a release before the codes answers that address 404, and is entered with the token as
 it always was. A server from a release before the token has none in its environment and no entry
 address, and is loaded and asked as before: [`entry`] given no token is the page itself.
+
+A TOKEN THAT WENT IN AN ADDRESS IS RETIRED. Desktops before the codes entered with the token itself,
+so an installation they set up has it in the window's history (WebView2 keeps history on disk) and,
+through the Recorder, in the person's own browser's. The server still takes `?token=` for those
+released Desktops, and the token is also the cookie's value and what [`HEADER`] carries, so refusing
+`?token=` would leave it working. Changing it is what makes those copies worthless. [`MARK`] in the
+installation's folder says the token Start holds has never been put in an address: Start keeps the
+token only while it is there ([`kept_for_start`]), mints a new one when it is not, and writes it
+once the new one is stored ([`mark_kept_out_of_addresses`]). Entering with the token in an address,
+which only a server from before the codes is entered with, takes it away again
+([`note_put_in_address`]), so the next Start retires that token too. The window enters again at
+every start, so its cookie follows; the person's own browser enters again from the Recorder.
 */
 
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
+
+/// The file whose presence says the token Start holds for this installation has never been put in
+/// an address. See the module's notes.
+pub const MARK: &str = ".install-token-kept-out-of-addresses";
+
+/// `kept` (what Start read back of the secrets it minted) as Start should use it: without the install
+/// token when this installation's token may have been put in an address, so Start mints a new one.
+/// Answers whether it took the token out.
+pub fn kept_for_start(root: &Path, kept: &mut BTreeMap<String, String>) -> bool {
+    if root.join(MARK).is_file() {
+        return false;
+    }
+    kept.remove(NAME).is_some()
+}
+
+/// Says the token Start just stored has never been put in an address. Written only after it is
+/// stored, so a Start that fails before that mints again next time rather than keep a retired one.
+pub fn mark_kept_out_of_addresses(root: &Path) -> std::io::Result<()> {
+    std::fs::write(
+        root.join(MARK),
+        "The install token OpenBot Desktop holds for this installation has never been put in an address.\n",
+    )
+}
+
+/// Says the token is in an address now: the next Start retires it.
+pub fn note_put_in_address(root: &Path) {
+    match std::fs::remove_file(root.join(MARK)) {
+        Ok(()) => log::info!(
+            "[install-token] entered with the token in the address; the next Start replaces it"
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            log::warn!("[install-token] could not note that the token went in an address: {error}")
+        }
+    }
+}
+
+/**
+Clears the window's browsing history before it enters OpenBot, so an entry address a Desktop from
+before the codes left there, with the token in it, is not kept on disk.
+
+Only Windows keeps it: WebView2 writes history to the profile's `History` database, which outlives
+the app. WKWebView (macOS) and WebKitGTK (Linux) keep a window's back and forward list in memory
+only. History alone is cleared: cookies, storage and the cache are the app's and stay.
+*/
+pub fn forget_window_history<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    #[cfg(windows)]
+    {
+        let cleared = window.with_webview(|webview| {
+            use webview2_com::Microsoft::Web::WebView2::Win32::{
+                ICoreWebView2Profile2, ICoreWebView2_13,
+                COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY,
+            };
+            use windows::core::Interface as _;
+            let handler = webview2_com::ClearBrowsingDataCompletedHandler::create(Box::new(
+                |result: windows::core::Result<()>| {
+                    match result {
+                        Ok(()) => log::info!("[install-token] the window's history is cleared"),
+                        Err(error) => {
+                            log::warn!(
+                                "[install-token] the window's history was not cleared: {error}"
+                            )
+                        }
+                    }
+                    Ok(())
+                },
+            ));
+            // SAFETY: WebView2 calls on the window's own thread, where `with_webview` runs this.
+            let asked = unsafe {
+                webview
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|core| core.cast::<ICoreWebView2_13>())
+                    .and_then(|core| core.Profile())
+                    .and_then(|profile| profile.cast::<ICoreWebView2Profile2>())
+                    .and_then(|profile| {
+                        profile.ClearBrowsingData(
+                            COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY,
+                            &handler,
+                        )
+                    })
+            };
+            if let Err(error) = asked {
+                log::warn!(
+                    "[install-token] could not ask WebView2 to clear the window's history: {error}"
+                );
+            }
+        });
+        if let Err(error) = cleared {
+            log::warn!("[install-token] could not reach the window to clear its history: {error}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// Whether an entry address carries the token itself rather than a code.
+pub fn carries_token(entered: &reqwest::Url) -> bool {
+    entered.path() == ENTRY_PATH && entered.query_pairs().any(|(key, _)| key == "token")
+}
 
 /// The setting the server reads, and the name the credential store keeps it under.
 pub const NAME: &str = "OPENBOT_INSTALL_TOKEN";
@@ -389,6 +503,78 @@ mod tests {
         let entered = entry(&url(&format!("{origin}//elsewhere.example/x")), Some(TOKEN));
         assert_eq!(query(&entered)[1], ("to".to_string(), "/".to_string()));
         assert_eq!(server.join().unwrap().len(), 1);
+    }
+
+    fn installation(name: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "openbot-install-token-{name}-{}",
+            rand::random::<u64>()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn kept_with_token() -> BTreeMap<String, String> {
+        BTreeMap::from([
+            (NAME.to_string(), TOKEN.to_string()),
+            ("KEY_ENCRYPTION_KEY".to_string(), "kept".to_string()),
+        ])
+    }
+
+    /// An installation a Desktop from before the codes set up has no mark: its token went in the
+    /// window's address, and Start takes it out so a new one is minted. Nothing else is touched.
+    #[test]
+    fn a_token_from_before_the_codes_is_not_kept_by_start() {
+        let root = installation("before");
+        let mut kept = kept_with_token();
+        assert!(kept_for_start(&root, &mut kept));
+        assert_eq!(kept.get(NAME), None);
+        assert_eq!(
+            kept.get("KEY_ENCRYPTION_KEY").map(String::as_str),
+            Some("kept")
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Once the new one is stored and marked, every later Start keeps it, so the window's cookie and
+    /// the Recorder go on as they were.
+    #[test]
+    fn a_token_minted_since_is_kept_by_every_later_start() {
+        let root = installation("since");
+        mark_kept_out_of_addresses(&root).unwrap();
+        for _ in 0..3 {
+            let mut kept = kept_with_token();
+            assert!(!kept_for_start(&root, &mut kept));
+            assert_eq!(kept.get(NAME).map(String::as_str), Some(TOKEN));
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Entering a server from before the codes puts the token in an address again: the mark goes,
+    /// and the next Start replaces that token too. Entering with a code leaves it be.
+    #[test]
+    fn entering_with_the_token_in_the_address_retires_it_at_the_next_start() {
+        let root = installation("entered");
+        mark_kept_out_of_addresses(&root).unwrap();
+
+        let (origin, server) = serve(vec![reply("201 Created", MINTED)]);
+        let with_code = entry(&url(&format!("{origin}/settings")), Some(TOKEN));
+        assert!(!carries_token(&with_code), "{with_code}");
+        server.join().unwrap();
+
+        let (origin, server) = serve(vec![reply("404 Not Found", r#"{"error":"Not found."}"#)]);
+        let with_token = entry(&url(&format!("{origin}/settings")), Some(TOKEN));
+        assert!(carries_token(&with_token), "{with_token}");
+        server.join().unwrap();
+        assert!(!carries_token(&url(&format!("{origin}/settings?token=x"))));
+
+        note_put_in_address(&root);
+        let mut kept = kept_with_token();
+        assert!(kept_for_start(&root, &mut kept));
+        assert_eq!(kept.get(NAME), None);
+        // Noting it twice, or with no mark, is no failure.
+        note_put_in_address(&root);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// Callable from an async task's thread, as the window's commands are, where a blocking client

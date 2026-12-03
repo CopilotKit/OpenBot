@@ -1,4 +1,49 @@
+import type { HeadsUp } from "./heads-up";
 import { type PlanStatus, trialUsedUp } from "./queries";
+
+/** OpenBot's pricing page, opened in a new tab from the heads-ups and from Settings. */
+export const PRICING_URL = "https://open.bot/pricing";
+
+/** The link to it, wherever it shows. */
+export const SEE_PRICING = "See pricing";
+
+/** Under the Pricing row in Settings, which opens it. */
+export const PRICING_ROW =
+  "See what OpenBot costs once your free Bot runs are used.";
+
+/** "212 of 500 Bot runs used": the person's own count, as the server bills by it. */
+export function runsUsed(used: number, limit: number): string {
+  return `${used.toLocaleString()} of ${limit.toLocaleString()} Bot runs used`;
+}
+
+/**
+ * What a heads-up before the limit says. No price: only that nothing stops now, and what happens at
+ * the limit, for whoever sets up billing. The first says how many are used, the last how many are
+ * left.
+ */
+export function headsUpWords(
+  headsUp: HeadsUp,
+  admin: boolean,
+): { title: string; said: string } {
+  const limit = headsUp.limit.toLocaleString();
+  if (!headsUp.last)
+    return {
+      title: `You've used ${headsUp.used.toLocaleString()} of your ${limit} free Bot runs`,
+      said: admin
+        ? `Your Bots keep running as usual. When you reach ${limit}, you'll be asked to set up billing.`
+        : `Your Bots keep running as usual. When you reach ${limit}, an admin will need to set up billing to keep them running.`,
+    };
+  const left = headsUp.limit - headsUp.used;
+  return {
+    title:
+      left === 1
+        ? "1 free Bot run left"
+        : `${left.toLocaleString()} free Bot runs left`,
+    said: admin
+      ? `Just so you know, at ${limit} you'll be asked to set up billing. Until then, nothing changes and your Bots keep running.`
+      : `Just so you know, at ${limit} an admin will need to set up billing to keep your Bots running. Until then, nothing changes.`,
+  };
+}
 
 /** The date in the person's own words: "20 Dec 2026". */
 function onDate(at: string): string {

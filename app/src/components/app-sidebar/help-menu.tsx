@@ -10,12 +10,13 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { OpenBotVersion } from "../layout/openbot-version";
 import { DesktopAppMenuItem } from "./desktop-app-item";
+import { ReportBugMenuItem } from "./report-bug-item";
 import { TroubleshootingLogsMenuItem } from "./troubleshooting-logs-item";
 
 /**
- * Help, in the account menu: what a person needs now and then, out of the menu's main list. Get the
- * desktop app (on OpenBot Cloud in a browser), Get troubleshooting logs, and the release the server
- * runs, so a bug report can say which one it was.
+ * Help, in the account menu: what a person needs now and then, out of the menu's main list. Report a
+ * bug, Get the desktop app (on OpenBot Cloud in a browser), Get troubleshooting logs, and the release
+ * the server runs.
  */
 export function HelpMenu({ itemClassName }: { itemClassName: string }) {
   return (
@@ -25,6 +26,7 @@ export function HelpMenu({ itemClassName }: { itemClassName: string }) {
         <span className="flex-1">Help</span>
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className={accountSubmenuClassName}>
+        <ReportBugMenuItem className={itemClassName} />
         <DesktopAppMenuItem className={itemClassName} />
         <TroubleshootingLogsMenuItem className={itemClassName} />
         <HelpVersion />
