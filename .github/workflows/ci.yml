@@ -737,6 +737,7 @@ jobs:
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
