@@ -557,7 +557,7 @@ async fn cancel_plan_sign_in(
     crate::cancel_plan_sign_in_now(app, plan).await
 }
 
-/// Start an xAI sign-in in the browser.
+/// Start an xAI or Cloudflare sign-in in the browser.
 #[tauri::command]
 async fn begin_provider_sign_in(
     app: tauri::AppHandle,

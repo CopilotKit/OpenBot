@@ -137,11 +137,13 @@ export type ProviderSignIn = {
   userCode?: string | null;
 };
 
-/** Start an xAI sign-in in the browser. */
-export function beginProviderSignIn(): Promise<ProviderSignIn> {
+/** Start an xAI or Cloudflare sign-in in the browser. */
+export function beginProviderSignIn(
+  provider: "xai" | "cloudflare",
+): Promise<ProviderSignIn> {
   return desktop(
     "begin_provider_sign_in",
-    { provider: "xai" },
+    { provider },
     "Couldn't start signing in. Try again.",
   );
 }
