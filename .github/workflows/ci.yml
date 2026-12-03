@@ -772,6 +772,7 @@ jobs:
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/slider-look.test.tsx
             app/tests/stay-signed-in-browser.test.tsx
             app/tests/step-rows-layout.test.tsx
             app/tests/stopped-command-layout.test.tsx
@@ -780,6 +781,7 @@ jobs:
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
+            app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
             app/tests/web-push-browser.test.tsx

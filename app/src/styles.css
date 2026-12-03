@@ -874,8 +874,8 @@ html[data-native-shell] [data-slot="combobox-chip-input"]::placeholder {
 /*
  * The sidebar's panels as the phone app's Chats and Bots tabs (components/layout/native-shell-panels):
  * the same rows as on Desktop, at a thumb's height, 44px. Only the sizes change: the title's buttons,
- * the search fields, each conversation's row, each Bot's row and its fold caret, the rows under a
- * Bot (New conversation, Show more), and the Conversations panel's Artifacts row.
+ * the search fields, each conversation's row, each Bot's row and its fold caret, and the rows under
+ * a Bot (New conversation, Show more).
  */
 html[data-native-shell] [data-slot="section-panel-header"] {
   height: 3.5rem;
