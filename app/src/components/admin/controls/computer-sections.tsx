@@ -459,6 +459,7 @@ function WindowsComputerRow({
   /** Whether OpenBot can make and delete them here. Without it, the row offers Forget, not Remove. */
   available: boolean;
 }) {
+  // The list names each machine's person. Only an OpenBot from before it did is asked, per row.
   const person = useQuery({
     queryKey: ["people", "one", machine.personId],
     queryFn: ({ signal }) =>
@@ -466,9 +467,10 @@ function WindowsComputerRow({
         signal,
         fallback: "Couldn't load the person.",
       }),
+    enabled: !machine.person,
   });
-  const name =
-    person.data?.person.name || person.data?.person.email || "this person";
+  const named = machine.person ?? person.data?.person;
+  const name = named?.name || named?.email || "this person";
   const retry = useMutation(createWindowsMachineMutationOptions(queryClient));
   const remove = useMutation(removeWindowsMachineMutationOptions(queryClient));
   const forget = useMutation(forgetWindowsMachineMutationOptions(queryClient));
