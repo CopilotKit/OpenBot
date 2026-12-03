@@ -9,19 +9,34 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
-import Svg, {
-  Circle,
-  Defs,
-  LinearGradient,
-  RadialGradient,
-  Stop,
-} from "react-native-svg";
-import { ORB_SHEEN, orbPalette } from "../orb-palette";
+import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
+import { ORB_SHEEN, orbPalette, type Rgb } from "../orb-palette";
+
+/**
+ * Where each mesh color sits, in % of the orb: the 3×3 grid it was read off, as the web app's orb
+ * places it. The middle one is the ground, so it has no blob of its own.
+ */
+const GRID: readonly (readonly [number, number])[] = [
+  [24, 24],
+  [50, 20],
+  [76, 24],
+  [20, 50],
+  [50, 50],
+  [80, 50],
+  [24, 76],
+  [50, 80],
+  [76, 76],
+];
+/** The blobs' order, bottom first: the sides, then the corners over them. */
+const PAINT_ORDER = [1, 3, 5, 7, 0, 2, 6, 8];
+
+const rgb = ([r, g, b]: Rgb) => `rgb(${r},${g},${b})`;
 
 /**
  * A Bot drawn as its orb, in the palette its seed picks (`orbPalette`, the web app's), so a Bot is
- * the same color here as in the desktop's sidebar. The sphere is the web app's still orb: a mesh
- * of the palette lit from the top left, with a hairline ring.
+ * the same color here as in the desktop's sidebar. The sphere is the web app's orb at 40px and
+ * under, which has no folds: its colors as a soft mesh, a shade at the foot, a shine at the top
+ * right and a frosted rim, with a hairline ring.
  *
  * A Bot that is working breathes. Nothing moves when the phone asks for less motion.
  */
@@ -66,35 +81,59 @@ export function BotOrb({
     >
       <Svg width={size} height={size} viewBox="0 0 100 100">
         <Defs>
-          <RadialGradient
-            id={`${id}body`}
-            cx="38"
-            cy="34"
-            r="90"
-            gradientUnits="userSpaceOnUse"
-          >
-            <Stop offset="0" stopColor={colors.c4} />
-            <Stop offset="0.42" stopColor={colors.c2} />
-            <Stop offset="1" stopColor={colors.c3} />
+          {PAINT_ORDER.map((index) => (
+            <RadialGradient
+              key={index}
+              id={`${id}m${index}`}
+              cx={`${GRID[index][0]}%`}
+              cy={`${GRID[index][1]}%`}
+              r="46%"
+            >
+              <Stop offset="0" stopColor={rgb(colors.mesh[index])} />
+              <Stop
+                offset="0.18"
+                stopColor={rgb(colors.mesh[index])}
+                stopOpacity="0.92"
+              />
+              <Stop
+                offset="0.55"
+                stopColor={rgb(colors.mesh[index])}
+                stopOpacity="0.38"
+              />
+              <Stop
+                offset="1"
+                stopColor={rgb(colors.mesh[index])}
+                stopOpacity="0"
+              />
+            </RadialGradient>
+          ))}
+          <RadialGradient id={`${id}shade`} cx="55%" cy="30%" r="76%">
+            <Stop offset="0.66" stopColor="#000" stopOpacity="0" />
+            <Stop offset="1" stopColor="#000" stopOpacity="0.2" />
           </RadialGradient>
-          <LinearGradient id={`${id}tint`} x1="1" y1="0" x2="0.2" y2="0.8">
-            <Stop offset="0" stopColor={colors.c1} stopOpacity="0.95" />
-            <Stop offset="0.55" stopColor={colors.c1} stopOpacity="0" />
-          </LinearGradient>
-          <RadialGradient
-            id={`${id}sheen`}
-            cx="30"
-            cy="24"
-            r="34"
-            gradientUnits="userSpaceOnUse"
-          >
-            <Stop offset="0" stopColor={ORB_SHEEN} stopOpacity="0.32" />
+          <RadialGradient id={`${id}shine`} cx="76%" cy="20%" r="36%">
+            <Stop offset="0" stopColor={ORB_SHEEN} stopOpacity="0.45" />
             <Stop offset="1" stopColor={ORB_SHEEN} stopOpacity="0" />
           </RadialGradient>
+          <RadialGradient id={`${id}rim`} cx="65%" cy="35%" r="72%">
+            <Stop offset="0.72" stopColor={ORB_SHEEN} stopOpacity="0" />
+            <Stop offset="0.9" stopColor={ORB_SHEEN} stopOpacity="0.55" />
+            <Stop offset="1" stopColor={ORB_SHEEN} stopOpacity="0.95" />
+          </RadialGradient>
         </Defs>
-        <Circle cx="50" cy="50" r="50" fill={`url(#${id}body)`} />
-        <Circle cx="50" cy="50" r="50" fill={`url(#${id}tint)`} />
-        <Circle cx="50" cy="50" r="50" fill={`url(#${id}sheen)`} />
+        <Circle cx="50" cy="50" r="50" fill={rgb(colors.mesh[4])} />
+        {PAINT_ORDER.map((index) => (
+          <Circle
+            key={index}
+            cx="50"
+            cy="50"
+            r="50"
+            fill={`url(#${id}m${index})`}
+          />
+        ))}
+        <Circle cx="50" cy="50" r="50" fill={`url(#${id}shade)`} />
+        <Circle cx="50" cy="50" r="50" fill={`url(#${id}shine)`} />
+        <Circle cx="50" cy="50" r="50" fill={`url(#${id}rim)`} />
       </Svg>
       <View
         pointerEvents="none"

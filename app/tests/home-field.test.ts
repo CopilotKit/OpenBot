@@ -15,15 +15,16 @@ const hex = (value: string) =>
   [1, 3, 5].map((i) => Number.parseInt(value.slice(i, i + 2), 16) / 255);
 
 describe("the field's colours", () => {
-  test("are the orb's own: periwinkle, sky, violet, pink and the Bot green", () => {
-    const periwinkle = ORB_PALETTES[2];
+  test("are the orbs' own: periwinkle, sky, violet, pink and the Bot green", () => {
+    const periwinkle = ORB_PALETTES[2].mesh;
+    const unit = (color: readonly number[]) => color.map((v) => v / 255);
     expect(HOME_FIELD_COLORS.map((c) => c.map((v) => v.toFixed(3)))).toEqual(
       [
-        hex(periwinkle.c2),
-        hex(periwinkle.c1),
-        hex(periwinkle.c3),
+        unit(periwinkle[7]),
+        unit(periwinkle[8]),
+        unit(periwinkle[4]),
         hex("#f153aa"),
-        hex(ORB_PALETTES[0].c1),
+        unit(ORB_PALETTES[0].mesh[3]),
       ].map((c) => c.map((v) => v.toFixed(3))),
     );
   });
