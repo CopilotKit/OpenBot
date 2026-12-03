@@ -134,7 +134,9 @@ export function RuleRowsEditor({
                     <IconTrash />
                   </Button>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                {/* `grid-cols-1` on a phone so a long Bot's name in its select can't widen the
+                    column, and with it every field of the rule, past the card. */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {FIELDS.map((field) => {
                     const problem = problemFor(field.key);
                     return (

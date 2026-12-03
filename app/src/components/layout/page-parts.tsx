@@ -141,9 +141,13 @@ export function PageHeader({
   media?: React.ReactNode;
   title: string;
 }) {
+  /*
+   * A title is often a name somebody chose (a Bot's, a team's, an app's). It wraps, and a name with
+   * nowhere to break (one 80-character word) breaks where it reaches the edge, never past it.
+   */
   const heading = (
     <h1
-      className="font-semibold text-2xl tracking-tight"
+      className="min-w-0 font-semibold text-2xl tracking-tight wrap-break-word"
       data-slot="page-title"
     >
       {title}

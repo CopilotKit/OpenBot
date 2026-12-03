@@ -604,6 +604,9 @@ jobs:
   # And a Bot waiting on one question: the message box says "Type your answer…" and a screen reader
   # calls it that, the answer sent from it closes the question, and the box goes back to "Ask
   # anything", wide and on a phone, light and dark.
+  # And a name as long as a Bot's or a team's may be, in words, unbroken, Japanese and Cyrillic: a
+  # Bot's page's title, the Back link at the top of every page under it, the Bot each rule picks on
+  # Describe it in words, and a team's page and its parent team, inside the window on a phone.
   # And Audit's "Try a change" handing its action to What would happen by an all-digit handle: the
   # link, the page, a reload, and the bare address an older tab kept.
   # And Admin's page of an app added by its address and reached as the person asking: its "How this
@@ -725,6 +728,7 @@ jobs:
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
+            app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/member-rows-long-names.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
