@@ -414,12 +414,12 @@ export function RestoringTranscript() {
     // One announcement, with every bar hidden from it: nine empty shapes read aloud is worse.
     <div aria-label="Loading this conversation" role="status">
       <div aria-hidden="true" className="flex justify-end pb-7">
-        <Skeleton className="h-10 w-64 rounded-xl bg-muted/40 motion-reduce:animate-none" />
+        <Skeleton className="h-10 w-64 rounded-xl bg-foreground/10 motion-reduce:animate-none" />
       </div>
       <div aria-hidden="true" className="flex flex-col gap-3">
         {RESTORING_ANSWER_LINES.map((line) => (
           <Skeleton
-            className={`h-4 bg-muted/40 motion-reduce:animate-none ${line.width}`}
+            className={`h-4 bg-foreground/10 motion-reduce:animate-none ${line.width}`}
             key={line.id}
           />
         ))}
