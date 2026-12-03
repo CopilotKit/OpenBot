@@ -64,6 +64,7 @@ import {
 } from "./dictation-controls";
 import { appendDictation } from "./dictation-draft";
 import {
+  AGENT_TRIGGER,
   applyCommandChips,
   type CommandOption,
   type ComposerDraft,
@@ -192,6 +193,13 @@ export type ComposerProps = {
   modelPicker?: ReactNode;
   /** Agents that `@` can address. Empty means the mention menu reports an empty channel. */
   agents?: readonly AgentOption[];
+  /**
+   * The Bot this box sends to, for good: its `@` chip starts the words, as one typed with `@` would,
+   * and is put back whenever something takes it out. Every message goes to it whatever an `@` in the
+   * words says, and the chip itself is no part of the message. Home's box, opened by pressing a Bot in
+   * the Bots panel.
+   */
+  lockedAgent?: AgentOption;
   /** What `/` offers: the skills of the Bot this box sends to. Empty offers nothing. */
   commands?: readonly CommandOption[];
   /**
@@ -445,6 +453,7 @@ export function Composer({
   voiceCall,
   modelPicker,
   agents = [],
+  lockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
   onQueue,
@@ -1480,7 +1489,16 @@ export function Composer({
     () => buildTriggers({ agents, commands }),
     [agents, commands],
   );
-  const draft = useMemo(() => toDraft(value, staged), [staged, value]);
+  const draft = useMemo(
+    () =>
+      lockedTo(toDraft(withoutLocked(value, lockedAgent), staged), lockedAgent),
+    [lockedAgent, staged, value],
+  );
+  /** What the editor shows: the words, started by the locked Bot's chip wherever it went. */
+  const shownValue = useMemo(
+    () => withLocked(value, lockedAgent),
+    [lockedAgent, value],
+  );
 
   /**
    * MORE FILES ON THIS STRIP THAN ONE MESSAGE MAY CARRY — a state the screening is supposed to make
@@ -1561,7 +1579,10 @@ export function Composer({
       // `overCap` is asked here as well as at the button, and not only there: Enter reaches this
       // function through prompt-area's own `onSubmit`, which has never looked at `canSend`. A gate
       // drawn on the button alone would refuse the press and accept the keystroke.
-      const submitted = toDraft(segments, staged);
+      const submitted = lockedTo(
+        toDraft(withoutLocked(segments, lockedAgent), staged),
+        lockedAgent,
+      );
       if (
         !canSendDraft(submitted) ||
         overCap(submitted) ||
@@ -1731,6 +1752,7 @@ export function Composer({
       dictation.live.session,
       dismissRejections,
       isBusy,
+      lockedAgent,
       onQueue,
       onSendHeld,
       onSubmit,
@@ -2123,7 +2145,7 @@ export function Composer({
                 ref={promptAreaRef}
                 submitOnEnter={!touchTyping}
                 triggers={triggers}
-                value={value}
+                value={shownValue}
               />
             </div>
             <div className="mt-2 flex items-center justify-between gap-2">
@@ -2224,7 +2246,7 @@ export function Composer({
                   ref={promptAreaRef}
                   submitOnEnter={!touchTyping}
                   triggers={triggers}
-                  value={value}
+                  value={shownValue}
                 />
               </div>
             </div>
@@ -2273,6 +2295,53 @@ export function Composer({
       </div>
     </div>
   );
+}
+
+/** The locked Bot's chip, as `@` would have made it. */
+function lockedChip(agent: AgentOption): Segment {
+  return {
+    type: "chip",
+    trigger: AGENT_TRIGGER,
+    value: agent.id,
+    displayText: agent.name,
+  };
+}
+
+/** Whether `segment` is the chip of the Bot the box is locked to. */
+function isLockedChip(segment: Segment | undefined, agent: AgentOption) {
+  return (
+    segment?.type === "chip" &&
+    segment.trigger === AGENT_TRIGGER &&
+    segment.value === agent.id
+  );
+}
+
+/**
+ * The words started by the locked Bot's chip: put back first wherever it went, a Backspace past the
+ * start included, with a space after it for the words to follow.
+ */
+function withLocked(segments: Segment[], agent: AgentOption | undefined) {
+  if (!agent) return segments;
+  if (isLockedChip(segments[0], agent)) return segments;
+  const rest = segments.filter((segment) => !isLockedChip(segment, agent));
+  const first = rest[0];
+  const spaced = first?.type === "text" && /^\s/.test(first.text);
+  return [lockedChip(agent), ...(spaced ? [] : [text(" ")]), ...rest];
+}
+
+/** The words without the locked Bot's chip: the box's, not the message's. */
+function withoutLocked(segments: Segment[], agent: AgentOption | undefined) {
+  return agent
+    ? segments.filter((segment) => !isLockedChip(segment, agent))
+    : segments;
+}
+
+/** A draft sent to `agent` whatever its words address, where the box is locked to one Bot. */
+function lockedTo(
+  draft: ComposerDraft,
+  agent: AgentOption | undefined,
+): ComposerDraft {
+  return agent ? { ...draft, agentId: agent.id } : draft;
 }
 
 /**
