@@ -264,6 +264,8 @@ async function openContext(
 async function card(page: Page) {
   const drawn = page.locator("[data-app-access]");
   await drawn.getByRole("button").first().waitFor({ timeout: 15_000 });
+  // Styled before anything is pressed: unstyled, a dialog's inert layer lies over its own buttons.
+  await style(page);
   return drawn;
 }
 
@@ -282,9 +284,8 @@ describe.skipIf(!asked)("Connect from the Home Screen", () => {
         await step.getByText("Connecting Slack").waitFor({ timeout: 15_000 });
         await shoot(page, "slack-step", engine);
         expect(opened).toEqual([]);
-        await step.getByRole("button", { name: "Continue now" }).click();
 
-        // This window goes to the sign-in: nothing opened beside it.
+        // Once its countdown ends, this window goes to the sign-in: nothing opened beside it.
         await page.waitForURL(`${VENDOR}/consent`, { timeout: 15_000 });
         await shoot(page, "slack-sign-in", engine);
         expect(opened).toEqual([]);
