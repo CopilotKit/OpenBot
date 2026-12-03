@@ -286,6 +286,32 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "network_policy.removed": "Remove a network policy",
   "network_policy.translated": "Write a network allowlist from a description",
   "model.refused": "Use a model",
+  // A person deleting their own account. Each row is on an organization's trail and outlives them.
+  "account.deletion_refused": "Delete an account",
+  "account.deletion_started": "Delete an account",
+  "account.deleted": "Finish deleting an account",
+  // Moving to OpenBot Cloud: what was packed up here, and what was brought in there.
+  "move.export_started": "Export your Bots to move them",
+  "move.exported": "Finish exporting your Bots",
+  "move.export_failed": "Export your Bots to move them",
+  "move.import_started": "Bring in Bots from a move",
+  "move.imported": "Finish bringing in Bots",
+  "move.import_failed": "Bring in Bots from a move",
+  "team_bot.published": "Publish a Team Bot",
+  "team_bot.unpublished": "Unpublish a Team Bot",
+  "team_bot.assigned": "Assign a Team Bot",
+  "team_bot.unassigned": "Unassign a Team Bot",
+  "team_bot.consent_changed": "Answer a Team Bot asking to use your account",
+  "team_bot.consents_cleared": "Forget your answers to Team Bots",
+  "conversation.created": "Start a conversation",
+  "conversation.renamed": "Rename a conversation",
+  "conversation.member_added": "Add a person to a conversation",
+  "conversation.member_removed": "Remove a person from a conversation",
+  "conversation.model_changed": "Choose a conversation's model",
+  "attachment.deleted": "Remove a file from a message",
+  // A person at the wheel of a Bot's browser: Activity says they drove it, never what they typed.
+  "computer.browser_steered": "Use a Bot's browser",
+  "delivery.link_refused": "Connect a messaging app",
   "recorder.bearer_refused": "Use the Recorder",
   "recorder.connected": "Connect the Recorder",
   "recorder.connect_refused": "Connect the Recorder",
@@ -375,6 +401,8 @@ const CHANGES: Readonly<Record<string, string>> = {
   host_folder_granted: "Give a Bot a folder",
   host_folder_revoked: "Take a folder from a Bot",
   host_access_stopped: "Stop folder access",
+  // OpenBot Desktop handing back the folders it still held after OpenBot restarted.
+  host_folder_restored: "Give a Bot its folder back",
   // OpenBot choosing the Learning space every Bot learns into, at its first start.
   default_container_assigned_automatically: "Set up Learning",
 };

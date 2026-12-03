@@ -76,6 +76,10 @@ export const REFUSED_EVENT_TYPES = [
   "task.stop_refused",
   /** A connection a Bot's computer refused by itself: a command's, or a page's. Reported by the computer. */
   "computer.network_refused",
+  /** An account deletion an organization stopped: it needs the person, or holds a Windows computer of theirs. */
+  "account.deletion_refused",
+  /** A Slack or Teams link code that linked nobody: expired, posted where others saw it, or not allowed. */
+  "delivery.link_refused",
 ] as const;
 
 /**
@@ -123,6 +127,10 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "agent.subagent_failed",
   /** A computer had more to report than it could keep, so some of its record never reached the trail. */
   "computer.reports_dropped",
+  /** An export for a move that stopped before it was ready: nothing left this OpenBot. */
+  "move.export_failed",
+  /** An import that stopped partway. Applying it again goes on from where it stopped. */
+  "move.import_failed",
 ] as const;
 
 /**
