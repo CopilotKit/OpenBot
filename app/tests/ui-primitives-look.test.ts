@@ -8,7 +8,7 @@ import { classes, offences, type Rule } from "./ui-look-rules";
  * something floats, as Linear draws them: none in the page, `shadow-xs` on a control pressed on a
  * surface, `shadow-lg` and a border on what opens beside its trigger, `shadow-2xl` and a border on
  * what sits over the app. Corners come from `--radius`: controls md, cards lg, menus and dialogs xl.
- * A button is the exception: a pill in every variant and size, and its keyboard focus a solid ring.
+ * A button's label is semibold, and its keyboard focus a solid ring.
  */
 
 const UI = join(import.meta.dir, "../src/components/ui");
@@ -87,32 +87,32 @@ describe("the primitives keep the look", () => {
     expect(has("dialog.tsx", "rounded-xl")).toBe(true);
   });
 
-  test.each(["input.tsx", "textarea.tsx", "select.tsx", "input-group.tsx"])(
-    "%s is a control: rounded-md, never rounded-lg",
-    (file) => {
-      expect(has(file, "rounded-md")).toBe(true);
-      const lg = classes(source(file)).filter((name) =>
-        /(^|:)rounded-lg$/.test(name),
-      );
-      expect(lg).toEqual([]);
-    },
-  );
+  test.each([
+    "button.tsx",
+    "input.tsx",
+    "textarea.tsx",
+    "select.tsx",
+    "input-group.tsx",
+  ])("%s is a control: rounded-md, never rounded-lg", (file) => {
+    expect(has(file, "rounded-md")).toBe(true);
+    const lg = classes(source(file)).filter((name) =>
+      /(^|:)rounded-lg$/.test(name),
+    );
+    expect(lg).toEqual([]);
+  });
 
-  test("a button is a pill in every variant and size, an icon button a circle", () => {
+  test("a button has one corner at every size, so a split button keeps its squared sides", () => {
     const corners = classes(source("button.tsx")).filter((name) =>
       /(^|:)rounded(-|$)/.test(name),
     );
-    expect(corners).toEqual(["rounded-full"]);
+    expect(corners).toEqual(["rounded-md"]);
   });
 
-  test("a button inside a field keeps the button's shape", () => {
-    const own = /inputGroupButtonVariants = cva\(([\s\S]*?)\n\);/.exec(
-      source("input-group.tsx"),
-    )?.[1];
-    expect(own).toBeDefined();
-    expect(
-      classes(own ?? "").filter((name) => name.includes("rounded")),
-    ).toEqual([]);
+  test("a button's label is semibold", () => {
+    const weights = classes(source("button.tsx")).filter((name) =>
+      /(^|:)font-(?!mono|sans|serif)/.test(name),
+    );
+    expect(weights).toEqual(["font-semibold"]);
   });
 
   test("a button's keyboard focus is a solid ring in --ring, whatever the variant", () => {

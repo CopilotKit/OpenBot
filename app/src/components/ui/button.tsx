@@ -4,10 +4,10 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 /*
- * A button is a pill in every variant and size, and an icon button a circle (docs/design-system.md,
- * "A button is a pill"). `rounded-full` is the one corner here: no size, and no call site, gives a
- * button another, except to join two buttons into one control (`rounded-r-none` and
- * `rounded-l-none`).
+ * A button has a control's corner, `rounded-md`, which follows `--radius` as every control does,
+ * at every size. A call site squares one side off only to join two buttons into one control
+ * (`rounded-r-none` beside `rounded-l-none`), and no size puts the corner back. Its label is
+ * semibold.
  *
  * KEYBOARD FOCUS IS A SOLID RING, the same on every variant: the border turns `ring` and 3px more
  * of it are drawn outside, 4px in all. Outside, it is measured against what the button stands on,
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
  * page in light, and a ring drawn inside would sit on the fill, 2.3:1 on the dark theme's primary.
  */
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-full border border-transparent bg-clip-padding text-sm font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring active:not-aria-[haspopup]:scale-[0.97] motion-reduce:active:not-aria-[haspopup]:scale-none disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-sm font-semibold whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring active:not-aria-[haspopup]:scale-[0.97] motion-reduce:active:not-aria-[haspopup]:scale-none disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

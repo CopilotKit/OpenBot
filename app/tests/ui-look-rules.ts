@@ -22,8 +22,8 @@ const SIDE = "(?:-(?:t|r|b|l|s|e|tl|tr|br|bl|ss|se|es|ee))?";
 export const RULES: Record<Exclude<Rule, "card">, RegExp> = {
   // A corner of its own: `rounded-[20px]`, `rounded-t-(--x)`.
   corner: new RegExp(`^rounded${SIDE}-[[(]`),
-  // A corner step the rules don't name. Controls are md, cards lg, menus and dialogs xl, buttons
-  // and round things full; `none` squares a part off. Bare `rounded` is the sm step.
+  // A corner step the rules don't name. Controls are md, cards lg, menus and dialogs xl, round
+  // things full; `none` squares a part off. Bare `rounded` is the sm step.
   cornerStep: new RegExp(`^rounded${SIDE}(?:-(?:xs|sm|2xl|3xl|4xl))?$`),
   // A shadow of its own: `shadow-[0_1px_2px_…]`, or a drop shadow written out.
   shadow: /^(?:drop-)?shadow-[[(]/,

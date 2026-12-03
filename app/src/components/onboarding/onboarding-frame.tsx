@@ -97,7 +97,10 @@ export function OnboardingFrame({
   demoFirst?: boolean;
 }) {
   const total = titles.length;
-  const shape = "h-[52px] w-full px-5 lg:h-10 lg:w-auto lg:min-w-32";
+  // Pills on a phone, as onboarding's buttons were; from `lg` the button's own corner, as on every
+  // other screen.
+  const shape =
+    "h-[52px] w-full rounded-full px-5 lg:h-10 lg:w-auto lg:min-w-32 lg:rounded-md";
   return (
     <div
       className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,35rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto] lg:bg-sidebar lg:p-2"

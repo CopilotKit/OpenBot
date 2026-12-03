@@ -361,11 +361,10 @@ changes, for every screen at once, in a change agreed first.
    `text-sm`; labels, times and counts are `text-xs`. A button's label is semibold. The line under
    a row's name (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and
    color set it apart. No text size written by hand (`text-[13px]`).
-3. **Corners.** From `--radius`, 10px, the design's radius base, except a button's. Buttons are
-   pills (`rounded-full`) and icon buttons circles, at any `--radius`. Fields and the other
-   controls are `rounded-md` (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs
-   and the message box `rounded-xl` (14px), other round things `rounded-full`. `rounded-none`
-   squares a part off. No other step and no corner of its own (`rounded-[20px]`).
+3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
+   (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
+   `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
+   step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
