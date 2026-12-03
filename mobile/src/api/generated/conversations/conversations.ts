@@ -20,6 +20,7 @@ import type {
   ConversationThread,
   ConversationThreadStatus,
   ConversationWaitPage,
+  CreateConversationJoinTokenRequest,
   CreateConversationRequest,
   DecideConversationApprovalRequest,
   DeleteConversationParams,
@@ -51,19 +52,46 @@ export const getCreateConversationJoinTokenUrl = (
 };
 
 /**
- * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live.
+ * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. In a shared conversation, botId names the Bot whose turn to join, and any member may ask; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not read the body.
  * @summary Get a token to watch a conversation live
  */
 export const createConversationJoinToken = async (
   organizationId: string,
   conversationId: string,
+  createConversationJoinTokenRequest?: CreateConversationJoinTokenRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConversationJoinToken> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
   return apiRequest<ConversationJoinToken>(
     getCreateConversationJoinTokenUrl(organizationId, conversationId),
     {
       ...options,
       method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(createConversationJoinTokenRequest),
     },
   );
 };

@@ -141,6 +141,8 @@ channels:
         $ref: "#/components/messages/DataChanged"
       artifactActivity:
         $ref: "#/components/messages/ArtifactActivity"
+      conversationTurn:
+        $ref: "#/components/messages/ConversationTurn"
   artifactEvents:
     address: /api/v2/organizations/{organizationId}/artifacts/{artifactId}/events
     title: Artifact events
@@ -616,6 +618,7 @@ operations:
       - $ref: "#/channels/conversationEvents/messages/conversationResync"
       - $ref: "#/channels/conversationEvents/messages/dataChanged"
       - $ref: "#/channels/conversationEvents/messages/artifactActivity"
+      - $ref: "#/channels/conversationEvents/messages/conversationTurn"
   sendArtifactEvents:
     action: send
     title: Tell an artifact's open viewers that its access changed
@@ -1015,6 +1018,14 @@ components:
         who else has it open, or a page's shared data.
       payload:
         $ref: "#/components/schemas/ArtifactActivity"
+    ConversationTurn:
+      name: conversationTurn
+      title: Turn
+      summary: >-
+        A Bot's turn in a shared conversation changed state: queued, started,
+        waiting, finished, stopped or withdrawn.
+      payload:
+        $ref: "#/components/schemas/ConversationTurn"
     ConversationResync:
       name: conversationResync
       title: Resync
@@ -1554,6 +1565,57 @@ components:
             - deleted
             - policy
             - signedOut
+    ConversationTurn:
+      type: object
+      description: >-
+        A Bot's turn in a shared conversation changed state. Sent only on a
+        socket opened with the capability shared-conversations, to the
+        conversation's members, whenever a turn changes state. It is a cue to
+        read the line again (listConversationMessages) and to join the run's
+        stream (createConversationJoinToken with botId) or leave it. Nothing
+        is replayed.
+      required:
+        - conversationId
+        - organizationId
+        - turn
+      properties:
+        conversationId:
+          type: string
+          description: The shared conversation.
+        organizationId:
+          type: string
+          description: The organization it is in.
+        turn:
+          type: object
+          description: The turn that changed.
+          required:
+            - messageId
+            - botId
+            - status
+          properties:
+            messageId:
+              type: string
+              description: The Bot's line in the conversation.
+            botId:
+              type: string
+              description: The Bot whose turn it is.
+            status:
+              type: string
+              x-extensible-enum:
+                - queued
+                - running
+                - waiting
+                - completed
+                - failed
+                - stopped
+                - withdrawn
+              description: >-
+                Where the turn stands now. withdrawn is a queued turn taken
+                back before it started. Treat a state you do not know as a
+                cue to read the line again.
+            runId:
+              type: string
+              description: The run the turn is, once it has started.
     ArtifactActivity:
       type: object
       description: >-

@@ -132,6 +132,7 @@ export async function askRunGoing(
         id,
         // Each ask is its own: the answer is about now.
         { "Idempotency-Key": idempotencyKey() },
+        undefined,
         { signal },
       ));
   const answerMs = options.answerMs ?? askTimes.answerMs;

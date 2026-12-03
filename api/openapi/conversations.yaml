@@ -82,13 +82,23 @@ paths:
         realtime.clientUrl is on this server, open it with the same
         credential that made the token: the session, an app's access token,
         or an API key, as Authorization: Bearer or x-api-key. So a script
-        that holds only an API key can watch a conversation live.
+        that holds only an API key can watch a conversation live. In a shared
+        conversation, botId names the Bot whose turn to join, and any member
+        may ask; without it a shared conversation answers
+        CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not
+        read the body.
       security:
         - webSession: []
         - appOAuth: [conversations:read]
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationJoinTokenRequest'
       responses:
         '201':
           description: A join token, and where to use it.
@@ -3348,6 +3358,36 @@ components:
           type: string
           description: On a stopped Bot reply in a shared conversation, the person who
             stopped it.
+        runId:
+          type: string
+          description: In a shared conversation, the run a Bot's turn is, once it has
+            started. It is what to follow on the thread's socket.
+        steps:
+          type: array
+          maxItems: 100
+          description: In a shared conversation, the tools a finished turn used, in
+            order.
+          items:
+            $ref: '#/components/schemas/ConversationStep'
+    ConversationStep:
+      type: object
+      description: One tool a Bot's turn used.
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: The tool's name.
+    CreateConversationJoinTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: In a shared conversation, the Bot whose turn to join.
     AddConversationBotRequest:
       type: object
       additionalProperties: false

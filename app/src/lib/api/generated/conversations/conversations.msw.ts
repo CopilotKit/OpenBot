@@ -23,6 +23,7 @@ import type {
   ConversationThread,
   ConversationThreadStatus,
   ConversationWaitPage,
+  CreateConversationJoinTokenRequest,
   CreateConversationRequest,
   DecideConversationApprovalRequest,
   QuestionAnswer,
@@ -272,19 +273,25 @@ export const getCreateConversationJoinTokenMockHandler = (
     | ConversationJoinToken
     | ((
         info: Parameters<
-          HttpResponseResolver<{
-            organizationId: string;
-            conversationId: string;
-          }>
+          HttpResponseResolver<
+            { organizationId: string; conversationId: string },
+            CreateConversationJoinTokenRequest
+          >
         >[0],
       ) => Promise<ConversationJoinToken> | ConversationJoinToken),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post<{ organizationId: string; conversationId: string }>(
+  return http.post<
+    { organizationId: string; conversationId: string },
+    CreateConversationJoinTokenRequest
+  >(
     "*/api/v2/organizations/:organizationId/conversations/:conversationId/join-tokens",
     async (
       info: Parameters<
-        HttpResponseResolver<{ organizationId: string; conversationId: string }>
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string },
+          CreateConversationJoinTokenRequest
+        >
       >[0],
     ) => {
       return HttpResponse.json(
