@@ -32,6 +32,7 @@ import { ChannelChat } from "@/components/channels/channel-chat";
 import { STARTER_SUGGESTIONS } from "@/components/starter-tour/suggestions";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import { queryClient } from "@/query-client";
 import { Route as ChannelNewRoute } from "@/routes/_authed/_app/channel/new";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
@@ -56,7 +57,6 @@ import {
   problemResponse,
 } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 /** Real home/new routes hand the selected starter prompt to real ChannelChat and its HTTP run. */
 const NativeResponse = globalThis.Response;

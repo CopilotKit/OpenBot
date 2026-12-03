@@ -20,12 +20,12 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { canChoose } from "@/lib/models/connections";
 import { type ModelPick, requestFor, shownPick } from "@/lib/models/effort";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const { ModelPicker } = await import(

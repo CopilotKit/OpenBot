@@ -19,6 +19,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import {
   type ConversationModel,
   type ModelCatalogue,
@@ -34,7 +35,6 @@ import {
 } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 // After the stub: a static import is hoisted and would load the real marks module first.

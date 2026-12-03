@@ -39,8 +39,8 @@ import {
   AUTO_SAYS,
   AutoRow,
   ConnectionMark,
-  MODE_NAMES,
   ManualModeChoice,
+  MODE_NAMES,
   ModelMark,
 } from "./model-picker-parts";
 

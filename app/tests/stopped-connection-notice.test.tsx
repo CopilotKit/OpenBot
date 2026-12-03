@@ -18,12 +18,12 @@ import {
   getGetPersonMockHandler,
   getGetPersonResponseMock,
 } from "@/lib/api/generated/people/people.msw";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const { StoppedConnectionNotice } = await import(

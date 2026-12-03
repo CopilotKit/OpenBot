@@ -33,6 +33,7 @@ import {
   ISOLATION_UNAVAILABLE,
 } from "@/lib/agents/isolation";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ModelCatalogue } from "@/lib/models/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import {
@@ -55,7 +56,6 @@ import {
 } from "./bots-api";
 import { catalogueBody, catalogueView } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 /*
  * `import.meta.glob` is Vite's, and `bun test` has no Vite. Stubbed as the other create tests stub

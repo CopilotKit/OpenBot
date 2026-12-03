@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import {
@@ -18,7 +19,6 @@ import {
 } from "./models-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 /**
  * A MODEL PICKED IN A NEW CONVERSATION WITH NOBODY IN TO:, BEFORE OPENBOT HAS PICKED THE BOT.

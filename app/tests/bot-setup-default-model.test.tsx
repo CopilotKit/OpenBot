@@ -33,12 +33,12 @@ import {
 } from "@/lib/api/generated/bots/bots.msw";
 import type { UpdateBotRequest } from "@/lib/api/generated/model";
 import { offeredBotDefault } from "@/lib/models/effort";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { catalogueBody } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 // After the stub: a static import is hoisted and would load the real marks module first.

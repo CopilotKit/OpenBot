@@ -26,6 +26,7 @@ import { ChannelChat } from "@/components/channels/channel-chat";
 import { Toaster, toast } from "@/components/ui/toast";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { type AgentChannel, channelQueryOptions } from "@/lib/channels/queries";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ConversationModel, ModelCatalogue } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
@@ -47,7 +48,6 @@ import {
   modelChoiceConversation,
 } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
-import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 
 /**
  * A MODEL PICKED ON THE HOME COMPOSER, BEFORE OPENBOT HAS PICKED THE BOT.
