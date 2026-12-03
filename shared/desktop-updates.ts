@@ -23,20 +23,25 @@ export type UpdateReadiness =
  * Short enough for the banner's one line beside Update and restart at the default window width,
  * for a release's version, so the page under the banner never moves as the state changes
  * (app/tests/update-banner-layout.test.tsx).
+ *
+ * `app` names what is updated. The banner in OpenBot's page says "OpenBot Desktop": that page can
+ * come from an OpenBot elsewhere, on another release than the app around it, and a bare "OpenBot
+ * 1.2.9" read as an update of that OpenBot, down from the v1.2.10 it showed.
  */
 export function updateOffered(
   version: string,
   ready?: UpdateReadiness | null,
+  app = "OpenBot",
 ): string {
   if (ready?.state === "ready") {
-    return `OpenBot ${version} is ready to install. It takes a few minutes.`;
+    return `${app} ${version} is ready to install. It takes a few minutes.`;
   }
   if (ready?.state === "preparing") {
     const share =
       ready.total > 0
         ? Math.min(99, Math.floor((ready.done / ready.total) * 100))
         : 0;
-    return `OpenBot ${version} is downloading in the background (${share}%).`;
+    return `${app} ${version} is downloading in the background (${share}%).`;
   }
-  return `OpenBot ${version} is available.`;
+  return `${app} ${version} is available.`;
 }
