@@ -30,6 +30,7 @@ const ACTIONS: Readonly<Record<string, string>> = {
   computer_write_file: "Save a file",
   computer_run_command: "Run a command",
   computer_download_file: "Download a file",
+  computer_send_file: "Send a file",
   computer_handoff: "Hand the computer to a person",
   computer_request_help: "Ask a person for help",
   computer_request_secret: "Ask a person to fill in a field",
@@ -79,6 +80,11 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "agent.handoff_delivered": "Hand work to another Bot",
   "agent.handoff_failed": "Hand work to another Bot",
   "agent.handoff_retried": "Hand work to another Bot",
+  // A Bot giving part of its own work to a fresh run of itself: the chat's Subtask card.
+  "agent.subagent_started": "Start a subtask",
+  "agent.subagent_finished": "Do a subtask",
+  "agent.subagent_handed_back": "Do a subtask",
+  "agent.subagent_failed": "Do a subtask",
   "agent.escalated": "Pass work to a person",
   "agent.escalation_failed": "Pass work to a person",
   "agent.question_answered": "Answer a Bot's question",
@@ -118,6 +124,9 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.action_refused": "Use the computer",
   "computer.action_failed": "Use the computer",
   "computer.action_stopped": "Use the computer",
+  // A file a Bot pulled from its computer to send to the person, which never reached them.
+  "file.send_refused": "Send a file",
+  "file.send_failed": "Send a file",
   "computer.help_requested": "Ask a person for help",
   "computer.help_cancelled": "Cancel a request for help",
   "computer.control_taken": "Take control of the computer",
@@ -186,6 +195,13 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.follow_up_scheduled": "Schedule a follow-up",
   "bot.follow_up_cancelled": "Cancel a follow-up",
   "bot.handoff_stopped": "Stop handing work on",
+  // A Bot working a task thread for the person, from their conversation.
+  "task.delegated": "Start a task",
+  "task.followed_up": "Tell a task more",
+  "task.stopped": "Stop a task",
+  "task.delegate_refused": "Start a task",
+  "task.follow_up_refused": "Tell a task more",
+  "task.stop_refused": "Stop a task",
   "component.granted": "Give a component to a Bot",
   "component.revoked": "Take a component from a Bot",
   "component.published": "Publish a component",
@@ -357,6 +373,32 @@ const CHANGES: Readonly<Record<string, string>> = {
   // OpenBot choosing the Learning space every Bot learns into, at its first start.
   default_container_assigned_automatically: "Set up Learning",
 };
+
+/**
+ * Why a Bot's task action was refused, by the code its row records (`payload.reason` on
+ * `task.delegate_refused`, `task.follow_up_refused` and `task.stop_refused`), in a person's words.
+ * The row never holds the sentence the Bot was told: that one is written for the model.
+ */
+export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
+  missing_brief: "The Bot didn't say what the task should do.",
+  missing_message: "The Bot didn't say what to tell the task.",
+  missing_task: "The Bot didn't say which task to stop.",
+  cap_reached: "The Bot had already started as many tasks as one reply can.",
+  cannot_follow_up: "Tasks here can't be told more once they start.",
+  no_tasks: "This conversation hasn't started any tasks.",
+  no_match: "No task in this conversation matched.",
+  several_match: "More than one task matched, so nothing changed.",
+  words_fit_other:
+    "The person's words fit a different task, so nothing was stopped.",
+  already_over: "The task had already ended.",
+};
+
+/** A refused task action's reason in words, or nothing for a code this has no words for. */
+export function taskRefusalWords(reason: unknown): string | undefined {
+  return typeof reason === "string" && Object.hasOwn(TASK_REFUSAL_WORDS, reason)
+    ? TASK_REFUSAL_WORDS[reason]
+    : undefined;
+}
 
 /**
  * What each of a component's data functions reads, in a person's words. `server/tests/audit-words.test.ts`

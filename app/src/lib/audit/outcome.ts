@@ -62,6 +62,18 @@ export const REFUSED_EVENT_TYPES = [
    * view, which asks for these types, never showed one.
    */
   "model.refused",
+  /**
+   * A file a Bot pulled from its computer and was not allowed to send: too large, empty, or a kind
+   * OpenBot doesn't take. The download before it reads "Allowed", so this row says it never arrived.
+   */
+  "file.send_refused",
+  /**
+   * A Bot's task action refused before anything happened: one answer's cap on new tasks, a task
+   * nobody could find, the person's words fitting another task, or a task already over.
+   */
+  "task.delegate_refused",
+  "task.follow_up_refused",
+  "task.stop_refused",
 ] as const;
 
 /**
@@ -103,6 +115,10 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * had been.
    */
   "component.function_failed",
+  /** A file the rules allowed that OpenBot couldn't keep, so the person never got it. */
+  "file.send_failed",
+  /** A subtask a Bot started that never finished: it broke, or the turn it was for was stopped. */
+  "agent.subagent_failed",
 ] as const;
 
 /**
