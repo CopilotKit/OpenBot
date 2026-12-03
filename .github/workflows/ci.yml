@@ -694,6 +694,7 @@ jobs:
             app/tests/desktop-window-sign-in.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx
             app/tests/first-message-thinking.test.tsx
+            app/tests/free-runs-heads-up-layout.test.tsx
             app/tests/group-conversation-gutter.test.tsx
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
