@@ -158,6 +158,29 @@ for (const compact of [true, false]) {
   });
 }
 
+test("desktop: Send while listening sends the last words even when the Desktop window's channel delivers them out of order", async () => {
+  noProvider();
+  const { calls } = installDesktopShell({ ...desktop, reorder: true });
+  const sent: string[] = [];
+  const { view, box } = renderComposer(true, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() =>
+    expect(box().textContent).toBe("Existing draft book a table for two"),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(sent).toEqual(["Existing draft book a table for two tonight"]),
+  );
+  await view.findByRole("button", { name: "Dictate a message" });
+  expect(calls.map((call) => call.command)).toEqual([
+    "plugin:openbot-desktop|speech_available",
+    "plugin:openbot-desktop|speech_start",
+    "plugin:openbot-desktop|speech_stop",
+  ]);
+});
+
 test("web: Send while Chrome's Web Speech API listens stops it and sends the words", async () => {
   noProvider();
   installChrome(null);
