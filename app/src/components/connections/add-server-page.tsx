@@ -21,6 +21,8 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { embedConfig } from "@/lib/embed/config";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { setEnterpriseSettingMutationOptions } from "@/lib/enterprise/mutations";
 import { enterpriseOverviewQueryOptions } from "@/lib/enterprise/queries";
@@ -106,6 +108,8 @@ export function AddServerPage({
   const connect = useMutation(
     connectAccountMutationOptions(admin ? "admin" : "settings"),
   );
+  // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const approve = useMutation(setEnterpriseSettingMutationOptions(queryClient));
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [signingIn, setSigningIn] = useState<string | null>(null);
@@ -127,6 +131,7 @@ export function AddServerPage({
     try {
       start = await connect.mutateAsync(serverId);
     } catch (thrown) {
+      consent.drop();
       setSigningIn(null);
       // Added, and the sign-in could not start: its page says so and offers Connect again.
       setRefusal({
@@ -137,6 +142,7 @@ export function AddServerPage({
       return;
     }
     if (!start || !("authorizationUrl" in start)) {
+      consent.drop();
       await openServer(serverId);
       return;
     }
@@ -147,7 +153,13 @@ export function AddServerPage({
     if (desktopShell()) {
       await openServer(serverId);
     }
-    window.location.href = start.authorizationUrl;
+    /*
+     * Embedded in another app's page, the sign-in opens in the tab claimed on the press, and this
+     * page goes on to the server's page, where the connection shows once the person is back
+     * (lib/plugins/consent-tab.ts).
+     */
+    consent.go(start.authorizationUrl);
+    if (embedConfig()) await openServer(serverId);
   }
 
   async function submit(value: AddServerFormValues) {
@@ -161,6 +173,7 @@ export function AddServerPage({
       ...(tokenHeader ? { tokenHeader } : {}),
     });
     if (!outcome.added) {
+      consent.drop();
       setRefusal(outcome);
       return;
     }
@@ -168,6 +181,7 @@ export function AddServerPage({
       await signIn(outcome.server.id, outcome.server.title);
       return;
     }
+    consent.drop();
     await added(outcome.server.id);
   }
 
@@ -185,19 +199,25 @@ export function AddServerPage({
 
   /** The admin's own step for a refused address: put it on the allowlist, then add it. */
   async function approveAndAdd() {
-    const values = form.state.values;
-    const overview = await queryClient.fetchQuery(
-      enterpriseOverviewQueryOptions(),
-    );
-    const allowlist = overview.settings.mcpAllowlist;
-    await approve.mutateAsync({
-      key: "mcpAllowlist",
-      value: {
-        ...allowlist,
-        servers: [...allowlist.servers, values.url.trim()],
-      },
-    });
-    await submit(values);
+    // Claimed on the press, as the sign-in may come after approving and adding; let go once settled.
+    consent.claim();
+    try {
+      const values = form.state.values;
+      const overview = await queryClient.fetchQuery(
+        enterpriseOverviewQueryOptions(),
+      );
+      const allowlist = overview.settings.mcpAllowlist;
+      await approve.mutateAsync({
+        key: "mcpAllowlist",
+        value: {
+          ...allowlist,
+          servers: [...allowlist.servers, values.url.trim()],
+        },
+      });
+      await submit(values);
+    } finally {
+      consent.drop();
+    }
   }
 
   const busy = add.isPending || connect.isPending || approve.isPending;
@@ -230,7 +250,9 @@ export function AddServerPage({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void form.handleSubmit();
+          // Claimed on the press, as the sign-in may come after adding it; let go once it settles.
+          consent.claim();
+          void form.handleSubmit().finally(() => consent.drop());
         }}
       >
         <PageCard
