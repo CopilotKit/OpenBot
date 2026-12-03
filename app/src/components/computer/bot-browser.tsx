@@ -394,17 +394,18 @@ function BotToolbar({
             </span>
           ) : (
             <RecordingBar recording={recording} words={TEACH_WORDS}>
-              {/* Narration is for the person who can record: their own microphone, while they hold the wheel. */}
-              {state.mine ? (
-                <NarrationSwitch
-                  narration={narration}
-                  recording={recording.phase !== "idle"}
-                  onChange={(on) => {
-                    narration.setOn(on);
-                    choice.choose(on);
-                  }}
-                />
-              ) : null}
+              {/*
+                Narration is always offered where Record is, with the wheel or without: the switch only keeps the
+                person's choice. Their microphone opens only while their own recording runs, which takes the wheel.
+              */}
+              <NarrationSwitch
+                narration={narration}
+                recording={recording.phase !== "idle"}
+                onChange={(on) => {
+                  narration.setOn(on);
+                  choice.choose(on);
+                }}
+              />
               {/* What the Recorder keeps, said before Record, quieter than what to do. */}
               {recording.phase === "idle" ? (
                 <p className="text-pretty text-muted-foreground text-xs leading-relaxed">

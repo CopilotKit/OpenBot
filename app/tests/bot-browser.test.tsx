@@ -509,6 +509,8 @@ async function startRecording(
 }
 
 test("while the Bot holds the wheel the bar shows where the Bot is, read only, and Record asks for control", async () => {
+  // A browser that can narrate, so Record's popover has narration to offer.
+  installChrome();
   const { dialog, user } = await openScreen();
 
   const [first, second] = dialog.getAllByRole("tab");
@@ -541,7 +543,8 @@ test("while the Bot holds the wheel the bar shows where the Bot is, read only, a
     disabled(page().getByRole("button", { name: "Start recording" })),
   ).toBe(true);
   expect(page().getByText("Take control to record.")).toBeTruthy();
-  expect(page().queryByRole("switch", { name: "Narration" })).toBeNull();
+  // Narration is offered all the same, so the person can choose it before they take the wheel.
+  expect(page().getByRole("switch", { name: "Narration" })).toBeTruthy();
 
   // The Bot moves on: the bar follows it.
   browser = {
