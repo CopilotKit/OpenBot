@@ -1,6 +1,7 @@
 import {
   type Icon,
   IconBolt,
+  IconLayoutCollage,
   IconPlug,
   IconSettings,
   IconShieldLock,
@@ -25,16 +26,17 @@ import { primitive } from "@/lib/primitives";
  * `section` says where OpenBot's sidebar puts each entry: `primary` destinations sit in its footer,
  * `account` ones in the menu under the person's name. A skin may group them its own way.
  *
- * The primary entries are what a person makes and comes back to: their Bots, then the every-Bot
- * pages of Routines, Memory, Skills and Apps (at /connections: the apps a Bot reaches as you), in the
- * order of `lib/primitives.ts`. Each is somebody's own, so none is inside Admin. What is set once
- * for every Bot (the computer, approvals, activity) is in Settings, and a Bot's own is on its page
- * (`docs/how-openbot-works.md`).
+ * The primary entries are what a person makes and comes back to: what their Bots made in
+ * conversations (Artifacts), their Bots, then the every-Bot pages of Routines, Memory, Skills and
+ * Apps (at /connections: the apps a Bot reaches as you), in the order of `lib/primitives.ts`. Each
+ * is somebody's own, so none is inside Admin. What is set once for every Bot (the computer,
+ * approvals, activity) is in Settings, and a Bot's own is on its page (`docs/how-openbot-works.md`).
  */
 export type NavigationItem =
   | {
       kind?: undefined;
       id:
+        | "artifacts"
         | "bots"
         | "routines"
         | "memory"
@@ -44,6 +46,7 @@ export type NavigationItem =
         | "settings";
       label: string;
       to:
+        | "/artifacts"
         | "/bots"
         | "/routines"
         | "/memory"
@@ -87,6 +90,13 @@ const TEAM_FEATURES_ITEM: NavigationItem = {
 };
 
 export const NAVIGATION: readonly NavigationItem[] = [
+  {
+    id: "artifacts",
+    label: "Artifacts",
+    to: "/artifacts",
+    icon: IconLayoutCollage,
+    section: "primary",
+  },
   {
     id: "bots",
     label: "Bots",
