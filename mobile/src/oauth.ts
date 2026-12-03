@@ -255,8 +255,9 @@ export function readGrant(body: unknown): Grant {
 
 /**
  * Whether a refused token request means the sign-in is over (the refresh token was revoked, used twice, or its owner
- * removed), as opposed to the server being unreachable or failing for a while, when the sign-in may still be good.
+ * removed), as opposed to the server being unreachable, failing for a while, or refusing too many requests (429), when
+ * the sign-in may still be good.
  */
 export function signInEnded(status: number): boolean {
-  return status >= 400 && status < 500;
+  return status >= 400 && status < 500 && status !== 429;
 }
