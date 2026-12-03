@@ -103,6 +103,15 @@ Bot, the Personal Assistant, which can do a bit of everything. Make another Bot 
 sources, its own schedule or its own rules. A Bot with one job builds memory and skills for that job,
 so you explain it once.
 
+## Working with other people
+
+A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
+the conversation, so they reach nothing that is only yours. Name a Bot with @ to ask it, and everyone
+watches its answer arrive word by word, with the tools it uses as it uses them. The faces in the
+header are the people who have it open now, and a line above the box says who is typing. Whoever
+started it chooses what happens to a message that names no Bot: nobody answers, or OpenBot picks the
+Bot that fits.
+
 ## Your vault
 
 The eight are things a Bot has. The **vault** is yours. It holds your saved logins and your keys, and

@@ -64,6 +64,7 @@ test("a wait's kind can grow", () => {
   expect(kind?.enum).toBeUndefined();
 });
 
+// biome-ignore lint/suspicious/noExplicitAny: a parsed YAML spec, read by key at any depth
 type Json = Record<string, any>;
 const raw = parse(
   readFileSync(join(import.meta.dir, "openapi.yaml"), "utf8"),

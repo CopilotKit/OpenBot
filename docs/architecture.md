@@ -197,6 +197,19 @@ is written. Only the Bots a message names answer, side by side, one turn per Bot
 that does not name the `shared-conversations` capability is never shown one. See the design in
 `docs/superpowers/specs/2026-12-02-shared-conversations-design.md`.
 
+Every member who has a shared conversation open sees it live. The conversation events socket sends
+three frames there, only to a socket that reads `shared-conversations` and never with a `channelId`:
+a Bot's turn changing state (`conversationTurn`), who has it open (`conversationPresence`) and who is
+typing (`conversationTyping`). A turn frame reads the transcript again; while a line is running, the
+app asks a join token for that Bot (`createConversationJoinToken` with `botId`) and follows that one
+run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), at most four at once,
+joining again from the last event drawn after a drop. A line it does not follow grows by the
+transcript's 1.5-second refresh, as before. Presence is said on open and every 20 seconds and
+dropped on close (`joinConversationPresence`, `leaveConversationPresence`), behind the same switch as
+artifact presence; typing is said at most every 3 seconds and shown for 6. The person who started
+the conversation chooses what a message naming no Bot does (`whenNobodyNamed`): nobody answers, the
+default, or OpenBot picks one of its Bots with one model call.
+
 Who may reach one is decided by membership: every channel route resolves the caller in
 `channel_memberships` and refuses without a row. `channels.allowed_groups` is declared in the
 tenant package and stored, and is not part of that decision. `users.groups` is written only by SCIM
