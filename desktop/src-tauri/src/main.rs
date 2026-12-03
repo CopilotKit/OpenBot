@@ -1961,7 +1961,16 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
         }),
     ) = serde_json::from_value(event)
     {
-        desktop_telemetry::record(&app, event);
+        match event {
+            // Setup already ended with a connection: a step it shows is counted, and a quit there
+            // is not `setup_abandoned`.
+            telemetry::EventData::StepViewed { step }
+                if desktop_connected::setup_ended_with_connection(&app) =>
+            {
+                desktop_telemetry::record_step_after_setup(&app, step);
+            }
+            event => desktop_telemetry::record(&app, event),
+        }
     }
 }
 

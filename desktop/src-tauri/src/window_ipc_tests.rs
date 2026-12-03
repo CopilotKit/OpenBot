@@ -36,9 +36,9 @@ impl WindowStand {
 }
 
 /// An OpenBot stand-in on 127.0.0.1: the two public questions (with or without the window's
-/// sign-in), the window sign-in sending the browser back with a code, Better Auth's sign-out, the
-/// token endpoint for a sign-in of the app's own, and the person's organizations and email to the
-/// window's session cookie only.
+/// sign-in), the window sign-in and the authorization of a sign-in of the app's own each sending
+/// the browser back with a code, Better Auth's sign-out, the token endpoint for a sign-in of the
+/// app's own, and the person's organizations and email to the window's session cookie only.
 fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -105,7 +105,7 @@ fn window_stand_in(stand: Arc<Mutex<WindowStand>>) -> String {
                         }
                         (200, None, metadata.to_string())
                     }
-                    ("GET", "/api/auth/window/sign-in") => {
+                    ("GET", "/api/auth/window/sign-in" | "/api/auth/oauth2/authorize") => {
                         let asked: std::collections::HashMap<_, _> =
                             url.query_pairs().into_owned().collect();
                         let mut back = reqwest::Url::parse(&asked["redirect_uri"]).unwrap();
@@ -738,6 +738,99 @@ fn an_older_openbot_and_a_sign_in_from_before_go_on_through_the_relay() {
         choice::read(&shell.config).window_origin(),
         Some(address.as_str())
     );
+}
+
+/**
+Setup ends with a connection through the window's own sign-in too (`connect_window_now` keeps the
+choice), and a first screen the window's sign-in puts back (the page could not trade its code:
+Sign in again, the choice still connected) starts no setup session: no `setup_abandoned` on quit,
+or at the next launch. Connect is asked as the window asks it, with the screen named (then counted
+`started` and `completed` before the trade) and, the defensive case, without
+(`connect_from_the_first_screen`).
+*/
+#[test]
+fn a_window_sign_in_ends_setup_and_its_sign_in_again_is_not_abandoned() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    for named in [true, false] {
+        let data = temp_root("openbot-window-sign-in-not-abandoned");
+        let address = window_stand_in(WindowStand::new(true));
+        let shell = window_shell();
+        let (_browser, _opened) = approving_browser();
+        desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let connected = connect_from_the_first_screen(&shell, &address, named);
+        assert_eq!(
+            choice::read(&shell.config).window_origin(),
+            Some(address.as_str())
+        );
+        shell
+            .ask_with(
+                &format!("{address}/desktop/signed-in"),
+                "plugin:openbot-desktop|window_sign_in_failed",
+                serde_json::json!({ "reason": "invalid_code" }),
+            )
+            .expect("put back");
+        assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
+        assert_eq!(
+            choice::read(&shell.config).connected_to(),
+            Some(address.as_str()),
+            "named {named}: the choice kept"
+        );
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let mut shown = vec![
+            EventData::StepViewed {
+                step: Step::Welcome,
+            },
+            EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            },
+        ];
+        shown.extend(connected);
+        shown.push(EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        });
+        quit_and_relaunch_without_abandonment(shell, &data, shown, &format!("named {named}"));
+    }
+}
+
+/**
+A launch whose saved window sign-in that OpenBot no longer publishes (`show_window_saved`) lets
+the window's sign-in go and puts Sign in again up, the choice still connected: that screen starts
+no setup session, so no `setup_abandoned` on quit, or at the next launch.
+*/
+#[test]
+fn a_saved_window_sign_in_no_longer_published_is_not_abandoned() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    let data = temp_root("openbot-window-no-longer-published");
+    let stand = WindowStand::new(false);
+    let address = window_stand_in(stand);
+    let shell = window_shell();
+    choice::write(&shell.config, &choice::window_signed_in_at(&address, &address)).unwrap();
+    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+    let refused = shell.ask(SETUP, "show_connected").unwrap_err();
+    assert_eq!(refused["kind"], "session-ended", "{refused}");
+    let kept = choice::read(&shell.config);
+    assert_eq!(kept.window, None, "the window's sign-in let go");
+    assert_eq!(kept.connected_to(), Some(address.as_str()), "the choice kept");
+    window_says(
+        &shell,
+        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+    );
+    let shown = vec![
+        EventData::StepViewed {
+            step: Step::Welcome,
+        },
+        EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        },
+    ];
+    quit_and_relaunch_without_abandonment(shell, &data, shown, "no longer published");
 }
 
 /// What the relay answers a request it doesn't take to be from the OpenBot window.
