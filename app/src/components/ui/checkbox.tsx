@@ -10,13 +10,23 @@ import { cn } from "@/lib/utils";
  * 1.4.11 asks for 3:1 between a control and what is beside it; `muted-foreground` is the app's
  * secondary text, at 4.5:1 or more on every surface in every skin. Ticked, focused and invalid keep
  * their own edges. app/tests/checkbox-contrast.test.tsx measures what the browser paints.
+ *
+ * PARTLY TICKED (`indeterminate`) is filled as a ticked box is, with a dash for the tick.
+ *
+ * UNDER THE POINTER an empty box's edge turns `foreground`, and a ticked one's fill eases to
+ * `primary/80`, as the button's does. An invalid box keeps its `destructive` edge.
+ *
+ * KEYBOARD FOCUS IS THE BUTTON'S SOLID RING: the edge turns `ring`, ticked or not, and 3px more of
+ * it are drawn outside, 4px in all. An invalid box is filled with `destructive/10` under a
+ * `destructive` edge; ticked, it stays `primary`, as a chosen radio does. No halo hides the ring.
+ * Disabled is half strength. Flat, as the radio is: no shadow.
  */
 function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer flex size-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground shadow-xs outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "group/checkbox peer flex size-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:bg-destructive/10 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground data-indeterminate:border-primary data-indeterminate:bg-primary data-indeterminate:text-primary-foreground aria-invalid:data-checked:border-primary aria-invalid:data-checked:bg-primary aria-invalid:data-indeterminate:border-primary aria-invalid:data-indeterminate:bg-primary data-checked:hover:not-data-disabled:border-primary/80 data-checked:hover:not-data-disabled:bg-primary/80 data-indeterminate:hover:not-data-disabled:border-primary/80 data-indeterminate:hover:not-data-disabled:bg-primary/80 data-checked:focus-visible:border-ring data-indeterminate:focus-visible:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className,
       )}
       {...props}
@@ -25,7 +35,11 @@ function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
         data-slot="checkbox-indicator"
         className="flex items-center justify-center text-current"
       >
-        <IconCheck className="size-3" />
+        <IconCheck className="size-3 group-data-indeterminate/checkbox:hidden" />
+        <span
+          aria-hidden="true"
+          className="hidden h-0.5 w-2 rounded-full bg-current group-data-indeterminate/checkbox:block"
+        />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

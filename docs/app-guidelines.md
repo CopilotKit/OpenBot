@@ -374,7 +374,7 @@ changes, for every screen at once, in a change agreed first.
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
    - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob, the
-     chosen tab, a checkbox;
+     chosen tab. A checkbox and a radio are flat;
    - `shadow-lg` and a border for what opens beside the thing that opened it: menus, selects,
      popovers, tooltips, toasts;
    - `shadow-2xl` and a border for what sits over the app: dialogs, the command menu, sheets.

@@ -27,21 +27,24 @@ function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
  * KEYBOARD FOCUS IS THE BUTTON'S SOLID RING: the edge turns `ring`, chosen or not, and 3px more of
  * it are drawn outside, 4px in all. An invalid radio is filled with `destructive/10` and keeps its
  * edge under the ring: `destructive`, or `primary` once chosen. No halo hides the ring. Disabled
- * is half strength. No hover, as the checkbox has none, and no shadow.
+ * is half strength, and there is no shadow.
+ *
+ * UNDER THE POINTER, as the checkbox: an empty radio's edge turns `foreground`, and a chosen one's
+ * edge and dot ease to `primary/80`. An invalid radio keeps its `destructive` edge.
  */
 function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {
   return (
     <RadioPrimitive.Root
       data-slot="radio-group-item"
       className={cn(
-        "peer flex aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:bg-destructive/10 aria-invalid:aria-checked:border-primary data-checked:border-primary data-checked:focus-visible:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "group/radio peer flex aspect-square size-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:bg-destructive/10 aria-invalid:aria-checked:border-primary data-checked:border-primary data-checked:hover:not-data-disabled:border-primary/80 data-checked:focus-visible:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className,
       )}
       {...props}
     >
       <RadioPrimitive.Indicator
         data-slot="radio-group-indicator"
-        className="size-2 rounded-full bg-primary"
+        className="size-2 rounded-full bg-primary transition-colors duration-150 ease-out group-hover/radio:group-not-data-disabled/radio:bg-primary/80"
       />
     </RadioPrimitive.Root>
   );

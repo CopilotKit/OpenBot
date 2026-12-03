@@ -155,6 +155,44 @@ describe("the primitives keep the look", () => {
   });
 
   /*
+   * The checkbox (components/ui/checkbox.tsx): a dash when partly ticked, the button's solid focus
+   * ring, a ticked box that stays `primary` when invalid, as a chosen radio does. Under the pointer
+   * an empty box or radio darkens its edge; a ticked or chosen one eases to `primary/80`. Both are
+   * flat.
+   */
+  test("a partly ticked checkbox is filled, with a dash for the tick", () => {
+    const all = classes(source("checkbox.tsx"));
+    expect(all).toContain("data-indeterminate:bg-primary");
+    expect(all).toContain("group-data-indeterminate/checkbox:hidden");
+    expect(all).toContain("group-data-indeterminate/checkbox:block");
+  });
+
+  test("a checkbox's keyboard focus is the solid ring, and ticked stays primary when invalid", () => {
+    const all = classes(source("checkbox.tsx"));
+    expect(all).toContain("focus-visible:ring-ring");
+    expect(all).toContain("data-checked:focus-visible:border-ring");
+    expect(all).toContain("aria-invalid:bg-destructive/10");
+    expect(all).toContain("aria-invalid:data-checked:bg-primary");
+    expect(
+      all.filter((name) => /(^|:)ring-(ring|destructive)\/\d+$/.test(name)),
+    ).toEqual([]);
+  });
+
+  test.each(["checkbox.tsx", "radio-group.tsx"])(
+    "%s answers the pointer and stays flat",
+    (file) => {
+      const all = classes(source(file));
+      expect(all).toContain(
+        "data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground",
+      );
+      expect(all).toContain(
+        "data-checked:hover:not-data-disabled:border-primary/80",
+      );
+      expect(all.filter((name) => /(^|:)shadow-/.test(name))).toEqual([]);
+    },
+  );
+
+  /*
    * A badge is shadcn's, a pill in shadcn's one size (components/ui/badge.tsx). Success and
    * warning are a dot and a tint with `foreground` words: as words they fail on some surfaces
    * (tokens/tests/contrast.test.ts). A chip is the same badge rendered as a link or a button.
