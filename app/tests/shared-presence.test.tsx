@@ -1,0 +1,150 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { HereNow } from "@/components/channels/here-now";
+import { CONVERSATION_PRESENCE_MS } from "@/components/channels/use-conversation-presence";
+import { deliverSharedLive } from "@/lib/live/shared-live";
+import { ME_PATH, meResponse } from "./accounts-api";
+import { conversationPath } from "./conversations-api";
+import { settleReactWork } from "./settle-react-work";
+
+const CHANNEL = "shared-presence";
+const ME = { id: "priya", email: "priya@example.test" };
+const PRESENCE = conversationPath(CHANNEL, "/presence");
+
+let presenceOn = true;
+const here = [
+  { personId: ME.id, name: "Priya", since: "2026-12-03T10:00:00Z" },
+  { personId: "grace", name: "Grace", since: "2026-12-03T10:01:00Z" },
+];
+const requests: [string, string, RequestInit | undefined][] = [];
+const intervals: number[] = [];
+let originalFetch: typeof fetch;
+let originalSetInterval: typeof window.setInterval;
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  originalFetch = globalThis.fetch;
+  originalSetInterval = window.setInterval;
+  window.setInterval = ((handler: TimerHandler, delay?: number) => {
+    intervals.push(delay ?? 0);
+    return originalSetInterval(handler, 60 * 60_000);
+  }) as typeof window.setInterval;
+  globalThis.fetch = (async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
+    const url = new URL(String(input), "http://localhost");
+    const method = (init?.method ?? "GET").toUpperCase();
+    requests.push([method, url.pathname, init]);
+    if (url.pathname === ME_PATH)
+      return meResponse({ user: { id: ME.id, role: "user", email: ME.email } });
+    if (url.pathname.endsWith("/settings/artifact-collaboration"))
+      return Response.json({ presence: presenceOn, appsInPages: true });
+    if (url.pathname === PRESENCE && method === "PUT")
+      return Response.json({ people: here, nextCursor: null });
+    if (url.pathname === PRESENCE && method === "DELETE")
+      return new Response(null, { status: 204 });
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+});
+afterEach(() => {
+  cleanup();
+  requests.length = 0;
+  intervals.length = 0;
+  presenceOn = true;
+});
+afterAll(async () => {
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  window.setInterval = originalSetInterval;
+  GlobalRegistrator.unregister();
+});
+
+function open(enabled = true) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <HereNow channelId={CHANNEL} enabled={enabled} />
+    </QueryClientProvider>,
+  );
+}
+
+const said = (method: string) =>
+  requests.filter(([m, path]) => m === method && path === PRESENCE);
+
+test("opening it says so, and says it again every 20 seconds", async () => {
+  open();
+  await waitFor(() => expect(said("PUT")).toHaveLength(1));
+  expect(CONVERSATION_PRESENCE_MS).toBe(20_000);
+  expect(intervals).toContain(20_000);
+  // Each say is its own write.
+  const [, , init] = said("PUT")[0] ?? [];
+  expect(new Headers(init?.headers).get("Idempotency-Key")).toBeTruthy();
+});
+
+test("leaving says so", async () => {
+  const view = open();
+  await waitFor(() => expect(said("PUT")).toHaveLength(1));
+  view.unmount();
+  await waitFor(() => expect(said("DELETE")).toHaveLength(1));
+  const [, , init] = said("DELETE")[0] ?? [];
+  expect(init?.keepalive).toBe(true);
+});
+
+test("the people here are shown, but not the reader", async () => {
+  const view = open();
+  const group = await view.findByRole("region", { name: "Here now" });
+  expect(group.querySelector('[aria-label="Grace"]')).not.toBeNull();
+  expect(view.queryByLabelText(/Priya/)).toBeNull();
+});
+
+test("a presence frame replaces the list", async () => {
+  const view = open();
+  await view.findByLabelText("Grace");
+  act(() =>
+    deliverSharedLive({
+      kind: "presence",
+      conversationId: CHANNEL,
+      present: [
+        { personId: ME.id, name: "Priya" },
+        { personId: "omar", name: "Omar" },
+      ],
+    }),
+  );
+  expect(view.queryByLabelText("Grace")).toBeNull();
+  expect(view.getByLabelText("Omar")).not.toBeNull();
+  // Everybody else left: nothing is drawn.
+  act(() =>
+    deliverSharedLive({
+      kind: "presence",
+      conversationId: CHANNEL,
+      present: [{ personId: ME.id, name: "Priya" }],
+    }),
+  );
+  expect(view.queryByRole("region", { name: "Here now" })).toBeNull();
+});
+
+test("with presence off nobody is shown and nothing is said again", async () => {
+  presenceOn = false;
+  const view = open();
+  await waitFor(() =>
+    expect(
+      requests.some(([, path]) =>
+        path.endsWith("/settings/artifact-collaboration"),
+      ),
+    ).toBe(true),
+  );
+  await settleReactWork();
+  expect(said("PUT")).toHaveLength(0);
+  expect(view.queryByRole("region", { name: "Here now" })).toBeNull();
+});
+
+test("a conversation that is not shared says nothing", async () => {
+  open(false);
+  await settleReactWork();
+  expect(said("PUT")).toHaveLength(0);
+});

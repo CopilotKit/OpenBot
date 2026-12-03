@@ -11,6 +11,7 @@ import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
+import { HereNow } from "@/components/channels/here-now";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
@@ -100,7 +101,11 @@ function GroupBody({
         <span className="min-w-0 truncate text-sm tracking-tight">
           {name ?? "Group"}
         </span>
-        <GroupPeopleButton channelId={channelId} shared={shared} />
+        <div className="ml-auto flex items-center gap-1.5">
+          {/* Who else has it open: a shared conversation's people only. */}
+          <HereNow channelId={channelId} enabled={shared} />
+          <GroupPeopleButton channelId={channelId} shared={shared} />
+        </div>
       </div>
       {agentIds.map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />
