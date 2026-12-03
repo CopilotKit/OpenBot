@@ -4,6 +4,6 @@
 import type { AccountDeletionProblem } from "./accountDeletionProblem";
 
 /**
- * An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person's own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE). Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.
+ * An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person's own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE): blockers lists each such organization with the reason windows_computer, as getAccountDeletion does. Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.
  */
 export type AccountDeletionConflictResponse = AccountDeletionProblem;

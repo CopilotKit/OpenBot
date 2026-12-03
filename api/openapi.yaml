@@ -931,7 +931,7 @@ paths:
         - People
       operationId: revokePersonAccess
       summary: Remove a person's access
-      description: 'Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can''t sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and never to the organization''s owner. Removing somebody already removed retires anything left and records nothing new.'
+      description: 'Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can''t sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment''s configuration names as an administrator, and never to the organization''s owner. While OpenBot has made a Windows computer for the person here, removing them is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first, so no billed machine is left without its owner. Removing somebody already removed retires anything left and records nothing new.'
       security:
         - webSession: []
         - appOAuth:
@@ -963,7 +963,7 @@ paths:
         '404':
           $ref: '#/components/responses/PersonNotFound'
         '409':
-          $ref: '#/components/responses/PersonConflict'
+          $ref: '#/components/responses/PersonRemovalConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -13400,7 +13400,7 @@ paths:
         - Organizations
       operationId: removeOrganizationMember
       summary: Remove a member, or leave an organization
-      description: End somebody's membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot's settings keep as an admin of it. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.
+      description: 'End somebody''s membership of the organization. An owner or an admin of it can remove anybody whose membership can end, and any such member can leave by naming themselves or `me`. The owner stays, so nobody leaves their own organization, and so does somebody this OpenBot''s settings keep as an admin of it. While OpenBot has made a Windows computer for the person in the organization, ending their membership, or leaving, is refused with 409 and the code WINDOWS_COMPUTER_STILL_THERE: an admin removes or forgets the computer first. The person keeps their account and their other organizations, and what they made here stays here. Removing somebody who is not a member answers the same as removing one.'
       security:
         - webSession: []
         - appOAuth:
@@ -13425,7 +13425,7 @@ paths:
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
-          $ref: '#/components/responses/OwnerStays'
+          $ref: '#/components/responses/MemberStays'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -13816,7 +13816,7 @@ paths:
         - People
       operationId: getAccountDeletion
       summary: Read what stops the caller's account being deleted
-      description: 'Return what stops the caller''s account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization''s address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot''s one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person''s own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.'
+      description: 'Return what stops the caller''s account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization''s address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot''s one organization is run), where they make another member an admin. An organization where OpenBot made the person a Windows computer, or their own organization when it holds one made for somebody who has left it, is listed too (windows_computer), until an admin removes or forgets it. Other memberships end with the account and block nothing; so does the person''s own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -41004,7 +41004,8 @@ components:
             - only_owner
             - owner_must_leave
             - only_admin
-          description: 'only_owner: the person is its only owner, so they make another member an owner or delete the organization. owner_must_leave: it has other owners, so the person leaves it. only_admin: it has no owner and the person is its only admin, so they make another member an admin. A later OpenBot may add a reason; read one you don''t know as having to leave it.'
+            - windows_computer
+          description: 'only_owner: the person is its only owner, so they make another member an owner or delete the organization. owner_must_leave: it has other owners, so the person leaves it. only_admin: it has no owner and the person is its only admin, so they make another member an admin. windows_computer: OpenBot made a Windows computer there for the person, or, in the person''s own organization, for somebody who has left it, so an admin of it removes or forgets the computer first; leaving doesn''t settle it. A later OpenBot may add a reason; read one you don''t know as having to leave it.'
     AccountDeletion:
       type: object
       description: Where deleting the caller's account stands. blockers is the server's verdict; a client renders it and never recomputes it.
@@ -46096,6 +46097,22 @@ components:
             - string
             - 'null'
           description: The administrator who asked for it. Null when it was not asked for by a person.
+        person:
+          type: object
+          additionalProperties: false
+          required:
+            - email
+            - name
+          description: 'Who it is for, as People names them, so a list of machines needs no request per person. Absent from an OpenBot from before it said: read the person by personId there.'
+          properties:
+            email:
+              type: string
+              description: The address they sign in with.
+            name:
+              type:
+                - string
+                - 'null'
+              description: What OpenBot calls them. Null when nothing has named them.
     WindowsComputerMachinePage:
       type: object
       additionalProperties: false
@@ -52481,6 +52498,49 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    PersonRemovalConflict:
+      description: 'The removal would leave the organization without a way back in: an administrator removing their own access, or somebody the deployment''s configuration names as an administrator. Or OpenBot has made a Windows computer for the person here, which an admin removes or forgets first (WINDOWS_COMPUTER_STILL_THERE). Or the Idempotency-Key was used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ownAccess:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can't remove your own access.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: OpenBot made Ada Lovelace a Windows computer here. Remove or forget it under Computers first.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ServiceTermsConflict:
       description: The version sent isn't the current one, so the person has to read the new terms first (SERVICE_TERMS_CHANGED). Or this OpenBot has no terms to agree to (SERVICE_TERMS_NONE). Or the Idempotency-Key was already used for a different request.
       headers:
@@ -54964,6 +55024,38 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+    MemberStays:
+      description: 'The person stays in the organization: they own it, or this OpenBot''s settings keep them as an admin of it (CONFLICT). The members list says who, as removable. Or OpenBot has made a Windows computer for them here, which an admin removes or forgets first (WINDOWS_COMPUTER_STILL_THERE).'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            owner:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: They own this organization, so they stay a member of it.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            windowsComputer:
+              value:
+                type: https://open.bot/errors/windows-computer-still-there
+                title: The Windows computer is still there.
+                status: 409
+                detail: OpenBot made Ada Lovelace a Windows computer in Acme. An admin removes or forgets it under Computers first.
+                code: WINDOWS_COMPUTER_STILL_THERE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     OwnerStays:
       description: 'The person stays in the organization: they own it, or this OpenBot''s settings keep them as an admin of it. The members list says who, as removable.'
       headers:
@@ -55210,7 +55302,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AccountDeletionConflict:
-      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person''s own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE). Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
+      description: 'An organization stops the account being deleted (ACCOUNT_DELETION_BLOCKED): blockers lists each. Or OpenBot made a Windows computer for the person that an admin has not removed or forgotten yet, or the person''s own organization holds one made for somebody who has left it (WINDOWS_COMPUTER_STILL_THERE): blockers lists each such organization with the reason windows_computer, as getAccountDeletion does. Or another request is deleting the account right now (ACCOUNT_DELETION_UNDER_WAY): send it again in a moment. Or the Idempotency-Key was already used for a different request.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -55256,6 +55348,10 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+                blockers:
+                  - organizationId: org_acme
+                    organizationName: Acme
+                    reason: windows_computer
             windowsComputerLeftBehind:
               value:
                 type: https://open.bot/errors/windows-computer-still-there
@@ -55267,6 +55363,10 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+                blockers:
+                  - organizationId: org_acme
+                    organizationName: Acme
+                    reason: windows_computer
             reused:
               value:
                 type: https://open.bot/errors/idempotency-key-conflict

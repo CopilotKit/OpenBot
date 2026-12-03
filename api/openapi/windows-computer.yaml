@@ -870,6 +870,21 @@ components:
         createdBy:
           type: [string, 'null']
           description: The administrator who asked for it. Null when it was not asked for by a person.
+        person:
+          type: object
+          additionalProperties: false
+          required: [email, name]
+          description: >-
+            Who it is for, as People names them, so a list of machines needs no
+            request per person. Absent from an OpenBot from before it said:
+            read the person by personId there.
+          properties:
+            email:
+              type: string
+              description: The address they sign in with.
+            name:
+              type: [string, 'null']
+              description: What OpenBot calls them. Null when nothing has named them.
     WindowsComputerMachinePage:
       type: object
       additionalProperties: false
