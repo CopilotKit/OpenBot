@@ -170,6 +170,24 @@ describe("the primitives keep the look", () => {
     expect(all.filter((name) => /(^|:)ring-ring\/\d+$/.test(name))).toEqual([]);
   });
 
+  /*
+   * The switch, a chat bubble that is a link or a button, and a questionnaire's choice and field take
+   * the button's solid focus ring; an invalid switch or field keeps its `destructive` edge with no
+   * halo laid over the ring.
+   */
+  test.each(["switch.tsx", "bubble.tsx", "questionnaire.tsx"])(
+    "%s draws the solid focus ring, never the faded one or a halo",
+    (file) => {
+      const all = classes(source(file));
+      expect(all.some((name) => name.endsWith("focus-visible:ring-ring"))).toBe(
+        true,
+      );
+      expect(
+        all.filter((name) => /(^|:)ring-(ring|destructive)\/\d+$/.test(name)),
+      ).toEqual([]);
+    },
+  );
+
   test("a sidebar row keeps shadcn's sizes, and a page's menu has its own beside them", () => {
     const sizes = /size:\s*\{([^}]*)\}/.exec(source("sidebar.tsx"))?.[1] ?? "";
     expect(sizes).toContain('default: "h-8 text-sm"');
