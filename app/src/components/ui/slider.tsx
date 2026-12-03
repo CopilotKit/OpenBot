@@ -1,9 +1,41 @@
 "use client";
 
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
+import { cva, type VariantProps } from "class-variance-authority";
 import { useMemo } from "react";
 
 import { cn } from "@/lib/utils";
+
+const sliderTrackVariants = cva(
+  "relative grow select-none overflow-hidden rounded-full bg-muted data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full",
+  {
+    variants: {
+      variant: {
+        default:
+          "data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:w-1.5",
+        steps:
+          "data-[orientation=horizontal]:h-5 data-[orientation=vertical]:w-5",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  },
+);
+
+const sliderThumbVariants = cva(
+  "relative block shrink-0 select-none rounded-full border-primary bg-background shadow-xs ring-ring/50 transition-[color,box-shadow] after:absolute after:-inset-2 hover:ring-3 focus-visible:outline-hidden focus-visible:ring-3 active:ring-3 data-disabled:pointer-events-none",
+  {
+    variants: {
+      variant: {
+        default: "size-4 border",
+        steps: "size-6 border-2",
+      },
+    },
+    defaultVariants: { variant: "default" },
+  },
+);
+
+/** The most stops `steps` marks: past this a slider is a range, and its dots would be a line. */
+const MOST_STOPS = 12;
 
 /**
  * shadcn's Slider, in its Base UI flavor. Two changes are the look's (docs/app-guidelines.md,
@@ -13,6 +45,10 @@ import { cn } from "@/lib/utils";
  * One is for a screen reader. Base UI draws the slider itself as an `input` inside each thumb, so a
  * name given to the root never reached it: `aria-label` is handed on to the thumbs, and
  * `getAriaValueText` says a value in words ("Large" for 2) where a number means nothing alone.
+ *
+ * `variant="steps"` is for a choice of a few stops rather than a range, as ChatGPT draws its thinking
+ * slider: a thick pill of a track, a dot at each stop, and a larger thumb that sits on the track. It
+ * has no filled range, since the stops are choices, not an amount. Horizontal only.
  */
 function Slider({
   className,
@@ -20,12 +56,15 @@ function Slider({
   value,
   min = 0,
   max = 100,
+  step = 1,
+  variant = "default",
   "aria-label": ariaLabel,
   getAriaValueText,
   ...props
-}: SliderPrimitive.Root.Props & {
-  getAriaValueText?: SliderPrimitive.Thumb.Props["getAriaValueText"];
-}) {
+}: SliderPrimitive.Root.Props &
+  VariantProps<typeof sliderTrackVariants> & {
+    getAriaValueText?: SliderPrimitive.Thumb.Props["getAriaValueText"];
+  }) {
   const values = useMemo(
     () =>
       Array.isArray(value)
@@ -35,6 +74,8 @@ function Slider({
           : [min],
     [value, defaultValue, min],
   );
+  const stops = Math.floor((max - min) / step) + 1;
+  const dots = variant === "steps" && stops >= 2 && stops <= MOST_STOPS;
 
   return (
     <SliderPrimitive.Root
@@ -43,9 +84,11 @@ function Slider({
         className,
       )}
       data-slot="slider"
+      data-variant={variant}
       defaultValue={defaultValue}
       max={max}
       min={min}
+      step={step}
       thumbAlignment="edge"
       value={value}
       {...props}
@@ -55,17 +98,35 @@ function Slider({
         data-slot="slider-control"
       >
         <SliderPrimitive.Track
-          className="relative grow select-none overflow-hidden rounded-full bg-muted data-[orientation=horizontal]:h-1.5 data-[orientation=vertical]:h-full data-[orientation=horizontal]:w-full data-[orientation=vertical]:w-1.5"
+          className={sliderTrackVariants({ variant })}
           data-slot="slider-track"
         >
-          <SliderPrimitive.Indicator
-            className="select-none bg-primary data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
-            data-slot="slider-range"
-          />
+          {variant === "steps" ? null : (
+            <SliderPrimitive.Indicator
+              className="select-none bg-primary data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
+              data-slot="slider-range"
+            />
+          )}
         </SliderPrimitive.Track>
+        {dots
+          ? Array.from({ length: stops }, (_, index) => (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground/40"
+                data-slot="slider-stop"
+                // biome-ignore lint/suspicious/noArrayIndexKey: one dot per stop, in order.
+                key={index}
+                // Where the thumb's centre stops: a thumb's half in from each end (`edge`), the
+                // steps' size-6 thumb.
+                style={{
+                  left: `calc(var(--spacing) * 3 + (100% - var(--spacing) * 6) * ${index / (stops - 1)})`,
+                }}
+              />
+            ))
+          : null}
         {values.map((_, index) => (
           <SliderPrimitive.Thumb
-            className="relative block size-4 shrink-0 select-none rounded-full border border-primary bg-background shadow-xs ring-ring/50 transition-[color,box-shadow] after:absolute after:-inset-2 hover:ring-3 focus-visible:outline-hidden focus-visible:ring-3 active:ring-3 data-disabled:pointer-events-none"
+            className={sliderThumbVariants({ variant })}
             data-slot="slider-thumb"
             getAriaLabel={ariaLabel ? () => ariaLabel : undefined}
             getAriaValueText={getAriaValueText}
@@ -78,4 +139,4 @@ function Slider({
   );
 }
 
-export { Slider };
+export { Slider, sliderThumbVariants, sliderTrackVariants };

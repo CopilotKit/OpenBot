@@ -100,3 +100,34 @@ test("each part carries its data-slot, as every primitive does", () => {
   ])
     expect(container.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
 });
+
+test("steps marks each stop with a dot and draws no filled range", () => {
+  const { container } = render(
+    <Slider
+      aria-label="Size"
+      max={3}
+      min={0}
+      step={1}
+      value={1}
+      variant="steps"
+    />,
+  );
+  expect(container.querySelectorAll('[data-slot="slider-stop"]').length).toBe(
+    4,
+  );
+  expect(container.querySelector('[data-slot="slider-range"]')).toBeNull();
+  expect(
+    container
+      .querySelector('[data-slot="slider"]')
+      ?.getAttribute("data-variant"),
+  ).toBe("steps");
+});
+
+test("a range too fine to mark draws no dots", () => {
+  const { container } = render(
+    <Slider aria-label="Volume" max={100} min={0} value={40} variant="steps" />,
+  );
+  expect(container.querySelectorAll('[data-slot="slider-stop"]').length).toBe(
+    0,
+  );
+});
