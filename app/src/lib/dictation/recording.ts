@@ -67,12 +67,12 @@ export async function startRecording(
   };
   recorder.onerror = () => {
     cancel();
-    onError(new Error("The microphone stopped recording. Please try again."));
+    onError(new Error("The microphone stopped recording. Try again."));
   };
   recorder.onstop = () => {
     release();
     if (!done) {
-      onError(new Error("Recording was interrupted. Please try again."));
+      onError(new Error("Recording was interrupted. Try again."));
       return;
     }
     done.resolve(
@@ -113,16 +113,14 @@ export async function transcribeRecording(
   const type = dictationMediaType(audio.type);
   const extension = dictationExtension(type);
   if (!extension || !audio.size || audio.size > MAX_DICTATION_BYTES) {
-    throw new Error(
-      "The recording is empty or unsupported. Please record again.",
-    );
+    throw new Error("Couldn't hear anything in that recording. Record again.");
   }
   const result = await createTranscription(
     organizationId(),
     { file: new File([audio], `recording.${extension}`, { type: audio.type }) },
     { "Idempotency-Key": idempotencyKey() },
     {
-      fallback: "Transcription failed. Please retry.",
+      fallback: "Couldn't turn your recording into text. Try again.",
       signal: AbortSignal.any([
         signal,
         AbortSignal.timeout(DICTATION_TIMEOUT_MS + 5_000),

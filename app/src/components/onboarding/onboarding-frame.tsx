@@ -1,11 +1,11 @@
+import { createContext, type ReactNode, useContext, useState } from "react";
+import AgentOrb from "@/components/agents/orb/agent-orb";
+import { BrandName } from "@/components/edition/brand-name";
 import {
   IconCheck,
   IconChevronDown,
   IconChevronLeft,
 } from "@/components/icons";
-import { createContext, type ReactNode, useContext, useState } from "react";
-import AgentOrb from "@/components/agents/orb/agent-orb";
-import { BrandName } from "@/components/edition/brand-name";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Popover,
@@ -100,9 +100,14 @@ export function OnboardingFrame({
   const shape = "h-[52px] w-full px-5 lg:h-10 lg:w-auto lg:min-w-32";
   return (
     <div
-      className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,40rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto]"
+      className="grid min-h-svh w-full min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto_1fr_auto] bg-background text-foreground lg:h-svh lg:grid-cols-[minmax(28rem,35rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr_auto] lg:bg-sidebar lg:p-2"
       data-onboarding-frame=""
     >
+      {/*
+       * FROM `lg` UP, THE APP'S OWN FRAME: the words on the frame (`sidebar`) on the left, the
+       * picture on the page's panel (`background`, `rounded-lg`) on the right, inset as every screen's
+       * panel is.
+       */}
       {/*
        * In OpenBot Desktop on macOS the window's buttons sit over the page's top-left corner, where
        * the one-column layout puts Back (a 1000px window is one column). The desktop marks the page
@@ -164,12 +169,14 @@ export function OnboardingFrame({
       {demo ? (
         <div
           className={cn(
-            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-0 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:border-l lg:border-border lg:bg-muted/40 lg:px-10 lg:py-10",
+            "col-start-1 flex min-w-0 flex-col px-4 lg:sticky lg:top-2 lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:my-0 lg:max-h-svh lg:overflow-y-auto lg:rounded-lg lg:border-l lg:border-border lg:bg-background lg:p-20",
             demoFirst ? "row-start-2 mb-6" : "row-start-3 mt-8",
           )}
           data-onboarding-demo=""
         >
-          <div className="mx-auto w-full max-w-xl lg:my-auto">{demo}</div>
+          <div className="mx-auto w-full max-w-xl lg:flex lg:h-full lg:max-w-none lg:flex-col lg:items-center lg:justify-center">
+            {demo}
+          </div>
         </div>
       ) : null}
 

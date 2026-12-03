@@ -278,7 +278,9 @@ test("signed out of an organization that isn't default, the sign-in screen shows
     { timeout: 5_000 },
   );
   expect(router.state.location.pathname).toBe("/sign");
-  expect(view.queryByText(/Something went wrong/)).toBeNull();
+  expect(
+    view.queryByText(/Something went wrong|This page couldn't be shown/),
+  ).toBeNull();
   expect(view.queryByText("Couldn't find that organization.")).toBeNull();
   // What the sign-in screen offers was asked as nobody, of what this OpenBot offers anybody.
   expect(requests).toContain(

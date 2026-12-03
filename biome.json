@@ -10,10 +10,13 @@
       "!**/.venv*",
       "!app/src/lib/generated/application-config.ts",
       "!app/src/routeTree.gen.ts",
+      "!mobile/src/uniwind-types.d.ts",
+      "!mobile/src/shared-copy/tool-name.js",
       "!desktop/src-tauri/gen",
       "!**/target",
       "!app/tests/fixtures/arcade-catalogue.json",
-      "!app/src/typeset.css"
+      "!app/src/typeset.css",
+      "!.claude/skills/impeccable/scripts"
     ]
   },
   "formatter": {
@@ -154,7 +157,10 @@
         "app/src/lib/artifacts/events.ts",
         "app/src/lib/voice/websocket.ts",
         "mobile/src/api/request.ts",
+        "mobile/src/auth.ts",
         "mobile/app/computer.tsx",
+        "mobile/src/watch-conversation.ts",
+        "mobile/src/live-updates.ts",
         "mobile/src/security-floor.ts",
         "extension/src/shared/openbot-client.ts",
         "extension/src/main-world/network-hook.ts"

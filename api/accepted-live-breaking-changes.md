@@ -24,3 +24,4 @@ Once the change is on the base branch, the check no longer reports it and its li
 - 2026-11-26 `add /components/schemas/ConversationWork/properties/kind/x-extensible-enum`: the same change, its open list.
 - 2026-11-26 `remove /components/schemas/ConversationActivity/properties/work/items/properties/kind/enum`: the same change, where the message's work is resolved.
 - 2026-11-26 `add /components/schemas/ConversationActivity/properties/work/items/properties/kind/x-extensible-enum`: the same change, its open list there.
+- 2026-12-02 `add /channels/conversationEvents/bindings/ws/query/properties/client`: the socket gains a second optional query parameter, `client`, naming the app that opens it as the OpenBot-Client header does. The server only writes it into its log when it refuses the socket; a socket opened without it is answered the same, so no client loses anything.

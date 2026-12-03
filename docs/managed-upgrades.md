@@ -134,6 +134,11 @@ you set one in the agent's `window` value. Before an upgrade that changes the da
 that the backup settings name the database OpenBot actually uses, then takes a verified backup. If
 the check fails, it changes nothing and stops for a person. It never rolls back by itself.
 
+**OpenBot keeps serving during an upgrade.** The backup runs while OpenBot serves, and the new
+release replaces the servers one by one, its database changes first: every release keeps working on
+the database the next one leaves. Only a release that says it needs downtime (rare, and named in its
+changelog) stops OpenBot for the backup and the upgrade.
+
 **Every chart is signature-checked first.** OpenBot signs each release's charts with its own cosign
 key (the public key is [`docs/cosign.pub`](cosign.pub)), and the `openbot-agent` chart carries that
 key, so the check is on with nothing to set up. Before an upgrade touches anything, the agent has Flux

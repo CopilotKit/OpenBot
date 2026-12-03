@@ -1,92 +1,91 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { IconChevronDown, IconPlus, IconSearch } from "@/components/icons";
+import { IconPlus, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PluginsProvider } from "@/lib/plugins/provider-vocabulary";
-import { cn } from "@/lib/utils";
 
+export function browseAppsLink(provider: PluginsProvider | null) {
+  if (!provider)
+    return {
+      to: "/connections" as const,
+      search: { view: "catalogue" as const },
+    };
+  return {
+    to:
+      provider === "arcade"
+        ? ("/connections/browse/arcade" as const)
+        : ("/connections/browse/composio" as const),
+  };
+}
+
+/**
+ * The Apps pages' tabs, Your apps and Browse apps, with Add custom MCP at the row's end when the
+ * person may add one: beside the pages, as the way to an app neither of them lists. Where there are
+ * no tabs to draw, the search row keeps it (`AppsToolbar`'s `mayAdd`).
+ */
 export function AppsNavigation({
   provider,
   browsing,
+  mayAdd = false,
 }: {
-  provider: PluginsProvider;
+  provider: PluginsProvider | null;
   browsing?: boolean;
+  mayAdd?: boolean;
 }) {
-  const style = (active: boolean) =>
-    cn(
-      "border-b-2 border-transparent px-1 pb-2 text-sm font-medium text-muted-foreground",
-      active && "border-foreground text-foreground",
-    );
   return (
-    <nav aria-label="App pages" className="mt-6 flex gap-5 border-b">
-      <Link
-        to="/connections"
-        aria-current={!browsing ? "page" : undefined}
-        className={style(!browsing)}
-      >
-        Your apps
-      </Link>
-      <Link
-        to={browsePath(provider)}
-        data-testid="account-browse"
-        aria-current={browsing ? "page" : undefined}
-        className={style(!!browsing)}
-      >
-        Browse apps
-      </Link>
+    <nav
+      aria-label="App pages"
+      className="flex items-center justify-between gap-2"
+    >
+      <Tabs value={browsing ? "browse" : "yours"}>
+        <TabsList variant="line">
+          <TabsTrigger
+            nativeButton={false}
+            render={
+              <Link
+                activeOptions={{ exact: true }}
+                aria-current={!browsing ? "page" : undefined}
+                to="/connections"
+                search={{}}
+              />
+            }
+            value="yours"
+          >
+            Your apps
+          </TabsTrigger>
+          <TabsTrigger
+            data-testid="account-browse"
+            nativeButton={false}
+            render={
+              <Link
+                aria-current={browsing ? "page" : undefined}
+                {...browseAppsLink(provider)}
+              />
+            }
+            value="browse"
+          >
+            Browse apps
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {mayAdd ? <AddCustomMcp /> : null}
     </nav>
   );
 }
 
-function browsePath(provider: PluginsProvider) {
-  return provider === "arcade"
-    ? "/connections/browse/arcade"
-    : "/connections/browse/composio";
-}
-
-/**
- * The toolbar's one filled button. "Add", with what can be added in a menu: an app from the
- * directory, or a custom app by its MCP address. The button used to say "Add custom MCP", which
- * named the rarer of the two and in words most people don't use.
- */
-function AddMenu({ browse }: { browse: PluginsProvider | null }) {
-  // With nothing to browse (on Browse apps itself, or with no directory), there is one thing to add:
-  // a plain button, one press, as before.
-  if (!browse) {
-    return (
-      <Button size="sm" render={<Link to="/connections/new" />}>
-        <IconPlus data-icon="inline-start" />
-        Add custom app
-      </Button>
-    );
-  }
+/** The way to an MCP server OpenBot doesn't list: added by its address. */
+function AddCustomMcp() {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="sm" />}>
-        <IconPlus data-icon="inline-start" />
-        Add
-        <IconChevronDown data-icon="inline-end" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem render={<Link to={browsePath(browse)} />}>
-          Browse apps
-        </DropdownMenuItem>
-        <DropdownMenuItem render={<Link to="/connections/new" />}>
-          Custom app (MCP)
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button render={<Link to="/connections/new" />}>
+      <IconPlus />
+      Add custom MCP
+    </Button>
   );
 }
 
@@ -94,22 +93,23 @@ export function AppsToolbar({
   search,
   onSearch,
   mayAdd,
-  browse = null,
+  ref,
+  count,
   placeholder = "Search apps",
   children,
 }: {
   search: string;
   onSearch: (value: string) => void;
   mayAdd: boolean;
-  /** The directory "Add" offers to browse, where it isn't the page already open. */
-  browse?: PluginsProvider | null;
+  ref?: React.Ref<HTMLDivElement>;
+  count?: string;
   placeholder?: string;
   children?: ReactNode;
 }) {
   return (
-    <div className="sticky top-0 z-10 border-b bg-background py-2">
+    <div ref={ref} className="sticky top-0 z-10 border-b bg-background py-2">
       <div className="flex items-center gap-2">
-        <InputGroup className="min-w-0 flex-1 bg-card">
+        <InputGroup className="min-w-0 flex-1">
           <InputGroupAddon>
             <IconSearch aria-hidden="true" />
           </InputGroupAddon>
@@ -121,7 +121,12 @@ export function AppsToolbar({
             onChange={(event) => onSearch(event.target.value)}
           />
         </InputGroup>
-        {mayAdd && <AddMenu browse={browse} />}
+        {count && (
+          <span className="text-muted-foreground text-xs tabular-nums">
+            {count}
+          </span>
+        )}
+        {mayAdd && <AddCustomMcp />}
       </div>
       {children}
     </div>

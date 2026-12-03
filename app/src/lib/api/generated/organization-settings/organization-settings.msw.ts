@@ -34,6 +34,10 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   builtInBots: true,
   isolatedBots: false,
   botComputers: true,
+  computerStepsByReference: true,
+  runPartsByReference: true,
+  runStateByReference: true,
+  managedWindowsComputers: false,
   attachmentLimits: {
     imageBytes: 104857600,
     documentBytes: 104857600,
@@ -43,6 +47,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   minimumClients: { desktop: "1.2.0" },
   launcherApi: 1,
   extensionApi: 1,
+  desktopSignIns: [],
 });
 
 export const getGetOrganizationSettingsResponseMock =

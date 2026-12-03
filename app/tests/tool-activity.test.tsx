@@ -322,7 +322,7 @@ test("the summary says what was done, never which provider searched", () => {
         call("n", "mcp__notion__search", {}, '"x"'),
       ].map(stepDetails),
     ),
-  ).toBe("Used 2 connectors");
+  ).toBe("Used 2 apps");
   expect(
     summarise(
       [call("d", "mcp__google-drive__search_files", {}, '"x"')].map(

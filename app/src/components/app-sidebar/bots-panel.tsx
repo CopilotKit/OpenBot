@@ -1,10 +1,4 @@
 import {
-  IconChevronDown,
-  IconMessagePlus,
-  IconPlus,
-  IconSearch,
-} from "@/components/icons";
-import {
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -20,6 +14,12 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { attentionSummary } from "@/components/bot-profile/attention";
+import {
+  IconChevronDown,
+  IconMessagePlus,
+  IconPlus,
+  IconSearch,
+} from "@/components/icons";
 import { SectionPanel } from "@/components/layout/section-panel";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -246,7 +246,7 @@ function BotRow({
               {waiting ? (
                 <span
                   aria-label={waiting}
-                  className="size-2 shrink-0 rounded-full bg-primary"
+                  className="size-2 shrink-0 rounded-full bg-warning"
                   role="img"
                 />
               ) : null}
@@ -280,7 +280,7 @@ function BotRow({
         </button>
       </div>
       {expanded ? (
-        <div className="ml-[21px] border-sidebar-border border-l pl-1.5">
+        <div className="ml-5 border-sidebar-border border-l pl-1.5">
           <BotConversations botId={bot.id} botName={bot.name} />
         </div>
       ) : null}

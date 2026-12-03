@@ -10,11 +10,13 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { SignedOutWatch } from "@/components/auth/signed-out-watch";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useComputerControl } from "@/lib/computers/use-control";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import { parseSearchText } from "@/lib/search-text";
 import { queryClient } from "@/query-client";
@@ -43,8 +45,20 @@ const authedRoute = createRoute({
   errorComponent: gate.errorComponent,
   pendingMs: gate.pendingMs,
   pendingMinMs: gate.pendingMinMs,
-  component: () => <Outlet />,
+  // What `_authed`'s own app mounts to find out, while it is open, that nobody is signed in any more.
+  component: () => (
+    <>
+      <SignedOutWatch />
+      <Outlet />
+    </>
+  ),
 } as never) as unknown as AnyRoute;
+
+/** A Bot's computer on screen: the read of who has its wheel, as the computer panel makes it. */
+function Wheel() {
+  const { control } = useComputerControl("bot_1");
+  return <span hidden data-wheel={control?.holder ?? ""} />;
+}
 
 const signRoute = (
   SignRoute as unknown as {
@@ -62,6 +76,7 @@ function Home() {
           <h1 className="font-medium text-2xl" data-app-home="">
             Home
           </h1>
+          <Wheel />
         </main>
       </SidebarInset>
     </SidebarShell>

@@ -82,6 +82,33 @@ export async function readIdentity(
   }
 }
 
+/**
+ * The product chart's version as Helm stamped it on the release's own Deployments: the
+ * `helm.sh/chart` label (`openbot-<version>`, or `openbot-bundle-<version>` for the bundle) on a
+ * Deployment of this release (`app.kubernetes.io/instance`). For an install whose release Flux does
+ * not run (upgrades not set up: the agent the product chart installs, or one beside a release
+ * something else deploys, as OpenBot Cloud staging), where there is no HelmRelease history to read.
+ * Undefined when no Deployment of the release carries it.
+ */
+export function chartVersionFromLabels(
+  deployments: Workload[],
+  config: Pick<AgentConfig, "product">,
+): string | undefined {
+  const chart =
+    config.product.chart === "bundle" ? "openbot-bundle" : "openbot";
+  const pattern = new RegExp(
+    `^${chart}-(\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?)$`,
+  );
+  for (const deployment of deployments) {
+    const labels = deployment.metadata.labels ?? {};
+    if (labels["app.kubernetes.io/instance"] !== config.product.releaseName)
+      continue;
+    const version = pattern.exec(labels["helm.sh/chart"] ?? "")?.[1];
+    if (version) return version;
+  }
+  return undefined;
+}
+
 export async function collectHeartbeat(options: {
   config: ReadyAgent["config"];
   kube: Kube;
@@ -127,7 +154,12 @@ export async function collectHeartbeat(options: {
     cloud: config.cloud,
     openbot: {
       version: unknown(identity?.version ?? options.acceptedVersion),
-      chartVersion: unknown(history?.chartVersion),
+      // Flux's last release when it runs the release; otherwise the chart Helm stamped on the
+      // release's own Deployments.
+      chartVersion: unknown(
+        history?.chartVersion ??
+          (release ? undefined : chartVersionFromLabels(deployments, config)),
+      ),
       imageDigests,
     },
     intelligence: {
