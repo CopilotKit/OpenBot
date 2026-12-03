@@ -29910,6 +29910,8 @@ components:
       name: changeOutcome
       in: query
       description: 'Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
     AuditCredentialKinds:
       name: credentialKind
       in: query
