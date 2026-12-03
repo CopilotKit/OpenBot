@@ -74,6 +74,26 @@ describe("a later run of a turn that fails", () => {
       ]);
     }
     expect(CONNECTION_CUT_OFF).not.toContain("backend");
+    /*
+     * FOUND ON OPENBOT CLOUD, 2026-12-03: a Bot's connection to its model was cut while it wrote a
+     * Google Slides deck. A Bot in Python cut the same way passes on Python's words, exactly as
+     * httpx, h11 and the OpenAI SDK raise them (the OpenAI SDK's "Connection error." around httpx's
+     * ReadError, read from a stream reset part way). Only ever the Bot's: never this browser's.
+     */
+    for (const said of [
+      "[Errno 54] Connection reset by peer",
+      "[Errno 104] Connection reset by peer",
+      "peer closed connection without sending complete message body (incomplete chunked read)",
+      "peer closed connection without sending complete message body (received 120 bytes, expected 4096)",
+      "Server disconnected without sending a response.",
+      "Connection error.",
+    ]) {
+      expect([said, stoppedReason(said)]).toEqual([said, CONNECTION_CUT_OFF]);
+      expect([said, laterRunFailure(new Error(said))]).toEqual([
+        said,
+        CONNECTION_CUT_OFF,
+      ]);
+    }
     // A sentence that only mentions a connection is still passed on in its own words.
     expect(
       stoppedReason(
