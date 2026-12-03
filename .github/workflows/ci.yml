@@ -744,6 +744,7 @@ jobs:
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/slider-look.test.tsx
             app/tests/stay-signed-in-browser.test.tsx
             app/tests/step-rows-layout.test.tsx
             app/tests/stopped-command-layout.test.tsx
