@@ -371,6 +371,32 @@ const CHANGES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Why a Bot's task action was refused, by the code its row records (`payload.reason` on
+ * `task.delegate_refused`, `task.follow_up_refused` and `task.stop_refused`), in a person's words.
+ * The row never holds the sentence the Bot was told: that one is written for the model.
+ */
+export const TASK_REFUSAL_WORDS: Readonly<Record<string, string>> = {
+  missing_brief: "The Bot didn't say what the task should do.",
+  missing_message: "The Bot didn't say what to tell the task.",
+  missing_task: "The Bot didn't say which task to stop.",
+  cap_reached: "The Bot had already started as many tasks as one reply can.",
+  cannot_follow_up: "Tasks here can't be told more once they start.",
+  no_tasks: "This conversation hasn't started any tasks.",
+  no_match: "No task in this conversation matched.",
+  several_match: "More than one task matched, so nothing changed.",
+  words_fit_other:
+    "The person's words fit a different task, so nothing was stopped.",
+  already_over: "The task had already ended.",
+};
+
+/** A refused task action's reason in words, or nothing for a code this has no words for. */
+export function taskRefusalWords(reason: unknown): string | undefined {
+  return typeof reason === "string" && Object.hasOwn(TASK_REFUSAL_WORDS, reason)
+    ? TASK_REFUSAL_WORDS[reason]
+    : undefined;
+}
+
+/**
  * What each of a component's data functions reads, in a person's words. `server/tests/audit-words.test.ts`
  * fails on a function the server ships without words here.
  */

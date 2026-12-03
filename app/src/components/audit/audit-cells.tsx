@@ -5,6 +5,7 @@ import {
   auditChangeWords,
   auditEventWords,
   dataWords,
+  taskRefusalWords,
 } from "@openbot/shared/audit-words";
 import {
   type ConnectPrompt,
@@ -918,17 +919,23 @@ export function decisionDetails(
     lines.push(payload.reason);
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
     lines.push(`${payload.reason}, reported by the Bot itself`);
-  // Why a file never reached the person, in the words they were told, why a task action was
-  // refused, in the words the Bot was told, and why a subtask ended.
+  // Why a file never reached the person, in the words they were told, and why a subtask ended.
   if (
     (event.eventType === "file.send_refused" ||
-      event.eventType === "file.send_failed" ||
-      event.eventType === "task.delegate_refused" ||
-      event.eventType === "task.follow_up_refused" ||
-      event.eventType === "task.stop_refused") &&
+      event.eventType === "file.send_failed") &&
     typeof payload.reason === "string"
   )
     lines.push(payload.reason);
+  // Why a task action was refused, from the code the row keeps, in words for people. Never the
+  // sentence the Bot was told, and never the code itself.
+  if (
+    event.eventType === "task.delegate_refused" ||
+    event.eventType === "task.follow_up_refused" ||
+    event.eventType === "task.stop_refused"
+  ) {
+    const why = taskRefusalWords(payload.reason);
+    if (why) lines.push(why);
+  }
   if (
     event.eventType === "agent.subagent_failed" &&
     typeof payload.reason === "string"

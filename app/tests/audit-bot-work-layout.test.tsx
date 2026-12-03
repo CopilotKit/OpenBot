@@ -211,10 +211,15 @@ describe.skipIf(!asked)("a Bot's own work, on Activity", () => {
           expect(seen.sideways).toBe(false);
           expect(seen.text).not.toContain("A Bot no longer here");
           expect(seen.text).not.toMatch(/task\.delegated|file\.send|subagent_/);
+          // Nothing written for the model, and no reason's code, reaches the page.
+          expect(seen.text).not.toMatch(
+            /Call again|taskId|no_match|cap_reached/,
+          );
           expect(seen.rows.map((row) => row.decision)).toEqual([
+            ["Refused", "No task in this conversation matched."],
             [
               "Refused",
-              'No task matches that. This conversation\'s tasks are: "Check the venue". Call again with the taskId of the one the person means, or ask them which.',
+              "The Bot had already started as many tasks as one reply can.",
             ],
             ["Task stopped"],
             ["Sent to the task"],
@@ -238,13 +243,16 @@ describe.skipIf(!asked)("a Bot's own work, on Activity", () => {
           expect(
             seen.text.match(/Started by ben\.okafor@northwind\.example/g)
               ?.length,
-          ).toBe(8);
+          ).toBe(9);
           expect(seen.text).toContain(
             "Handed on by Notes, started by a routine",
           );
-          // A refused task action, a file never sent and a subtask that didn't finish are drawn in
+          // Refused task actions, a file never sent and a subtask that didn't finish are drawn in
           // their colours, never the muted one an allowed row uses.
-          for (const row of [seen.rows[0], ...seen.rows.slice(4, 7)])
+          for (const row of [
+            ...seen.rows.slice(0, 2),
+            ...seen.rows.slice(5, 8),
+          ])
             expect(row?.colour).not.toBe(row?.muted);
           await page.close();
         }, 60_000);

@@ -1,5 +1,9 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import {
+  TASK_REFUSAL_WORDS,
+  taskRefusalWords,
+} from "@openbot/shared/audit-words";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -94,15 +98,44 @@ test("a file never sent is a refusal or a failure, a refused task action is a re
   );
 });
 
+test("every reason a task action is refused has words for people, and none reads as a code or as text for the model", () => {
+  const codes = [
+    "missing_brief",
+    "missing_message",
+    "missing_task",
+    "cap_reached",
+    "cannot_follow_up",
+    "no_tasks",
+    "no_match",
+    "several_match",
+    "words_fit_other",
+    "already_over",
+  ];
+  for (const code of codes) {
+    const words = taskRefusalWords(code);
+    expect(words).toBeString();
+    expect(words).toMatch(/^[A-Z].*\.$/);
+    expect(words).not.toMatch(/_|taskId|Call again|Refused/);
+  }
+  // A code with no words gives no line, never the code.
+  expect(taskRefusalWords("something_new")).toBeUndefined();
+  expect(Object.keys(TASK_REFUSAL_WORDS).sort()).toEqual([...codes].sort());
+});
+
 test("Activity draws a Bot's task actions, a file it couldn't send, a subtask, and a hop with where its chain began", async () => {
   const view = await renderAdmin();
   expect(drawn(view.container)).toEqual([
     {
       what: "Stop a task",
       bot: "Notes",
+      decision: ["Refused", "No task in this conversation matched."],
+    },
+    {
+      what: "Start a task",
+      bot: "Notes",
       decision: [
         "Refused",
-        'No task matches that. This conversation\'s tasks are: "Check the venue". Call again with the taskId of the one the person means, or ask them which.',
+        "The Bot had already started as many tasks as one reply can.",
       ],
     },
     { what: "Stop a task", bot: "Notes", decision: ["Task stopped"] },
@@ -143,11 +176,13 @@ test("Activity draws a Bot's task actions, a file it couldn't send, a subtask, a
     "Handed on by Notes, started by a routine",
   );
   // Which task, by its card's title, and which subtask, by the work it was given.
-  // Three under What, and once in the refused stop's reason.
-  expect(view.container.textContent?.match(/Check the venue/g)?.length).toBe(4);
+  expect(view.container.textContent?.match(/Check the venue/g)?.length).toBe(3);
   // A refused action with no task found names what the Bot called it.
-  expect(view.container.textContent).toContain(
-    "the moon landing (said: the moon one)",
+  expect(view.container.textContent).toContain("the moon landing");
+  expect(view.container.textContent).toContain("Check the weather");
+  // Nothing written for the model, and no reason's code, reaches the page.
+  expect(view.container.textContent).not.toMatch(
+    /Call again|taskId|no_match|cap_reached/,
   );
   expect(
     view.container.textContent?.match(/Read the broken ledger/g)?.length,

@@ -41,13 +41,18 @@ export const WORK_ROWS = [
   {
     ...row("stop-refused", 59, "task.stop_refused", {
       bot: WORK_BOT,
-      asked: "the moon landing (said: the moon one)",
-      reason:
-        'No task matches that. This conversation\'s tasks are: "Check the venue". Call again with the taskId of the one the person means, or ask them which.',
+      reason: "no_match",
+      asked: "the moon landing",
+      said: "the moon one",
     }),
     targetType: "agent",
     targetId: WORK_BOT,
   },
+  row("cap", 59, "task.delegate_refused", {
+    bot: WORK_BOT,
+    reason: "cap_reached",
+    asked: "Check the weather",
+  }),
   row("stopped", 59, "task.stopped", { ...task, said: "the venue one" }),
   row("followed", 58, "task.followed_up", {
     ...task,
