@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
  * @summary List routines
  */
 
@@ -17,6 +17,9 @@ export const ListRoutinesParams = zod.object({
     ),
 });
 
+export const listRoutinesQueryBotIdMax = 200;
+
+export const listRoutinesQueryBotIdRegExp = new RegExp("\\S");
 export const listRoutinesQueryLimitDefault = 50;
 export const listRoutinesQueryLimitMax = 100;
 
@@ -25,6 +28,13 @@ export const listRoutinesQueryCursorMax = 4096;
 export const listRoutinesQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListRoutinesQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(1)
+    .max(listRoutinesQueryBotIdMax)
+    .regex(listRoutinesQueryBotIdRegExp)
+    .optional()
+    .describe("Only this Bot's. Every Bot's when absent."),
   limit: zod
     .int()
     .min(1)
@@ -230,6 +240,309 @@ export const CreateRoutineBody = zod.object({
 });
 
 export const CreateRoutineResponse = zod.object({
+  routine: zod
+    .object({
+      id: zod.string().describe("The routine's id."),
+      botId: zod.string().describe("The Bot that carries it out."),
+      schedule: zod.string().describe("When it runs, as text to show."),
+      cron: zod
+        .string()
+        .describe(
+          "The schedule as it is kept, five cron fields: minute, hour, day of month, month, day of week. What a form that changes the schedule starts from.",
+        ),
+      timezone: zod
+        .string()
+        .describe("The IANA time zone the schedule is read in."),
+      instruction: zod.string().describe("What the Bot does on each run."),
+      title: zod
+        .string()
+        .nullable()
+        .describe(
+          "What the person called it, or null when they named it nothing.",
+        ),
+      conversation: zod
+        .object({
+          id: zod.string().describe("The conversation's id."),
+          name: zod
+            .string()
+            .nullable()
+            .describe(
+              "The names of the Bots in it, or null when the conversation is gone entirely.",
+            ),
+          title: zod
+            .string()
+            .nullable()
+            .describe(
+              "The conversation as the sidebar titles it, which is what a person knows it by. Null when it is gone entirely.",
+            ),
+          gone: zod
+            .boolean()
+            .describe(
+              "Whether the conversation was deleted. Such a routine is shown, not hidden.",
+            ),
+        })
+        .describe("Where a routine posts."),
+      enabled: zod
+        .boolean()
+        .describe("False while it is paused. A paused routine never runs."),
+      nextRunAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When it runs next, if it is on."),
+      lastRun: zod
+        .union([
+          zod.object({
+            status: zod
+              .string()
+              .nullable()
+              .describe(
+                "How it ended, or null while it is still open. Only failed is a failure.",
+              ),
+            at: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When it finished, or null while it is still open."),
+          }),
+          zod.null(),
+        ])
+        .describe("Its newest run, or null when it has never run."),
+      goalId: zod
+        .string()
+        .nullable()
+        .describe("The goal it runs, or null when it runs none."),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .describe("When it was made."),
+    })
+    .describe(
+      "One of a person's routines. schedule is display text and never a value to parse: words for the schedules OpenBot can describe, the five cron fields for anything stranger. nextRunAt is the one time to rely on.",
+    ),
+});
+
+/**
+ * Read a sentence in English as New routine's answers: what the Bot does, when it starts, the schedule and what ends it. It writes nothing. createRoutine, createGoal or createCheckIn makes what it read. A repeated request with the same Idempotency-Key and body returns the first reading without asking the model again.
+ * @summary Read a sentence as a routine's answers
+ */
+
+export const ReadRoutineSentenceParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const readRoutineSentenceHeaderIdempotencyKeyMax = 128;
+
+export const ReadRoutineSentenceHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(readRoutineSentenceHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const readRoutineSentenceBodyBotIdMax = 200;
+
+export const readRoutineSentenceBodyBotIdRegExp = new RegExp("\\S");
+export const readRoutineSentenceBodySentenceMax = 2000;
+
+export const readRoutineSentenceBodySentenceRegExp = new RegExp("\\S");
+export const readRoutineSentenceBodyTimezoneMax = 100;
+
+export const ReadRoutineSentenceBody = zod.object({
+  botId: zod
+    .string()
+    .min(1)
+    .max(readRoutineSentenceBodyBotIdMax)
+    .regex(readRoutineSentenceBodyBotIdRegExp)
+    .describe("The Bot the routine is for."),
+  sentence: zod
+    .string()
+    .min(1)
+    .max(readRoutineSentenceBodySentenceMax)
+    .regex(readRoutineSentenceBodySentenceRegExp)
+    .describe(
+      "The routine in the person's own words. At most 2,000 characters.",
+    ),
+  timezone: zod
+    .string()
+    .max(readRoutineSentenceBodyTimezoneMax)
+    .describe(
+      "The IANA time zone the person is in, used to read a time of day.",
+    ),
+});
+
+export const ReadRoutineSentenceResponse = zod
+  .union([
+    zod
+      .object({
+        outcome: zod.enum(["ready"]),
+        draft: zod
+          .object({
+            does: zod
+              .enum(["act", "tell"])
+              .describe(
+                "act carries out the instruction. tell only reports back.",
+              ),
+            instruction: zod
+              .string()
+              .describe("What the Bot does on each run."),
+            title: zod.string().describe("What to call it."),
+            starts: zod
+              .enum(["schedule", "event", "now", "unsaid"])
+              .describe(
+                "What starts it. schedule is a time, event is something that happens, now is straight away, and unsaid is a start the sentence doesn't give.",
+              ),
+            cron: zod
+              .string()
+              .nullable()
+              .describe(
+                "The schedule, as five cron fields. Set only when starts is schedule, and null otherwise.",
+              ),
+            timezone: zod
+              .string()
+              .describe("The IANA time zone the schedule is read in."),
+            doneWhen: zod
+              .string()
+              .describe(
+                "The outcome that ends it, in the sentence's words. Empty when the sentence gives none: on a schedule that makes a routine, and an outcome makes a goal that ends when it is met.",
+              ),
+            conversationId: zod
+              .string()
+              .nullable()
+              .describe(
+                "The conversation it posts in. Null means a new conversation.",
+              ),
+            intervalMinutes: zod
+              .union([
+                zod.literal(60),
+                zod.literal(240),
+                zod.literal(720),
+                zod.literal(1440),
+                zod.literal(null),
+              ])
+              .nullable()
+              .describe(
+                "How often a check-in looks, in minutes. Set only when does is tell, and null otherwise.",
+              ),
+          })
+          .describe(
+            "What a sentence says, as the answers New routine asks for.",
+          ),
+      })
+      .describe("The sentence says everything a routine needs."),
+    zod
+      .object({
+        outcome: zod.enum(["needsMore"]),
+        draft: zod
+          .object({
+            does: zod
+              .enum(["act", "tell"])
+              .describe(
+                "act carries out the instruction. tell only reports back.",
+              ),
+            instruction: zod
+              .string()
+              .describe("What the Bot does on each run."),
+            title: zod.string().describe("What to call it."),
+            starts: zod
+              .enum(["schedule", "event", "now", "unsaid"])
+              .describe(
+                "What starts it. schedule is a time, event is something that happens, now is straight away, and unsaid is a start the sentence doesn't give.",
+              ),
+            cron: zod
+              .string()
+              .nullable()
+              .describe(
+                "The schedule, as five cron fields. Set only when starts is schedule, and null otherwise.",
+              ),
+            timezone: zod
+              .string()
+              .describe("The IANA time zone the schedule is read in."),
+            doneWhen: zod
+              .string()
+              .describe(
+                "The outcome that ends it, in the sentence's words. Empty when the sentence gives none: on a schedule that makes a routine, and an outcome makes a goal that ends when it is met.",
+              ),
+            conversationId: zod
+              .string()
+              .nullable()
+              .describe(
+                "The conversation it posts in. Null means a new conversation.",
+              ),
+            intervalMinutes: zod
+              .union([
+                zod.literal(60),
+                zod.literal(240),
+                zod.literal(720),
+                zod.literal(1440),
+                zod.literal(null),
+              ])
+              .nullable()
+              .describe(
+                "How often a check-in looks, in minutes. Set only when does is tell, and null otherwise.",
+              ),
+          })
+          .describe(
+            "What a sentence says, as the answers New routine asks for.",
+          ),
+        missing: zod
+          .string()
+          .describe(
+            "What to ask next. time is when it runs, event is what starts it, and once is whether it runs once or keeps going.",
+          ),
+      })
+      .describe("The sentence is a routine but leaves something out."),
+    zod
+      .object({
+        outcome: zod.enum(["refused"]),
+        detail: zod
+          .string()
+          .describe("Why it can't, in a sentence for the person."),
+        fix: zod
+          .string()
+          .nullable()
+          .describe(
+            "What the person can do about it. connectApp is to connect an app first. Null when there is nothing to do but ask differently.",
+          ),
+      })
+      .describe("The sentence asks for something a routine can't do."),
+    zod
+      .object({
+        outcome: zod.enum(["notRoutine"]),
+      })
+      .describe("The sentence is not a request for a routine."),
+  ])
+  .describe("A sentence read as a routine's answers, or why it can't be.");
+
+/**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
+
+export const getRoutinePathRoutineIdMax = 200;
+
+export const getRoutinePathRoutineIdRegExp = new RegExp("\\S");
+
+export const GetRoutineParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  routineId: zod
+    .string()
+    .min(1)
+    .max(getRoutinePathRoutineIdMax)
+    .regex(getRoutinePathRoutineIdRegExp)
+    .describe("The routine's id."),
+});
+
+export const GetRoutineResponse = zod.object({
   routine: zod
     .object({
       id: zod.string().describe("The routine's id."),

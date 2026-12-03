@@ -1,18 +1,8 @@
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconClock,
-  IconCode,
-  IconDatabase,
-  IconFileText,
-  IconTag,
-  IconUsers,
-  IconWorld,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { AdminComponentPreview } from "@/components/component-preview";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -40,7 +30,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -51,7 +40,6 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   saveComponentDraftMutationOptions,
   setComponentFunctionMutationOptions,
-  setComponentGrantMutationOptions,
   setComponentPublishedMutationOptions,
 } from "@/lib/components/mutations";
 import {
@@ -62,7 +50,12 @@ import {
   PLAYGROUND_KIND,
 } from "@/lib/components/queries";
 import { RENDERABLE_NAMES } from "@/lib/copilot/gallery-registry";
+import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
+
+const BOTS_FAILED = "Couldn't load your Bots. Try again in a moment.";
+const FUNCTIONS_FAILED =
+  "Couldn't load the data functions. Try again in a moment.";
 
 /**
  * Governance for one compiled component: publication, per-Bot grants, the model-facing description,
@@ -84,7 +77,6 @@ function RouteComponent() {
   const agents = useQuery(agentListQueryOptions(false, useBotListScope()));
   const dataFunctions = useQuery(componentFunctionsQueryOptions(name));
 
-  const setGrant = useMutation(setComponentGrantMutationOptions(queryClient));
   const setFunction = useMutation(
     setComponentFunctionMutationOptions(queryClient),
   );
@@ -109,7 +101,10 @@ function RouteComponent() {
     return (
       <PageShell backButton={BACK} title="Components">
         <p className="mt-8 text-destructive text-sm" role="alert">
-          Couldn't load components. Try again in a moment.
+          {loadFailure(
+            components.error,
+            "Couldn't load components. Try again in a moment.",
+          )}
         </p>
       </PageShell>
     );
@@ -152,9 +147,11 @@ function RouteComponent() {
      * the last one opened would be what a save wrote back.
      */
     <ComponentDetail
-      bots={agents.data ?? []}
+      bots={agents.data}
+      botsError={agents.error}
       component={component}
-      dataFunctions={dataFunctions.data ?? []}
+      dataFunctions={dataFunctions.data}
+      dataFunctionsError={dataFunctions.error}
       key={component.name}
       onPublish={(published) => setPublished.mutate({ name, published })}
       onSaveDraft={(description) =>
@@ -163,31 +160,19 @@ function RouteComponent() {
       onSetFunction={(functionName, granted) =>
         setFunction.mutate({ functionName, granted, name })
       }
-      onSetGrant={(agentId, granted) =>
-        setGrant.mutate({ agentId, granted, name })
-      }
     />
   );
 }
 
 /** Which sub-dialog is open, if any. */
-type Sheet = "description" | "grants" | "functions" | null;
+type Sheet = "description" | "functions" | null;
 
 /**
  * A row that states something and cannot be changed. No chevron, because there is nothing behind it.
  */
-function FactRow({
-  icon,
-  label,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  children: ReactNode;
-}) {
+function FactRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">{icon}</ItemMedia>
       <ItemContent>
         <ItemTitle>{label}</ItemTitle>
       </ItemContent>
@@ -203,13 +188,11 @@ function FactRow({
  * follows — a chevron on the right announces where it goes, but it is not the only thing you can hit.
  */
 function SheetRow({
-  icon,
   label,
   summary,
   onOpen,
   testId,
 }: {
-  icon: ReactNode;
   label: string;
   summary: string;
   onOpen: () => void;
@@ -226,7 +209,6 @@ function SheetRow({
       render={<button data-testid={testId} onClick={onOpen} type="button" />}
       size="sm"
     >
-      <ItemMedia variant="icon">{icon}</ItemMedia>
       <ItemContent>
         <ItemTitle>{label}</ItemTitle>
         <ItemDescription>{summary}</ItemDescription>
@@ -250,17 +232,21 @@ function SheetRow({
  */
 function ComponentDetail({
   component,
-  bots,
-  dataFunctions,
-  onSetGrant,
+  bots: botsRead,
+  botsError,
+  dataFunctions: dataFunctionsRead,
+  dataFunctionsError,
   onSetFunction,
   onPublish,
   onSaveDraft,
 }: {
   component: ComponentRecord;
-  bots: { id: string; name: string }[];
-  dataFunctions: DataFunctionSummary[];
-  onSetGrant: (agentId: string, granted: boolean) => void;
+  /** Undefined until the read answers, and when it failed (`botsError`). */
+  bots: { id: string; name: string }[] | undefined;
+  botsError: unknown;
+  /** Undefined until the read answers, and when it failed (`dataFunctionsError`). */
+  dataFunctions: DataFunctionSummary[] | undefined;
+  dataFunctionsError: unknown;
   onSetFunction: (functionName: string, granted: boolean) => void;
   onPublish: (published: boolean) => void;
   onSaveDraft: (description: string) => void;
@@ -271,25 +257,40 @@ function ComponentDetail({
   const heldFunctions = new Set(component.functions);
   const renderable =
     RENDERABLE_NAMES.has(component.name) || component.kind === PLAYGROUND_KIND;
+  /*
+   * A read that failed is said, never drawn as an empty list: "No Bots yet" and "no data functions"
+   * were what this page said about an OpenBot that has both when the read didn't answer.
+   */
+  const botsFailed = botsRead === undefined && Boolean(botsError);
+  const functionsFailed =
+    dataFunctionsRead === undefined && Boolean(dataFunctionsError);
+  const bots = botsRead ?? [];
+  const dataFunctions = dataFunctionsRead ?? [];
 
   const granted = bots.filter((bot) => !withheld.has(bot.id));
   const held = dataFunctions.filter((fn) => heldFunctions.has(fn.name));
 
-  const grantSummary =
-    bots.length === 0
-      ? "No Bots yet"
-      : granted.length === bots.length
-        ? `All ${bots.length} Bots`
-        : granted.length === 0
-          ? "No Bots"
-          : `${granted.length} of ${bots.length} Bots`;
+  const grantSummary = botsFailed
+    ? loadFailureText(botsError, BOTS_FAILED)
+    : botsRead === undefined
+      ? ""
+      : bots.length === 0
+        ? "No Bots yet"
+        : granted.length === bots.length
+          ? `All ${bots.length} Bots`
+          : granted.length === 0
+            ? "No Bots"
+            : `${granted.length} of ${bots.length} Bots`;
 
-  const functionSummary =
-    dataFunctions.length === 0
-      ? "This deployment has no data functions"
-      : held.length === 0
-        ? "Nothing. It shows only what the Bot passes it."
-        : held.map((fn) => fn.name).join(", ");
+  const functionSummary = functionsFailed
+    ? loadFailureText(dataFunctionsError, FUNCTIONS_FAILED)
+    : dataFunctionsRead === undefined
+      ? ""
+      : dataFunctions.length === 0
+        ? "This deployment has no data functions"
+        : held.length === 0
+          ? "Nothing. It shows only what the Bot passes it."
+          : held.map((fn) => fn.name).join(", ");
 
   return (
     <PageShell
@@ -324,9 +325,6 @@ function ComponentDetail({
           {renderable ? null : (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconAlertTriangle className="text-amber-600 dark:text-amber-400" />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Not in this build</ItemTitle>
                   <ItemDescription>
@@ -339,9 +337,6 @@ function ComponentDetail({
           )}
 
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconWorld />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Published</ItemTitle>
               <ItemDescription>
@@ -366,7 +361,6 @@ function ComponentDetail({
           <Separator />
 
           <SheetRow
-            icon={<IconFileText />}
             label="Description"
             onOpen={() => setSheet("description")}
             summary={component.draftDescription || "Nothing yet"}
@@ -375,18 +369,34 @@ function ComponentDetail({
 
           <Separator />
 
-          <SheetRow
-            icon={<IconUsers />}
-            label="Available to"
-            onOpen={() => setSheet("grants")}
-            summary={grantSummary}
-            testId={`grants-${component.name}`}
-          />
+          {/*
+           * A screen of its own, not a dialog: it lists every Bot in the organization, each person's
+           * own copy of a starter Bot among them, and names whose each one is.
+           */}
+          <Item
+            className="w-full text-left transition-colors hover:bg-muted/50"
+            /* No children on the render element: they would replace the row's own. */
+            render={
+              <Link
+                data-testid={`grants-${component.name}`}
+                params={{ name: component.name }}
+                to="/admin/components/$name/bots"
+              />
+            }
+            size="sm"
+          >
+            <ItemContent>
+              <ItemTitle>Available to</ItemTitle>
+              <ItemDescription>{grantSummary}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <IconChevronRight className="size-4 text-muted-foreground" />
+            </ItemActions>
+          </Item>
 
           <Separator />
 
           <SheetRow
-            icon={<IconDatabase />}
             label="Can read"
             onOpen={() => setSheet("functions")}
             summary={functionSummary}
@@ -397,17 +407,15 @@ function ComponentDetail({
 
       <PageSection title="Details">
         <PageRows>
-          <FactRow icon={<IconTag />} label="Kind">
-            {component.kind}
-          </FactRow>
+          <FactRow label="Kind">{component.kind}</FactRow>
           <Separator />
-          <FactRow icon={<IconCode />} label="Called as">
+          <FactRow label="Called as">
             <code className="rounded bg-foreground/5 px-1.5 py-0.5 text-xs">
               {component.name}
             </code>
           </FactRow>
           <Separator />
-          <FactRow icon={<IconClock />} label="Last changed">
+          <FactRow label="Last changed">
             {new Date(component.updatedAt).toLocaleString()}
             {component.updatedBy ? ` by ${component.updatedBy}` : null}
           </FactRow>
@@ -468,56 +476,6 @@ function ComponentDetail({
         </DialogContent>
       </Dialog>
 
-      {/* Grants take effect as they are switched, so there is nothing here to save or to discard. */}
-      <Dialog
-        onOpenChange={(open) => !open && setSheet(null)}
-        open={sheet === "grants"}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Available to</DialogTitle>
-            <DialogDescription>
-              Turn a Bot off and it never learns this component exists. Changes
-              apply right away.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="mt-4">
-            {bots.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No Bots yet.</p>
-            ) : (
-              <div className="flex flex-col">
-                {bots.map((bot, index) => {
-                  const has = !withheld.has(bot.id);
-                  return (
-                    <div key={bot.id}>
-                      {index === 0 ? null : <Separator />}
-                      <Item size="sm">
-                        <ItemContent>
-                          <ItemTitle>{bot.name}</ItemTitle>
-                        </ItemContent>
-                        <ItemActions>
-                          <Switch
-                            aria-label={bot.name}
-                            checked={has}
-                            data-testid={`grant-${component.name}-${bot.id}`}
-                            onCheckedChange={(next) => onSetGrant(bot.id, next)}
-                          />
-                        </ItemActions>
-                      </Item>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </DialogBody>
-          <DialogFooter className="mt-4">
-            <Button onClick={() => setSheet(null)} size="sm">
-              Done
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <Dialog
         onOpenChange={(open) => !open && setSheet(null)}
         open={sheet === "functions"}
@@ -533,7 +491,12 @@ function ComponentDetail({
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="mt-4">
-            {dataFunctions.length === 0 ? (
+            {functionsFailed ? (
+              <p className="text-destructive text-sm" role="alert">
+                {loadFailure(dataFunctionsError, FUNCTIONS_FAILED)}
+              </p>
+            ) : dataFunctionsRead ===
+              undefined ? null : dataFunctions.length === 0 ? (
               <p className="text-muted-foreground text-sm">
                 This deployment has no data functions.
               </p>

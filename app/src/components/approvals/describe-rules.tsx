@@ -6,7 +6,7 @@ import {
   IconPlus,
   IconTrash,
   IconUsers,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
 import {
@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useBotListScope } from "@/lib/agents/list-scope";
+import { botLabels as namesOf, inRowOrder } from "@/lib/agents/owners";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   ApprovalBacktest,
@@ -33,6 +34,7 @@ import type {
 import type { RuleRowProblem } from "@/lib/approval-rules/translate";
 import { type ApprovalRuleInput, BEHAVIOUR_LABELS } from "@/lib/approvals";
 import { LabelSelect } from "./rules";
+import { failureSaid } from "@/lib/load-failure";
 
 /** More than this is not one description's worth; the server refuses it too. */
 export const MAX_RULES = 8;
@@ -68,7 +70,10 @@ function botLabels(
   current: string,
 ): Record<string, string> {
   const labels: Record<string, string> = { "*": "Every Bot" };
-  for (const bot of bots ?? []) labels[bot.id] = bot.name;
+  // A name more than one Bot has says whose each is: under Admin, each person has their own copy.
+  const ordered = inRowOrder(bots ?? []);
+  const named = namesOf(ordered);
+  for (const bot of ordered) labels[bot.id] = named.get(bot.id) ?? bot.name;
   if (!(current in labels)) labels[current] = current || "No Bot";
   return labels;
 }
@@ -316,7 +321,7 @@ function replayRowOf(change: BacktestChange): ReplayRow {
       : change.change === "removes_ask"
         ? change.person === "deny"
           ? "text-destructive"
-          : "text-amber-600 dark:text-amber-500"
+          : "text-warning"
         : "text-foreground",
     note: [fixed ? change.reason : null, answer].filter(Boolean).join(" "),
   };
@@ -341,7 +346,7 @@ export function RulesBacktest({
       <FieldLabel id="rules-backtest">On recent activity</FieldLabel>
       {preview.error ? (
         <p className="text-destructive text-sm" role="alert">
-          {preview.error.message}
+          {failureSaid(preview.error)}
         </p>
       ) : preview.data.report.scanned === 0 ? (
         <FieldDescription>

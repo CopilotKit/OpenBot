@@ -165,7 +165,7 @@ function renderAt(path: string) {
     path: "/admin/skills/$slug",
     component: function One() {
       const { slug } = one.useParams();
-      return <SkillPage slug={slug} />;
+      return <SkillPage place="admin" slug={slug} />;
     },
   });
   const router = createRouter({
@@ -195,7 +195,7 @@ describe("the Skills list", () => {
     ).toBeTruthy();
     // The command is the skill's key, not something to read, and the row has no icon.
     expect(row?.textContent).not.toContain("/triage");
-    expect(row?.querySelector("svg.tabler-icon-file-text")).toBeNull();
+    expect(row?.querySelector("svg.icon-file-text")).toBeNull();
     expect(within(row as HTMLElement).getByText("1 of 2 Bots")).toBeTruthy();
     // No chip per Bot and no Remove on the row: those are on the skill's page.
     expect(view.queryByRole("button", { name: "Ada" })).toBeNull();
@@ -316,9 +316,7 @@ describe("a skill's page", () => {
   test("deleting asks first, then goes back to the list", async () => {
     const { view, router } = renderAt("/admin/skills/triage");
     const user = userEvent.setup({ document });
-    await user.click(
-      await view.findByRole("button", { name: /^Delete People can.t run it/ }),
-    );
+    await user.click(await view.findByRole("button", { name: "Delete skill" }));
     expect(writes).toEqual([]);
     const dialog = await view.findByRole("dialog");
     expect(within(dialog).getByText("Delete Triage the inbox?")).toBeTruthy();

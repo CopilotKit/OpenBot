@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The caller holds no role in this organization.
+ * The caller holds no role in this organization, or the organization requires signing in through the company's identity provider and the caller hasn't (SSO_REQUIRED). Or a deletion of the caller's account stopped partway and is still finishing (ACCOUNT_PENDING_DELETION), which every operation but getAccountDeletion and requestAccountDeletion answers until the account is gone.
  */
 export type ForbiddenResponse = Problem;

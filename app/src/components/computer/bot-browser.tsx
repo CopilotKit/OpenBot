@@ -1,5 +1,4 @@
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
-import { IconLock, IconPlayerStop } from "@tabler/icons-react";
 import { RECORDER_COLLECTS_SHORT } from "@openbot/shared/recorder-disclosure";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useId } from "react";
@@ -21,7 +20,6 @@ import {
 } from "@/components/browser/narration-choice";
 import {
   narrationLanguage,
-  RecordingMark,
   RecordingRow,
   StoppedRow,
   useRecordingWith,
@@ -32,12 +30,10 @@ import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useComputerControl } from "@/lib/computers/use-control";
 import {
   botBrowserTabsMutationOptions,
   clearBotBrowserMutationOptions,
@@ -46,6 +42,8 @@ import {
   startBotBrowserRecordingMutationOptions,
   stopBotBrowserRecordingMutationOptions,
 } from "@/lib/bot-browser/mutations";
+import { useComputerControl } from "@/lib/computers/use-control";
+import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /*
@@ -148,7 +146,7 @@ export function BotBrowserBar({
             className="border-b border-border px-3 py-2 text-destructive text-sm"
             role="alert"
           >
-            {failure.message}
+            {failureSaid(failure)}
           </p>
         ) : null}
         {children}
@@ -305,9 +303,6 @@ export function BotRecordPanel(props: {
         <h2 className="font-semibold text-sm">Record a task</h2>
         <PageRows className="mt-3">
           <Item size="sm" role="status">
-            <ItemMedia variant="icon">
-              <IconLock className="text-muted-foreground" />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Recording isn't available here</ItemTitle>
               <ItemDescription className="line-clamp-none">
@@ -374,9 +369,6 @@ function RecordPanel({
         <PageRows className="mt-3 @xl:mt-0">
           {recording.theirs ? (
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <RecordingMark live={false} />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Someone is recording</ItemTitle>
                 <ItemDescription>
@@ -409,9 +401,6 @@ function RecordPanel({
             <>
               <Separator />
               <Item size="sm" role="status">
-                <ItemMedia variant="icon">
-                  <IconPlayerStop className="text-muted-foreground" />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{recording.unreported.title}</ItemTitle>
                   <ItemDescription className="line-clamp-none">
@@ -432,7 +421,7 @@ function RecordPanel({
         </PageRows>
         {recording.error ? (
           <p className="mt-2 text-destructive text-sm" role="alert">
-            {recording.error.message}
+            {failureSaid(recording.error)}
           </p>
         ) : null}
       </div>

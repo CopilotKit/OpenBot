@@ -1,0 +1,276 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { setupServer } from "msw/node";
+import { agentFormSchema } from "@/lib/agents/form";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import {
+  getGetBotMockHandler,
+  getUpdateBotMockHandler,
+} from "@/lib/api/generated/bots/bots.msw";
+import {
+  updateBotBodyOneInstructionsMax,
+  updateBotBodyOneRoleDescriptionMax,
+} from "@/lib/api/generated/bots/bots.zod";
+import type { UpdateBotRequest } from "@/lib/api/generated/model";
+import { queryClient } from "@/query-client";
+import { botSetupRoutes } from "./bot-setup-route";
+import { settleReactWork } from "./settle-react-work";
+
+/**
+ * A Bot's instructions run to 5000 characters on its Setup page.
+ *
+ * Seen dogfooding: instructions were capped at 1000 characters, which cut short the standing rules
+ * a person wrote for a Bot. "What it does" is what a Bot made in OpenBot runs on, so it is its
+ * instructions; the starter Bot's own Instructions row takes the same.
+ *
+ * The server is the spec's own: the MSW handlers Orval generates beside the client. The PATCH
+ * handler keeps what it was sent and the GET answers with it.
+ */
+
+const BOT: AgentProfile = {
+  assignedToMe: false,
+  runsOnOpenBotModel: true,
+  keyFromOpenBot: false,
+  id: "expense-review",
+  name: "Expense Review",
+  title: "Finance",
+  roleDescription: "Review receipts.",
+  avatarSeed: "expense-review",
+  visibility: "private",
+  endpoint: null,
+  builtIn: false,
+  hasAuth: false,
+  hasCallbackToken: false,
+  isolated: false,
+  isolationActive: false,
+  isolationOffReason: null,
+  hidden: false,
+  pinned: false,
+  systemOwned: false,
+  canManage: true,
+  mine: true,
+};
+
+/** Typing 10,000 characters a key at a time takes seconds on a busy runner. */
+const TYPING = 60_000;
+
+let stored: AgentProfile = BOT;
+let patches: UpdateBotRequest[] = [];
+
+const server = setupServer(
+  getGetBotMockHandler(() => ({ bot: stored })),
+  getUpdateBotMockHandler(async ({ request }) => {
+    const body = await request.json();
+    patches.push(body);
+    stored = {
+      ...stored,
+      name: body.name ?? stored.name,
+      title: body.title ?? stored.title,
+      roleDescription: body.roleDescription,
+      ...(body.instructions === undefined
+        ? {}
+        : { instructions: body.instructions }),
+    };
+    return { bot: stored };
+  }),
+  http.all("*", () => new HttpResponse(null, { status: 404 })),
+);
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://openbot.invalid/" });
+  server.listen({ onUnhandledRequest: "error" });
+});
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  stored = BOT;
+  patches = [];
+});
+afterAll(async () => {
+  server.close();
+  await settleReactWork();
+  GlobalRegistrator.unregister();
+});
+
+function draw(bot: AgentProfile) {
+  stored = bot;
+  const rootRoute = createRootRoute();
+  const router = createRouter({
+    history: createMemoryHistory({
+      initialEntries: [`/bots/${bot.id}/setup`],
+    }),
+    routeTree: rootRoute.addChildren(botSetupRoutes(rootRoute)),
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+}
+
+/**
+ * Open a row's own screen from Setup (or, with `row` null, use the field on Setup itself), type
+ * `value` in place of what its field holds, and press Save.
+ */
+async function save(
+  view: ReturnType<typeof draw>,
+  row: RegExp | null,
+  label: string,
+  value: string,
+) {
+  if (row) {
+    const link = await view.findByRole("link", { name: row });
+    await act(async () => {
+      fireEvent.click(link);
+    });
+  }
+  const field = await view.findByLabelText(label);
+  const form = field.closest("form") as HTMLElement;
+  const user = userEvent.setup({ document: field.ownerDocument, delay: null });
+  await user.clear(field);
+  await user.type(field, value);
+  await act(async () => {
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+  });
+  await settleReactWork();
+  return form;
+}
+
+test("the form holds a Bot's instructions to the API's limit", () => {
+  expect(updateBotBodyOneRoleDescriptionMax).toBe(5000);
+  expect(updateBotBodyOneInstructionsMax).toBe(5000);
+  const { roleDescription, instructions } = agentFormSchema.shape;
+  for (const field of [roleDescription, instructions.unwrap()]) {
+    expect(field.safeParse("r".repeat(4999)).success).toBe(true);
+    expect(field.safeParse("r".repeat(5000)).success).toBe(true);
+    expect(field.safeParse("r".repeat(5001)).success).toBe(false);
+  }
+});
+
+test(
+  "What it does saves 5000 characters, and 5001 is refused with nothing sent",
+  async () => {
+    const view = draw(BOT);
+    const most = `${"Check every receipt. ".repeat(238)}Done.`.slice(0, 5000);
+    expect(most).toHaveLength(5000);
+
+    const tooLong = await save(view, null, "What it does", `${most}!`);
+    expect(within(tooLong).getByRole("alert").textContent).toBe(
+      "What it does must be 5000 characters or fewer.",
+    );
+    expect(patches).toEqual([]);
+    // Still in the field, with what was typed: Save again with fewer.
+
+    await save(view, null, "What it does", most);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.roleDescription).toBe(most);
+    expect(stored.roleDescription).toBe(most);
+  },
+  TYPING,
+);
+
+test(
+  "the starter Bot's Instructions save 5000 characters, and 5001 is refused",
+  async () => {
+    const view = draw({ ...BOT, instructions: "Help with everyday work." });
+    const most = "i".repeat(5000);
+
+    const tooLong = await save(view, null, "Instructions", `${most}i`);
+    expect(within(tooLong).getByRole("alert").textContent).toBe(
+      "Instructions must be 5000 characters or fewer.",
+    );
+    expect(patches).toEqual([]);
+    // Still in the field, with what was typed: Save again with fewer.
+
+    await save(view, null, "Instructions", most);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.instructions).toBe(most);
+  },
+  TYPING,
+);
+
+test(
+  "Name and Title are edited in place and sent together with one Save",
+  async () => {
+    const view = draw(BOT);
+    const name = await view.findByLabelText("Name");
+    const title = view.getByLabelText("Title");
+    const form = name.closest("form") as HTMLElement;
+    const save = within(form).getByRole("button", { name: "Save" });
+    // Nothing changed yet, so nothing to save.
+    expect(save.hasAttribute("disabled")).toBe(true);
+    // Examples in the empty fields, so a person sees the kind of answer each takes.
+    expect(title.getAttribute("placeholder")).toBe(
+      "Research, marketing, admin",
+    );
+    expect(
+      view.getByLabelText("What it does").getAttribute("placeholder"),
+    ).toBe("What should this Bot help with?");
+
+    const user = userEvent.setup({ document: name.ownerDocument, delay: null });
+    await user.clear(name);
+    await user.type(name, "Sales Desk");
+    await user.clear(title);
+    await user.type(title, "Sales");
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    await settleReactWork();
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({ name: "Sales Desk", title: "Sales" });
+    expect(await view.findByText("Saved.")).toBeTruthy();
+  },
+  TYPING,
+);
+
+test(
+  "a field nobody typed in follows a change made elsewhere, so Save never sends the old value back",
+  async () => {
+    const view = draw(BOT);
+    const name = await view.findByLabelText("Name");
+    const title = view.getByLabelText("Title") as HTMLInputElement;
+
+    // Someone renames the Bot's title in another tab while this page is open.
+    stored = { ...stored, title: "Accounts payable" };
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: agentKeys.all });
+    });
+    expect(await view.findByDisplayValue("Accounts payable")).toBe(title);
+
+    const user = userEvent.setup({ document: name.ownerDocument, delay: null });
+    await user.clear(name);
+    await user.type(name, "Sales Desk");
+    await act(async () => {
+      fireEvent.click(
+        within(name.closest("form") as HTMLElement).getByRole("button", {
+          name: "Save",
+        }),
+      );
+    });
+    await settleReactWork();
+
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      name: "Sales Desk",
+      title: "Accounts payable",
+    });
+  },
+  TYPING,
+);

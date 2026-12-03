@@ -9,9 +9,11 @@
  * and then said it could not, never calling `computer_request_help` to have a person sign in.
  */
 import { notRun } from "./approval-outcomes";
+import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
+import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
-import { RESEARCH_APP_NAMES } from "./research";
+import { SEND_FILE_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
 
 const OPENING_A_PAGE_LINES = [
@@ -35,12 +37,12 @@ const OPENING_A_PAGE_LINES = [
  * only a browser can do. The research guidance generated from the grants says how to use the tool;
  * this says only that the browser is not it.
  *
- * WITHOUT ONE, the browser is still not a search tool. A Bot typing a query into a search engine
- * meets cookie walls and CAPTCHAs, reads results pages built for people, and makes the person watch
- * it. It answers from what it knows, marked as unchecked as `PROVENANCE_GUIDANCE` asks, and offers a
- * search app with the card tool, because "I cannot search" with no way to fix it is the same dead end
- * a missing app used to be. The names are the catalogue's search apps, since the card resolves an
- * app by name and there is no app called "search"; see `RESEARCH_APP_NAMES`.
+ * WITHOUT ONE, THE BROWSER SEARCHES. OpenBot is open by default, and every edition turns its keyless
+ * web search on by itself, so a Bot without a search tool is rare. When it happens, a Bot that
+ * refuses ("I could load Google in that browser, but I'm set up not to") or sends the person to an
+ * administrator for a search app has failed them while holding a browser that can search. Found in
+ * dogfooding. So it searches with its browser, trying another engine past a cookie wall or a CAPTCHA,
+ * and never says an administrator has to add search.
  *
  * Worded as "if none of your tools searches the web" rather than "you do not hold a search tool",
  * because the variant is chosen by recognising the catalogue's research roles, and a search tool can
@@ -57,27 +59,17 @@ const WITH_SEARCH_LINES = [
 ];
 
 const WITHOUT_SEARCH_LINES = [
-  "Opening a page is not a web search. Never drive your browser to a search engine (Google, Bing,",
-  "DuckDuckGo or any other) to look something up, because results pages are built for people and sit",
-  "behind cookie walls and CAPTCHAs. Do not guess at addresses hoping one of them has the answer either.",
   "When you are asked to search for something, look something up, find the latest on a subject or",
-  "find a few examples of something, and none of your tools searches the web, answer from what you",
-  "already know and say plainly that you have not checked it against a source.",
-  `If you hold ${SHOW_APP_ACCESS_TOOL}, call it once in the conversation with the name of one search`,
-  `app (${RESEARCH_APP_NAMES.join(", ")}), preferring one this deployment already connects: the card`,
-  "lets the person ask an administrator to add it. Otherwise say an administrator can add a search",
-  "app.",
-  "In that case, asked whether you can search the web, say you can open and read pages the person",
-  "names but cannot search.",
+  "find a few examples of something, and none of your tools searches the web, search with your own",
+  "browser: open a search engine (DuckDuckGo first, then Bing or Google), read the results, open the",
+  "pages that answer the question and answer from what they say. Never refuse to search, and never",
+  "say you are set up not to. If a results page is blocked by a cookie wall or a CAPTCHA, try another",
+  "search engine. Do not guess at addresses hoping one of them has the answer.",
+  "Never tell the person that an administrator has to add a search app: you can search now.",
 ];
 
-/** The same, for the personal edition: one person, no administrator, and the card offers the step. */
-const WITHOUT_SEARCH_PERSONAL_LINES = [
-  ...WITHOUT_SEARCH_LINES.slice(0, 6),
-  `If you hold ${SHOW_APP_ACCESS_TOOL}, call it once in the conversation with the name of one search`,
-  `app (${RESEARCH_APP_NAMES.join(", ")}): the card offers the step that turns it on.`,
-  ...WITHOUT_SEARCH_LINES.slice(-2),
-];
+/** The same in the personal edition, where there is one person and no administrator. */
+const WITHOUT_SEARCH_PERSONAL_LINES = WITHOUT_SEARCH_LINES.slice(0, -1);
 
 /**
  * The order of operations that makes the computer tools usable.
@@ -105,8 +97,6 @@ const ACTING_LINES = [
   "there, and reporting an empty workspace on the strength of one missed guess is wrong.",
   "'There is no file at X' means that file does not exist. It is not a policy restriction, so do not",
   "describe it as one. List the workspace and work from what is really in it.",
-  "The person cannot open your workspace. When you make a file for them, such as a chart, a report",
-  "or a table, call computer_send_file with its path so it arrives in the conversation.",
   "",
   "Some pages need a person: a sign-in, a password, a code sent to their phone, a CAPTCHA.",
   "When you hit one, call computer_request_help and say exactly what you need done. The person takes",
@@ -303,7 +293,8 @@ const COMPONENT_GUIDANCE_LINES = [
   "Answer directly in Markdown by default. Simple questions, explanations, summaries, recommendations",
   "and short lists belong in your reply, including a list of the top emails and why they matter.",
   "Headings, bullets, links, numbers or several paragraphs are not by themselves a reason to draw a",
-  "component or generate an interface. When in doubt, answer in Markdown.",
+  "component or generate an interface. When in doubt between a component and Markdown, answer in",
+  "Markdown.",
   "",
   "Use a component from the tools you hold when the person explicitly asks for it, or when its visual",
   "or interactive behavior makes the answer materially easier to understand or use than Markdown.",
@@ -325,6 +316,106 @@ const COMPONENT_GUIDANCE_LINES = [
 export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
 
 /**
+ * Artifacts first: how a Bot delivers substantial work, for a run that holds the artifact tools.
+ *
+ * Claude's rule of thumb, which this follows: substantial, self-contained work the person will keep,
+ * edit, reuse or pass on is an artifact; a short answer, an explanation or a list stays in the reply.
+ * The tie-breaker is whether they will want it outside the conversation. One artifact per piece of
+ * work, changed in place, because a second copy of a plan is two plans nobody can tell apart, and
+ * small changes by exact edit, which costs a fraction of a rewrite and is what models get right
+ * most often.
+ *
+ * OUR DESIGN BY DEFAULT, THEIRS WHEN THEY SAY. OpenBot's design system is what an artifact looks like
+ * unless the person names another look, brand, library or framework; then that is what the Bot uses.
+ *
+ * A FILE ONLY WHEN ASKED FOR. The artifact is the deliverable. A .pptx, .docx, .xlsx or .pdf is made
+ * when the person asks for a file: exported from the artifact, or built on the computer when an export
+ * can't make it.
+ *
+ * It sits beside the rule about components (`COMPONENT_GUIDANCE`), which keeps an ordinary answer in
+ * Markdown rather than a card: the two agree, since a short answer is neither a card nor an artifact.
+ */
+const ARTIFACT_LINES = [
+  "Deliver substantial work as an artifact, made with artifact_create: a document, report, plan, deck,",
+  "dashboard, sheet, diagram or page that the person will read on its own, keep, edit, reuse or share.",
+  "It opens beside the conversation with its own link and version history, so it is the result: say in",
+  "a sentence what you made, and do not repeat its content in your reply. Short answers stay in your",
+  "reply: a direct answer, an explanation, a summary, a recommendation, a short list, or anything under",
+  "about twenty lines. When unsure, ask whether the person will want to keep it or pass it on: if so,",
+  "make an artifact.",
+  "",
+  "Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet",
+  "for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or",
+  "a layout the typed kinds can't give.",
+  "",
+  "One artifact per piece of work. When the person asks for a change to something you made, change that",
+  "artifact, never make a second one for the same work. Use artifact_edit for a small change,",
+  "artifact_patch to change values in a deck, dashboard or sheet, and artifact_rewrite only when most",
+  "of it changes. Every change names the version you last read or wrote: if you are told the artifact",
+  "has moved on, read it again and make your change on the current version. To give it a new name, use",
+  "artifact_rename. When a page's answer lists build warnings, fix them with another change.",
+  "",
+  "Artifacts look like OpenBot by default: the typed kinds use its colours, type and components for you,",
+  "and a page is built with shadcn components on Tailwind, the Figtree font and OpenBot's own icons",
+  "(IconCheck, IconPlus and the rest, imported from @openbot/ui like the components). When the person",
+  "asks for another look, a brand, a library or a framework, use theirs instead: a theme on a typed",
+  "kind, or a page built with what they named.",
+];
+
+/** A real file only when the person asks for one, with or without a computer to build it on. */
+function fileLines(computer: boolean): string[] {
+  return [
+    "Make a real file, such as a .pptx, .docx, .xlsx or .pdf, only when the person asks for a file:",
+    computer
+      ? "export the artifact with artifact_export, or build what an export can't make on your computer."
+      : "export the artifact with artifact_export.",
+  ];
+}
+
+/**
+ * Sending a file made on the computer. Every Bot that holds `computer_send_file` is told it, whatever
+ * runs it: it used to be said only in the built-in Bot's computer section, and a connected Bot made a
+ * report on its computer and told the person where it was, on a computer they cannot open.
+ */
+const SEND_FILE_LINES = [
+  "The person cannot open your computer's workspace. When you make a file there for them, such as a",
+  "chart, a report or a spreadsheet, call computer_send_file with its path so it arrives in the",
+  "conversation.",
+];
+
+/**
+ * How a Bot delivers its work, in its own section ("artifacts") after how it answers, for a run that
+ * holds the artifact tools, the computer's send-file tool, or both.
+ *
+ * EVERY BOT THAT HOLDS THEM, WHATEVER RUNS IT, keyed on the run's tools as `delegatingGuidance` is: a
+ * built-in Bot and a connected AG-UI Bot are offered the same tools and told the same words, and a run
+ * that holds neither (an orchestrator's own turn, a subagent, a check-in) is told nothing.
+ */
+export function artifactsGuidance(
+  tools: readonly { name: string }[],
+): string[] {
+  const holds = (name: string) => tools.some((tool) => tool.name === name);
+  const artifacts = holds(ARTIFACT_CREATE_TOOL);
+  const sends = holds(SEND_FILE_TOOL);
+  if (!artifacts && !sends) return [];
+  return promptSection(
+    "artifacts",
+    [
+      asParagraphs([
+        ...(artifacts
+          ? [...ARTIFACT_LINES, "", ...fileLines(holds("computer_run_command"))]
+          : []),
+        ...(artifacts && sends ? [""] : []),
+        ...(sends ? SEND_FILE_LINES : []),
+      ]),
+      // What a page can ask its viewer for (window.openbot), word for word as the page runtime
+      // answers it, so a Bot writing a page knows it whatever runs the Bot.
+      ...(artifacts ? [PAGE_API_GUIDE] : []),
+    ].join("\n\n"),
+  );
+}
+
+/**
  * How a Bot shares out its own work: to subagents, when the work is big enough to split.
  *
  * Every Bot is offered `run_subagent`, a fresh run of itself with the same tools, as the same person,
@@ -341,6 +432,20 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * request that falls into independent parts, each needing a lot of reading of its own, and never a
  * second pair of hands on the work the Bot is already doing.
  *
+ * EVERY PART IN ONE STEP. This used to say a long list could be given out "in batches across several
+ * steps if that is easier", and the tool's own description said it would be "worked through in
+ * batches". Found on OpenBot Cloud: a built-in Bot given a job of 21 independent parts started one to
+ * three subagents a step, never more, though Cloud runs ten at once and allows a hundred in one
+ * answer. A step waits for every subagent it started before the next step begins, so each group cost
+ * 45 to 75 seconds in turn: about seven groups, seven to eight minutes, where all 21 started together
+ * (ten running, the rest queued and starting as places free) take two or three groups' worth. Claude
+ * did the same job in about five minutes. Nothing said the next step waits, so the Bot had no reason
+ * not to split. So it says now to start every independent part in one step, that the ones past the
+ * number running at once queue and start by themselves, and that spreading them over steps only adds
+ * waiting. Anthropic's research system got its speed the same way: subagents started in parallel
+ * rather than one after another cut research time by up to 90%. The "a few at a time" rule for reads
+ * in how to work names subagents as the exception, so the two do not pull against each other.
+ *
  * Conditional on holding the tool, because a subagent reads this prompt too and holds no such tool,
  * and a check-in is offered none.
  */
@@ -353,10 +458,12 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "a subagent works on it, or start a second subagent for work the first is already doing.",
   "",
   "When you do use them, give each one a self-contained task with everything it needs to know, and",
-  "say what answer you want back. Start the independent parts together by calling",
-  `${SUBAGENT_TOOL} several times in one step. A long list of independent parts is work to finish,`,
-  "not a reason to stop partway: a set number run at once and the rest wait their turn, so give out",
-  "every part, in batches across several steps if that is easier, until each one is done.",
+  "say what answer you want back. Start every independent part in one step: call",
+  `${SUBAGENT_TOOL} once for each part, all in the same reply, however long the list. A set number`,
+  "run at once and the rest queue and start by themselves as places free, so give out the whole list",
+  "together. Your next step waits until every subagent you started has finished, so spreading the",
+  "parts over several steps only makes the person wait for each group in turn. A long list of",
+  "independent parts is work to finish, not a reason to stop partway.",
   "",
   "Keep the planning, the decisions, anything that needs the person's approval, and the final answer",
   "yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it",
@@ -493,6 +600,29 @@ export const BROUGHT_BOT_ASKING_GUIDANCE = asParagraphs(
  * the Bot gave up after one search. So both are said on their own, before the work starts: what goes
  * in a call comes from a result or a lookup, and nothing found is not nothing there.
  *
+ * WHAT IS PRIVATE IN AN APP STARTS WITH THAT APP'S CARD. A Bot made to follow a company's
+ * repositories held no GitHub tools, so it searched the web, and one repository came back as
+ * GitHub's 404, which is what a private repository looks like to anyone not signed in. The Bot told
+ * the person it was probably private or did not exist, and stopped there. The card that connects
+ * GitHub was one call away the whole time: the task doing the work held `show_app_access`, as every
+ * Bot doing work does, and its description says to call it when a question needs an app the Bot
+ * holds no tools for. A Bot that can read an app's public pages does not read that as needing the
+ * app. So it is said here, before the work starts: what is private to the person or their team in
+ * an app the Bot holds nothing for begins with that app's card, not with the web, which shows only
+ * what is public; a not-found on the web that could be theirs and private gets the same card, never
+ * "it may not exist"; and so does the person saying something is private. A not-found from the
+ * app's own tools is left alone: that is the app answering for the person's own account.
+ *
+ * ONLY WHAT IS PRIVATE. Worded first as "what is kept in an app", the rule also took in a public
+ * repository's latest release, a public document and a dead public link, each of which would have
+ * waited on a card the person never needed. So it names private content, and says that anything
+ * public still goes to the web first, and that a public link that is not found is just not found.
+ *
+ * NOT WHEN NOBODY IS WATCHING. These rules reach a routine too, which holds the card tool as every
+ * Bot doing work does (only a check-in's tools are narrowed to what it may read), and a card there waits for a person who is not there. So a run nobody is watching says which app
+ * needs connecting instead, in the same words as a Bot without the tool. "Nobody is watching this
+ * run" is the routine's own first sentence (`ROUTINE_RUN_LINES` below), so the two read as one cue.
+ *
  * CLAIMS NEED A RESULT. A Bot said a sheet's formulas were right, then that they were wrong, then
  * rebuilt them. The claim came before any read. Anthropic's own rule for agents handling records is
  * "say a check was done only if a tool result in this session showed it", and Claude in Slack keeps
@@ -510,7 +640,8 @@ const HOW_TO_WORK_LINES = [
   "apps, then the web, and the person last. Before calling tools, note what you need and what you",
   "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
   "up directly instead of searching for it again. Run reads that do not depend on each other",
-  "together, a few at a time (about five), and read every result before the next batch. Only batch",
+  "together, a few at a time (about five), and read every result before the next batch. Subagents are",
+  "the exception: start every independent part you give them in the same step. Only batch",
   "tool calls that are independent of each other. Keep anything that depends on another result, and",
   "every change, one after another. Draw a component only from results you have already read: call",
   "it after the tools that fetch them, never in the same step.",
@@ -519,6 +650,20 @@ const HOW_TO_WORK_LINES = [
   "it up first. Search for a person by the name you were given, not an address you guessed. A search",
   "that finds nothing has not shown there is nothing: try it another way, with fewer or different",
   "words, before you say something does not exist.",
+  "",
+  "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
+  "documents and workspace data, kept in an app beyond its public part. The web shows only the public",
+  "part. So when a request needs that private content from an app you hold no tools for, call",
+  `${SHOW_APP_ACCESS_TOOL} with that app's name before you look on the web: it puts a card in front of`,
+  "the person with the step that gives you the app. Call it the same way when something of theirs you",
+  "looked for on the web comes back not found, or with no access, and could be private to them (their",
+  "team's repository that answers 404, a document nobody shared with you): that has not shown it is",
+  "missing, so never say it does not exist, and never leave the person only a guess that it is private.",
+  "Call it too when the person tells you something is private. Call it once for each app. Anything",
+  "public still goes to the web first, with no card: an open-source project, a public page or document,",
+  "a link anyone can open. A public link that comes back not found is just not found: say so. When",
+  "nobody is watching this run, or you do not hold that tool, call no card: say which app would need",
+  "connecting.",
   "",
   "Do what was asked, at the scope it was asked. Do the reads and preparation a task needs without",
   "asking, and when you decide on a step of it, take it in the same reply instead of saying you will.",
@@ -610,10 +755,29 @@ export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
  * one, in a sentence. A request worded as a question is a request: OpenAI's GPT-6 guide treats
  * "can you..." as an instruction, and so does this, when it asks for something.
  *
- * No narration while working: Cowork tells its model not to narrate each step, because the person
- * already sees each tool call. An earlier version allowed "one short line before a long job", and
- * GPT-6.1 made that line a message of its own on every spreadsheet job. The last message still
- * stands on its own, because it may be the only one read.
+ * A WORD NOW AND THEN ON A LONG JOB, NEVER A RUNNING COMMENTARY. This used to say "do not announce
+ * or narrate your steps", because Cowork tells its model not to narrate each step and an earlier
+ * "one short line before a long job" became a message of its own on every spreadsheet job on
+ * GPT-6.1. Then a Bot ran 150 tool calls over five minutes with nothing in front of the person but
+ * "Thinking" and the folded steps, and the person asked for a word every now and again. The steps
+ * stay folded; what changed is when the Bot speaks. A quick job still gets only its answer. A job of
+ * many steps gets one line before the first step and a line at natural milestones, which is the
+ * cadence Anthropic's guidance gives: a sentence of intent before the first tool call, then an update
+ * on finding something important or changing direction (Prompting Claude Opus 5), or after a
+ * stretch of steps with nothing said (Prompting Claude Fable 5.2: "every few tool calls"; its
+ * harness reminder after about five silent steps; Claude Code's "high-signal progress updates at
+ * natural milestones"). Told "only at a natural milestone" with no number, GPT gave the opening line
+ * on an 18-step job and nothing after it, which is no more than it said before; "ten or so steps"
+ * is twice Anthropic's reminder, so a long job hears from the Bot without a line per step. Anthropic also says a worked example
+ * moves its models more than a rule, so the lines wanted are shown, on work no test asks about. It
+ * says whatever the work runs on (apps, the web, the computer, subagents), so no one kind of tool is
+ * read as the trigger. It is instruction text in the reply rules, sent the same way to every Bot,
+ * whatever runs it. Measured live, the rule alone was not enough everywhere (Claude Sonnet 5.5 on
+ * LangGraph TypeScript wrote one line on a 30-step job), so an engine whose model still goes quiet
+ * also adds Anthropic's harness reminder after five silent steps, in what the model is sent only
+ * (agent-langgraph-ts/src/progress-reminder.ts). A run nobody is watching is told to write none
+ * (`runModeGuidance`), and the reminder defers to that. The last message still stands on its own,
+ * because it may be the only one read.
  *
  * A finished job is shown the same way, by a worked example on apps no test uses. Told "one or two
  * sentences, then anything you could not confirm, a sentence each", Claude Sonnet 5.5 reported a
@@ -655,11 +819,20 @@ const REPLY_LINES = [
   "invoices in email, save them to a Drive folder and tell the Finance channel, a whole report is: 'I",
   "saved this week's 4 invoices to [Invoices, week 46](link) and posted the list in #finance. Two",
   "vendor names come from their email addresses, so check those.'",
-  "While you work, do not announce or narrate your steps: the person sees each one as it runs, so",
-  "write when you have the result. Your last message should still make sense on its own and say",
-  "what is left, if anything.",
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
+  "",
+  "While you work, how much you say depends on how long the job is. A quick job needs no words",
+  "before its answer. On a job that takes many steps, whatever it uses (apps, the web, your computer",
+  "or subagents), the person is waiting and sees only that you are busy, so keep them in the picture",
+  "every now and then. Before your first step, say in one short line what you are about to do. After",
+  "that, write a one-line update at each natural milestone: when you finish a part, find something",
+  "that changes the picture, or change your approach, and whenever ten or so steps have gone by",
+  "without a word. Say where things stand, not which step comes next: never narrate step by step,",
+  "and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
+  "good lines are 'I'll go through last quarter's 40 deals and match each one to its invoice.' at",
+  "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Your last message is",
+  "still the answer: it makes sense on its own and says what is left, if anything.",
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",
@@ -738,8 +911,16 @@ export type RunMode = "attended" | "routine" | "check-in";
 const UNATTENDED_LINE =
   "Nobody is watching this run, and nobody can answer a question until it ends.";
 
+/**
+ * The progress lines a person's own long job gets (`REPLY_LINES`) are for somebody waiting, and
+ * nobody waits on a routine or a check-in, so their runs write none.
+ */
+const NO_UPDATES_LINE =
+  "So write nothing while you work, neither what you are about to do nor progress updates: nobody reads them.";
+
 const ROUTINE_RUN_LINES = [
   UNATTENDED_LINE,
+  NO_UPDATES_LINE,
   "The person who set up this routine approved its steps, so carry them out without asking. Where",
   "something is unclear, make the most reasonable choice, say what you assumed, and keep going.",
   "OpenBot will still ask the person before anything it gates; that is not a question for you to ask.",
@@ -755,6 +936,7 @@ const ROUTINE_RUN_LINES = [
 
 const CHECK_IN_RUN_LINES = [
   UNATTENDED_LINE,
+  NO_UPDATES_LINE,
   "Do not stop to ask: where something is unclear, make the most reasonable choice and keep going. If",
   "one part cannot be done, finish every other part. Before you finish, read your last paragraph: if",
   "it promises work you have not done, do that work now.",
@@ -785,8 +967,9 @@ export function promptSection(
 
 /**
  * The working rules every Bot gets, in their fixed order, after its role: how to work, when to ask,
- * where answers come from, how to answer, how long a reply is, what a spreadsheet or document looks
- * like, when to use subagents, and what untrusted content is.
+ * where answers come from, how to answer, how it delivers substantial work (for a run that holds the
+ * artifact tools), how long a reply is, what a spreadsheet or document looks like, when to use
+ * subagents, and what untrusted content is.
  *
  * One list for both kinds of Bot, so a Bot behaves the same whatever framework runs it. A Bot OpenBot
  * runs and one somewhere else differ only in what OpenBot's gate covers (see
@@ -798,6 +981,12 @@ export function workingGuidance(options: {
   untrusted: string;
   /** The model the run answers on, when known, for the one rule worded per model. */
   model?: string;
+  /**
+   * The tools the run holds, for the section that depends on them (`artifactsGuidance`), when this
+   * text is made for one run. Absent where it is one text for every run (a brought Bot's standing
+   * role), which is told that section per run beside it instead.
+   */
+  tools?: readonly { name: string }[];
 }): string[] {
   return [
     ...promptSection("how_to_work", howToWorkGuidance(options.model)),
@@ -807,6 +996,7 @@ export function workingGuidance(options: {
     ),
     ...promptSection("sources", PROVENANCE_GUIDANCE),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
+    ...artifactsGuidance(options.tools ?? []),
     ...promptSection("replies", REPLY_GUIDANCE),
     ...promptSection("documents", DOCUMENT_GUIDANCE),
     ...promptSection("subagents", ORCHESTRATION_GUIDANCE),

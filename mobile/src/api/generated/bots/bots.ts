@@ -45,7 +45,7 @@ export const getListBotsUrl = (
 };
 
 /**
- * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Bots
  */
 export const listBots = async (
@@ -128,7 +128,7 @@ export const getUpdateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Replace a Bot's name, title, role description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key or isolated leaves that setting as it is, so an edit to a name never drops a key or moves a Bot between computers. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Replace a Bot's name, title, role description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, isolated or default model leaves that setting as it is, so an edit to a name never drops a key or moves a Bot between computers. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
  * @summary Change a Bot
  */
 export const updateBot = async (
@@ -379,6 +379,25 @@ export const revokeBotCallbackToken = async (
       method: "POST",
     },
   );
+};
+
+export const getRemoveBotKeyUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/remove-key`;
+};
+
+/**
+ * Stop sending a key to the address a Bot runs at, and retire the key so it can't be read or used again. Its runs then reach the address with no key. Setting or replacing a key is updateBot's auth. Only whoever may manage the Bot may remove it. Removing a key that is not there changes nothing.
+ * @summary Remove a Bot's key
+ */
+export const removeBotKey = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotResponse> => {
+  return apiRequest<BotResponse>(getRemoveBotKeyUrl(organizationId, botId), {
+    ...options,
+    method: "POST",
+  });
 };
 
 export const getReportBotDeclineUrl = (

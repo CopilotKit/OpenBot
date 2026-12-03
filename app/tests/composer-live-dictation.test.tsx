@@ -122,6 +122,156 @@ for (const compact of [true, false]) {
   });
 }
 
+/**
+ * FOUND IN DOGFOODING (2026-12-02). Send while dictating did nothing: the button was off until the
+ * person pressed Stop. Send now stops listening, waits for the last words, and sends them, in one
+ * press, as Claude Code does. Enter still only stops (above), so the person can read what was heard.
+ */
+for (const compact of [true, false]) {
+  test(`${compact ? "compact" : "default"} desktop: Send while listening stops, waits for the last words, and sends them in one press`, async () => {
+    noProvider();
+    const { calls } = installDesktopShell(desktop);
+    const sent: string[] = [];
+    const { view, box } = renderComposer(compact, sent);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Dictate a message" }),
+    );
+    await waitFor(() =>
+      expect(box().textContent).toBe("Existing draft book a table for two"),
+    );
+    const send = view.getByRole("button", {
+      name: "Send message",
+    }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+
+    fireEvent.click(send);
+    // "tonight" is the desktop's last word, handed over only once it was asked to stop.
+    await waitFor(() =>
+      expect(sent).toEqual(["Existing draft book a table for two tonight"]),
+    );
+    await view.findByRole("button", { name: "Dictate a message" });
+    expect(view.queryByRole("button", { name: "Stop dictation" })).toBeNull();
+    expect(calls.map((call) => call.command)).toContain(
+      "plugin:openbot-desktop|speech_stop",
+    );
+    expect(box().textContent).toBe("");
+  });
+}
+
+test("desktop: Send while listening sends the last words even when the Desktop window's channel delivers them out of order", async () => {
+  noProvider();
+  const { calls } = installDesktopShell({ ...desktop, reorder: true });
+  const sent: string[] = [];
+  const { view, box } = renderComposer(true, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() =>
+    expect(box().textContent).toBe("Existing draft book a table for two"),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(sent).toEqual(["Existing draft book a table for two tonight"]),
+  );
+  await view.findByRole("button", { name: "Dictate a message" });
+  expect(calls.map((call) => call.command)).toEqual([
+    "plugin:openbot-desktop|speech_available",
+    "plugin:openbot-desktop|speech_start",
+    "plugin:openbot-desktop|speech_stop",
+  ]);
+});
+
+test("web: Send while Chrome's Web Speech API listens stops it and sends the words", async () => {
+  noProvider();
+  installChrome(null);
+  const sent: string[] = [];
+  const { view, box } = renderComposer(false, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() =>
+    expect(box().textContent).toBe(
+      "Existing draft I am opening the expenses page",
+    ),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(sent).toEqual(["Existing draft I am opening the expenses page"]),
+  );
+  await view.findByRole("button", { name: "Dictate a message" });
+});
+
+test("desktop: Send while listening sends nothing when dictation fails, and says why", async () => {
+  noProvider();
+  installDesktopShell({
+    ...desktop,
+    atStop: [{ type: "error", error: "audio-capture" }],
+  });
+  const sent: string[] = [];
+  const { view, box } = renderComposer(true, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() =>
+    expect(box().textContent).toBe("Existing draft book a table for two"),
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toBe(liveProblem("audio-capture", "mac") ?? "");
+  expect(box().textContent).toBe("Existing draft book a table for two");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toEqual([]);
+});
+
+test("desktop: Send while listening sends nothing when nothing was heard and the box is empty, and says why", async () => {
+  noProvider();
+  installDesktopShell({ heard: [said(0, "um")], atStop: [said(0, "", true)] });
+  const sent: string[] = [];
+  const view = render(
+    <Composer
+      compact
+      onSubmit={(draft) => {
+        sent.push(draft.text);
+      }}
+    />,
+  );
+  const box = () => view.getByRole("textbox", { name: "Message" });
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await waitFor(() => expect(box().textContent).toBe("um"));
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toBe(
+    "No words were heard, so nothing was sent. Try again.",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toEqual([]);
+});
+
+test("desktop: Send while the system still asks for permission stops waiting and sends the box as it is", async () => {
+  noProvider();
+  const { calls } = installDesktopShell({
+    ...desktop,
+    availability: "downloading",
+  });
+  const sent: string[] = [];
+  const { view } = renderComposer(true, sent);
+  fireEvent.click(
+    await view.findByRole("button", { name: "Dictate a message" }),
+  );
+  await view.findByText(
+    "Waiting for permission to use the microphone and speech recognition.",
+  );
+  fireEvent.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(sent).toEqual(["Existing draft"]));
+  await view.findByRole("button", { name: "Dictate a message" });
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(calls.some((call) => call.command.endsWith("|speech_start"))).toBe(
+    false,
+  );
+});
+
 test("desktop: Stop keeps the words in the box and sends nothing", async () => {
   noProvider();
   installDesktopShell(desktop);
@@ -173,6 +323,82 @@ test("desktop: a refused permission says where to turn it on, and the draft is u
   expect(alert.textContent).toContain("System Settings");
   expect(box().textContent).toBe("Existing draft");
   expect(view.getByRole("button", { name: "Dictate a message" })).toBeDefined();
+});
+
+/** The page's language for one test, as a Mac set to `language` gives it to the window. */
+async function inLanguage(language: string, run: () => Promise<void>) {
+  const nav = navigator as {
+    language?: string;
+    languages?: readonly string[];
+  };
+  Object.defineProperty(navigator, "language", {
+    configurable: true,
+    get: () => language,
+  });
+  Object.defineProperty(navigator, "languages", {
+    configurable: true,
+    get: () => [language],
+  });
+  try {
+    await run();
+  } finally {
+    delete nav.language;
+    delete nav.languages;
+  }
+}
+
+/**
+ * FOUND IN DOGFOODING. A Mac set to English (United Kingdom), with Dictation on for English (United
+ * Kingdom) and English (United States), said "This computer can't take dictation in your language":
+ * its recognizer has no English (United Kingdom) on the device, and OpenBot never asked for English
+ * (United States).
+ */
+test("desktop: a Mac without the page's language on the device dictates in the next one it has", async () => {
+  await inLanguage("en-GB", async () => {
+    noProvider();
+    const { calls } = installDesktopShell({
+      ...desktop,
+      availability: (language) =>
+        language === "en-US" ? "available" : "unavailable",
+    });
+    const { view, box } = renderComposer(true, []);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Dictate a message" }),
+    );
+    await waitFor(() =>
+      expect(box().textContent).toBe("Existing draft book a table for two"),
+    );
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(
+      calls
+        .filter((call) => call.command.endsWith("|speech_available"))
+        .map((call) => call.args?.language),
+    ).toEqual(["en-GB", "en-US"]);
+    const start = calls.find((call) => call.command.endsWith("|speech_start"));
+    expect(start?.args).toMatchObject({
+      language: "en-US",
+      refused: ["en-GB"],
+    });
+  });
+});
+
+test("desktop: with no language on the device it says which and where to add it", async () => {
+  await inLanguage("en-GB", async () => {
+    noProvider();
+    const { calls } = installDesktopShell({ availability: "unavailable" });
+    const { view, box } = renderComposer(true, []);
+    fireEvent.click(
+      await view.findByRole("button", { name: "Dictate a message" }),
+    );
+    const alert = await view.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "This Mac can't take dictation in English (United Kingdom). Turn on Dictation and add the language in System Settings, under Keyboard, then try again.",
+    );
+    expect(calls.some((call) => call.command.endsWith("|speech_start"))).toBe(
+      false,
+    );
+    expect(box().textContent).toBe("Existing draft");
+  });
 });
 
 test("desktop: typing while listening stops listening and keeps what is in the box", async () => {

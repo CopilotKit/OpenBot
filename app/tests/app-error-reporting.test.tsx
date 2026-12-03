@@ -29,10 +29,12 @@ import { settleReactWork } from "./settle-react-work";
  * An error the app did not handle reaches OpenBot's own server, at the API's app-errors address,
  * never a telemetry service: the browser holds no key. The router's error screen sends one report
  * for the error it shows, however often it draws; so do an error the page throws and a promise
- * nobody handled; and before the person's organization is known nothing is sent.
+ * nobody handled. Before the person's organization is known (signing in) a report goes to the
+ * address that names no organization, and the once-per-error and ten-per-page bounds hold across both.
  */
 
 const APP_ERRORS = "/api/v2/organizations/default/app-errors";
+const SIGNED_OUT_APP_ERRORS = "/api/v2/app-errors";
 const originalFetch = globalThis.fetch;
 let reports: {
   url: string;
@@ -99,7 +101,9 @@ test("a screen that throws shows the error screen and sends one report, through 
       "Cannot read properties of undefined (reading 'title')",
     );
     await waitFor(() =>
-      expect(view.getByText("Something went wrong!")).toBeTruthy(),
+      expect(
+        view.getByRole("heading", { name: "Something went wrong" }),
+      ).toBeTruthy(),
     );
     await waitFor(() => expect(reports).toHaveLength(1));
     await settleReactWork();
@@ -143,12 +147,70 @@ test("an error the page throws and a promise nobody handled are each reported on
   expect(reports.every((report) => report.url === APP_ERRORS)).toBe(true);
 });
 
-test("before the person's organization is known, nothing is sent", async () => {
+function rejectUnhandled(reason: unknown) {
+  const rejection = new Event("unhandledrejection") as Event & {
+    reason: unknown;
+  };
+  rejection.reason = reason;
+  window.dispatchEvent(rejection);
+}
+
+test("before the person's organization is known, an error is still reported, naming no organization", async () => {
   installAppErrorReporting();
   setCurrentOrganization(undefined);
+  const thrown = new TypeError("while signing in");
   window.dispatchEvent(
-    new ErrorEvent("error", { error: new Error("while signing in") }),
+    new ErrorEvent("error", { error: thrown, message: thrown.message }),
   );
+  rejectUnhandled(new Error("the sign-in answer never came"));
+  await waitFor(() => expect(reports).toHaveLength(2));
   await settleReactWork();
-  expect(reports).toHaveLength(0);
+  expect(reports).toHaveLength(2);
+  expect(reports.map((report) => report.url)).toEqual([
+    SIGNED_OUT_APP_ERRORS,
+    SIGNED_OUT_APP_ERRORS,
+  ]);
+  expect(reports.every((report) => report.keepalive === true)).toBe(true);
+  expect(reports.every((report) => Boolean(report.key))).toBe(true);
+  expect(reports[0]?.body).toMatchObject({
+    source: "window_error",
+    type: "TypeError",
+    message: "while signing in",
+    surface: "web",
+  });
+  expect(reports[1]?.body).toMatchObject({
+    source: "unhandled_rejection",
+    type: "Error",
+    message: "the sign-in answer never came",
+    surface: "web",
+  });
+});
+
+test("signed in or not, the same error is sent once and a page sends at most ten", async () => {
+  installAppErrorReporting();
+  setCurrentOrganization(undefined);
+  const thrown = new Error("thrown before and after signing in");
+  window.dispatchEvent(
+    new ErrorEvent("error", { error: thrown, message: thrown.message }),
+  );
+  setCurrentOrganization("default");
+  window.dispatchEvent(
+    new ErrorEvent("error", { error: thrown, message: thrown.message }),
+  );
+  rejectUnhandled(thrown);
+  await waitFor(() => expect(reports).toHaveLength(1));
+  expect(reports[0]?.url).toBe(SIGNED_OUT_APP_ERRORS);
+
+  // Twelve more, each different, half before the organization is known and half after.
+  for (let index = 0; index < 12; index += 1) {
+    setCurrentOrganization(index % 2 === 0 ? undefined : "default");
+    rejectUnhandled(new Error(`different error ${index}`));
+  }
+  await waitFor(() => expect(reports).toHaveLength(10));
+  await settleReactWork();
+  expect(reports).toHaveLength(10);
+  expect(reports.filter((report) => report.url === APP_ERRORS)).toHaveLength(4);
+  expect(
+    reports.filter((report) => report.url === SIGNED_OUT_APP_ERRORS),
+  ).toHaveLength(6);
 });

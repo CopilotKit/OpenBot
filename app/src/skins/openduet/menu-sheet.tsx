@@ -8,7 +8,7 @@ import {
   IconSearch,
   IconStack2,
   IconTrash,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -19,6 +19,12 @@ import { ChannelAvatar } from "@/components/channels/avatar";
 import { DeleteConversationDialog } from "@/components/channels/delete-conversation-dialog";
 import { BrandName } from "@/components/edition/brand-name";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
+import {
+  COMMAND_MENU_KEYS,
+  CommandMenuKeys,
+  openCommandMenu,
+  useBeforeCommandNavigate,
+} from "@/components/navigation/command-menu";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -33,7 +39,10 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
@@ -44,12 +53,7 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
-import {
-  COMMAND_MENU_KEYS,
-  CommandMenuKeys,
-  openCommandMenu,
-  useBeforeCommandNavigate,
-} from "@/components/navigation/command-menu";
+import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
@@ -200,7 +204,10 @@ export function MenuSheet({
                   className="openduet-type-sub px-3 py-2 text-openduet-problem"
                   role="alert"
                 >
-                  Couldn't load your conversations. Try again in a moment.
+                  {loadFailure(
+                    channels.error,
+                    "Couldn't load your conversations. Try again in a moment.",
+                  )}
                 </p>
               ) : conversations.length > 0 ? (
                 /*
@@ -209,7 +216,7 @@ export function MenuSheet({
                  */
                 <ul
                   aria-label="Conversations"
-                  className="ml-[21px] flex flex-col border-openduet-ink-3/40 border-l pl-1.5"
+                  className="ml-[21px] flex flex-col border-openduet-ink-2/40 border-l pl-1.5"
                 >
                   {conversations.map((channel) => (
                     <li key={channel.id}>
@@ -294,9 +301,9 @@ export function MenuSheet({
                 className={ROW}
                 disabled={signOut.isPending}
                 onClick={async () => {
-                  await signOut.mutateAsync();
+                  const { leaving } = await signOut.mutateAsync();
                   close();
-                  await navigate({ to: "/sign" });
+                  if (!leaving) await openSignedOutPage(navigate);
                 }}
                 type="button"
               >
@@ -398,7 +405,7 @@ function ConversationRow({
   const unread = isUnread(channel, isOpen ? channel.id : undefined);
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Failure | null>(null);
   const title = channel.summary || untitledLine(channel) || "New conversation";
   const when = channel.lastMessageAt
     ? relativeTime(channel.lastMessageAt)
@@ -428,7 +435,7 @@ function ConversationRow({
             {channel.pinned ? (
               <IconPinFilled
                 aria-label="Pinned"
-                className="shrink-0 text-openduet-ink-3"
+                className="shrink-0 text-openduet-ink-2"
                 size={14}
               />
             ) : null}
@@ -447,7 +454,7 @@ function ConversationRow({
               setProblem(null);
               setPinned.mutate(
                 { channelId: channel.id, pinned: !channel.pinned },
-                { onError: (thrown) => setProblem(thrown.message) },
+                { onError: (thrown) => setProblem(thrown) },
               );
             }}
           >
@@ -468,7 +475,7 @@ function ConversationRow({
           className="openduet-type-caption px-3 pb-1 text-openduet-problem"
           role="alert"
         >
-          {problem}
+          {failureSaid(problem)}
         </p>
       ) : null}
       <DeleteConversationDialog

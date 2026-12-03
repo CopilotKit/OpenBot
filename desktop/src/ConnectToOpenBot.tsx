@@ -3,6 +3,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ExternalLink } from "./ExternalLink";
 import { asProblem, type Problem } from "./Problem";
 import { StatusLine } from "./SetupProgress";
+import { type ConnectScreen, recordSetupEvent } from "./telemetry";
+import {
+  APP_TOO_OLD,
+  APP_TOO_OLD_SECURITY,
+  UpdateOpenBot,
+} from "./UpdateOpenBot";
 
 /**
  * What the screen offers after something went wrong, chosen by the problem's `kind`. The sentence
@@ -10,10 +16,11 @@ import { StatusLine } from "./SetupProgress";
  *
  * `field`: the address is what to fix, so the sentence sits under the field and the field has the
  * focus. `sign-in` and `retry`: the screen's one button says Sign in again or Try again. `browser`:
- * this app can't connect to that OpenBot, and a link opens it in the browser. A kind this app does
- * not know is offered Try again.
+ * this app can't connect to that OpenBot, and a link opens it in the browser. `update`: this app is
+ * too old for that OpenBot, and the way on is this app's own update. A kind this app does not know
+ * is offered Try again.
  */
-type Offer = "field" | "retry" | "sign-in" | "browser";
+type Offer = "field" | "retry" | "sign-in" | "browser" | "update";
 
 function offerFor(kind: string | null | undefined): Offer {
   switch (kind) {
@@ -23,8 +30,13 @@ function offerFor(kind: string | null | undefined): Offer {
       return "field";
     case "too-old":
       return "browser";
+    case APP_TOO_OLD:
+    case APP_TOO_OLD_SECURITY:
+      return "update";
     case "sign-in-cancelled":
     case "sign-in-failed":
+    // The window's own sign-in didn't go through: a new one gets a new code.
+    case "sign-in-expired":
     case "access-refused":
     case "session-ended":
       return "sign-in";
@@ -55,12 +67,19 @@ export type Connecting = ReturnType<typeof useConnectToOpenBot>;
  * connect to at the address, and gives it back as it understood it. `connect_to_openbot` opens the
  * browser, waits for the sign-in and then shows that OpenBot in this window. Nothing is installed
  * or started on this computer.
+ *
+ * `screen` names the screen in usage data: a go at connecting says `started` when the person
+ * presses the button, then `failed` or `cancelled` (their own Cancel) with how long it took. The
+ * shell says `completed`, with the time since the press, since this page has gone by then.
+ * Opening again with the sign-in this computer already has (`reopen`) says nothing, and a go left
+ * behind by leaving the screen says nothing when it ends.
  */
 export function useConnectToOpenBot({
   address: remembered = "",
   problem: found = null,
   reopen,
   onThisComputer,
+  screen,
 }: {
   /** The address connected to before, when there is one. */
   address?: string;
@@ -73,6 +92,8 @@ export function useConnectToOpenBot({
   reopen?: () => Promise<void>;
   /** Back to OpenBot on this computer. May fail, when a saved connection has to be switched. */
   onThisComputer: () => void | Promise<void>;
+  /** The screen this connection is made on, for usage data. */
+  screen?: ConnectScreen;
 }) {
   const [address, setAddress] = useState(remembered);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -82,6 +103,8 @@ export function useConnectToOpenBot({
   const [reopens, setReopens] = useState(Boolean(reopen));
   // Each go at connecting: one that was cancelled or left behind says nothing when it ends.
   const attempt = useRef(0);
+  // When the go at connecting now under way was started, for usage data. Null once it has ended.
+  const startedAt = useRef<number | null>(null);
   const waiting = useRef(false);
   const alive = useRef(true);
   const field = useRef<HTMLInputElement>(null);
@@ -92,6 +115,22 @@ export function useConnectToOpenBot({
     if (!focus) return;
     (focus.on === "field" ? field : action).current?.focus();
   }, [focus]);
+
+  /**
+   * How the go at connecting ended, with how long it took. Said once for each go. `completed` is
+   * the shell's to say (`connect_to_openbot`).
+   */
+  function ended(outcome: "failed" | "cancelled") {
+    const began = startedAt.current;
+    startedAt.current = null;
+    if (!screen || began === null) return;
+    recordSetupEvent({
+      kind: "openbot_connect",
+      screen,
+      outcome,
+      duration_ms: Math.max(0, Math.round(Date.now() - began)),
+    });
+  }
 
   useEffect(() => {
     alive.current = true;
@@ -118,6 +157,13 @@ export function useConnectToOpenBot({
         await reopen();
         return;
       }
+      startedAt.current = Date.now();
+      if (screen)
+        recordSetupEvent({
+          kind: "openbot_connect",
+          screen,
+          outcome: "started",
+        });
       setPhase("checking");
       const checked = await invoke<{ address: string }>(
         "check_openbot_address",
@@ -127,14 +173,26 @@ export function useConnectToOpenBot({
       setAddress(checked.address);
       setPhase("waiting");
       waiting.current = true;
-      await invoke("connect_to_openbot", { address: checked.address });
+      await invoke("connect_to_openbot", {
+        address: checked.address,
+        // The shell counts a connection that worked, since this page has gone to OpenBot by
+        // the time it answers: which screen asked, and how long since the button was pressed.
+        ...(screen && startedAt.current !== null
+          ? {
+              screen,
+              waitedMs: Math.max(0, Math.round(Date.now() - startedAt.current)),
+            }
+          : {}),
+      });
       if (!current()) return;
       waiting.current = false;
-      // Signed in: the shell is showing that OpenBot in this window.
+      // Signed in: the shell is showing that OpenBot in this window, and has counted it.
+      startedAt.current = null;
       setPhase("opening");
     } catch (error) {
       if (!current()) return;
       waiting.current = false;
+      ended("failed");
       const problem = asProblem(error);
       const offer = offerFor(problem.kind);
       setTrouble({ problem, offer });
@@ -142,13 +200,16 @@ export function useConnectToOpenBot({
       if (offer !== "retry") setReopens(false);
       setPhase("idle");
       // To the field when the address is what to fix, to the button when it is the way on.
-      if (offer !== "browser")
+      if (offer !== "browser" && offer !== "update")
         setFocus({ on: offer === "field" ? "field" : "action" });
     }
   }
 
-  /** Stops the sign-in the browser is waited on for. The person chose it, so nothing is said. */
+  /**
+   * Stops the sign-in the browser is waited on for. The person chose it, so no problem is shown.
+   */
   async function cancel() {
+    ended("cancelled");
     attempt.current += 1;
     waiting.current = false;
     setPhase("idle");
@@ -188,11 +249,32 @@ export function useConnectToOpenBot({
   };
 }
 
+/** The address field's label, in the person's words: where their company's OpenBot is. */
+export const ADDRESS_LABEL = "Your company's OpenBot address";
+
+/** Who has the address. */
+export const ADDRESS_HELP =
+  "Ask your IT team or whoever set up OpenBot at your company for this address.";
+
+/** What Connect does next: the browser, then straight back to this app. */
+export const CONNECT_HAND_OFF =
+  "You'll sign in to it in your browser, then come straight back here.";
+
 /**
  * The first screen's lower half when OpenBot runs elsewhere: one field for its address, what
  * happens next, and Connect. While the browser is waited on, Cancel is the only control.
+ *
+ * Back goes back to the choice of where OpenBot runs, leaving any saved connection
+ * (`connecting.leave`). Every choice there uses this app on this computer, so it is Back, not a way
+ * to "use OpenBot on this computer". `onBack` is the screen's own way back, where it has one.
  */
-export function ConnectToOpenBot({ connecting }: { connecting: Connecting }) {
+export function ConnectToOpenBot({
+  connecting,
+  onBack,
+}: {
+  connecting: Connecting;
+  onBack?: () => void;
+}) {
   const id = useId();
   const { address, phase, trouble, busy } = connecting;
   const underField = trouble?.offer === "field";
@@ -206,7 +288,7 @@ export function ConnectToOpenBot({ connecting }: { connecting: Connecting }) {
       }}
     >
       <div className="field">
-        <label htmlFor={`${id}-address`}>OpenBot address</label>
+        <label htmlFor={`${id}-address`}>{ADDRESS_LABEL}</label>
         <input
           id={`${id}-address`}
           ref={connecting.field}
@@ -222,9 +304,16 @@ export function ConnectToOpenBot({ connecting }: { connecting: Connecting }) {
           // Held, not greyed out: the address being signed in to stays readable while it waits.
           readOnly={busy}
           aria-invalid={underField || undefined}
-          aria-describedby={underField ? `${id}-problem` : `${id}-next`}
+          aria-describedby={
+            underField ? `${id}-problem` : `${id}-help ${id}-next`
+          }
           onChange={(event) => connecting.change(event.target.value)}
         />
+        {!underField && (
+          <p id={`${id}-help`} className="footnote address-help">
+            {ADDRESS_HELP}
+          </p>
+        )}
         {trouble && underField && (
           <p
             id={`${id}-problem`}
@@ -253,31 +342,39 @@ export function ConnectToOpenBot({ connecting }: { connecting: Connecting }) {
       ) : (
         <>
           <p id={`${id}-next`} className="footnote">
-            You'll sign in to it in your browser. Nothing is installed on this
-            computer.
+            {CONNECT_HAND_OFF}
           </p>
-          {trouble && !underField && <Trouble trouble={trouble} />}
-          <div className="row">
-            <button
-              type="submit"
-              ref={connecting.action}
-              disabled={busy || !address.trim()}
-            >
-              {trouble?.offer === "sign-in"
-                ? "Sign in again"
-                : trouble?.offer === "retry"
-                  ? "Try again"
-                  : "Connect"}
-            </button>
-            {trouble?.offer === "browser" && address.trim() && (
-              <ExternalLink
-                className="button-link"
-                href={browserAddress(address)}
+          {trouble && !underField && trouble.offer !== "update" && (
+            <Trouble trouble={trouble} />
+          )}
+          {/* This app is too old for that OpenBot: its own update is the way on, and Connect
+              comes back once the address is another. The update draws the notice, so a build
+              that never updates itself says so in it. */}
+          {trouble?.offer === "update" ? (
+            <UpdateOpenBot said={trouble.problem.said} />
+          ) : (
+            <div className="row">
+              <button
+                type="submit"
+                ref={connecting.action}
+                disabled={busy || !address.trim()}
               >
-                Open in browser
-              </ExternalLink>
-            )}
-          </div>
+                {trouble?.offer === "sign-in"
+                  ? "Sign in again"
+                  : trouble?.offer === "retry"
+                    ? "Try again"
+                    : "Connect"}
+              </button>
+              {trouble?.offer === "browser" && address.trim() && (
+                <ExternalLink
+                  className="button-link"
+                  href={browserAddress(address)}
+                >
+                  Open in browser
+                </ExternalLink>
+              )}
+            </div>
+          )}
           {phase === "checking" && (
             <StatusLine>Checking the address…</StatusLine>
           )}
@@ -285,9 +382,9 @@ export function ConnectToOpenBot({ connecting }: { connecting: Connecting }) {
             type="button"
             className="text-link"
             disabled={busy}
-            onClick={() => void connecting.leave()}
+            onClick={() => (onBack ? onBack() : void connecting.leave())}
           >
-            Use OpenBot on this computer instead
+            Back
           </button>
         </>
       )}

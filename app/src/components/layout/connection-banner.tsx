@@ -1,53 +1,38 @@
-import { IconCloudOff } from "@tabler/icons-react";
-import { useEffect } from "react";
-import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
+import { IconCloudOff } from "@/components/icons";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
 
-/** The first check after the line appears, then twice as long each time, up to a minute. */
-const FIRST_CHECK_MS = 5_000;
-const LONGEST_CHECK_MS = 60_000;
+/** What the line says while the browser says it is offline. */
+export const OFFLINE_SAID = "You're offline. OpenBot will reconnect by itself.";
 
 /**
- * One line saying the OpenBot this window is connected to can't be reached, on every screen, until
- * it answers again.
+ * What the line says while OpenBot at `host` doesn't answer: the network may be gone, or OpenBot
+ * may be down, and from here the two look the same. OpenBot Desktop's launch screen says the same.
+ */
+export function unreachableSaid(host: string): string {
+  return `You're offline, or ${host} isn't answering. OpenBot will reconnect by itself.`;
+}
+
+/**
+ * One line saying OpenBot can't be reached, on every screen, until it answers again: the browser is
+ * offline, or the OpenBot this page shows did not answer (`lib/desktop/connection-lost.ts`).
  *
- * Only inside OpenBot Desktop connected to an OpenBot that runs somewhere else. There the page talks
- * to the desktop app on this computer, which says when that OpenBot did not answer
+ * In a browser, and inside OpenBot Desktop connected to an OpenBot that runs somewhere else, where
+ * the page talks to the desktop app on this computer and it says when that OpenBot did not answer
  * (`lib/desktop/reachability.ts`). This line names the cause once; the screens under it wait for
- * OpenBot and say nothing of their own failures (`lib/desktop/connection-lost.ts`). A browser has its
- * own cues for a site that is down, and a local Desktop has its own status, so neither draws it.
+ * OpenBot and say nothing of their own failures, and the person stays signed in. A local Desktop has
+ * its own status, so it doesn't draw it.
  *
- * It clears on the next request that gets an answer. While it shows the screens' reads wait, so it
- * asks OpenBot itself now and then, backing off, and clears when it answers; the screens fill in
- * then, by themselves.
+ * It clears on the next request that gets an answer. While it shows the screens' reads wait, and
+ * OpenBot is asked now and then, backing off (`holdReadsWhileConnectionLost`); the screens fill in
+ * by themselves once it answers.
  *
  * The same bar as the update banner, so it reads as OpenBot's own.
  */
 export function ConnectionBanner() {
-  const { lost: showing, address } = useConnectionLost();
-
-  useEffect(() => {
-    if (!showing) return;
-    let wait = FIRST_CHECK_MS;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const check = () => {
-      timer = setTimeout(async () => {
-        await askWhetherOpenBotAnswers();
-        if (stopped) return;
-        wait = Math.min(wait * 2, LONGEST_CHECK_MS);
-        check();
-      }, wait);
-    };
-    check();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [showing]);
+  const { lost: showing, address, offline } = useConnectionLost();
 
   if (!showing || address === null) return null;
-  const said = `Can't reach ${hostOf(address)}. OpenBot will reconnect when it answers.`;
+  const said = offline ? OFFLINE_SAID : unreachableSaid(hostOf(address));
   return (
     <aside
       aria-label="Connection"

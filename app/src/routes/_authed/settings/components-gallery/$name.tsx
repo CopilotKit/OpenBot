@@ -1,4 +1,3 @@
-import { IconCode, IconTag } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -20,12 +19,12 @@ import {
   Item,
   ItemActions,
   ItemContent,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { componentListQueryOptions } from "@/lib/components/queries";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
+import { loadFailure } from "@/lib/load-failure";
 
 /** The same way back from every state this route can be in. */
 const BACK = {
@@ -47,18 +46,9 @@ export const Route = createFileRoute(
 });
 
 /** A read-only fact: the label on the left, the value against the right. */
-function FactRow({
-  icon,
-  label,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  children: ReactNode;
-}) {
+function FactRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">{icon}</ItemMedia>
       <ItemContent>
         <ItemTitle>{label}</ItemTitle>
       </ItemContent>
@@ -79,7 +69,10 @@ function RouteComponent() {
     return (
       <PageShell backButton={BACK} title="Components gallery">
         <p className="mt-8 text-destructive text-sm" role="alert">
-          Couldn't load components. Try again in a moment.
+          {loadFailure(
+            components.error,
+            "Couldn't load components. Try again in a moment.",
+          )}
         </p>
       </PageShell>
     );
@@ -141,11 +134,9 @@ function RouteComponent() {
 
       <PageSection title="Details">
         <PageRows>
-          <FactRow icon={<IconTag />} label="Kind">
-            {component.kind}
-          </FactRow>
+          <FactRow label="Kind">{component.kind}</FactRow>
           <Separator />
-          <FactRow icon={<IconCode />} label="Called as">
+          <FactRow label="Called as">
             <code className="rounded bg-foreground/5 px-1.5 py-0.5 text-xs">
               {component.name}
             </code>

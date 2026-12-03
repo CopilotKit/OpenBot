@@ -40,6 +40,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -53,6 +55,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -101,6 +105,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -118,6 +124,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -160,6 +168,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -177,6 +187,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotGrantConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -223,6 +235,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -240,6 +254,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotGrantConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -296,6 +312,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -313,6 +331,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -338,6 +358,9 @@ paths:
       responses:
         '204':
           description: The Bot no longer has it.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -348,6 +371,8 @@ paths:
           $ref: '#/components/responses/BotGrantNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -381,6 +406,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -394,6 +421,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -411,17 +440,47 @@ paths:
         Return one app as it stands for the person asking on this Bot, whether
         or not the Bot was given it, so a client can say it is turned off or
         not given and offer the step that fixes it. The app's name is read
-        too, as well as its id. Anybody who can use the Bot may read it.
+        too, as well as its id. With actions, the app is read for those
+        actions: a Bot that was given the app but not every one of them reads
+        as not_granted, or owner_grantable where the person asking may give
+        them, and requestKind is grant. Anybody who can use the Bot may read
+        it.
       security:
         - webSession: []
         - appOAuth: [bot-grants:read]
         - apiKey: []
+      parameters:
+        - name: actions
+          in: query
+          deprecated: true
+          x-deprecation-date: 2026-12-01
+          x-sunset: 2027-12-02
+          description: >-
+            Deprecated: send the actions in a body with readBotApp (POST
+            /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read)
+            instead. Fifty actions of 300 characters make an address longer
+            than proxies carry. Actions of the app the Bot needs, written <app
+            id>/<action name>, at most 50. One the app doesn't offer is left
+            out.
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items:
+              type: string
+              minLength: 1
+              maxLength: 300
+              pattern: \S
       responses:
         '200':
           description: The app, for the person asking on this Bot.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -435,6 +494,72 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotOrAppNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: './common.yaml#/components/parameters/AppId'
+    post:
+      tags: [Bot grants]
+      operationId: readBotApp
+      summary: Read one app as a Bot has it, for the actions named in the body
+      description: >-
+        Return one app as it stands for the person asking on this Bot, read
+        for the actions named, as getBotApp does with its actions, but with
+        the actions in the body rather than the address: a Bot that was given
+        the app but not every one of them reads as not_granted, or
+        owner_grantable where the person asking may give them, and
+        requestKind is grant. The app's name is read too, as well as its id.
+        It writes nothing and keeps no answer: sending it again with the same
+        Idempotency-Key reads the app again. Anybody who can use the Bot may
+        read it.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAppActionsRead'
+            examples:
+              request:
+                value:
+                  actions: [composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT]
+      responses:
+        '200':
+          description: The app, for the person asking on this Bot.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApp'
+              examples:
+                notConnected:
+                  $ref: '#/components/examples/BotAppExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/BotOrAppNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -449,24 +574,43 @@ paths:
       operationId: giveBotApp
       summary: Give your own app to a Bot you own
       description: >-
-        Give a Bot you own one of your apps: the actions that only read, or
-        every action of Routines. They run on the account of whoever asks the
-        Bot. The app must be turned on and open to owners, and an
-        administrator must not have turned this off for you. A Bot that
-        already has the app gets nothing more, and given is empty. Recorded on
-        the audit trail.
+        Give a Bot you own one of your apps: every action it has, or where the
+        organization's apps are locked down (getAppsSetting), the actions that only read, or every action
+        of Routines. Actions that change something still ask first wherever
+        the approval rules say so. They run on the account of whoever asks the Bot. The app must
+        be turned on and open to owners, which it is unless an administrator
+        closed it, and an administrator must not have turned this off for
+        you. A Bot that
+        already has the app gets nothing more, and given is empty. With
+        actions, the Bot is given those actions of the app instead, and only
+        the ones it doesn't have yet are listed in given. Recorded on the
+        audit trail.
       security:
         - webSession: []
         - appOAuth: [bot-grants:write]
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAppActionsInput'
+            examples:
+              readOnly:
+                value: {}
+              oneChange:
+                value:
+                  actions: [composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT]
       responses:
         '200':
           description: The actions given.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -484,6 +628,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotAppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -512,6 +658,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -529,6 +677,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -544,23 +694,43 @@ paths:
       summary: Turn an app on and give it to a Bot
       description: >-
         Do in one step what approving a request for this app on this Bot would
-        do: turn the app on if it is off, give the Bot the actions that only
-        read, or confirm the app's shared account is connected. The audit
-        trail reads as a request filed and approved by the same
-        administrator. When it can't be done here, nothing is left waiting
-        and the answer says what is missing. Only an administrator may do it.
+        do: turn the app on if it is off, give the Bot every action of it (the
+        actions that only read where the organization's apps are locked
+        down), or confirm the app's shared account is connected. With actions,
+        the Bot is given those actions of the app instead, including to a Bot
+        that already has some of the app. The audit trail reads as a request
+        filed and approved by the same person. When it can't be done here,
+        nothing is left waiting and the answer says what is missing. An
+        administrator may do it for any Bot. While the organization's apps
+        are open (getAppsSetting), so may anybody who may give that Bot its
+        apps, as with giveBotApp; connecting a shared account stays an
+        administrator's.
       security:
         - webSession: []
         - appOAuth: [bot-grants:write]
         - apiKey: []
       parameters:
         - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAppActionsInput'
+            examples:
+              readOnly:
+                value: {}
+              oneChange:
+                value:
+                  actions: [composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT]
       responses:
         '200':
           description: What changed, and the request it was recorded as.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -578,6 +748,8 @@ paths:
           $ref: '#/components/responses/BotOrAppNotFound'
         '409':
           $ref: '#/components/responses/BotAppConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -608,6 +780,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -623,6 +797,8 @@ paths:
           $ref: './common.yaml#/components/responses/AdminOnly'
         '404':
           $ref: '#/components/responses/AppOrTeamNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -658,6 +834,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -675,6 +853,8 @@ paths:
           $ref: '#/components/responses/AppOrTeamNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -707,6 +887,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -722,6 +904,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -761,6 +945,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -774,6 +960,8 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -785,10 +973,22 @@ paths:
       description: >-
         Ask an administrator to make an app usable on a Bot. OpenBot decides
         what is asked for from the app's state: turning it on, giving it to
-        the Bot, or connecting its shared account. Asking again answers the
-        same request while it is waiting. A person may have 20 requests
-        waiting at once. Recorded on the audit trail. Anybody who
-        can use the Bot may ask.
+        the Bot, or connecting its shared account. Leave botId out to ask for
+        an app nobody has added yet, for everyone in the organization: the
+        request is to turn it on, and its botId is null. With actions, the
+        request is to give the Bot those actions of the app, including a Bot
+        that already has some of the app, and its kind is grant. Asking again
+        answers the same request while it is waiting, with any new actions
+        added to it, and its note and urgent set again. note and urgent are
+        for the administrator who answers. A person may have 20 requests
+        waiting at once. Recorded on the audit trail. Anybody who can use the
+        Bot may ask, and anybody signed in may ask for an app alone. Asking is
+        how a person gets an app while the organization's apps are locked down
+        (getAppsSetting); while they're open a person adds and connects an app
+        themselves (createApp, approveBotApp), and asks only for what stays an
+        administrator's, such as giving an app to a Bot nobody owns (the
+        app's restrictedBy says why). A waiting request is closed as
+        superseded once nothing is left for an administrator to do.
       security:
         - webSession: []
         - appOAuth: [app-access-requests:write]
@@ -806,12 +1006,28 @@ paths:
                 value:
                   botId: research-assistant
                   appId: notion
+              appAlone:
+                value:
+                  appId: slack
+              oneChange:
+                value:
+                  botId: research-assistant
+                  appId: composio-googlecalendar
+                  actions: [composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT]
+              withNote:
+                value:
+                  botId: team-assistant
+                  appId: composio-youtube
+                  note: To pull this week's video stats for the launch report.
+                  urgent: true
       responses:
         '200':
           description: The request, filed now or already waiting.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -863,6 +1079,9 @@ paths:
       responses:
         '204':
           description: The request was withdrawn.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -871,6 +1090,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -895,8 +1116,10 @@ paths:
       description: >-
         Do what a request asks: turn the app on, give the Bot its actions, or
         confirm the app's shared account is connected. actions names the
-        actions to give. Without it the Bot gets only the actions that only
-        read. The request is answered before anything changes, so a second
+        actions to give. Without it the Bot gets the actions the request
+        names, or, for a request that names none, every action of the app
+        (only the actions that only read where the organization's apps are
+        locked down). The request is answered before anything changes, so a second
         answer loses. A change that can't be made puts the request back to
         wait, and the answer says what is missing. Recorded on the audit
         trail. Only an administrator may approve.
@@ -921,6 +1144,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -938,6 +1163,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '502':
@@ -978,6 +1205,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -995,6 +1224,8 @@ paths:
           $ref: '#/components/responses/AppAccessRequestNotFound'
         '409':
           $ref: '#/components/responses/AppAccessRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -1424,6 +1655,7 @@ components:
         - connectedAt
         - requestKind
         - pendingRequest
+        - restrictedBy
       properties:
         id:
           type: string
@@ -1461,7 +1693,8 @@ components:
             account the person connects (see accountHolder).
             shared_not_connected: waiting on the shared account.
             shared_not_approved: an administrator hasn't approved who may use
-            the shared account through this Bot. disabled: turned off (see
+            the shared account through this Bot, which happens only where the
+            organization's apps are locked down. disabled: turned off (see
             unavailable). not_granted: the Bot wasn't given it.
             owner_grantable: the same, and the person may give it themselves.
           enum:
@@ -1527,7 +1760,8 @@ components:
           description: >-
             What a request would ask an administrator for in this state
             (createAppAccessRequest), or null where the next step is the
-            person's own.
+            person's own. While the organization's apps are open, adding and
+            giving an app are the person's own steps.
           oneOf:
             - $ref: '#/components/schemas/AppAccessRequestKind'
             - type: 'null'
@@ -1536,6 +1770,39 @@ components:
           oneOf:
             - $ref: '#/components/schemas/BotAppPendingRequest'
             - type: 'null'
+        restrictedBy:
+          description: >-
+            Why only an administrator can take the next step, or null where the
+            step is the person's own or nothing is needed. A client picks the
+            sentence it shows from this.
+          oneOf:
+            - $ref: '#/components/schemas/AppRestriction'
+            - type: 'null'
+    AppRestriction:
+      type: string
+      description: >-
+        Why a step on an app is an administrator's. bot_ownerless: nobody owns
+        the Bot, as with a Bot shared with the whole organization, so only an
+        administrator can give it apps. bot_not_yours: the Bot is somebody
+        else's, so its owner or an administrator gives it apps.
+        app_admins_only: an administrator kept the app to administrators.
+        apps_locked_down: the organization's apps are locked down, so adding
+        and giving apps are an administrator's. owner_apps_off: an
+        administrator's rule, for the organization, a role or a team, stops
+        this person giving apps to their own Bots. needs_admin_setup: the app
+        needs something only an administrator can add, such as a key or an
+        OAuth client. shared_account: the app uses the organization's shared
+        account, which only an administrator connects or opens to more people.
+        A later OpenBot may add reasons; read one you don't know as an
+        administrator's step.
+      x-extensible-enum:
+        - bot_ownerless
+        - bot_not_yours
+        - app_admins_only
+        - apps_locked_down
+        - owner_apps_off
+        - needs_admin_setup
+        - shared_account
     BotAppPendingRequest:
       type: object
       required: [id, kind, createdAt]
@@ -1634,6 +1901,9 @@ components:
         - createdAt
         - resolvedAt
         - resolvedBy
+        - actions
+        - note
+        - urgent
       properties:
         id:
           type: string
@@ -1648,10 +1918,19 @@ components:
         status:
           type: string
           description: >-
-            Read only: waiting, approved, dismissed, or withdrawn by the
-            person who asked. Answering a request is approveAppAccessRequest
-            or dismissAppAccessRequest.
-          x-extensible-enum: [pending, approved, dismissed, cancelled]
+            Read only: waiting, approved, dismissed, withdrawn by the person
+            who asked, or superseded: closed by OpenBot because nothing is
+            left for an administrator to do, such as an app somebody added
+            since, or one the person can now add or give themselves. Answering
+            a request is approveAppAccessRequest or dismissAppAccessRequest.
+          x-extensible-enum: [pending, approved, dismissed, cancelled, superseded]
+        note:
+          type: [string, 'null']
+          maxLength: 500
+          description: What the person said they need the app for, or null.
+        urgent:
+          type: boolean
+          description: The person marked the request urgent.
         botId:
           type: [string, 'null']
           description: The Bot it is for, or null for a request about the app alone.
@@ -1673,6 +1952,13 @@ components:
         resolvedBy:
           type: [string, 'null']
           description: The id of the person who answered or withdrew it.
+        actions:
+          type: array
+          description: >-
+            The actions asked for, written <app id>/<action name>. Empty for a
+            request that names none, which asks for the app itself.
+          items:
+            type: string
     AppAccessRequestPage:
       type: object
       required: [appAccessRequests, nextCursor]
@@ -1692,19 +1978,84 @@ components:
     AppAccessRequestInput:
       type: object
       additionalProperties: false
-      required: [botId, appId]
+      required: [appId]
       properties:
         botId:
           type: string
           minLength: 1
           maxLength: 200
           pattern: \S
+          description: >-
+            The Bot the app is for. Left out, the request is for an app nobody
+            has added yet, to turn it on for everyone.
         appId:
           type: string
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: The app's id, or its name.
+          description: >-
+            The app's id, or its name. For an app from the directory that
+            nobody has added yet, the slug of its directory entry (the part of
+            its entry id after directory:).
+        actions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >-
+            Actions of the app the Bot needs, written <app id>/<action name>,
+            for a Bot that was given the app but not these. Needs botId.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 300
+            pattern: \S
+        note:
+          type: string
+          maxLength: 500
+          description: >-
+            What the person needs the app for, in their words, for the
+            administrator who answers. Left out or blank, the request has no
+            note. Asking again while the request waits replaces its note.
+        urgent:
+          type: boolean
+          description: >-
+            The person needs it soon. Left out, the request is not urgent.
+            Asking again while the request waits sets it again.
+    BotAppActionsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        actions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >-
+            The actions of the app to give the Bot, written <app id>/<action
+            name>. Left out, the Bot gets every action of the app, or the
+            actions that only read where the organization's apps are locked
+            down.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 300
+            pattern: \S
+    BotAppActionsRead:
+      type: object
+      additionalProperties: false
+      required: [actions]
+      properties:
+        actions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >-
+            Actions of the app the Bot needs, written <app id>/<action name>,
+            at most 50. One the app doesn't offer is left out.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 300
+            pattern: \S
     AppAccessApprovalInput:
       type: object
       additionalProperties: false
@@ -1714,7 +2065,8 @@ components:
           maxItems: 2000
           description: >-
             The actions to give the Bot, written <app id>/<action name>. Left
-            out, the Bot gets only the actions that only read.
+            out, the Bot gets every action of the app, or the actions that only
+            read where the organization's apps are locked down.
           items:
             type: string
             minLength: 1
@@ -1739,6 +2091,9 @@ components:
       description: >-
         The Bot isn't one the caller can use, OpenBot has no app by that id or
         name, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1770,6 +2125,9 @@ components:
       description: >-
         OpenBot has no app by that id, a team named is not one of this
         organization's, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1801,6 +2159,9 @@ components:
       description: >-
         The Bot isn't one the caller can use, the Bot doesn't have that, or the
         organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1834,6 +2195,9 @@ components:
         administrator may, the Bot or the skill isn't theirs, the app isn't
         open to owners, an administrator turned giving apps off for them, or
         it is something every Bot always has.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1889,6 +2253,9 @@ components:
         The change is malformed, names an action of another app, turns one
         action both on and off, changes nothing, or turns on an action the app
         doesn't offer now. problems says which.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1920,6 +2287,9 @@ components:
       description: >-
         The app lists no actions yet, or the Idempotency-Key was used for a
         different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1942,6 +2312,9 @@ components:
         an administrator for, or the app needs something only an
         administrator can add. Or the Idempotency-Key was used for a different
         request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1958,19 +2331,25 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
-            noReads:
+            noTools:
               value:
                 type: https://open.bot/errors/conflict
                 title: The request conflicts with the current state.
                 status: 409
-                detail: Notion has nothing a Bot can only read with. Ask an admin to choose what this Bot can do with it.
+                detail: Notion has nothing to give yet. Ask an admin to refresh it.
                 code: CONFLICT
                 category: conflict
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
     TooManyPendingRequests:
-      description: The person already has as many requests waiting as they may.
+      description: >-
+        The person already has as many requests waiting as they may. Or the
+        caller is asking too fast for the limit every signed-in operation
+        has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1991,6 +2370,9 @@ components:
       description: >-
         No request has that id, it is somebody else's, or the organization
         does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -2012,6 +2394,9 @@ components:
         The request was already answered, what it asks for needs something
         only an administrator can add first, or the Idempotency-Key was used
         for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -2157,6 +2542,7 @@ components:
             connectedAt: '2026-11-10T08:15:00.000Z'
             requestKind: null
             pendingRequest: null
+            restrictedBy: null
           - id: routines
             title: Routines
             logo: null
@@ -2174,6 +2560,7 @@ components:
             connectedAt: null
             requestKind: null
             pendingRequest: null
+            restrictedBy: null
         nextCursor: null
     BotAppExample:
       summary: Notion, given to the Bot and not yet connected by this person.
@@ -2195,6 +2582,7 @@ components:
         connectedAt: null
         requestKind: null
         pendingRequest: null
+        restrictedBy: null
     BotAppGivenExample:
       summary: Notion's reads, given.
       value:
@@ -2236,6 +2624,9 @@ components:
         createdAt: '2026-11-14T09:00:00.000Z'
         resolvedAt: null
         resolvedBy: null
+        actions: []
+        note: For the weekly launch notes in the team wiki.
+        urgent: true
     DismissedAppAccessRequestExample:
       summary: The same request, dismissed.
       value:
@@ -2252,6 +2643,9 @@ components:
         createdAt: '2026-11-14T09:00:00.000Z'
         resolvedAt: '2026-11-14T10:00:00.000Z'
         resolvedBy: user_9a1d
+        actions: []
+        note: For the weekly launch notes in the team wiki.
+        urgent: true
     AppAccessRequestPageExample:
       summary: One request waiting.
       value:
@@ -2269,6 +2663,9 @@ components:
             createdAt: '2026-11-14T09:00:00.000Z'
             resolvedAt: null
             resolvedBy: null
+            actions: []
+            note: For the weekly launch notes in the team wiki.
+            urgent: true
         nextCursor: null
     AppAccessApprovalExample:
       summary: Notion's reads, given to the Bot.
@@ -2287,5 +2684,8 @@ components:
           createdAt: '2026-11-14T09:00:00.000Z'
           resolvedAt: '2026-11-14T10:00:00.000Z'
           resolvedBy: user_9a1d
+          actions: []
+          note: null
+          urgent: false
         enabled: false
         granted: [notion/notion-fetch, notion/notion-search]

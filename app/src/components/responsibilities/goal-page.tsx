@@ -1,18 +1,14 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
+import { Fragment, useId, useState } from "react";
 import {
   IconChevronRight,
   IconCircleCheck,
   IconFlag,
-  IconHistory,
-  IconMessage,
   IconPlayerPause,
-  IconPlayerPlay,
   IconProgress,
   IconTarget,
-  IconWebhook,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+} from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageCard,
@@ -27,6 +23,7 @@ import {
   RoutineDetailMissing,
   useDeletedHere,
 } from "@/components/routines/routine-detail-missing";
+import { MoreRuns } from "@/components/routines/routine-runs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -50,13 +47,14 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { BotMarkdown, markdownComponents } from "@/lib/markdown";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   deleteResponsibilityMutationKey,
   deleteResponsibilityMutationOptions,
@@ -166,6 +164,7 @@ export function GoalRoutePage({
         back={back}
         goal={goal}
         key={goal.id}
+        routinesError={routines.error}
         routines={
           routines.error
             ? undefined
@@ -207,6 +206,7 @@ function deleteWords(routines: readonly RoutineRecord[] | undefined): string {
 export function GoalPage({
   goal,
   routines,
+  routinesError,
   back,
 }: {
   goal: ResponsibilityRecord;
@@ -215,6 +215,8 @@ export function GoalPage({
    * the routines could not be read, so what starts it and what a delete takes with it are not known.
    */
   routines: readonly RoutineRecord[] | undefined;
+  /** Why the routines couldn't be read, when they couldn't. */
+  routinesError?: unknown;
   /** The Routines list it came from. */
   back: LinkProps;
 }) {
@@ -269,11 +271,8 @@ export function GoalPage({
           {goal.status !== "completed" ? (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconTarget />
-                </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>Active</ItemTitle>
+                  <ItemTitle>On</ItemTitle>
                   <ItemDescription>
                     {goal.status === "active"
                       ? `Its ${starters} start it.`
@@ -281,8 +280,9 @@ export function GoalPage({
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
+                  {/* Binary and immediate: it takes effect when switched, there is no save. */}
                   <Switch
-                    aria-label="Active"
+                    aria-label="On"
                     checked={goal.status === "active"}
                     disabled={action.isPending}
                     onCheckedChange={(active) =>
@@ -303,17 +303,16 @@ export function GoalPage({
                 render={
                   <button
                     disabled={action.isPending}
-                    onClick={() =>
-                      action.mutate({ id: goal.id, action: "run" })
-                    }
+                    onClick={() => {
+                      // Bots can't run until a card is added: the dialog says why, in place of a run.
+                      if (stopIfNeedsCard()) return;
+                      action.mutate({ id: goal.id, action: "run" });
+                    }}
                     type="button"
                   />
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconPlayerPlay />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Run now</ItemTitle>
                   <ItemDescription>
@@ -339,9 +338,6 @@ export function GoalPage({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconCircleCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Complete</ItemTitle>
                   <ItemDescription>
@@ -361,9 +357,6 @@ export function GoalPage({
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconMessage />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Open conversation</ItemTitle>
             </ItemContent>
@@ -384,7 +377,7 @@ export function GoalPage({
         </PageRows>
         {action.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
-            {action.error.message}
+            {failureSaid(action.error)}
           </p>
         ) : null}
       </PageSection>
@@ -483,7 +476,7 @@ export function GoalPage({
             </FieldGroup>
             {edit.error ? (
               <p className="mt-4 text-destructive text-sm" role="alert">
-                {edit.error.message}
+                {failureSaid(edit.error)}
               </p>
             ) : null}
           </PageCard>
@@ -493,13 +486,10 @@ export function GoalPage({
       {standing.length ? (
         <PageSection title="Where it stands">
           <PageRows>
-            {standing.map(({ key, label, icon: Icon, text }, index) => (
+            {standing.map(({ key, label, text }, index) => (
               <Fragment key={key}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <Icon />
-                  </ItemMedia>
                   <ItemContent className="min-w-0">
                     <ItemTitle>{label}</ItemTitle>
                     <RunMarkdown>{text}</RunMarkdown>
@@ -513,6 +503,7 @@ export function GoalPage({
 
       <GoalSchedules
         completed={goal.status === "completed"}
+        error={routinesError}
         paused={goal.status === "paused"}
         routines={routines}
       />
@@ -526,9 +517,6 @@ export function GoalPage({
               >
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconWebhook />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{describeEvent(subscription)}</ItemTitle>
                     {/* The exact identifier under the words: this is where a person checks it. */}
@@ -557,7 +545,7 @@ export function GoalPage({
           {remove.error ? (
             <DialogBody className="mt-4">
               <p className="text-destructive text-sm" role="alert">
-                {remove.error.message}
+                {failureSaid(remove.error)}
               </p>
             </DialogBody>
           ) : null}
@@ -594,7 +582,7 @@ export function GoalPage({
 
 const RUN_LABEL: Record<string, string> = {
   queued: "Queued",
-  running: "Running",
+  running: "Running now",
   waiting: "Waiting for you",
   succeeded: "Succeeded",
   failed: "Failed",
@@ -604,13 +592,14 @@ function runStatusClass(status: string) {
   return status === "failed"
     ? "text-destructive"
     : status === "succeeded"
-      ? "text-emerald-600 dark:text-emerald-500"
+      ? "text-success"
       : "text-muted-foreground";
 }
 
 /**
- * The runs, newest first, polled while the page is open so the one Run now started appears and
- * moves through its states without a reload.
+ * The runs, newest first: the newest page, read again when the server says a run started or ended,
+ * so the one Run now started appears and moves through its states without a reload. Older runs on
+ * Show more.
  */
 function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
   const runs = useGoalRuns(goalId);
@@ -621,7 +610,7 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
       ) : runs.error ? (
         <div className="mt-4 flex flex-wrap items-center gap-3" role="alert">
           <p className="text-destructive text-sm">
-            Couldn't load its runs. Try again.
+            {loadFailure(runs.error, "Couldn't load its runs. Try again.")}
           </p>
           <Button
             disabled={runs.isFetching}
@@ -639,9 +628,6 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
             <Fragment key={run.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconHistory />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle className={runStatusClass(run.status)}>
                     {RUN_LABEL[run.status]}
@@ -682,6 +668,7 @@ function Runs({ goalId, channelId }: { goalId: string; channelId: string }) {
       ) : (
         <p className="mt-4 text-muted-foreground text-sm">No runs yet.</p>
       )}
+      <MoreRuns runs={runs} />
     </PageSection>
   );
 }

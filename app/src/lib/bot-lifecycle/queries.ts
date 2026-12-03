@@ -6,6 +6,8 @@ import {
   resetBot,
 } from "@/lib/api/generated/bots/bots";
 import type {
+  AppAccessRequestChannelOption,
+  AppAccessRequestRoute,
   BotActivityItem,
   BotActivityItemKind,
   BotActivity as BotActivityModel,
@@ -13,9 +15,11 @@ import type {
   BotLifecycle as BotLifecycleModel,
   BotNotify as BotNotifyModel,
   BotResetCounts,
+  NotificationSettings,
 } from "@/lib/api/generated/model";
 import { getNotificationSettings } from "@/lib/api/generated/notification-settings/notification-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { hinted } from "@/lib/live/hinted";
 
 /** How loudly one Bot may reach the signed-in person. Badges on the web always show. */
 export type BotNotify = BotNotifyModel;
@@ -93,8 +97,11 @@ async function everyAttention(): Promise<AttentionBody> {
 const attentionQuery = {
   queryKey: botLifecycleKeys.attention,
   queryFn: (): Promise<AttentionBody> => everyAttention(),
-  // Questions, approvals and pings arrive from headless work nobody is watching, so this polls.
-  refetchInterval: 15_000,
+  /*
+   * Questions, approvals and pings arrive from headless work nobody is watching. The server says so
+   * (`approvals`, `needsYou`, `bots`), and this is read again then, not every fifteen seconds.
+   */
+  ...hinted(["approvals", "needsYou", "bots"]),
 };
 
 export function botAttentionQueryOptions() {
@@ -137,7 +144,8 @@ export function botActivityQueryOptions(agentId: string) {
       getBotActivity(organizationId(), agentId, {
         fallback: "Could not load this Bot's activity",
       }),
-    refetchInterval: 10_000,
+    // Read again when the server says what the Bot is doing for the person changed (`activity`).
+    ...hinted("activity"),
   });
 }
 
@@ -163,16 +171,63 @@ export function botResetPlanQueryOptions(agentId: string) {
   });
 }
 
+/**
+ * Where an admin hears that someone asked for access to an app (`route`), and the ways OpenBot can
+ * tell them here (`channels`), in the order the server lists them. `all` until they choose.
+ */
+export type AppAccessRequestRouting = {
+  route: AppAccessRequestRoute;
+  channels: AppAccessRequestChannelOption[];
+};
+
+/*
+ * The person's notification settings, read once: where each kind of update goes, and where an
+ * admin hears about requests for apps. Every factory below shares the key, so the Notifications
+ * screen's sections and the notice for a new request are one request, and one save refreshes all.
+ */
+const notificationSettingsQuery = {
+  queryKey: botLifecycleKeys.routing,
+  queryFn: async ({
+    signal,
+  }: {
+    signal: AbortSignal;
+  }): Promise<NotificationSettings> =>
+    getNotificationSettings(organizationId(), "me", {
+      signal,
+      fallback: "Could not load where your updates go",
+    }),
+};
+
+/** The whole answer, for code outside a component that reads it once (`fetchQuery`). */
+export function notificationSettingsQueryOptions() {
+  return queryOptions(notificationSettingsQuery);
+}
+
 /** Where each kind of update may go: the person's own notification settings, through the API. */
 export function updateRoutingQueryOptions() {
   return queryOptions({
-    queryKey: botLifecycleKeys.routing,
-    queryFn: async ({ signal }): Promise<UpdateRouting> =>
-      (
-        await getNotificationSettings(organizationId(), "me", {
-          signal,
-          fallback: "Could not load where your updates go",
-        })
-      ).routing,
+    ...notificationSettingsQuery,
+    select: (settings): UpdateRouting => settings.routing,
   });
+}
+
+/** Where an admin hears about requests for apps, and the ways they could. */
+export function appAccessRequestRoutingQueryOptions() {
+  return queryOptions({
+    ...notificationSettingsQuery,
+    select: appAccessRequestRoutingOf,
+  });
+}
+
+/**
+ * The settings' answer about requests for apps. An OpenBot from before it said answers with
+ * neither: every way, and no way to choose.
+ */
+export function appAccessRequestRoutingOf(
+  settings: NotificationSettings,
+): AppAccessRequestRouting {
+  return {
+    route: settings.routing.appAccessRequest ?? "all",
+    channels: settings.appAccessRequestChannels ?? [],
+  };
 }

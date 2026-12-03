@@ -1,13 +1,6 @@
-import {
-  IconChevronRight,
-  IconCopy,
-  IconEyeOff,
-  IconPin,
-  IconRefresh,
-  IconTrash,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +17,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -45,6 +37,7 @@ import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
 } from "@/lib/deployment/queries";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /**
@@ -106,7 +99,10 @@ function ResetDialog({
         <DialogBody className="mt-4 overflow-y-auto">
           {plan.isPending ? null : plan.error ? (
             <p className="text-destructive text-sm" role="alert">
-              Couldn't check what a reset would delete. Try again.
+              {loadFailure(
+                plan.error,
+                "Couldn't check what a reset would delete. Try again.",
+              )}
             </p>
           ) : reset.isSuccess ? (
             <p className="text-sm">Done. {agent.name} starts fresh with you.</p>
@@ -141,7 +137,7 @@ function ResetDialog({
           )}
           {reset.error ? (
             <p className="mt-2 text-destructive text-sm" role="alert">
-              {reset.error.message}
+              {failureSaid(reset.error)}
             </p>
           ) : null}
         </DialogBody>
@@ -205,14 +201,11 @@ export function ManageSection({
     <PageSection title="Manage">
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {error.message}
+          {failureSaid(error)}
         </p>
       ) : null}
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconPin />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Pinned</ItemTitle>
             <ItemDescription>
@@ -236,9 +229,6 @@ export function ManageSection({
         </Item>
         <Separator />
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconEyeOff />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Hidden</ItemTitle>
             <ItemDescription>
@@ -274,9 +264,6 @@ export function ManageSection({
           }
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconCopy />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Duplicate</ItemTitle>
             <ItemDescription>
@@ -289,9 +276,6 @@ export function ManageSection({
           render={<button onClick={() => setResetOpen(true)} type="button" />}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconRefresh />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Reset</ItemTitle>
             <ItemDescription>
@@ -314,9 +298,6 @@ export function ManageSection({
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconTrash />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Delete</ItemTitle>
                 <ItemDescription>
@@ -347,7 +328,7 @@ export function ManageSection({
           {remove.error ? (
             <DialogBody className="mt-4">
               <p className="text-destructive text-sm" role="alert">
-                {remove.error.message}
+                {failureSaid(remove.error)}
               </p>
             </DialogBody>
           ) : null}

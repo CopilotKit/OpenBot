@@ -24,11 +24,14 @@ import type {
   ConnectAppRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { appGrantKeys } from "@/lib/app-grants/queries";
 import { ClientError } from "@/lib/client";
 import { desktopShell } from "@/lib/desktop/shell";
+import { enterpriseKeys } from "@/lib/enterprise/queries";
+import { teamGrantKeys } from "@/lib/team-grants/queries";
 import { confirmOnReturn } from "./confirm-on-return";
 import { pluginKeys } from "./queries";
-import type { SharedUseApproval } from "./shared-use";
+import { type SharedUseApproval, sharedUseKeys } from "./shared-use";
 
 /**
  * Writes against what a deployment has installed: MCP servers, skills, and which Bots carry them.
@@ -78,7 +81,32 @@ export type PluginKind = "mcp" | "skill";
  * the exemption is structural rather than a decision this comment has to be trusted about.
  */
 export function invalidatePlugins(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: pluginKeys.all });
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: pluginKeys.all }),
+    /*
+     * Connectors on Admin, Apps lists every app added, and the server approves one an admin adds,
+     * connects or gives a Bot while the allowlist is on. Asked again, it shows both.
+     */
+    queryClient.invalidateQueries({ queryKey: enterpriseKeys.overview() }),
+  ]);
+}
+
+/**
+ * Refetch what an app being connected, turned on or given to a Bot changes: every plugin screen
+ * (`invalidatePlugins`: the app's access for each Bot, the apps, the person's connections, a Bot's
+ * grants and skills), what each Bot holds (`appGrantKeys`), what each team gives, and the requests to
+ * use a shared account. Nothing else a person has open moved, so nothing else is read again.
+ *
+ * It used to invalidate every query, with no filter: every read on screen at once (the Bots, the
+ * conversations, the approvals inbox, the routines, the computer), for one app.
+ */
+export function invalidateAppConnection(queryClient: QueryClient) {
+  return Promise.all([
+    invalidatePlugins(queryClient),
+    queryClient.invalidateQueries({ queryKey: appGrantKeys.all }),
+    queryClient.invalidateQueries({ queryKey: teamGrantKeys.all }),
+    queryClient.invalidateQueries({ queryKey: sharedUseKeys.requests() }),
+  ]);
 }
 
 /**
@@ -479,12 +507,16 @@ export function disconnectBrokeredMutationOptions(
 ) {
   return mutationOptions({
     mutationKey: disconnectBrokeredMutationKey,
-    mutationFn: async (serverId: string) => {
+    /*
+     * Answers what the server said: whether the app itself was asked to end the access. A page for
+     * an app OpenBot signs the person in to reads it, to say what is still standing at the app.
+     */
+    mutationFn: (serverId: string) => {
       const headers = { "Idempotency-Key": idempotencyKey() };
       const options = { fallback: "Couldn't disconnect that account." };
-      await (shared
+      return shared
         ? disconnectSharedApp(organizationId(), serverId, headers, options)
-        : disconnectApp(organizationId(), "me", serverId, headers, options));
+        : disconnectApp(organizationId(), "me", serverId, headers, options);
     },
     /*
      * In `onSettled`, which a screen's own `onSuccess` and `onError` cannot shadow. A person's own

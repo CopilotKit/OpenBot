@@ -1,6 +1,6 @@
-import { IconChevronRight, IconUsersGroup } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -17,10 +17,10 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { failureSaid } from "@/lib/load-failure";
 import {
   replaceAppTeamGrantsMutationOptions,
   replaceSkillTeamGrantsMutationOptions,
@@ -49,8 +49,6 @@ type Placement = {
    * left dangling while the row has no answer yet and draws nothing.
    */
   separator: "before" | "after";
-  /** The leading icon. Left out in a card whose other rows have none. */
-  icon?: boolean;
 };
 
 /** The Teams row on an app's page. `appId` is the app's id, as the list of apps answers it. */
@@ -125,7 +123,6 @@ function TeamGrantsRow({
   onOpen,
   onSave,
   separator,
-  icon = true,
 }: RowProps) {
   const teams = useQuery(teamListQueryOptions());
   const [open, setOpen] = useState(false);
@@ -134,20 +131,15 @@ function TeamGrantsRow({
   if (granted.isPending || teams.isPending) return null;
 
   const failed = granted.error ?? teams.error;
-  const media = icon ? (
-    <ItemMedia variant="icon">
-      <IconUsersGroup />
-    </ItemMedia>
-  ) : null;
   const row =
     failed || !granted.data || !teams.data ? (
       <Item size="sm">
-        {media}
         <ItemContent>
           <ItemTitle>Teams</ItemTitle>
           <ItemDescription role="alert">
-            {failed?.message ??
-              "Couldn't load the teams it's given to. Try again in a moment."}
+            {failed
+              ? failureSaid(failed)
+              : "Couldn't load the teams it's given to. Try again in a moment."}
           </ItemDescription>
         </ItemContent>
       </Item>
@@ -165,7 +157,6 @@ function TeamGrantsRow({
           }
           size="sm"
         >
-          {media}
           <ItemContent>
             <ItemTitle>Teams</ItemTitle>
             {/* Every name is read, so the line wraps instead of being cut at two. */}
@@ -290,7 +281,7 @@ function TeamGrantsDialog({
           )}
           {error ? (
             <p className="mt-4 text-destructive text-sm" role="alert">
-              {error.message}
+              {failureSaid(error)}
             </p>
           ) : null}
         </DialogBody>

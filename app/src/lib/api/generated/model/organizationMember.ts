@@ -28,4 +28,8 @@ export interface OrganizationMember {
   role: PersonRoleAnswer;
   /** When they became a member. */
   joinedAt: string;
+  /** True for somebody who is a member of the organization where it is kept, at OpenBot by CopilotKit on a hosted OpenBot, and hasn't opened OpenBot yet. Until they do, they have no OpenBot account: id is their id there, and email is empty when none is known. An owner or an admin removes them by that id, as any member (removable says whether they can be). They can't be given another role here until they open OpenBot (assignableRoles is empty). Absent for everybody else. */
+  notOpenedYet?: boolean;
+  /** True while a deletion of this person's account (requestAccountDeletion) stopped partway and is still finishing: they can't use OpenBot, nothing runs for them, and the membership ends when the deletion finishes. The server's verdict. False or absent for everybody else. */
+  deactivated?: boolean;
 }

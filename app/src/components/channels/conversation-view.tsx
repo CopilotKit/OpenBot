@@ -23,6 +23,7 @@ import {
   reduceQueue,
 } from "@/components/channels/composer";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import { ComposerColumn } from "@/components/channels/conversation-columns";
 import {
   NotifyPrompt,
   notifyPromptAnswered,
@@ -31,7 +32,9 @@ import { StarPrompt } from "@/components/star-prompt/star-prompt";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
+import type { Failure } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { newId } from "../../lib/new-id";
 
 /** How soon a drain the Bot was still too busy for goes again. Nothing is sent while it waits. */
@@ -43,6 +46,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  composerPrompt,
   agents = [],
   commands,
   channelId,
@@ -53,17 +57,25 @@ export function ConversationView({
   pending = false,
   autoFocus = false,
   stopped,
+  refusals,
+  stoppedNotice,
+  carryOn,
+  stoppedDismissed,
+  onDismissStopped,
   working,
   stoppable,
   queueWhileBusy = false,
   restoring = false,
+  readOnly = false,
+  kept = false,
   intro,
   starterSuggestions,
   onSubmit,
   onStop,
   voiceCall,
   modelPicker,
-  routine,
+  draftKey,
+  composerOpening,
 }: {
   messages: readonly Message[];
   threadId?: string;
@@ -75,6 +87,11 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  /**
+   * What the empty box says, and what a screen reader calls it, when the next message is not a new
+   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   */
+  composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -109,7 +126,21 @@ export function ConversationView({
   /** Focus the composer the moment it can take a caret; forwarded to the composer. */
   autoFocus?: boolean;
   /** Why the last turn ended without an answer. Drawn at the end of the transcript, not here. */
-  stopped?: string;
+  stopped?: Failure;
+  /** Turns the server refused, each under its own message; see the transcript's `refusals`. */
+  refusals?: ReadonlyMap<string, string>;
+  /** Drawn under `stopped`, or else the latest refusal (the transcript's `stoppedNotice`). */
+  stoppedNotice?: ReactNode;
+  /**
+   * What Carry on says for the person, for a turn that was cut off part way: a button beside
+   * `stopped`. Sent as a message from the composer is, so one pressed while a turn is in flight is
+   * parked, drawn as queued, and sent once that turn is over.
+   */
+  carryOn?: string;
+  /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
+  stoppedDismissed?: boolean;
+  /** Dismiss `stopped`; see the transcript's `onDismissStopped`. */
+  onDismissStopped?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
   /**
@@ -134,6 +165,16 @@ export function ConversationView({
   /** History has been asked for and has not arrived. Drawn as placeholder rows; see `ChatTranscript`. */
   restoring?: boolean;
   /**
+   * The transcript's message rows are for reading only; queued messages and notices stay live. See
+   * `ChatTranscript`.
+   */
+  readOnly?: boolean;
+  /**
+   * The messages are what this conversation showed the last time it was open, drawn while its history
+   * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
+   */
+  kept?: boolean;
+  /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
    */
@@ -149,8 +190,13 @@ export function ConversationView({
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /** The composer's model picker. See `Composer`. */
   modelPicker?: ReactNode;
-  /** The Bot and conversation for the composer's routine clock. See `Composer`. */
-  routine?: { agentId: string; channelId: string };
+  /** Which conversation's unsent message the composer keeps. See `Composer`. */
+  draftKey?: string;
+  /**
+   * Changed to open the composer again, so it reads its draft once more: it reads it only as it
+   * opens, and a message put back in the draft afterwards would not show otherwise.
+   */
+  composerOpening?: number;
 }) {
   /*
    * THE QUEUE LIVES HERE BECAUSE BOTH HALVES OF IT DO.
@@ -402,6 +448,98 @@ export function ConversationView({
   );
 
   /**
+   * SEND NOW ON A QUEUED MESSAGE: stop the turn, keep what it did, and send this one next.
+   *
+   * Idle, the message simply goes. Busy, `reduceQueue` marks it to run alone when the turn ends,
+   * and Stop ends it: the same Stop as the button, so the work the turn has done so far (its
+   * finished steps, their results, the reply up to that point) stays in the conversation and the
+   * Bot reads all of it with this message. The drain below does the sending, on the turn ending,
+   * as it does for everything else that is parked.
+   *
+   * A turn Stop cannot reach yet (its run has not started) is stopped once it can be. One it cannot
+   * reach at all (the server carrying on after an approval) is not stopped from here, and the
+   * message goes as soon as it ends, ahead of the rest.
+   */
+  const stopWhenStoppable = useRef(false);
+  const canStop = Boolean(onStop) && (stoppable ?? pending);
+  const sendQueuedNow = (id: string) => {
+    const next = apply({ busy: inFlight, id, type: "sendNow" });
+    if (next.run) {
+      const carried = next.restoreIfRunFails;
+      void startRef.current(next.run).catch((error: unknown) => {
+        // As a drain's failure is answered: back in the queue, nothing lost. See the drain below.
+        restoreFailedRun(carried, error);
+      });
+      return;
+    }
+    if (!next.queue.some((message) => message.next)) return;
+    if (canStop) onStop?.();
+    else stopWhenStoppable.current = true;
+  };
+  useEffect(() => {
+    if (!inFlight) {
+      stopWhenStoppable.current = false;
+      return;
+    }
+    if (canStop && stopWhenStoppable.current) {
+      stopWhenStoppable.current = false;
+      onStop?.();
+    }
+  }, [canStop, inFlight, onStop]);
+
+  /**
+   * CARRY ON IS SENT AS A MESSAGE TYPED HERE IS: at once while the conversation is free, parked
+   * while a turn is in flight, and sent once that turn is over, by the drain below.
+   *
+   * Found on OpenBot Cloud: the server carried a cut-off turn on by itself, and Carry on, pressed
+   * then, was refused because the Bot still had the turn. The refusal was dropped, so the press did
+   * nothing at all: no message, no run, nothing on screen. A send refused that way here is parked
+   * the same way (`StillWorkingError`), and goes again as soon as the Bot is free. Any other failure
+   * is put back as a failed drain is, and the turn says what went wrong under it.
+   *
+   * Offered once: not while its words are already waiting, nor while the send a press started is
+   * going, so two presses never become two turns. Only that send: a turn the person typed that is
+   * cut off says so with its Carry on at once, while its stream is still closing, as it always has.
+   * Pressed then, it waits as queued like anything sent while a turn is in flight.
+   */
+  const [carryOnSending, setCarryOnSending] = useState(false);
+  const carryOnWaits =
+    carryOn !== undefined && queued.some((message) => message.text === carryOn);
+  const pressCarryOn =
+    carryOn === undefined || carryOnWaits || carryOnSending
+      ? undefined
+      : () => {
+          if (stopIfNeedsCard()) return;
+          const started = submit(
+            {
+              agentId: null,
+              attachments: [],
+              commandIds: [],
+              isEmpty: false,
+              text: carryOn,
+            },
+            inFlight,
+          );
+          if (!started) return;
+          setCarryOnSending(true);
+          void started
+            .catch((error: unknown) => {
+              restoreFailedRun(
+                [
+                  {
+                    attachments: [],
+                    commandIds: [],
+                    id: newId(),
+                    text: carryOn,
+                  },
+                ],
+                error,
+              );
+            })
+            .finally(() => setCarryOnSending(false));
+        };
+
+  /**
    * The turn ended. Whatever was waiting for it goes now, as one message.
    *
    * KEYED ON THE TURN BEING OVER AND NOT ON HOW IT ENDED, which is what makes Stop useful rather
@@ -501,30 +639,24 @@ export function ConversationView({
           onRemoveQueued={(id) => {
             apply({ id, type: "remove" });
           }}
+          onSendQueuedNow={disabled ? undefined : sendQueuedNow}
           queued={queued}
           restoring={restoring}
+          readOnly={readOnly}
+          kept={kept}
           {...(stopped ? { stopped } : {})}
+          {...(refusals ? { refusals } : {})}
+          {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
+          {...(stopped && pressCarryOn && !disabled
+            ? { onCarryOn: pressCarryOn }
+            : {})}
+          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}
         />
       </div>
-      {/*
-       * THE TRANSCRIPT'S SIDE INSET IN A NARROW PANE, AND THE SAME 768px COMPOSER IN A WIDE ONE.
-       *
-       * The composer had no inset of its own, so in a pane narrower than its 768px column it ran to
-       * the pane's border, and the starter tasks above it with it, while the transcript kept 16px a
-       * side. Now the column always pads `px-4`, as the transcript's does, and is allowed 2rem more
-       * than `max-w-3xl` to pay for it: from an 800px pane up the composer is 768px wide exactly as
-       * before, and below that it stands 16px off each edge.
-       *
-       * A width, not a breakpoint, on purpose. A viewport breakpoint does not know how much of the
-       * window the sidebar takes, and a container query would need `@container` on an ancestor of
-       * the composer, which is layout containment: it would become the containing block for the @
-       * menu, which is `position: fixed` at the caret (see `DictationSurface`).
-       */}
-      <div
-        className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4"
-        data-slot="composer-column"
-      >
+      {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
+      <ComposerColumn>
         {notice}
         {/*
          * Notifications are offered once this person has started a task: a Bot is working for them,
@@ -548,6 +680,8 @@ export function ConversationView({
          */}
         {disabled ||
         stopped ||
+        // A turn refused here is said under its message, and counts as an error the same way.
+        (refusals?.size ?? 0) > 0 ||
         notificationPermission === "checking" ||
         (notificationPermission === "default" &&
           !notifyPromptAnswered()) ? null : (
@@ -567,7 +701,7 @@ export function ConversationView({
          */}
         {attached ? (
           <div
-            className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
+            className="mx-5 -mb-4 rounded-t-xl border border-border border-b-0 bg-muted pb-4"
             data-slot="composer-drawer"
           >
             {attached}
@@ -576,8 +710,10 @@ export function ConversationView({
           starterSuggestions
         )}
         <Composer
+          key={composerOpening}
           modelPicker={modelPicker}
-          {...(routine ? { routine } : {})}
+          {...(composerPrompt ?? {})}
+          {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}
@@ -639,7 +775,7 @@ export function ConversationView({
            */
           stoppable={stoppable ?? pending}
         />
-      </div>
+      </ComposerColumn>
     </div>
   );
 }

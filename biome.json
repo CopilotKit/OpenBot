@@ -4,6 +4,7 @@
     "includes": [
       "**",
       "!**/dist",
+      "!app/dist-artifacts-kit",
       "!.",
       "!.superpowers",
       "!**/.venv*",
@@ -11,7 +12,8 @@
       "!app/src/routeTree.gen.ts",
       "!desktop/src-tauri/gen",
       "!**/target",
-      "!app/tests/fixtures/arcade-catalogue.json"
+      "!app/tests/fixtures/arcade-catalogue.json",
+      "!app/src/typeset.css"
     ]
   },
   "formatter": {
@@ -66,7 +68,7 @@
                       "@/lib/client",
                       "@/query-client"
                     ],
-                    "message": "The extension runs in the browser. It talks to OpenBot over HTTP only, and takes only OpenBot's UI primitives and layout parts from the app."
+                    "message": "The extension runs in the browser. It talks to OpenBot over HTTP only, and takes only OpenBot's UI primitives, icons and layout parts from the app."
                   }
                 ]
               }
@@ -142,11 +144,14 @@
       "includes": [
         "app/src/lib/client.ts",
         "app/src/lib/auth/client.ts",
+        "app/src/lib/embed/session.ts",
         "app/src/lib/plugins/finish-on-return.ts",
+        "app/src/lib/chunk-recovery.ts",
         "app/src/components/channels/attachment-view.tsx",
         "app/src/lib/channels/use-channel-events.ts",
         "app/src/components/computer/live-screen.tsx",
         "app/src/components/computer/live-terminal.tsx",
+        "app/src/lib/artifacts/events.ts",
         "app/src/lib/voice/websocket.ts",
         "mobile/src/api/request.ts",
         "mobile/app/computer.tsx",

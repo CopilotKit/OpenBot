@@ -1,13 +1,13 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useEffect, useId, useState } from "react";
 import {
   IconBrandSlack,
   IconBrandTeams,
   IconChevronRight,
   IconDeviceMobileMessage,
   IconSend,
-} from "@tabler/icons-react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useEffect, useId, useState } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -30,7 +30,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -55,6 +54,7 @@ import {
   type Transports,
   transportsQueryOptions,
 } from "@/lib/delivery";
+import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /**
@@ -184,7 +184,7 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
       <PageSection title="Connected destinations">
         {listError ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {listError.message}
+            {failureSaid(listError)}
           </p>
         ) : null}
         {connected.isPending || !destinations ? null : destinations.length ===
@@ -193,14 +193,10 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         ) : (
           <PageRows>
             {destinations.map((binding, index) => {
-              const Icon = TRANSPORT[binding.transport].icon;
               return (
                 <Fragment key={binding.id}>
                   {index > 0 ? <Separator /> : null}
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <Icon />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>
                         {binding.transport === "slack"
@@ -240,7 +236,6 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
         {transports.data ? (
           <PageRows>
             {(Object.keys(TRANSPORT) as Transport[]).map((transport, index) => {
-              const Icon = TRANSPORT[transport].icon;
               const opens = open(transport);
               return (
                 <Fragment key={transport}>
@@ -256,9 +251,6 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
                     }
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <Icon />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{TRANSPORT[transport].link}</ItemTitle>
                       <ItemDescription>{summary(transport)}</ItemDescription>
@@ -533,7 +525,7 @@ function ConnectDialog({
           ) : null}
           {error ? (
             <p className="text-destructive text-sm" role="alert">
-              {error.message}
+              {failureSaid(error)}
             </p>
           ) : null}
         </DialogBody>

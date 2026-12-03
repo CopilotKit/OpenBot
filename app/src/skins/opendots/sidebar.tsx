@@ -10,7 +10,7 @@ import {
   IconSearch,
   IconTrash,
   IconX,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
@@ -25,6 +25,10 @@ import { DeleteConversationDialog } from "@/components/channels/delete-conversat
 import { BrandName } from "@/components/edition/brand-name";
 import { NavigationTarget } from "@/components/edition/team-features-dialog";
 import { OpenBotVersion } from "@/components/layout/openbot-version";
+import {
+  COMMAND_MENU_KEYS,
+  openCommandMenu,
+} from "@/components/navigation/command-menu";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -35,7 +39,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
@@ -46,11 +53,13 @@ import {
 } from "@/lib/channels/queries";
 import { useOffersMemory } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
-import { memoriesQueryOptions } from "@/lib/memory";
 import {
-  COMMAND_MENU_KEYS,
-  openCommandMenu,
-} from "@/components/navigation/command-menu";
+  type Failure,
+  failureSaid,
+  isHeld,
+  loadFailure,
+} from "@/lib/load-failure";
+import { memoriesQueryOptions } from "@/lib/memory";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { cn } from "@/lib/utils";
@@ -164,7 +173,12 @@ export function latestChannelWith(
 /** The Bots a person can talk to, pinned and assigned first, then their own, then shared ones. */
 export function dotOrder(agents: readonly AgentProfile[]): AgentProfile[] {
   const roster = groupRoster(agents);
-  return [...roster.pinned, ...roster.yours, ...roster.shared];
+  return [
+    ...roster.pinned,
+    ...roster.yours,
+    ...roster.shared,
+    ...roster.included,
+  ];
 }
 
 function BotsSection({
@@ -200,7 +214,10 @@ function BotsSection({
       </NavLabel>
       {agents.isPending ? null : agents.error ? (
         <p className="px-3.5 py-1.5 text-[12px] text-destructive" role="alert">
-          Couldn't load your Bots. Try again in a moment.
+          {loadFailure(
+            agents.error,
+            "Couldn't load your Bots. Try again in a moment.",
+          )}
         </p>
       ) : dots.length === 0 ? (
         <p className="px-3.5 py-1.5 text-[12px] leading-relaxed text-(--opendots-faint)">
@@ -294,7 +311,7 @@ function ThreadRow({
   const navigate = useNavigate();
   const setPinned = useMutation(setChannelPinnedMutationOptions(queryClient));
   const [confirming, setConfirming] = useState(false);
-  const [pinProblem, setPinProblem] = useState<string | null>(null);
+  const [pinProblem, setPinProblem] = useState<Failure | null>(null);
   const unread = isUnread(channel, open ? channel.id : undefined);
   const title = channel.summary || untitledLine(channel) || channel.name;
   const link: LinkProps =
@@ -332,7 +349,7 @@ function ThreadRow({
             {unread ? (
               <span
                 aria-label="Unread"
-                className="size-1.5 shrink-0 rounded-full bg-(--opendots-teal)"
+                className="size-1.5 shrink-0 rounded-full bg-(--opendots-accent)"
                 role="img"
               />
             ) : null}
@@ -344,7 +361,7 @@ function ThreadRow({
               setPinProblem(null);
               setPinned.mutate(
                 { channelId: channel.id, pinned: !channel.pinned },
-                { onError: (thrown) => setPinProblem(thrown.message) },
+                { onError: (thrown) => setPinProblem(thrown) },
               );
             }}
           >
@@ -362,7 +379,7 @@ function ThreadRow({
       </ContextMenu>
       {pinProblem ? (
         <p className="px-3 pb-1 text-[11px] text-destructive" role="alert">
-          {pinProblem}
+          {failureSaid(pinProblem)}
         </p>
       ) : null}
       <DeleteConversationDialog
@@ -445,9 +462,20 @@ function RecentChats({
         ref={scrollRoot}
       >
         {channels.isPending ? null : channels.error ? (
-          <p className="px-3.5 py-1.5 text-[12px] text-(--opendots-error-ink)">
-            Couldn't load your conversations. Try again in a moment.
-          </p>
+          /*
+           * OpenBot holding off (a move, a brief outage) is said once in the sidebar: the Bots
+           * section above already says it when its own read is held too.
+           */
+          !agents.isPending &&
+          isHeld(agents.error) &&
+          isHeld(channels.error) ? null : (
+            <p className="px-3.5 py-1.5 text-[12px] text-(--opendots-error-ink)">
+              {loadFailure(
+                channels.error,
+                "Couldn't load your conversations. Try again in a moment.",
+              )}
+            </p>
+          )
         ) : visible.length === 0 ? (
           <p className="px-3.5 py-1.5 text-[12px] leading-relaxed text-(--opendots-faint)">
             {search.trim()
@@ -506,7 +534,7 @@ function WorkspaceLinks({
   // No Memories row where memory isn't offered (see `offersMemory`).
   const memory = useOffersMemory();
   const memories = useQuery({ ...memoriesQueryOptions(), enabled: memory });
-  // OpenDots keeps these rows in the chrome's olive ink; the row you are on only gains the tint.
+  // OpenDots keeps these rows in the sidebar's ink; the row you are on only gains the tint.
   const row = (section: string) =>
     cn(
       navItem,
@@ -628,8 +656,8 @@ function UserRow() {
           disabled={signOut.isPending}
           label="Sign out"
           onClick={async () => {
-            await signOut.mutateAsync();
-            await navigate({ to: "/sign" });
+            const { leaving } = await signOut.mutateAsync();
+            if (!leaving) await openSignedOutPage(navigate);
           }}
         >
           <IconLogout />

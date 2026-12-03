@@ -22,7 +22,15 @@ use crate::quiet::said as command_said;
 
 #[cfg(test)]
 const DEFAULT_IMAGE: &str = "openbot-agent-computer:s10-chromium-arm64";
+/// The first wait after an ask that failed, or that an older server answered at once with nothing.
 const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// The longest wait between asks to a server that answers at once (one older than the long poll,
+/// see `long_poll`) or that keeps failing. Well inside the server's 15 s lease
+/// (`HOST_ACCESS_DESKTOP_LEASE_MS`): a desktop that asks less often than that counts as gone there,
+/// and every folder it holds ends.
+const DEFAULT_SLOWEST_POLL: Duration = Duration::from_secs(5);
+/// How long the folders are held for a server that stopped answering. See `broker_loop`.
+const DEFAULT_SERVER_AWAY_GRACE: Duration = Duration::from_secs(120);
 const DEFAULT_OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_OUTPUT_LIMIT: usize = 64 * 1024;
 const DEFAULT_MEMORY: &str = "512m";
@@ -40,7 +48,14 @@ pub struct HostAccessConfig {
     pub engine: Address,
     pub image: String,
     pub forbidden_paths: Vec<PathBuf>,
+    /// The first wait after an ask that failed or was answered at once with nothing.
     pub poll_interval: Duration,
+    /// The longest wait between asks. See `DEFAULT_SLOWEST_POLL`.
+    pub slowest_poll: Duration,
+    /// How long the server is asked to hold an ask for the next operation (`long_poll`).
+    pub long_poll_wait: Duration,
+    /// How long the folders are held for a server that stopped answering. See `broker_loop`.
+    pub server_away_grace: Duration,
     pub operation_timeout: Duration,
     pub output_limit: usize,
     pub memory: String,
@@ -63,6 +78,9 @@ impl HostAccessConfig {
             image: image.into(),
             forbidden_paths,
             poll_interval: DEFAULT_POLL_INTERVAL,
+            slowest_poll: DEFAULT_SLOWEST_POLL,
+            long_poll_wait: crate::long_poll::WAIT,
+            server_away_grace: DEFAULT_SERVER_AWAY_GRACE,
             operation_timeout: DEFAULT_OPERATION_TIMEOUT,
             output_limit: DEFAULT_OUTPUT_LIMIT,
             memory: DEFAULT_MEMORY.into(),
@@ -610,24 +628,198 @@ impl Drop for HostAccess {
     }
 }
 
+/// Why asking the server failed: it gave no answer at all, or it answered with something else.
+#[derive(Debug)]
+enum ServerFailure {
+    /// Nothing answered: the server is not running, is starting, or did not answer in time.
+    NoAnswer(String),
+    /// It answered, and not as it should: another token, an older server, an unreadable body.
+    Answered(String),
+    /// It answered 429: over its limit for now, and to be asked again after this long
+    /// (`rate_limited`). It is there and the token is good, so nothing here ends.
+    Busy(Duration),
+}
+
+impl std::fmt::Display for ServerFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoAnswer(said) | Self::Answered(said) => f.write_str(said),
+            Self::Busy(wait) => write!(
+                f,
+                "the server is over its limit; asked again in {}s",
+                wait.as_secs()
+            ),
+        }
+    }
+}
+
+/// The server's answer read as a `ServerFailure` when it is not a success: `Busy` for a 429, else
+/// `Answered` with `what` and the status.
+fn answered_failure(response: &reqwest::blocking::Response, what: &str) -> ServerFailure {
+    failure_of(response.status(), response.headers(), what)
+}
+
+/// `answered_failure`, from an answer's status and headers.
+fn failure_of(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    what: &str,
+) -> ServerFailure {
+    if crate::rate_limited::is(status.as_u16()) {
+        return ServerFailure::Busy(crate::rate_limited::wait(headers));
+    }
+    ServerFailure::Answered(format!("{what} failed with HTTP {status}"))
+}
+
+/// What one ask for the next operation came back with.
+struct Polled {
+    operation: Option<DesktopOperation>,
+    answer: crate::long_poll::Answer,
+}
+
+/**
+Asks the server for the next operation, once a poll interval, until Stop.
+
+FOUND ON A MAC: every restart of the server dropped every folder the person had approved. The Status
+window's Restart makes the server's container again and leaves this broker running, but the server
+keeps grants only in its memory, and this loop revoked every grant here on the first poll nobody
+answered. Settings → Computer then read "No folders approved", and the Bot was told its folder access
+had ended. A restart is not a Stop.
+
+So a server that stops answering has the folders held for it, for `server_away_grace`: work in
+flight is ended (the server that asked for it is gone), and the grants are kept. Once it answers
+again they are handed back to it (`restore_grants`) before anything else is asked of it. A server
+that does not come back within the grace, one that answers with anything but the hand-back (another
+token, a server older than the route), and Stop and Quit, which stop this broker, all still end
+them. A restart the container engine makes alone is held the same way: nothing here can tell it
+from one the Status window asked for, and the host token, which survives both, is what proves the
+server that comes back is this computer's own.
+
+A 429 (the server over its limit, `rate_limited`) is the server answering. It ends nothing, not
+the folders and not the work in flight, and the next ask waits for the `Retry-After` it gave.
+
+Each ask is a long poll (`long_poll`): the server holds it until there is an operation, or for
+`long_poll_wait`, so an idle desktop asks about twice a minute rather than every second, and an
+operation still arrives at once. A server older than that answers at once with nothing, and is
+asked less and less often, up to every `slowest_poll`. So are failures. Stop ends a held ask at once
+(`next_operation`).
+*/
 fn broker_loop(inner: Arc<Inner>) {
-    let client = match Client::builder().timeout(Duration::from_secs(15)).build() {
+    let client = match Client::builder()
+        .timeout(Duration::from_secs(15))
+        .default_headers(crate::client_version::headers())
+        .build()
+    {
         Ok(client) => client,
         Err(error) => {
             log::error!("[host access] could not create its HTTP client: {error}");
             return;
         }
     };
+    // The held ask, on a client of its own that Stop can hang up on (`next_operation`).
+    let asking = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| {
+            reqwest::Client::builder()
+                .default_headers(crate::client_version::headers())
+                .build()
+                .map(|client| (runtime, client))
+                .map_err(|error| error.to_string())
+        });
+    let (runtime, long_poll) = match asking {
+        Ok(asking) => asking,
+        Err(error) => {
+            log::error!("[host access] could not create its HTTP client: {error}");
+            return;
+        }
+    };
+    let mut pace =
+        crate::long_poll::Pace::new(inner.config.poll_interval, inner.config.slowest_poll);
+    // Since when the folders have been held for a server that stopped answering.
+    let mut holding_since: Option<Instant> = None;
     while !inner.is_stopped() {
-        match inner.next_operation(&client) {
-            Ok(Some(operation)) => inner.spawn_operation(client.clone(), operation),
-            Ok(None) => thread::sleep(inner.config.poll_interval),
+        if let Some(since) = holding_since {
+            match inner.restore_grants(&client) {
+                Ok(restored) => {
+                    log::info!(
+                        "[host access] the server answers again; {restored} folder grant(s) handed back"
+                    );
+                    holding_since = None;
+                }
+                // Back, and over its limit: it answered, so it is not away. The folders stay held
+                // and are offered again once the wait it gave is over.
+                Err(ServerFailure::Busy(wait)) => {
+                    inner.rest(pace.after_failure(Some(wait)));
+                    continue;
+                }
+                Err(ServerFailure::NoAnswer(error)) => {
+                    if since.elapsed() >= inner.config.server_away_grace {
+                        log::warn!(
+                            "[host access] the server did not come back within {} s, so the folders it held ended: {error}",
+                            inner.config.server_away_grace.as_secs()
+                        );
+                        if let Err(cleanup) = inner.revoke_all_and_stop() {
+                            log::error!(
+                                "[host access] cleanup after a failed poll failed: {cleanup}"
+                            );
+                        }
+                        holding_since = None;
+                    }
+                    inner.rest(pace.after_failure(None));
+                    continue;
+                }
+                Err(ServerFailure::Answered(error)) => {
+                    log::warn!(
+                        "[host access] the server came back but did not take the folders back, so they ended: {error}"
+                    );
+                    if let Err(cleanup) = inner.revoke_all_and_stop() {
+                        log::error!("[host access] cleanup after a failed poll failed: {cleanup}");
+                    }
+                    holding_since = None;
+                }
+            }
+        }
+        match inner.next_operation(&runtime, &long_poll) {
+            // Stopped while the ask was held.
+            Ok(None) => {}
+            Ok(Some(polled)) => {
+                let wait = pace.after(polled.answer);
+                if let Some(operation) = polled.operation {
+                    inner.spawn_operation(client.clone(), operation);
+                }
+                if !wait.is_zero() {
+                    inner.rest(wait);
+                }
+            }
+            // Over its limit: the grants and the work in flight are as good as they were. Asked
+            // again only after the wait it gave, never at the usual interval.
+            Err(ServerFailure::Busy(wait)) => {
+                let wait = pace.after_failure(Some(wait));
+                log::info!(
+                    "[host access] the server is over its limit; asking again in {} s",
+                    wait.as_secs()
+                );
+                inner.rest(wait);
+            }
+            Err(ServerFailure::NoAnswer(error)) if inner.holds_live_grants() => {
+                log::warn!(
+                    "[host access] the server is not answering; holding this computer's folders for up to {} s while it comes back: {error}",
+                    inner.config.server_away_grace.as_secs()
+                );
+                if let Err(cleanup) = inner.end_work_in_flight() {
+                    log::error!("[host access] cleanup after a failed poll failed: {cleanup}");
+                }
+                holding_since = Some(Instant::now());
+                inner.rest(pace.after_failure(None));
+            }
             Err(error) => {
                 log::warn!("[host access] poll failed and revoked local leases: {error}");
                 if let Err(cleanup) = inner.revoke_all_and_stop() {
                     log::error!("[host access] cleanup after a failed poll failed: {cleanup}");
                 }
-                thread::sleep(inner.config.poll_interval);
+                inner.rest(pace.after_failure(None));
             }
         }
     }
@@ -638,12 +830,119 @@ impl Inner {
         self.state.lock().expect("host state poisoned").stopped
     }
 
+    /// Waits `wait` before the next ask: the pace's (`long_poll::Pace`), or as long as a server
+    /// over its limit said (`ServerFailure::Busy`). In steps, so Stop ends the wait.
+    fn rest(&self, wait: Duration) {
+        let until = Instant::now() + wait;
+        let step = self.config.poll_interval.max(Duration::from_millis(10));
+        while !self.is_stopped() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            thread::sleep(left.min(step));
+        }
+    }
+
     fn revoke_all_and_stop(&self) -> HostAccessResult<()> {
+        self.end_work(true)
+    }
+
+    /// The server that asked for the work in flight is gone: no operation in progress may run, and
+    /// every container is removed. The grants are kept. See `broker_loop`.
+    fn end_work_in_flight(&self) -> HostAccessResult<()> {
+        self.end_work(false)
+    }
+
+    fn holds_live_grants(&self) -> bool {
+        self.state
+            .lock()
+            .expect("host state poisoned")
+            .grants
+            .values()
+            .any(|grant| !grant.revoked)
+    }
+
+    /**
+    Hands the grants still held here back to a server that answers again, and ends here the ones it
+    did not take back (the person ended them there, or a Stop for them is on its way). Answers how
+    many it took. A grant is only ever ended here by this, never made live again. See `broker_loop`.
+    */
+    fn restore_grants(&self, client: &Client) -> Result<usize, ServerFailure> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Held {
+            grant_id: String,
+            bot_id: String,
+            actor_id: String,
+            display_name: String,
+        }
+        #[derive(Deserialize)]
+        struct Restored {
+            restored: Vec<String>,
+        }
+        // Stop must not return while a request can still hand its folders back to the server.
+        // Keep the snapshot and HTTP exchange inside the same effect boundary as Stop. The
+        // broker's client bounds the wait to 15 seconds; the state lock is free during HTTP.
+        let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
+        let held = self
+            .state
+            .lock()
+            .expect("host state poisoned")
+            .grants
+            .values()
+            .filter(|grant| !grant.revoked)
+            .map(|grant| Held {
+                grant_id: grant.id.clone(),
+                bot_id: grant.bot_id.clone(),
+                actor_id: grant.actor_id.clone(),
+                display_name: display_name_for(&grant.root),
+            })
+            .collect::<Vec<_>>();
+        if held.is_empty() {
+            return Ok(0);
+        }
+        let url = endpoint(&self.config.base_url, "/api/host-access/desktop/restore");
+        let response = client
+            .post(url)
+            .bearer_auth(&self.config.token)
+            .json(&serde_json::json!({ "grants": held }))
+            .send()
+            .map_err(|error| {
+                ServerFailure::NoAnswer(format!("Could not hand the folders back: {error}"))
+            })?;
+        if !response.status().is_success() {
+            return Err(answered_failure(&response, "Handing the folders back"));
+        }
+        let restored = response.json::<Restored>().map_err(|error| {
+            ServerFailure::Answered(format!(
+                "Handing the folders back returned invalid JSON: {error}"
+            ))
+        })?;
+        let taken = restored.restored.into_iter().collect::<HashSet<_>>();
+        let mut state = self.state.lock().expect("host state poisoned");
+        for grant in state.grants.values_mut() {
+            if !taken.contains(&grant.id) {
+                grant.revoked = true;
+            }
+        }
+        Ok(state.grants.values().filter(|grant| !grant.revoked).count())
+    }
+
+    fn end_work(&self, revoke_grants: bool) -> HostAccessResult<()> {
         let _effect = self.effect_lock.lock().expect("host effect lock poisoned");
         let running = {
             let mut state = self.state.lock().expect("host state poisoned");
-            for grant in state.grants.values_mut() {
-                grant.revoked = true;
+            if revoke_grants {
+                for grant in state.grants.values_mut() {
+                    grant.revoked = true;
+                }
+            } else {
+                let in_flight = state.active_by_operation.clone();
+                state.canceled_operations.extend(in_flight.iter().cloned());
+                state
+                    .active_by_bot
+                    .retain(|_, operation_id| !in_flight.contains(operation_id));
             }
             state.running.values().cloned().collect::<Vec<_>>()
         };
@@ -667,27 +966,71 @@ impl Inner {
         }
     }
 
-    fn next_operation(&self, client: &Client) -> HostAccessResult<Option<DesktopOperation>> {
+    /**
+    Asks the server for the next operation, held by the server for up to `long_poll_wait` until
+    there is one (`long_poll`). None when Stop came while it was held.
+
+    Stop hangs up on a held ask rather than waiting out its 25 s: the server leases an operation
+    only to an ask still there to answer, so one queued after Stop stays for whoever asks next, and
+    is never handed to a broker that has stopped.
+    */
+    fn next_operation(
+        &self,
+        runtime: &tokio::runtime::Runtime,
+        client: &reqwest::Client,
+    ) -> Result<Option<Polled>, ServerFailure> {
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/next");
-        let response = client
-            .get(url)
-            .bearer_auth(&self.config.token)
-            .send()
-            .map_err(|error| {
-                HostAccessError::Http(format!("Could not poll host operation: {error}"))
-            })?;
-        if !response.status().is_success() {
-            return Err(HostAccessError::Http(format!(
-                "Host operation poll failed with HTTP {}",
-                response.status()
-            )));
-        }
-        let poll = response.json::<DesktopPollResponse>().map_err(|error| {
-            HostAccessError::Http(format!(
-                "Host operation poll returned invalid JSON: {error}"
-            ))
-        })?;
-        Ok(poll.operations.into_iter().next())
+        let wait = self.config.long_poll_wait;
+        let started = Instant::now();
+        let ask = async {
+            let response = client
+                .get(url)
+                .query(&crate::long_poll::query(wait))
+                .bearer_auth(&self.config.token)
+                .timeout(crate::long_poll::timeout(wait))
+                .send()
+                .await
+                .map_err(|error| {
+                    ServerFailure::NoAnswer(format!("Could not poll host operation: {error}"))
+                })?;
+            if !response.status().is_success() {
+                return Err(failure_of(
+                    response.status(),
+                    response.headers(),
+                    "Host operation poll",
+                ));
+            }
+            let says_held = crate::long_poll::says_held(response.headers());
+            let poll = response
+                .json::<DesktopPollResponse>()
+                .await
+                .map_err(|error| {
+                    ServerFailure::Answered(format!(
+                        "Host operation poll returned invalid JSON: {error}"
+                    ))
+                })?;
+            Ok((poll, says_held))
+        };
+        let step = self.config.poll_interval.max(Duration::from_millis(10));
+        let stopped = async {
+            while !self.is_stopped() {
+                tokio::time::sleep(step).await;
+            }
+        };
+        let answered = runtime.block_on(async {
+            tokio::select! {
+                answered = ask => Some(answered),
+                () = stopped => None,
+            }
+        });
+        let Some(answered) = answered else {
+            return Ok(None);
+        };
+        let (poll, says_held) = answered?;
+        let operation = poll.operations.into_iter().next();
+        let answer =
+            crate::long_poll::Answer::of(operation.is_some(), says_held, started.elapsed(), wait);
+        Ok(Some(Polled { operation, answer }))
     }
 
     fn spawn_operation(self: &Arc<Self>, client: Client, operation: DesktopOperation) {
@@ -1225,6 +1568,7 @@ impl Inner {
             .spawn(move || {
                 let sent = Client::builder()
                     .timeout(Duration::from_secs(5))
+                    .default_headers(crate::client_version::headers())
                     .build()
                     .and_then(|client| {
                         client
@@ -1446,6 +1790,9 @@ impl Inner {
         }
         start.arg(name);
         start.stdout(Stdio::piped()).stderr(Stdio::piped());
+        // Counted from before the engine starts the container, so it is never shorter than the
+        // time the sandbox's `timeout` counted inside it.
+        let started = Instant::now();
         let mut child = start.spawn().map_err(|error| {
             HostAccessError::Runtime(format!("Could not run container engine: {error}"))
         })?;
@@ -1489,6 +1836,7 @@ impl Inner {
             }
             thread::sleep(Duration::from_millis(100));
         }
+        let ran_for = started.elapsed();
         let status = child.wait().map_err(|error| {
             HostAccessError::Runtime(format!("Could not reap host process: {error}"))
         })?;
@@ -1505,6 +1853,7 @@ impl Inner {
             return Ok(Ran {
                 exit_code: 0,
                 oom_killed: false,
+                ran_for,
                 output,
                 truncated,
             });
@@ -1528,6 +1877,7 @@ impl Inner {
             Some(end) if end.engine_error.is_empty() && end.exit_code != 0 => Ok(Ran {
                 exit_code: end.exit_code,
                 oom_killed: end.oom_killed,
+                ran_for,
                 output,
                 truncated,
             }),
@@ -1736,9 +2086,14 @@ fn append_container_create_args(
         Engine::Podman => "bind-nonrecursive=true",
     };
     let readonly = if writable { "" } else { ",readonly" };
+    // The grant keeps its folder canonical for containment checks, which on Windows is the
+    // extended-length form, `\\?\D:\...`. Docker refuses that form as a bind source, so the
+    // mount names the same folder plainly. `plain` keeps the prefix when it carries meaning
+    // (a device name, a trailing space): nothing plainer names that folder.
+    let mount_source = crate::paths::plain(root.to_path_buf());
     command.arg(format!(
         "type=bind,src={},dst={APPROVED_MOUNT}{readonly},{bind_recursion}",
-        root.display()
+        mount_source.display()
     ));
     command.arg("--user");
     command.arg(format!("{uid}:{gid}"));
@@ -2093,6 +2448,8 @@ fn fresh_container_name(operation_id: &str) -> String {
 struct Ran {
     exit_code: i64,
     oom_killed: bool,
+    /// How long the container ran, from before the engine started it until it ended.
+    ran_for: Duration,
     output: Vec<u8>,
     /// Whether anything was dropped from the start of `output` to keep it under the limit.
     truncated: bool,
@@ -2158,16 +2515,27 @@ fn keep_tail(mut bytes: Vec<u8>, limit: usize) -> (Vec<u8>, bool) {
     (bytes, true)
 }
 
-/// What the sandbox itself stopped, whatever was running in it: too long, or too much memory.
+/**
+What the sandbox itself stopped, whatever was running in it: too long, or too much memory.
+
+The time limit's `timeout` stops a command only once it has run for the limit, so a command that
+ended sooner was not stopped for time, whatever its exit code. Before the limit, the memory limit is
+what kills a command (exit 137, SIGKILL): `timeout` sends its kill only after the limit, and the
+engine's only after the limit too. The engine's own `OOMKilled` is not enough to tell: Docker on
+cgroup v2 left it false for about one in nine commands its memory limit killed, measured, when the
+process killed was the command's and not the container's first, and it stayed false. Those were told
+they had run for more than 30 seconds, after half a second.
+*/
 fn stopped_by_sandbox(ran: &Ran, config: &HostAccessConfig) -> Option<HostAccessError> {
-    if ran.oom_killed {
+    let out_of_time = ran.ran_for >= config.operation_timeout;
+    if ran.oom_killed || (ran.exit_code == KILLED_EXIT && !out_of_time) {
         return Some(HostAccessError::Sandbox(format!(
             "The command used more than the local sandbox's {} of memory, so it was stopped. Work \
              on less at once, for example read a large file in parts.",
             config.memory
         )));
     }
-    if ran.exit_code == TIMEOUT_EXIT || ran.exit_code == KILLED_EXIT {
+    if out_of_time && (ran.exit_code == TIMEOUT_EXIT || ran.exit_code == KILLED_EXIT) {
         return Some(timed_out(config));
     }
     None
@@ -2514,9 +2882,12 @@ mod tests {
         }
     }
 
+    /// Takes the results a test's operations post, for as long as the test holds it: a busy
+    /// computer can take far longer than the operations themselves.
     struct ResultCollector {
         base_url: String,
         bodies: Arc<Mutex<Vec<String>>>,
+        done: Arc<std::sync::atomic::AtomicBool>,
         thread: Option<JoinHandle<()>>,
     }
 
@@ -2527,8 +2898,9 @@ mod tests {
             let base_url = format!("http://{}", listener.local_addr().unwrap());
             let bodies = Arc::new(Mutex::new(Vec::new()));
             let worker_bodies = bodies.clone();
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let worker_done = done.clone();
             let thread = thread::spawn(move || {
-                let deadline = Instant::now() + Duration::from_secs(3);
                 loop {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
@@ -2582,7 +2954,7 @@ mod tests {
                                 .unwrap();
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            if Instant::now() >= deadline {
+                            if worker_done.load(std::sync::atomic::Ordering::SeqCst) {
                                 return;
                             }
                             thread::sleep(Duration::from_millis(10));
@@ -2594,19 +2966,23 @@ mod tests {
             Self {
                 base_url,
                 bodies,
+                done,
                 thread: Some(thread),
             }
         }
 
+        /// Waits for `count` results to have been posted. A minute is only there so that results
+        /// that never come fail the test instead of holding it.
         fn wait_for_posts(&self, count: usize) {
-            let deadline = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < deadline {
-                if self.bodies.lock().unwrap().len() >= count {
-                    return;
-                }
+            let patience = Instant::now() + Duration::from_secs(60);
+            while self.bodies.lock().unwrap().len() < count {
+                assert!(
+                    Instant::now() < patience,
+                    "{count} host results were never posted: {:?}",
+                    self.bodies()
+                );
                 thread::sleep(Duration::from_millis(10));
             }
-            panic!("timed out waiting for {count} host result posts");
         }
 
         fn bodies(&self) -> Vec<String> {
@@ -2616,6 +2992,7 @@ mod tests {
 
     impl Drop for ResultCollector {
         fn drop(&mut self) {
+            self.done.store(true, std::sync::atomic::Ordering::SeqCst);
             if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
             }
@@ -2898,6 +3275,75 @@ mod tests {
             .iter()
             .any(|arg| arg.contains("docker.sock") || arg.contains("podman.sock")));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A granted folder is kept canonical, `\\?\D:\...` on Windows; Docker rejects that form as a
+    /// bind source, so the mount names the same folder plainly (#1763).
+    #[cfg(windows)]
+    #[test]
+    fn docker_mount_source_drops_the_extended_length_prefix() {
+        let root = PathBuf::from(r"\\?\D:\dev\MyProject");
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let mut command = quiet_command("docker");
+        append_container_create_args(
+            &mut command,
+            &config,
+            "test-instance",
+            "case",
+            &root,
+            false,
+            "true",
+        );
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let mount = args
+            .iter()
+            .find(|arg| arg.starts_with("type=bind,"))
+            .expect("bind mount");
+        assert!(mount.contains(r"src=D:\dev\MyProject"), "{mount}");
+        assert!(!mount.contains(r"\\?\"), "{mount}");
+    }
+
+    /// The prefix stays when it carries meaning: `plain` cannot spell such a folder without it,
+    /// and inventing a different spelling would mount somewhere else.
+    #[cfg(windows)]
+    #[test]
+    fn docker_mount_source_keeps_a_prefix_that_carries_meaning() {
+        let root = PathBuf::from(r"\\?\D:\dev\CON");
+        let config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        let mut command = quiet_command("docker");
+        append_container_create_args(
+            &mut command,
+            &config,
+            "test-instance",
+            "case",
+            &root,
+            false,
+            "true",
+        );
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let mount = args
+            .iter()
+            .find(|arg| arg.starts_with("type=bind,"))
+            .expect("bind mount");
+        assert!(mount.contains(r"src=\\?\D:\dev\CON"), "{mount}");
     }
 
     #[test]
@@ -3722,6 +4168,727 @@ mod tests {
         assert!(inner.require_grant(&operation).is_err());
     }
 
+    /// The body of the server's 429, as the real one sends it.
+    const OVER_THE_LIMIT: &str = r#"{"type":"https://open.bot/errors/rate-limited","title":"Too Many Requests","status":429,"code":"RATE_LIMITED","detail":"Too many call attempts. Try again in a moment."}"#;
+
+    /// A server the broker polls that can be taken down and brought back on the same address, as a
+    /// restart does: while down it drops every connection unanswered. Records what it answered.
+    struct RestartingServer {
+        base_url: String,
+        up: Arc<std::sync::atomic::AtomicBool>,
+        /// What it answers a hand-back with.
+        restore_status: Arc<Mutex<u16>>,
+        /// While set, a poll is answered 429 with this `Retry-After`, as a server over its limit.
+        polls_limited: Arc<Mutex<Option<u64>>>,
+        seen: Arc<Mutex<Vec<(String, String)>>>,
+        dropped: Arc<AtomicUsize>,
+        done: Arc<std::sync::atomic::AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl RestartingServer {
+        fn start() -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let base_url = format!("http://{}", listener.local_addr().unwrap());
+            let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let restore_status = Arc::new(Mutex::new(200_u16));
+            let polls_limited = Arc::new(Mutex::new(None));
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let dropped = Arc::new(AtomicUsize::new(0));
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (worker_up, worker_status, worker_seen, worker_dropped, worker_done) = (
+                up.clone(),
+                restore_status.clone(),
+                seen.clone(),
+                dropped.clone(),
+                done.clone(),
+            );
+            let worker_limited = polls_limited.clone();
+            let thread = thread::spawn(move || loop {
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if worker_done.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(_) => return,
+                };
+                if !worker_up.load(Ordering::SeqCst) {
+                    worker_dropped.fetch_add(1, Ordering::SeqCst);
+                    drop(stream);
+                    continue;
+                }
+                // Winsock accept inherits the listener's nonblocking mode.
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request_line = String::new();
+                if reader.read_line(&mut request_line).is_err() {
+                    continue;
+                }
+                // Without the query: an ask for the next operation asks the server to hold it, and
+                // this server, like one older than the long poll, answers it at once.
+                let path = request_line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .split('?')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
+                let mut content_length = 0_usize;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_err() {
+                        break;
+                    }
+                    let trimmed = line.trim_end();
+                    if trimmed.is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = trimmed.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            content_length = value.trim().parse().unwrap();
+                        }
+                    }
+                }
+                let mut body = vec![0_u8; content_length];
+                if reader.read_exact(&mut body).is_err() {
+                    continue;
+                }
+                let body = String::from_utf8(body).unwrap();
+                let limited = *worker_limited.lock().unwrap();
+                let (status, answer) =
+                    if let (true, Some(_)) = (path.ends_with("/desktop/next"), limited) {
+                        (429, OVER_THE_LIMIT.to_string())
+                    } else if path.ends_with("/desktop/next") {
+                        (200, r#"{"operations":[],"leaseMs":15000}"#.to_string())
+                    } else if path.ends_with("/desktop/restore") {
+                        let status = *worker_status.lock().unwrap();
+                        let presented: serde_json::Value = serde_json::from_str(&body).unwrap();
+                        let restored = presented["grants"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|grant| grant["grantId"].clone())
+                            .collect::<Vec<_>>();
+                        (
+                            status,
+                            serde_json::json!({ "restored": restored }).to_string(),
+                        )
+                    } else {
+                        (404, "{}".to_string())
+                    };
+                worker_seen.lock().unwrap().push((path, body));
+                // A 429 is the real one's: a problem, and how long to wait (one second for a
+                // hand-back over the limit).
+                let (kind, wait) = if status == 429 {
+                    (
+                        "application/problem+json",
+                        format!("Retry-After: {}\r\n", limited.unwrap_or(1)),
+                    )
+                } else {
+                    ("application/json", String::new())
+                };
+                let answer = if status == 429 {
+                    OVER_THE_LIMIT.to_string()
+                } else {
+                    answer
+                };
+                let response = format!(
+                    "HTTP/1.1 {status} Answer\r\nContent-Type: {kind}\r\n{wait}Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            });
+            Self {
+                base_url,
+                up,
+                restore_status,
+                polls_limited,
+                seen,
+                dropped,
+                done,
+                thread: Some(thread),
+            }
+        }
+
+        fn set_up(&self, up: bool) {
+            self.up.store(up, Ordering::SeqCst);
+        }
+
+        fn asked(&self, path: &str) -> usize {
+            self.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(seen, _)| seen.ends_with(path))
+                .count()
+        }
+
+        fn handed_back(&self) -> Vec<serde_json::Value> {
+            self.seen
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(path, _)| path.ends_with("/desktop/restore"))
+                .map(|(_, body)| serde_json::from_str(body).unwrap())
+                .collect()
+        }
+    }
+
+    impl Drop for RestartingServer {
+        fn drop(&mut self) {
+            self.done.store(true, Ordering::SeqCst);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    /// Waits for `check`, failing the test after twenty seconds rather than holding it.
+    fn wait_until(what: &str, check: impl Fn() -> bool) {
+        let patience = Instant::now() + Duration::from_secs(20);
+        while !check() {
+            assert!(Instant::now() < patience, "never happened: {what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A broker polling `server`, holding one live grant for `bot-a`, the folders held for
+    /// `grace` when the server stops answering.
+    fn polling_broker(server: &RestartingServer, grace: Duration) -> (HostAccess, PathBuf) {
+        let mut config = HostAccessConfig::new(
+            &server.base_url,
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        config.poll_interval = Duration::from_millis(20);
+        config.slowest_poll = Duration::from_millis(100);
+        config.server_away_grace = grace;
+        let host = HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap();
+        let root = temp_root("host-access-restart");
+        host.inner.state.lock().unwrap().grants.insert(
+            "grant".into(),
+            LocalGrant {
+                id: "grant".into(),
+                bot_id: "bot-a".into(),
+                actor_id: "actor".into(),
+                bot_name: Some("Research Bot".into()),
+                root: root.clone(),
+                revoked: false,
+            },
+        );
+        (host, root)
+    }
+
+    fn grant_is_live(host: &HostAccess) -> bool {
+        host.inner
+            .state
+            .lock()
+            .unwrap()
+            .grants
+            .get("grant")
+            .is_some_and(|grant| !grant.revoked)
+    }
+
+    /// The server going away for a while, as a restart takes it: several polls nobody answers.
+    fn restart(server: &RestartingServer) {
+        server.set_up(false);
+        let dropped = server.dropped.load(Ordering::SeqCst);
+        wait_until("polls went unanswered", || {
+            server.dropped.load(Ordering::SeqCst) >= dropped + 3
+        });
+        server.set_up(true);
+    }
+
+    /*
+     * FOUND ON A MAC: every restart of the server, the Status window's Restart among them, dropped
+     * every folder the person had approved. The first poll nobody answered revoked every grant here,
+     * and the restarted server knew none, so Settings → Computer read "No folders approved" and the
+     * Bot was told its folder access had ended. The grants are now held while the server is away and
+     * handed back once it answers.
+     */
+    #[test]
+    fn a_folder_approved_before_the_server_restarted_is_held_and_handed_back_to_it() {
+        let server = RestartingServer::start();
+        let (host, root) = polling_broker(&server, Duration::from_secs(60));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 2);
+
+        restart(&server);
+        wait_until("the folders were handed back", || {
+            server.asked("/desktop/restore") >= 1
+        });
+        let polls_after = server.asked("/desktop/next");
+        wait_until("the broker polled again", || {
+            server.asked("/desktop/next") > polls_after
+        });
+
+        assert!(grant_is_live(&host), "the grant ended with the restart");
+        assert_eq!(
+            server.handed_back()[0],
+            serde_json::json!({
+                "grants": [{
+                    "grantId": "grant",
+                    "botId": "bot-a",
+                    "actorId": "actor",
+                    "displayName": display_name_for(&root),
+                }]
+            })
+        );
+        host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_server_that_stays_away_or_will_not_take_the_folders_back_ends_them_and_so_does_stop() {
+        // Gone for longer than the grace: the folders end, as they always did.
+        let server = RestartingServer::start();
+        let (host, root) = polling_broker(&server, Duration::from_millis(150));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
+        server.set_up(false);
+        wait_until("the grant ended", || !grant_is_live(&host));
+        assert_eq!(server.asked("/desktop/restore"), 0);
+        host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+
+        // Back, but refusing the hand-back (another token, or a server without the route).
+        let server = RestartingServer::start();
+        *server.restore_status.lock().unwrap() = 401;
+        let (host, root) = polling_broker(&server, Duration::from_secs(60));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
+        restart(&server);
+        wait_until("the folders were offered back", || {
+            server.asked("/desktop/restore") >= 1
+        });
+        wait_until("the grant ended", || !grant_is_live(&host));
+        host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+
+        // Stop while the server is away: the folders end, and nothing is handed back after it.
+        let server = RestartingServer::start();
+        let (host, root) = polling_broker(&server, Duration::from_secs(60));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
+        server.set_up(false);
+        let dropped = server.dropped.load(Ordering::SeqCst);
+        wait_until("polls went unanswered", || {
+            server.dropped.load(Ordering::SeqCst) >= dropped + 2
+        });
+        host.stop_with_machine_stopped();
+        server.set_up(true);
+        thread::sleep(Duration::from_millis(200));
+        assert!(!grant_is_live(&host));
+        assert_eq!(server.asked("/desktop/restore"), 0);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /*
+     * A server over its limit answers 429. The broker read that as a failed poll and ended every
+     * folder the person had approved, then asked again at its usual interval, which kept the server
+     * over its limit. A 429 is the server answering: the folders stay, and the next ask waits for
+     * the Retry-After it gave. The same for a hand-back after a restart.
+     */
+    #[test]
+    fn a_server_over_its_limit_keeps_the_folders_and_is_asked_again_only_after_its_wait() {
+        let server = RestartingServer::start();
+        let (host, root) = polling_broker(&server, Duration::from_secs(60));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 2);
+
+        *server.polls_limited.lock().unwrap() = Some(1);
+        let before = server.asked("/desktop/next");
+        wait_until("a poll was answered 429", || {
+            server.asked("/desktop/next") > before
+        });
+        let limited_at = Instant::now();
+        let answered_429 = server.asked("/desktop/next");
+        // The poll interval is 20 ms: at that pace this would be some thirty more polls.
+        thread::sleep(Duration::from_millis(600));
+        assert!(
+            server.asked("/desktop/next") <= answered_429 + 1,
+            "asked {} more times within the second it said to wait",
+            server.asked("/desktop/next") - answered_429
+        );
+        assert!(grant_is_live(&host), "a 429 ended the folders");
+
+        *server.polls_limited.lock().unwrap() = None;
+        wait_until("the broker asked again", || {
+            server.asked("/desktop/next") > answered_429 + 1
+        });
+        assert!(limited_at.elapsed() >= Duration::from_millis(900));
+        assert!(grant_is_live(&host));
+        host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+
+        // Back after a restart, and over its limit for the hand-back: still held, offered again
+        // after the wait, and taken.
+        let server = RestartingServer::start();
+        *server.restore_status.lock().unwrap() = 429;
+        let (host, root) = polling_broker(&server, Duration::from_secs(60));
+        wait_until("the broker polled", || server.asked("/desktop/next") >= 1);
+        restart(&server);
+        wait_until("the folders were offered back", || {
+            server.asked("/desktop/restore") >= 1
+        });
+        thread::sleep(Duration::from_millis(500));
+        assert_eq!(server.asked("/desktop/restore"), 1, "asked again too soon");
+        assert!(
+            grant_is_live(&host),
+            "a 429 to the hand-back ended the folders"
+        );
+        *server.restore_status.lock().unwrap() = 200;
+        wait_until("the folders were offered back again", || {
+            server.asked("/desktop/restore") >= 2
+        });
+        let polls = server.asked("/desktop/next");
+        wait_until("the broker polled after the hand-back", || {
+            server.asked("/desktop/next") > polls
+        });
+        assert!(grant_is_live(&host));
+        host.stop_with_machine_stopped();
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// The operations a `LongPollServer` has queued for the desktop, and the asks and results it
+    /// has seen.
+    #[derive(Default)]
+    struct LongPollState {
+        queued: std::collections::VecDeque<String>,
+        asks: usize,
+        results: Vec<(Instant, String)>,
+    }
+
+    /**
+    A local server as the real one answers the desktop's ask for the next operation (`long_poll`).
+    `holds` is a server that knows the long poll: it holds an ask with `wait` until an operation is
+    queued or the wait is over, says so in its header, and leases an operation only to an ask still
+    there (it looks whether the desktop hung up first). Otherwise it is an older server: it answers
+    every ask at once, empty, and says nothing. Each connection on a thread of its own, as a held ask
+    holds one.
+    */
+    struct LongPollServer {
+        base_url: String,
+        state: Arc<(Mutex<LongPollState>, std::sync::Condvar)>,
+        done: Arc<std::sync::atomic::AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl LongPollServer {
+        fn start(holds: bool) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let base_url = format!("http://{}", listener.local_addr().unwrap());
+            let state = Arc::new((
+                Mutex::new(LongPollState::default()),
+                std::sync::Condvar::new(),
+            ));
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (worker_state, worker_done) = (state.clone(), done.clone());
+            let thread = thread::spawn(move || loop {
+                let stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if worker_done.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(_) => return,
+                };
+                let state = worker_state.clone();
+                thread::spawn(move || Self::answer(stream, &state, holds));
+            });
+            Self {
+                base_url,
+                state,
+                done,
+                thread: Some(thread),
+            }
+        }
+
+        fn answer(
+            mut stream: std::net::TcpStream,
+            state: &(Mutex<LongPollState>, std::sync::Condvar),
+            holds: bool,
+        ) {
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                return;
+            }
+            let target = request_line
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string();
+            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let mut content_length = 0_usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() || line.trim_end().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.trim_end().split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().unwrap();
+                    }
+                }
+            }
+            let mut body = vec![0_u8; content_length];
+            if reader.read_exact(&mut body).is_err() {
+                return;
+            }
+            let (lock, wake) = state;
+            let (status, header, answer) = if path.ends_with("/desktop/next") {
+                let wait = query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("wait="))
+                    .and_then(|seconds| seconds.parse::<f64>().ok())
+                    .filter(|_| holds)
+                    .map(|seconds| Duration::from_secs_f64(seconds.min(25.0)));
+                let deadline = Instant::now() + wait.unwrap_or_default();
+                let mut held = lock.lock().unwrap();
+                held.asks += 1;
+                loop {
+                    if !held.queued.is_empty() {
+                        // Leased only to a desktop still there to be answered.
+                        stream.set_nonblocking(true).unwrap();
+                        let gone = matches!(stream.peek(&mut [0_u8; 1]), Ok(0));
+                        stream.set_nonblocking(false).unwrap();
+                        if gone {
+                            return;
+                        }
+                        break;
+                    }
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    held = wake
+                        .wait_timeout(held, left.min(Duration::from_millis(50)))
+                        .unwrap()
+                        .0;
+                }
+                let operations = held.queued.pop_front().into_iter().collect::<Vec<_>>();
+                let header = if wait.is_some() {
+                    "OpenBot-Long-Poll: 25\r\n"
+                } else {
+                    ""
+                };
+                (
+                    200,
+                    header,
+                    format!(
+                        r#"{{"operations":[{}],"leaseMs":15000}}"#,
+                        operations.join(",")
+                    ),
+                )
+            } else if path.ends_with("/desktop/result") {
+                lock.lock()
+                    .unwrap()
+                    .results
+                    .push((Instant::now(), String::from_utf8(body).unwrap()));
+                (200, "", r#"{"ok":true}"#.to_string())
+            } else {
+                (404, "", "{}".to_string())
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+
+        /// Queues `operation` for the desktop, as a Bot or a person asking for something does.
+        fn queue(&self, operation: &str) -> Instant {
+            let (lock, wake) = &*self.state;
+            lock.lock().unwrap().queued.push_back(operation.to_string());
+            wake.notify_all();
+            Instant::now()
+        }
+
+        fn asks(&self) -> usize {
+            self.state.0.lock().unwrap().asks
+        }
+
+        fn queued(&self) -> usize {
+            self.state.0.lock().unwrap().queued.len()
+        }
+
+        fn results(&self) -> Vec<(Instant, String)> {
+            self.state.0.lock().unwrap().results.clone()
+        }
+    }
+
+    impl Drop for LongPollServer {
+        fn drop(&mut self) {
+            self.done.store(true, Ordering::SeqCst);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    /// A cancel for an operation that is not running here: answered at once, with nothing to show.
+    const A_CANCEL: &str = r#"{"operationId":"cancel-1","targetOperationId":"gone","kind":"cancel","botId":"bot-a","actorId":"actor"}"#;
+
+    fn broker_against(
+        server: &LongPollServer,
+        configure: impl FnOnce(&mut HostAccessConfig),
+    ) -> HostAccess {
+        let mut config = HostAccessConfig::new(
+            &server.base_url,
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        configure(&mut config);
+        HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap()
+    }
+
+    /*
+     * An idle desktop asked its server for the next operation every second, all day: 86,400
+     * requests, each waking the engine's virtual machine. Against a server that holds the ask, it
+     * asks once a wait (25 s), and an operation queued in the middle of one still arrives at once.
+     */
+    #[test]
+    fn an_idle_desktop_asks_once_a_wait_and_new_work_still_arrives_at_once() {
+        let server = LongPollServer::start(true);
+        let host = broker_against(&server, |_| {});
+        thread::sleep(Duration::from_millis(3_200));
+        // Every second, this would be three or four asks by now.
+        assert_eq!(server.asks(), 1, "asked {} times while idle", server.asks());
+
+        let queued_at = server.queue(A_CANCEL);
+        wait_until("the operation was answered", || {
+            !server.results().is_empty()
+        });
+        let (answered_at, result) = server.results().remove(0);
+        assert!(result.contains(r#""operationId":"cancel-1""#), "{result}");
+        let took = answered_at.duration_since(queued_at);
+        assert!(took < Duration::from_millis(700), "took {took:?}");
+        // And it is asking again, held, for the next one.
+        wait_until("it asked again", || server.asks() >= 2);
+        host.stop_with_machine_stopped();
+    }
+
+    /// A server older than the long poll answers every ask at once, empty: the desktop asks it
+    /// less and less often, never in a spin, rather than at its first pace for ever.
+    #[test]
+    fn an_older_server_that_answers_at_once_is_asked_less_and_less_often() {
+        let server = LongPollServer::start(false);
+        let host = broker_against(&server, |config| {
+            config.poll_interval = Duration::from_millis(20);
+        });
+        thread::sleep(Duration::from_millis(1_200));
+        let asks = server.asks();
+        // At a steady 20 ms this would be some sixty asks.
+        assert!((3..=12).contains(&asks), "asked {asks} times in 1.2 s");
+        // And new work still reaches it, at its slower pace.
+        server.queue(A_CANCEL);
+        wait_until("the operation was answered", || {
+            !server.results().is_empty()
+        });
+        host.stop_with_machine_stopped();
+    }
+
+    /// Stop hangs up on a held ask, so an operation queued after it stays with the server for
+    /// whoever asks next, rather than handed to a broker that has stopped and refused there.
+    #[test]
+    fn stop_hangs_up_on_a_held_ask_and_leaves_new_work_with_the_server() {
+        let server = LongPollServer::start(true);
+        let host = broker_against(&server, |config| {
+            config.poll_interval = Duration::from_millis(20);
+        });
+        wait_until("the desktop asked", || server.asks() >= 1);
+        thread::sleep(Duration::from_millis(100));
+        host.stop_with_machine_stopped();
+        thread::sleep(Duration::from_millis(200));
+        server.queue(A_CANCEL);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(server.queued(), 1, "the stopped desktop took the operation");
+        assert!(server.results().is_empty(), "{:?}", server.results());
+        assert_eq!(server.asks(), 1);
+    }
+
+    #[test]
+    fn stop_waits_for_a_folder_hand_back_already_in_flight() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let (arrived_tx, arrived_rx) = mpsc::channel();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(line.starts_with("POST /api/host-access/desktop/restore "));
+            let mut length = 0;
+            loop {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        length = value.trim().parse::<usize>().unwrap();
+                    }
+                }
+            }
+            reader.read_exact(&mut vec![0; length]).unwrap();
+            arrived_tx.send(()).unwrap();
+            reply_rx.recv().unwrap();
+            let answer = r#"{"restored":["grant"]}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).unwrap();
+        });
+        let inner = Arc::new(shown_inner(&base_url, Arc::new(DenyAllApprovalUi)));
+        let root = inner.state.lock().unwrap().grants["grant"].root.clone();
+        let restoring = inner.clone();
+        let restore = thread::spawn(move || restoring.restore_grants(&Client::new()));
+        arrived_rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        let host = HostAccess { inner };
+        // The request has arrived and its response is held, so this checks the serialization
+        // boundary even if the scheduler delays the Stop thread below.
+        let restore_holds_effect_lock = host.inner.effect_lock.try_lock().is_err();
+        let stopping = host.inner.clone();
+        let (stopped_tx, stopped_rx) = mpsc::channel();
+        let stop = thread::spawn(move || {
+            let host = HostAccess { inner: stopping };
+            host.stop_with_machine_stopped();
+            stopped_tx.send(()).unwrap();
+        });
+        let finished_before_reply = stopped_rx.recv_timeout(Duration::from_millis(100)).is_ok();
+        // Always release and join the workers, including when checking the unfixed race.
+        reply_tx.send(()).unwrap();
+        restore.join().unwrap().unwrap();
+        stop.join().unwrap();
+        server.join().unwrap();
+        assert!(
+            restore_holds_effect_lock,
+            "hand-back bypassed Stop's effect lock"
+        );
+        assert!(
+            !finished_before_reply,
+            "Stop returned while a hand-back was still in flight"
+        );
+        assert!(!grant_is_live(&host));
+        let _ = fs::remove_dir_all(root);
+    }
+
     #[test]
     fn ordinary_child_folder_under_home_is_allowed_but_home_itself_is_not() {
         let Some(home) = home_dir() else {
@@ -3777,6 +4944,53 @@ mod tests {
         let raw = HostAccessError::Denied("Host path /Users/example/.ssh is unavailable".into());
         let said = public_error_message(&raw, &config);
         assert!(!said.contains("/Users/example"));
+    }
+
+    /*
+     * FOUND IN CI, on the live sandbox test: a command its 32m memory limit killed after 0.4 s was
+     * told it had run for more than 30 seconds. Docker on cgroup v2 reports `OOMKilled` false for
+     * some of the commands its memory limit kills (4 of 35 on a measured runner, and false still a
+     * second later), and exit 137 was read as the time limit's kill. The exit codes and timings are
+     * the ones measured there.
+     */
+    #[test]
+    fn a_kill_before_the_time_limit_is_the_memory_limit_and_never_the_time_limit() {
+        let mut config = HostAccessConfig::new(
+            "http://127.0.0.1:3001",
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        config.memory = "32m".into();
+        let said = |exit_code, oom_killed, ran_for| {
+            let ran = Ran {
+                exit_code,
+                oom_killed,
+                ran_for,
+                output: Vec::new(),
+                truncated: false,
+            };
+            stopped_by_sandbox(&ran, &config).map(|stopped| stopped.to_string())
+        };
+        let memory = Some(
+            "The command used more than the local sandbox's 32m of memory, so it was stopped. \
+             Work on less at once, for example read a large file in parts."
+                .to_owned(),
+        );
+        let time = Some(timed_out_sentence(&config));
+        let (soon, late) = (Duration::from_millis(400), config.operation_timeout);
+
+        // Killed by its memory limit, with the flag and without it.
+        assert_eq!(said(137, true, soon), memory);
+        assert_eq!(said(137, false, soon), memory);
+        // Stopped by its time limit: TERM was enough, or it took the KILL after it.
+        assert_eq!(said(124, false, late + Duration::from_secs(1)), time);
+        assert_eq!(said(137, false, late + Duration::from_secs(1)), time);
+        // A 124 of the command's own, before the limit, is its exit code and not the sandbox's.
+        assert_eq!(said(124, false, soon), None);
+        assert_eq!(said(1, false, soon), None);
+        assert_eq!(said(0, false, soon), None);
     }
 }
 

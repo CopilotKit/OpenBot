@@ -18,13 +18,32 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AcceptServiceTermsHeaders,
+  AcceptServiceTermsRequest,
+  AccountDeletion,
+  AccountDeletionConflictResponse,
+  AccountDeletionForbiddenResponse,
+  AccountDeletionIncompleteResponse,
+  AccountDeletionNotConfirmedResponse,
+  AccountDeletionSignInOnlyResponse,
+  AccountDeletionUnderWayResponse,
   AdminOnlyResponse,
   AdvanceOnboardingHeaders,
   AdvanceOnboardingRequest,
+  CancelAccountDeletionHeaders,
+  CompanySignIn,
+  CompanySignInProviderNotFoundResponse,
+  CompanySignInTicket,
+  CompanySignInTicketConflictResponse,
+  CompanySignInTicketForbiddenResponse,
   CompleteOnboardingHeaders,
+  CreateCompanySignInTicketHeaders,
+  CreateCompanySignInTicketRequest,
+  DeletedAccount,
   ForbiddenResponse,
   GetPersonResponse,
   IdempotencyConflictResponse,
+  InvalidCompanySignInTicketResponse,
   InvalidPersonResponse,
   InvalidRequestResponse,
   ListPeopleParams,
@@ -37,10 +56,16 @@ import type {
   PersonPage,
   PersonResponse,
   Preferences,
+  RequestAccountDeletionHeaders,
+  RequestAccountDeletionRequest,
   RestorePersonAccessHeaders,
   RevokePersonAccessHeaders,
   ServerErrorResponse,
+  ServiceTerms,
+  ServiceTermsConflictResponse,
+  SignInUnavailableResponse,
   StandingInstructions,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdatePersonHeaders,
@@ -127,6 +152,7 @@ export const getListPeopleQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -168,6 +194,7 @@ export type ListPeopleQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -178,6 +205,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -208,6 +236,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -238,6 +267,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -264,6 +294,7 @@ export function useListPeople<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -331,6 +362,7 @@ export const getGetPersonQueryOptions = <
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -374,6 +406,7 @@ export type GetPersonQueryError =
   | UnauthenticatedResponse
   | PersonForbiddenResponse
   | PersonNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -384,6 +417,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -414,6 +448,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -444,6 +479,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -470,6 +506,7 @@ export function useGetPerson<
     | UnauthenticatedResponse
     | PersonForbiddenResponse
     | PersonNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -507,7 +544,7 @@ export const getUpdatePersonUrl = (
 };
 
 /**
- * Change what is sent and leave the rest. A person changes their own name, and nobody else's. An administrator changes anybody's role, but not their own away from administrator, and not the role of somebody the deployment's configuration names as an administrator. Asking for the role a person already has changes nothing and records nothing.
+ * Change what is sent and leave the rest. A person changes their own name, and nobody else's. An administrator changes anybody's role, but not their own away from administrator, and not the role of somebody the deployment's configuration names as an administrator. Asking for the role a person already has changes nothing and records nothing. role is deprecated: change a member's role with updateOrganizationMember instead.
  * @summary Change a person
  */
 export const updatePerson = async (
@@ -562,6 +599,7 @@ export const getUpdatePersonMutationOptions = <
     | PersonForbiddenResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -616,6 +654,7 @@ export type UpdatePersonMutationError =
   | PersonForbiddenResponse
   | PersonNotFoundResponse
   | PersonConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePersonMutationVariables = {
@@ -635,6 +674,7 @@ export const useUpdatePerson = <
     | PersonForbiddenResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -665,7 +705,7 @@ export const getRevokePersonAccessUrl = (
 };
 
 /**
- * Remove a person from the organization. Where everybody has an organization of their own (an OpenBot whose list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys, their own organization and any other they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can't sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and never to the organization's owner. Removing somebody already removed retires anything left and records nothing new.
+ * Remove a person from the organization. Where OpenBot keeps more than one organization (its list of organizations answers canCreate true), this ends their membership of this organization alone: they lose its Bots and conversations from their next request, and their account, sessions, API keys and any other organization they belong to are unchanged. Restoring them puts the membership back with its role and teams. Where OpenBot keeps one organization, it stops the person using OpenBot: their address can't sign in again, and the sessions, API keys and app sign-ins they hold end at once; restoring their access lets them sign in again. Either way they keep their record and their history, and the credentials they connected here are retired. Only an administrator may do this, never to themselves, never to somebody the deployment's configuration names as an administrator, and never to the organization's owner. Removing somebody already removed retires anything left and records nothing new.
  * @summary Remove a person's access
  */
 export const revokePersonAccess = async (
@@ -715,6 +755,7 @@ export const getRevokePersonAccessMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -768,6 +809,7 @@ export type RevokePersonAccessMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | PersonConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RevokePersonAccessMutationVariables = {
@@ -786,6 +828,7 @@ export const useRevokePersonAccess = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | PersonConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -819,7 +862,7 @@ export const getRestorePersonAccessUrl = (
 };
 
 /**
- * Give a removed person their access back. Where everybody has an organization of their own, this puts back their membership of this organization with the role and teams it had; their sessions and API keys, which were never ended, work here again from their next request. Where OpenBot keeps one organization, it lets them sign in again, and what ended when they were removed stays ended: they sign in afresh and make new API keys. Only an administrator may do this. Restoring somebody who was never removed changes nothing and records nothing.
+ * Give a removed person their access back. Where OpenBot keeps more than one organization, this puts back their membership of this organization with the role and teams it had; their sessions and API keys, which were never ended, work here again from their next request. Where OpenBot keeps one organization, it lets them sign in again, and what ended when they were removed stays ended: they sign in afresh and make new API keys. Only an administrator may do this. Restoring somebody who was never removed changes nothing and records nothing.
  * @summary Give a person their access back
  */
 export const restorePersonAccess = async (
@@ -869,6 +912,7 @@ export const getRestorePersonAccessMutationOptions = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -922,6 +966,7 @@ export type RestorePersonAccessMutationError =
   | AdminOnlyResponse
   | PersonNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RestorePersonAccessMutationVariables = {
@@ -940,6 +985,7 @@ export const useRestorePersonAccess = <
     | AdminOnlyResponse
     | PersonNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1029,6 +1075,7 @@ export const getAdvanceOnboardingMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1083,6 +1130,7 @@ export type AdvanceOnboardingMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type AdvanceOnboardingMutationVariables = {
@@ -1102,6 +1150,7 @@ export const useAdvanceOnboarding = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1182,6 +1231,7 @@ export const getCompleteOnboardingMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1235,6 +1285,7 @@ export type CompleteOnboardingMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CompleteOnboardingMutationVariables = {
@@ -1253,6 +1304,7 @@ export const useCompleteOnboarding = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1275,6 +1327,410 @@ export const useCompleteOnboarding = <
 > => {
   return useMutation(
     getCompleteOnboardingMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetServiceTermsUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/terms`;
+};
+
+/**
+ * Return the terms of service this OpenBot asks people to agree to before they use it, the version the person last agreed to and when, and whether they have to agree now. OpenBot Cloud has terms: a Terms of Service and an Acceptable Use Policy, published at the addresses given, under one version. When the version changes, acceptanceNeeded is true again until the person agrees to the new one, and the apps ask them before anything else. An agreement is the person's own, not an organization's: it holds in every organization they are in. A self-hosted OpenBot and OpenBot Desktop on its own have no terms: current is null and acceptanceNeeded is false. Only the person themselves may read it.
+ * @summary Read the terms a person has to agree to
+ */
+export const getServiceTerms = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ServiceTerms> => {
+  return apiRequest<ServiceTerms>(
+    getGetServiceTermsUrl(organizationId, personId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetServiceTermsQueryKey = (
+  organizationId: string,
+  personId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/terms`,
+  ] as const;
+};
+
+export const getGetServiceTermsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getServiceTerms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getServiceTerms>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetServiceTermsQueryKey(organizationId, personId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getServiceTerms>>> = ({
+    signal,
+  }) =>
+    getServiceTerms(organizationId, personId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getServiceTerms>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetServiceTermsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServiceTerms>>
+>;
+export type GetServiceTermsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | PersonNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetServiceTerms<
+  TData = Awaited<ReturnType<typeof getServiceTerms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getServiceTerms>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getServiceTerms>>,
+          TError,
+          Awaited<ReturnType<typeof getServiceTerms>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetServiceTerms<
+  TData = Awaited<ReturnType<typeof getServiceTerms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getServiceTerms>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getServiceTerms>>,
+          TError,
+          Awaited<ReturnType<typeof getServiceTerms>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetServiceTerms<
+  TData = Awaited<ReturnType<typeof getServiceTerms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getServiceTerms>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the terms a person has to agree to
+ */
+
+export function useGetServiceTerms<
+  TData = Awaited<ReturnType<typeof getServiceTerms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getServiceTerms>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetServiceTermsQueryOptions(
+    organizationId,
+    personId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAcceptServiceTermsUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/terms/accept`;
+};
+
+/**
+ * Record that the person agreed to the terms of service, by the version they were shown, and when. The version sent must be the current one (getServiceTerms' current.version): an older one is refused with the code SERVICE_TERMS_CHANGED, so nobody is recorded as agreeing to terms they never saw. Agreeing again to the version already agreed to keeps the first time. Every agreement is kept, each version with its own time, and recorded on the audit trail. Where this OpenBot has no terms it answers 409 with the code SERVICE_TERMS_NONE. Only the person themselves may agree.
+ * @summary Agree to the current terms
+ */
+export const acceptServiceTerms = async (
+  organizationId: string,
+  personId: string,
+  acceptServiceTermsRequest: AcceptServiceTermsRequest,
+  headers: AcceptServiceTermsHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ServiceTerms> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ServiceTerms>(
+    getAcceptServiceTermsUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(acceptServiceTermsRequest),
+    },
+  );
+};
+
+export const getAcceptServiceTermsMutationKey = () =>
+  ["acceptServiceTerms"] as const;
+
+export const getAcceptServiceTermsMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | ServiceTermsConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptServiceTerms>>,
+    TError,
+    AcceptServiceTermsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acceptServiceTerms>>,
+  TError,
+  AcceptServiceTermsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAcceptServiceTermsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acceptServiceTerms>>,
+    AcceptServiceTermsMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return acceptServiceTerms(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcceptServiceTermsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acceptServiceTerms>>
+>;
+export type AcceptServiceTermsMutationBody = AcceptServiceTermsRequest;
+export type AcceptServiceTermsMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | PersonNotFoundResponse
+  | ServiceTermsConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type AcceptServiceTermsMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: AcceptServiceTermsRequest;
+  headers: AcceptServiceTermsHeaders;
+};
+
+/**
+ * @summary Agree to the current terms
+ */
+export const useAcceptServiceTerms = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | PersonNotFoundResponse
+    | ServiceTermsConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof acceptServiceTerms>>,
+      TError,
+      AcceptServiceTermsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof acceptServiceTerms>>,
+  TError,
+  AcceptServiceTermsMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getAcceptServiceTermsMutationOptions(options),
     queryClient,
   );
 };
@@ -1319,6 +1775,7 @@ export const getGetStandingInstructionsQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1373,6 +1830,7 @@ export type GetStandingInstructionsQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1383,6 +1841,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1417,6 +1876,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1451,6 +1911,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1481,6 +1942,7 @@ export function useGetStandingInstructions<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1578,6 +2040,7 @@ export const getUpdateStandingInstructionsMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1632,6 +2095,7 @@ export type UpdateStandingInstructionsMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateStandingInstructionsMutationVariables = {
@@ -1651,6 +2115,7 @@ export const useUpdateStandingInstructions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1717,6 +2182,7 @@ export const getGetPreferencesQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1763,6 +2229,7 @@ export type GetPreferencesQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1773,6 +2240,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1803,6 +2271,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1833,6 +2302,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1859,6 +2329,7 @@ export function useGetPreferences<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1952,6 +2423,7 @@ export const getUpdatePreferencesMutationOptions = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2006,6 +2478,7 @@ export type UpdatePreferencesMutationError =
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdatePreferencesMutationVariables = {
@@ -2025,6 +2498,7 @@ export const useUpdatePreferences = <
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -2046,4 +2520,891 @@ export const useUpdatePreferences = <
   TContext
 > => {
   return useMutation(getUpdatePreferencesMutationOptions(options), queryClient);
+};
+export const getGetCompanySignInUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/company-sign-in`;
+};
+
+/**
+ * Return whether this organization requires its members to sign in through their company's identity provider, whether the person has, and the providers they can use for it. Any member may read their own, as me or by their own id. It answers even while the organization holds them out for not having signed in that way, when every other request they make in it is refused with SSO_REQUIRED. To use a provider, they sign in through it by its id (POST /api/auth/sign-in/sso with providerId) in a browser where they are signed in, or from an app through createCompanySignInTicket. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), no organization requires it: required is false and no providers are listed.
+ * @summary Read whether a person must use their company sign-in here
+ */
+export const getCompanySignIn = async (
+  organizationId: string,
+  personId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CompanySignIn> => {
+  return apiRequest<CompanySignIn>(
+    getGetCompanySignInUrl(organizationId, personId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetCompanySignInQueryKey = (
+  organizationId: string,
+  personId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/people/${personId}/company-sign-in`,
+  ] as const;
+};
+
+export const getGetCompanySignInQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCompanySignIn>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCompanySignIn>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetCompanySignInQueryKey(organizationId, personId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getCompanySignIn>>
+  > = ({ signal }) =>
+    getCompanySignIn(organizationId, personId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCompanySignIn>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetCompanySignInQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCompanySignIn>>
+>;
+export type GetCompanySignInQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | OwnOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetCompanySignIn<
+  TData = Awaited<ReturnType<typeof getCompanySignIn>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCompanySignIn>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCompanySignIn>>,
+          TError,
+          Awaited<ReturnType<typeof getCompanySignIn>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCompanySignIn<
+  TData = Awaited<ReturnType<typeof getCompanySignIn>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCompanySignIn>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCompanySignIn>>,
+          TError,
+          Awaited<ReturnType<typeof getCompanySignIn>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetCompanySignIn<
+  TData = Awaited<ReturnType<typeof getCompanySignIn>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCompanySignIn>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read whether a person must use their company sign-in here
+ */
+
+export function useGetCompanySignIn<
+  TData = Awaited<ReturnType<typeof getCompanySignIn>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCompanySignIn>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetCompanySignInQueryOptions(
+    organizationId,
+    personId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getCreateCompanySignInTicketUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/company-sign-in/tickets`;
+};
+
+/**
+ * Return an address for a browser to link the person's company account at one of the organization's identity providers, for an app that has no browser session to carry, such as the phone. The app opens it in the system browser, and the person signs in through the provider there. Sent with returnTo app, the browser goes back to the phone app once the account is linked. The address carries a ticket, never the app's own sign-in. The ticket is the person's, for this organization and this provider, lasts two minutes, and opens once. Signing in through the provider then links the company account as a signed-in browser's sign-in does: the provider must give the person's own email address. Only the person themselves may ask, as me or by their own id, signed in to OpenBot or its app, never with an API key. It answers while the organization holds them out for not having signed in that way. providerId is one of the providers getCompanySignIn lists. Because the answer is a credential shown once, it is not kept: a retry with the same Idempotency-Key is refused as a conflict, so ask again with a new key. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), there is no company account to link: this answers 409 with the code HOSTED_SIGN_IN_ONLY.
+ * @summary Get a ticket to link a company account from an app
+ */
+export const createCompanySignInTicket = async (
+  organizationId: string,
+  personId: string,
+  createCompanySignInTicketRequest: CreateCompanySignInTicketRequest,
+  headers: CreateCompanySignInTicketHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CompanySignInTicket> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<CompanySignInTicket>(
+    getCreateCompanySignInTicketUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(createCompanySignInTicketRequest),
+    },
+  );
+};
+
+export const getCreateCompanySignInTicketMutationKey = () =>
+  ["createCompanySignInTicket"] as const;
+
+export const getCreateCompanySignInTicketMutationOptions = <
+  TError =
+    | InvalidCompanySignInTicketResponse
+    | UnauthenticatedResponse
+    | CompanySignInTicketForbiddenResponse
+    | CompanySignInProviderNotFoundResponse
+    | CompanySignInTicketConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | SignInUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCompanySignInTicket>>,
+    TError,
+    CreateCompanySignInTicketMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createCompanySignInTicket>>,
+  TError,
+  CreateCompanySignInTicketMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateCompanySignInTicketMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createCompanySignInTicket>>,
+    CreateCompanySignInTicketMutationVariables
+  > = (props) => {
+    const { organizationId, personId, data, headers } = props ?? {};
+
+    return createCompanySignInTicket(
+      organizationId,
+      personId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateCompanySignInTicketMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createCompanySignInTicket>>
+>;
+export type CreateCompanySignInTicketMutationBody =
+  CreateCompanySignInTicketRequest;
+export type CreateCompanySignInTicketMutationError =
+  | InvalidCompanySignInTicketResponse
+  | UnauthenticatedResponse
+  | CompanySignInTicketForbiddenResponse
+  | CompanySignInProviderNotFoundResponse
+  | CompanySignInTicketConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | SignInUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CreateCompanySignInTicketMutationVariables = {
+  organizationId: string;
+  personId: string;
+  data: CreateCompanySignInTicketRequest;
+  headers: CreateCompanySignInTicketHeaders;
+};
+
+/**
+ * @summary Get a ticket to link a company account from an app
+ */
+export const useCreateCompanySignInTicket = <
+  TError =
+    | InvalidCompanySignInTicketResponse
+    | UnauthenticatedResponse
+    | CompanySignInTicketForbiddenResponse
+    | CompanySignInProviderNotFoundResponse
+    | CompanySignInTicketConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | SignInUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createCompanySignInTicket>>,
+      TError,
+      CreateCompanySignInTicketMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createCompanySignInTicket>>,
+  TError,
+  CreateCompanySignInTicketMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCreateCompanySignInTicketMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetAccountDeletionUrl = () => {
+  return `/api/v2/people/me/account-deletion`;
+};
+
+/**
+ * Return what stops the caller's account being deleted now, and whether a deletion they confirmed is still finishing. An account belongs to the person, not to an organization, so this sits outside every organization's address. blockers lists each organization the person has to deal with first, as GitHub does: one where they are the only owner (only_owner), which they hand to another owner or delete, and one where they are an owner beside others (owner_must_leave), which they leave, and one with no owner where they are the only admin (only_admin, as a self-hosted OpenBot's one organization is run), where they make another member an admin. Other memberships end with the account and block nothing; so does the person's own organization when they are its only member. status is deleting only when a deletion stopped partway (the server was interrupted): the server finishes it on its own, and requestAccountDeletion finishes it at once. While it is deleting, every other operation answers 403 with the code ACCOUNT_PENDING_DELETION; this one and requestAccountDeletion still answer, and so do listOrganizations and getPerson for the person themselves, so an app opened afresh knows who they are. Only the person themselves may read it, signed in to OpenBot or its app, never with an API key.
+ * @summary Read what stops the caller's account being deleted
+ */
+export const getAccountDeletion = async (
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AccountDeletion> => {
+  return apiRequest<AccountDeletion>(getGetAccountDeletionUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAccountDeletionQueryKey = () => {
+  return [`/api/v2/people/me/account-deletion`] as const;
+};
+
+export const getGetAccountDeletionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAccountDeletion>>,
+  TError =
+    | UnauthenticatedResponse
+    | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<
+      Awaited<ReturnType<typeof getAccountDeletion>>,
+      TError,
+      TData
+    >
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetAccountDeletionQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAccountDeletion>>
+  > = ({ signal }) => getAccountDeletion({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAccountDeletion>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetAccountDeletionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAccountDeletion>>
+>;
+export type GetAccountDeletionQueryError =
+  | UnauthenticatedResponse
+  | AccountDeletionSignInOnlyResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetAccountDeletion<
+  TData = Awaited<ReturnType<typeof getAccountDeletion>>,
+  TError =
+    | UnauthenticatedResponse
+    | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletion>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountDeletion>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountDeletion>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetAccountDeletion<
+  TData = Awaited<ReturnType<typeof getAccountDeletion>>,
+  TError =
+    | UnauthenticatedResponse
+    | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletion>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountDeletion>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountDeletion>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetAccountDeletion<
+  TData = Awaited<ReturnType<typeof getAccountDeletion>>,
+  TError =
+    | UnauthenticatedResponse
+    | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletion>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read what stops the caller's account being deleted
+ */
+
+export function useGetAccountDeletion<
+  TData = Awaited<ReturnType<typeof getAccountDeletion>>,
+  TError =
+    | UnauthenticatedResponse
+    | AccountDeletionSignInOnlyResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getAccountDeletion>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetAccountDeletionQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getRequestAccountDeletionUrl = () => {
+  return `/api/v2/people/me/account-deletion`;
+};
+
+/**
+ * Delete the caller's account now, in this request. There is no wait and nothing to cancel: when it answers 200 the account is gone, with every sign-in, API key and app sign-in it had, and nothing of the person's is kept to restore it. Their conversations nobody else is in, memory, Bots nobody else uses, skills, routines, saved logins, connections, files and computers are deleted for good. What other people still need stays without their name: what they said in conversations others are in, shown as from Deleted user; a Bot others use, which passes to the organization's owner; and the organization's security log, kept for 180 days. The person confirms by sending the email address they sign in with and the words delete my account, both typed by them, with immediate true; either one missing or wrong is refused with 422 and deletes nothing. A request without immediate true is an app from before deleting was immediate, whose person may have chosen a 14-day wait: it is refused with 422 and the code ACCOUNT_DELETION_NOT_CONFIRMED, saying to update OpenBot, and deletes nothing. The session must have signed in within the last 10 minutes: an older one is refused with 403 and the code REAUTHENTICATE, and the apps send the person through sign-in again. An organization that blocks it (getAccountDeletion's blockers) refuses it with 409 and the code ACCOUNT_DELETION_BLOCKED, listing them. Safe to send again: a deletion that stopped partway answers 503 with the code ACCOUNT_DELETION_INCOMPLETE, and sending it again (or the server, on its own) finishes it from where it stopped. While another request is deleting the account it answers 409 with the code ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer lost on the way back is followed by 401 on the next request, because the account is gone. Only the person themselves may do this, signed in to OpenBot or its app, never with an API key.
+ * @summary Delete the caller's account
+ */
+export const requestAccountDeletion = async (
+  requestAccountDeletionRequest: RequestAccountDeletionRequest,
+  headers: RequestAccountDeletionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<DeletedAccount> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<DeletedAccount>(getRequestAccountDeletionUrl(), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(requestAccountDeletionRequest),
+  });
+};
+
+export const getRequestAccountDeletionMutationKey = () =>
+  ["requestAccountDeletion"] as const;
+
+export const getRequestAccountDeletionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AccountDeletionForbiddenResponse
+    | AccountDeletionConflictResponse
+    | AccountDeletionNotConfirmedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | AccountDeletionIncompleteResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestAccountDeletion>>,
+    TError,
+    RequestAccountDeletionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof requestAccountDeletion>>,
+  TError,
+  RequestAccountDeletionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRequestAccountDeletionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof requestAccountDeletion>>,
+    RequestAccountDeletionMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return requestAccountDeletion(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RequestAccountDeletionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof requestAccountDeletion>>
+>;
+export type RequestAccountDeletionMutationBody = RequestAccountDeletionRequest;
+export type RequestAccountDeletionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AccountDeletionForbiddenResponse
+  | AccountDeletionConflictResponse
+  | AccountDeletionNotConfirmedResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | AccountDeletionIncompleteResponse
+  | UnexpectedErrorResponse;
+export type RequestAccountDeletionMutationVariables = {
+  data: RequestAccountDeletionRequest;
+  headers: RequestAccountDeletionHeaders;
+};
+
+/**
+ * @summary Delete the caller's account
+ */
+export const useRequestAccountDeletion = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AccountDeletionForbiddenResponse
+    | AccountDeletionConflictResponse
+    | AccountDeletionNotConfirmedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | AccountDeletionIncompleteResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof requestAccountDeletion>>,
+      TError,
+      RequestAccountDeletionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof requestAccountDeletion>>,
+  TError,
+  RequestAccountDeletionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRequestAccountDeletionMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCancelAccountDeletionUrl = () => {
+  return `/api/v2/people/me/account-deletion/cancel`;
+};
+
+/**
+ * Deprecated: deleting an account is immediate, so there is nothing to cancel. Kept for apps from 1.2.1 to 1.2.3, whose page for a deletion still finishing offers Cancel deletion. It always answers 409 with the code ACCOUNT_DELETION_UNDER_WAY and changes nothing; such an app shows the answer's words. Use requestAccountDeletion to finish a deletion that stopped partway. Only the person themselves may call it, signed in to OpenBot or its app, never with an API key.
+ * @deprecated
+ * @summary Cancel deleting the caller's account (deprecated)
+ */
+export const cancelAccountDeletion = async (
+  headers: CancelAccountDeletionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<UnexpectedErrorResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<UnexpectedErrorResponse>(getCancelAccountDeletionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { ...headers, ...getHeaders(options?.headers) },
+  });
+};
+
+export const getCancelAccountDeletionMutationKey = () =>
+  ["cancelAccountDeletion"] as const;
+
+export const getCancelAccountDeletionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AccountDeletionSignInOnlyResponse
+    | AccountDeletionUnderWayResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cancelAccountDeletion>>,
+    TError,
+    CancelAccountDeletionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cancelAccountDeletion>>,
+  TError,
+  CancelAccountDeletionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCancelAccountDeletionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cancelAccountDeletion>>,
+    CancelAccountDeletionMutationVariables
+  > = (props) => {
+    const { headers } = props ?? {};
+
+    return cancelAccountDeletion(headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CancelAccountDeletionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cancelAccountDeletion>>
+>;
+
+export type CancelAccountDeletionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AccountDeletionSignInOnlyResponse
+  | AccountDeletionUnderWayResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CancelAccountDeletionMutationVariables = {
+  headers: CancelAccountDeletionHeaders;
+};
+
+/**
+ * @deprecated
+ * @summary Cancel deleting the caller's account (deprecated)
+ */
+export const useCancelAccountDeletion = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AccountDeletionSignInOnlyResponse
+    | AccountDeletionUnderWayResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof cancelAccountDeletion>>,
+      TError,
+      CancelAccountDeletionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof cancelAccountDeletion>>,
+  TError,
+  CancelAccountDeletionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCancelAccountDeletionMutationOptions(options),
+    queryClient,
+  );
 };

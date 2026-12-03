@@ -20,6 +20,16 @@ describe("naming a tool call", () => {
     }
   });
 
+  test("a connected Bot's call of a tool it found is put in words, when it is drawn at all", () => {
+    expect(readToolName("call_found_tool")).toEqual({
+      label: "Used a tool it found",
+    });
+    expect(readToolName("call_found_tool", true)).toEqual({
+      label: "Using a tool it found",
+    });
+    expect(answersTheModel("call_found_tool")).toBe(true);
+  });
+
   test("a research call says what it did and not which provider did it", () => {
     for (const name of [
       "mcp__exa__web_search_exa",
@@ -90,6 +100,67 @@ describe("naming a tool call", () => {
     // The server is dropped here too: the vendor put it in the tool name themselves.
     expect(readToolName("mcp__jira__searchJiraIssues")).toEqual({
       label: "Search jira issues",
+    });
+  });
+
+  test("an initialism in camelCase is its own word", () => {
+    // The capital that starts the next word ends the initialism, so HTML and Content stay apart.
+    expect(readToolName("mcp__web__getHTMLContent")).toEqual({
+      label: "Get HTML content",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__getPRDiff")).toEqual({
+      label: "Get PR diff",
+      detail: "github",
+    });
+    expect(readToolName("listMCPServers")).toEqual({
+      label: "List mcp servers",
+    });
+  });
+
+  test("a plural initialism in camelCase stays one word", () => {
+    // The s after an initialism makes it plural, it does not start a word: APIs, not AP and Is.
+    expect(readToolName("mcp__catalog__listAPIs")).toEqual({
+      label: "List APIs",
+      detail: "catalog",
+    });
+    expect(readToolName("mcp__web__getURLs")).toEqual({
+      label: "Get URLs",
+      detail: "web",
+    });
+    expect(readToolName("mcp__github__listPRs")).toEqual({
+      label: "List PRs",
+      detail: "github",
+    });
+    expect(readToolName("mcp__docs__createPDFs")).toEqual({
+      label: "Create PDFs",
+      detail: "docs",
+    });
+    expect(readToolName("mcp__users__getIDs")).toEqual({
+      label: "Get IDs",
+      detail: "users",
+    });
+    // A plural initialism in the middle of a name is still one word, and the next word still splits.
+    expect(readToolName("mcp__github__listPRsForRepo")).toEqual({
+      label: "List PRs for repo",
+      detail: "github",
+    });
+    expect(readToolName("getIDsByName")).toEqual({
+      label: "Get ids by name",
+    });
+  });
+
+  test("ordinary camelCase and snake_case names split as before", () => {
+    expect(readToolName("searchNotes")).toEqual({ label: "Search notes" });
+    expect(readToolName("search_notes")).toEqual({ label: "Search notes" });
+    expect(readToolName("list-repos")).toEqual({ label: "List repos" });
+    expect(readToolName("getUserById")).toEqual({ label: "Get user by id" });
+    expect(readToolName("mcp__notes__searchNotes")).toEqual({
+      label: "Search notes",
+    });
+    expect(readToolName("mcp__google-drive__list_files")).toEqual({
+      label: "List files",
+      detail: "google-drive",
     });
   });
 
@@ -197,6 +268,13 @@ describe("this deployment's own tools", () => {
     expect(readToolName("show_app_access")).toEqual({
       label: "Checked app access",
     });
+  });
+
+  test("generate_image says it is making an image, then that it made one", () => {
+    expect(readToolName("generate_image", true)).toEqual({
+      label: "Making an image",
+    });
+    expect(readToolName("generate_image")).toEqual({ label: "Made an image" });
   });
 
   test("any other bare name reads in words, never as its identifier", () => {

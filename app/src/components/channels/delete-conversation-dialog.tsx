@@ -12,6 +12,7 @@ import {
 import { useEdition } from "@/components/edition/for-a-team";
 import { deleteChannelMutationOptions } from "@/lib/channels/mutations";
 import { deleteQuestion } from "@/lib/delete-question";
+import { failureSaid } from "@/lib/load-failure";
 
 /**
  * The question, naming the conversation by what the sidebar calls it (`conversationTitle`). A
@@ -22,16 +23,17 @@ export function deleteConversationQuestion(title: string): string {
 }
 
 /**
- * What deleting it does. Only a team has other people in a conversation, so only a team is told it
- * goes for everyone. The personal edition has one person, and an edition not known yet is told
+ * What deleting it does: the conversation and its messages go, the Bot stays, and it can't be
+ * undone. Only a team has other people in a conversation, so only a team is told it goes for
+ * everyone. The personal edition has one person, and an edition not known yet is told
  * nothing that could be wrong for either.
  */
 export function deleteConversationOutcome(
   edition: "team" | "personal" | undefined,
 ): string {
   return edition === "team"
-    ? "It disappears for everyone in the conversation."
-    : "It's deleted, with all its messages.";
+    ? "This deletes the conversation and all its messages for everyone in it. The Bot stays. You can't undo this."
+    : "This deletes the conversation and all its messages. The Bot stays. You can't undo this.";
 }
 
 /**
@@ -94,7 +96,7 @@ export function DeleteConversationDialog({
         </DialogHeader>
         {deleteChannel.error ? (
           <p className="text-destructive text-sm">
-            {deleteChannel.error.message}
+            {failureSaid(deleteChannel.error)}
           </p>
         ) : null}
         <DialogFooter>

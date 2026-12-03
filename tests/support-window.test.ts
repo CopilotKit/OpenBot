@@ -5,6 +5,7 @@ import { parse } from "yaml";
 import {
   deprecations,
   firstServed,
+  heldReleases,
   lastRelease,
   minimumViolations,
   type Release,
@@ -30,6 +31,50 @@ describe("the last release a tree is held to", () => {
     // Candidates are never what apps were built from.
     expect(lastRelease(releases, "1.1.0-rc.3")?.tagName).toBe("v1.0.3");
     expect(lastRelease(releases, "0.0.0")).toBeUndefined();
+  });
+});
+
+describe("the releases a tree's spec is held to", () => {
+  const held = (version: string, now: Date, list = releases) =>
+    heldReleases(list, version, now).map((release) => release.tagName);
+
+  test("are every release in the window at or below the tree's version, newest first", () => {
+    const today = held("1.1.0", RELEASE_DAY);
+    expect(today[0]).toBe("v1.1.0");
+    expect(today).toContain("v1.0.3");
+    expect(today).toContain("v0.0.1");
+    expect(today).not.toContain("v1.1.0-rc.2");
+    // A fix on the 1.0 line is held to its own line, never to a release above it.
+    expect(held("1.0.4", RELEASE_DAY)[0]).toBe("v1.0.3");
+    expect(held("1.0.4", RELEASE_DAY)).not.toContain("v1.1.0");
+  });
+
+  test("hold a tree to an older release in the window, not only to the last one", () => {
+    // A year on, with a 1.2.0 published: a tree preparing 1.3.0 is held to 1.2.0 and to 1.1.0,
+    // whose apps the window still serves.
+    const later = [
+      ...releases,
+      {
+        tagName: "v1.2.0",
+        publishedAt: "2027-06-01T09:00:00Z",
+        isPrerelease: false,
+      },
+    ];
+    expect(held("1.3.0", new Date("2027-11-10T00:00:00Z"), later)).toEqual([
+      "v1.2.0",
+      "v1.1.0",
+      "v1.0.3",
+      "v1.0.2",
+      "v1.0.1",
+    ]);
+    // Once 1.1.0 has aged out, it is not.
+    expect(held("1.3.0", new Date("2027-11-18T00:00:00Z"), later)).toEqual([
+      "v1.2.0",
+    ]);
+  });
+
+  test("always include the last release, even when it has aged out", () => {
+    expect(held("1.1.0", new Date("2029-01-01T00:00:00Z"))).toEqual(["v1.1.0"]);
   });
 });
 
@@ -135,14 +180,23 @@ describe("a deprecation's sunset", () => {
     return copy;
   };
 
-  test("today's spec deprecates nothing, so nothing is held", () => {
-    expect(deprecations(spec)).toEqual([]);
+  test("is found on each element today's spec marks, a request body's property included, each with a sunset date", () => {
+    const today = deprecations(spec);
+    expect(today.map((found) => found.where)).toContain(
+      "/components/schemas/UpdatePersonRequest/properties/role",
+    );
+    for (const { sunset } of today)
+      expect(String(sunset)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
   test("is found on the operation that names it", () => {
-    expect(deprecations(deprecated("2027-12-01"))).toEqual([
-      { where, sunset: "2027-12-01" },
-    ]);
+    expect(deprecations(spec)).not.toContainEqual(
+      expect.objectContaining({ where }),
+    );
+    expect(deprecations(deprecated("2027-12-01"))).toContainEqual({
+      where,
+      sunset: "2027-12-01",
+    });
   });
 
   test("is required, and must be a date", () => {
@@ -218,7 +272,19 @@ test("this tree holds the window", () => {
       ),
     ],
     {
-      env: { ...process.env, SUPPORT_WINDOW_NOW: RELEASE_DAY.toISOString() },
+      env: {
+        ...process.env,
+        SUPPORT_WINDOW_NOW: RELEASE_DAY.toISOString(),
+        // The releases' specs are read from the fixtures, never fetched: a deprecation in this
+        // tree's spec makes the check look each release's spec up, and a test never reaches the
+        // network. No release spec is kept there, so a deprecation is served from the release
+        // being prepared.
+        SUPPORT_WINDOW_RELEASE_SPECS: join(
+          import.meta.dir,
+          "fixtures",
+          "support-window",
+        ),
+      },
       stdout: "pipe",
       stderr: "pipe",
     },

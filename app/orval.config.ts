@@ -41,6 +41,17 @@ export default defineConfig({
         mutator: { path: "src/lib/api/request.ts", name: "apiRequest" },
         fetch: { includeHttpResponseReturnType: false },
         query: { signal: true },
+        operations: {
+          // A part of a move's bundle is bytes, which no example in the spec can be: an empty one.
+          downloadExportPart: { mock: { data: new Blob([]) } },
+          // An artifact's asset is bytes too, and so is an artifact export's file.
+          downloadArtifactAsset: { mock: { data: new Blob([]) } },
+          downloadArtifactExport: { mock: { data: new Blob([]) } },
+          // A frame of a Bot's screen as a picture is bytes as well.
+          getComputerScreenshotImage: { mock: { data: new Blob([]) } },
+          // A bug report's attachment is bytes too.
+          downloadBugReportAttachment: { mock: { data: new Blob([]) } },
+        },
       },
     },
     hooks: { afterAllFilesWrite: "bunx biome format --write" },

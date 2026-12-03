@@ -4,7 +4,7 @@ import {
   IconPlugOff,
   IconSearch,
   IconTool,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { useState } from "react";
@@ -40,9 +40,16 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useBotListScope } from "@/lib/agents/list-scope";
+import { whoseSentence } from "@/lib/agents/owners";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { appsQueryOptions, catalogueQueryOptions } from "@/lib/apps/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import {
+  type Failure,
+  failureOf,
+  failureSaid,
+  loadFailure,
+} from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   grantPlugin,
@@ -116,7 +123,8 @@ export function PluginBotPage({
    * say there is no such Bot.
    */
   const hiddenAgents = useQuery(agentListQueryOptions(true, scope));
-  const [error, setError] = useState<string | null>(null);
+  // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
+  const [error, setError] = useState<Failure | null>(null);
   /** What the list is narrowed to, over action names. Never over what is switched on. */
   const [search, setSearch] = useState("");
   /**
@@ -133,7 +141,7 @@ export function PluginBotPage({
 
   const setGrant = useMutation({
     ...setPluginGrantMutationOptions(queryClient),
-    onError: (thrown: Error) => setError(thrown.message),
+    onError: (thrown: Error) => setError(thrown),
   });
 
   const server = plugins.data?.find((row) => row.id === key);
@@ -192,7 +200,7 @@ export function PluginBotPage({
         setGranting({ done, total: refs.length });
       }
     } catch (thrown) {
-      setError((thrown as Error).message);
+      setError(failureOf(thrown, String(thrown)));
     } finally {
       await invalidatePlugins(queryClient);
       setGranting(null);
@@ -240,7 +248,10 @@ export function PluginBotPage({
         title={paths.pluginsLabel}
       >
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load apps. Try again in a moment.
+          {loadFailure(
+            plugins.error,
+            "Couldn't load apps. Try again in a moment.",
+          )}
         </p>
       </PageShell>
     );
@@ -337,7 +348,7 @@ export function PluginBotPage({
       });
       setPendingGrant(null);
     } catch (thrown) {
-      setError((thrown as Error).message);
+      setError(failureOf(thrown, String(thrown)));
     } finally {
       setGrantingShared(false);
     }
@@ -362,7 +373,7 @@ export function PluginBotPage({
                * claim of safety — so an absence stays an absence here rather than becoming a green
                * word that says more than anybody knows.
                *
-               * The destructive colour rather than the amber this app's tool list gives writes: the
+               * The destructive colour rather than the warning colour this app's tool list gives writes: the
                * heading over these rows already says they change things, and the one thing left to
                * say about this row is that what it changes does not come back.
                */}
@@ -431,12 +442,17 @@ export function PluginBotPage({
   return (
     <PageShell
       backButton={back}
-      description={`Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`}
+      description={`${
+        // Under Admin, this can be any one person's copy of a Bot: say whose (lib/agents/owners.ts).
+        scope === "organization" && bot && whoseSentence(bot)
+          ? `${whoseSentence(bot)} `
+          : ""
+      }Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`}
       title={`${botName} and ${appTitle}`}
     >
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {error}
+          {failureSaid(error)}
         </p>
       ) : null}
 
@@ -447,7 +463,7 @@ export function PluginBotPage({
           {toolsListError(server.lastError, {
             title: server.title,
             personal: false,
-          }) ?? "Refresh its tools to check again."}
+          })?.text ?? "Refresh its tools to check again."}
         </PageEmpty>
       ) : (
         <>
@@ -580,7 +596,7 @@ export function PluginBotPage({
                */}
               {error ? (
                 <p className="mt-4 text-destructive text-sm" role="alert">
-                  {error}
+                  {failureSaid(error)}
                 </p>
               ) : null}
               <DialogFooter className="mt-4">

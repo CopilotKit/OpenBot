@@ -1,10 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { TeamsPage } from "@/components/teams/teams-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-/**
- * The organization's teams, for everybody in it. What each person may do here is the server's
- * verdict on them, so the one page serves a member, a team's maintainer and an admin.
- */
+/** Teams moved into Settings, next to the organization they are part of. Old links still land there. */
 export const Route = createFileRoute("/_authed/_app/teams")({
-  component: TeamsPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/teams", replace: true });
+  },
 });

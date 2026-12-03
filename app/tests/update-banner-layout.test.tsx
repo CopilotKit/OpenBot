@@ -29,10 +29,10 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 /**
- * The content column's width: at the default 1000px window, less the 340px sidebar and the panel's
+ * The content column's width: at the default 1000px window, less the 360px sidebar and the panel's
  * inset (measured on Windows, D50), and at the 720px narrowest window the app allows.
  */
-const DEFAULT_WIDTH = 650;
+const DEFAULT_WIDTH = 630;
 const NARROWEST_WIDTH = 370;
 
 const RELEASE = "1.0.1";
@@ -179,7 +179,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const inter = join(packageDir("@fontsource-variable/inter"), "files");
+  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -189,7 +189,7 @@ async function open(
       });
     if (path === "/banner.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(inter, path.split("/").pop() ?? "");
+    const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });

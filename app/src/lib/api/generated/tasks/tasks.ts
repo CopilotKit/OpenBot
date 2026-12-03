@@ -23,6 +23,7 @@ import type {
   ListTaskTurnsParams,
   ListTasksParams,
   OrganizationNotFoundResponse,
+  PlanRequiredResponse,
   ReopenTaskHeaders,
   ResolveTaskHeaders,
   RetryTaskHeaders,
@@ -34,6 +35,7 @@ import type {
   TaskPage,
   TaskResponse,
   TaskTurnPage,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
 } from "../model";
@@ -71,6 +73,15 @@ export const getListTasksUrl = (
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["status"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? "null" : String(value));
     }
@@ -84,7 +95,7 @@ export const getListTasksUrl = (
 };
 
 /**
- * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task's status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot's wait on the person, with no list, is listBotAttention.
  * @summary List tasks
  */
 export const listTasks = async (
@@ -115,6 +126,7 @@ export const getListTasksQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -155,6 +167,7 @@ export type ListTasksQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -166,6 +179,7 @@ export function useListTasks<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -197,6 +211,7 @@ export function useListTasks<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -228,6 +243,7 @@ export function useListTasks<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -255,6 +271,7 @@ export function useListTasks<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -315,6 +332,7 @@ export const getGetTaskQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -359,6 +377,7 @@ export type GetTaskQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | TaskNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -370,6 +389,7 @@ export function useGetTask<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -401,6 +421,7 @@ export function useGetTask<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -432,6 +453,7 @@ export function useGetTask<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -459,6 +481,7 @@ export function useGetTask<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -542,6 +565,7 @@ export const getListTaskTurnsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -594,6 +618,7 @@ export type ListTaskTurnsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | TaskNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -605,6 +630,7 @@ export function useListTaskTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -637,6 +663,7 @@ export function useListTaskTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -669,6 +696,7 @@ export function useListTaskTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -697,6 +725,7 @@ export function useListTaskTurns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -780,6 +809,7 @@ export const getResolveTaskMutationOptions = <
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -829,6 +859,7 @@ export type ResolveTaskMutationError =
   | ForbiddenResponse
   | TaskNotFoundResponse
   | TaskConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -848,6 +879,7 @@ export const useResolveTask = <
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -922,6 +954,7 @@ export const getReopenTaskMutationOptions = <
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -971,6 +1004,7 @@ export type ReopenTaskMutationError =
   | ForbiddenResponse
   | TaskNotFoundResponse
   | TaskConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -990,6 +1024,7 @@ export const useReopenTask = <
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1061,9 +1096,11 @@ export const getRetryTaskMutationOptions = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
+    | PlanRequiredResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1110,9 +1147,11 @@ export type RetryTaskMutationResult = NonNullable<
 export type RetryTaskMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
+  | PlanRequiredResponse
   | ForbiddenResponse
   | TaskNotFoundResponse
   | TaskConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1129,9 +1168,11 @@ export const useRetryTask = <
   TError =
     | InvalidRequestResponse
     | UnauthenticatedResponse
+    | PlanRequiredResponse
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1206,6 +1247,7 @@ export const getStopTaskMutationOptions = <
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,
@@ -1255,6 +1297,7 @@ export type StopTaskMutationError =
   | ForbiddenResponse
   | TaskNotFoundResponse
   | TaskConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | ServiceUnavailableResponse
   | UnexpectedErrorResponse;
@@ -1274,6 +1317,7 @@ export const useStopTask = <
     | ForbiddenResponse
     | TaskNotFoundResponse
     | TaskConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | ServiceUnavailableResponse
     | UnexpectedErrorResponse,

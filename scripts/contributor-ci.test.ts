@@ -1,0 +1,434 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type Facts,
+  OWN_WORKFLOW,
+  POLL_SECONDS,
+  plan,
+  planWatching,
+  type Run,
+  teamMayWaitSoon,
+  WAIT_MINUTES,
+} from "./contributor-ci";
+
+const REPO = "CopilotKit/OpenBot";
+const NOW = Date.parse("2026-11-20T03:30:00Z");
+const minutesAgo = (minutes: number) =>
+  new Date(NOW - minutes * 60_000).toISOString();
+
+const run = (overrides: Partial<Run>): Run => ({
+  id: 1,
+  path: ".github/workflows/ci.yml",
+  event: "pull_request",
+  status: "in_progress",
+  conclusion: null,
+  head_sha: "aaa",
+  created_at: minutesAgo(1),
+  head_repository: { full_name: REPO },
+  pull_requests: [{ number: 10 }],
+  ...overrides,
+});
+
+/** A contributor's run: a pull request from a fork. */
+const fork = (overrides: Partial<Run>) =>
+  run({ head_repository: { full_name: "someone/OpenBot" }, ...overrides });
+
+const facts = (overrides: Partial<Facts>): Facts => ({
+  repository: REPO,
+  now: NOW,
+  active: [],
+  cancelled: [],
+  jobsOf: () => [],
+  headOf: () => "fff",
+  runsAt: () => [],
+  ...overrides,
+});
+
+describe("contributor CI makes way for CopilotKit's", () => {
+  test("a team job waiting over the limit pauses every contributor run", () => {
+    const team = run({ id: 2, event: "push", status: "in_progress" });
+    const contributor = fork({ id: 3, status: "in_progress" });
+    const queuedContributor = fork({ id: 4, status: "queued" });
+    const result = plan(
+      facts({
+        active: [team, contributor, queuedContributor],
+        jobsOf: (r) =>
+          r.id === 2
+            ? [{ status: "queued", created_at: minutesAgo(WAIT_MINUTES + 1) }]
+            : [],
+      }),
+    );
+    expect(result.cancel.map((r) => r.id)).toEqual([3, 4]);
+    expect(result.rerun).toEqual([]);
+  });
+
+  test("a whole team run still queued counts by its queued jobs, a team PR branch's too", () => {
+    const result = plan(
+      facts({
+        active: [
+          run({
+            id: 2,
+            status: "queued",
+            created_at: minutesAgo(WAIT_MINUTES + 2),
+          }),
+          fork({ id: 3 }),
+        ],
+        jobsOf: (r) =>
+          r.id === 2
+            ? [{ status: "queued", created_at: minutesAgo(WAIT_MINUTES + 2) }]
+            : [],
+      }),
+    );
+    expect(result.cancel.map((r) => r.id)).toEqual([3]);
+  });
+
+  // Run 43097645146: Desktop macOS signing on a team branch, `queued` since 11 November with no
+  // jobs, which GitHub would not cancel. It paused every fork run every five minutes.
+  test("a run stuck in queued for days with no jobs is not the team waiting", () => {
+    const ghost = run({
+      id: 43097645146,
+      path: ".github/workflows/desktop-macos-signing.yml",
+      event: "pull_request",
+      status: "queued",
+      conclusion: null,
+      created_at: "2026-11-11T20:42:40Z",
+      head_repository: { full_name: REPO },
+      pull_requests: [],
+    });
+    const contributor = fork({ id: 3, status: "in_progress" });
+    const result = plan(
+      facts({ active: [ghost, contributor], jobsOf: () => [] }),
+    );
+    expect(result.cancel).toEqual([]);
+    // Nor when the API does list a queued job for it: it is days old.
+    const stale = plan(
+      facts({
+        active: [ghost, contributor],
+        jobsOf: () => [
+          { status: "queued", created_at: "2026-11-11T20:42:41Z" },
+        ],
+      }),
+    );
+    expect(stale.cancel).toEqual([]);
+  });
+
+  test("a queued team run with no jobs yet pauses nothing", () => {
+    const result = plan(
+      facts({
+        active: [
+          run({ id: 2, status: "queued", created_at: minutesAgo(20) }),
+          fork({ id: 3 }),
+        ],
+        jobsOf: () => [],
+      }),
+    );
+    expect(result.cancel).toEqual([]);
+  });
+
+  test("a team job that has only just queued pauses nothing", () => {
+    const result = plan(
+      facts({
+        active: [run({ id: 2, event: "push" }), fork({ id: 3 })],
+        jobsOf: () => [{ status: "queued", created_at: minutesAgo(1) }],
+      }),
+    );
+    expect(result.cancel).toEqual([]);
+  });
+
+  test("a contributor's own waiting run never counts as the team waiting", () => {
+    const result = plan(
+      facts({
+        active: [fork({ id: 3, status: "queued", created_at: minutesAgo(30) })],
+      }),
+    );
+    expect(result.cancel).toEqual([]);
+  });
+});
+
+describe("contributor CI resumes when the runners are free", () => {
+  test("the oldest run cancelled on its pull request's current commit is re-run, one per workflow", () => {
+    const result = plan(
+      facts({
+        cancelled: [
+          fork({
+            id: 5,
+            status: "completed",
+            conclusion: "cancelled",
+            head_sha: "fff",
+            created_at: minutesAgo(10),
+            pull_requests: [{ number: 11 }],
+          }),
+          fork({
+            id: 6,
+            status: "completed",
+            conclusion: "cancelled",
+            head_sha: "fff",
+            created_at: minutesAgo(40),
+            pull_requests: [{ number: 12 }],
+          }),
+        ],
+      }),
+    );
+    expect(result.rerun.map((r) => r.id)).toEqual([6]);
+  });
+
+  test("not while a contributor run of that workflow is active, or a team job waits", () => {
+    const cancelled = [
+      fork({
+        id: 5,
+        status: "completed",
+        conclusion: "cancelled",
+        head_sha: "fff",
+      }),
+    ];
+    expect(
+      plan(
+        facts({ cancelled, active: [fork({ id: 7, status: "in_progress" })] }),
+      ).rerun,
+    ).toEqual([]);
+    expect(
+      plan(
+        facts({
+          cancelled,
+          active: [
+            run({ id: 2, status: "queued", created_at: minutesAgo(10) }),
+          ],
+          jobsOf: () => [{ status: "queued", created_at: minutesAgo(10) }],
+        }),
+      ).rerun,
+    ).toEqual([]);
+  });
+
+  test("not a commit the pull request has moved past, or one that ran again since", () => {
+    const old = fork({
+      id: 5,
+      status: "completed",
+      conclusion: "cancelled",
+      head_sha: "old",
+    });
+    expect(plan(facts({ cancelled: [old] })).rerun).toEqual([]);
+    const current = fork({
+      id: 5,
+      status: "completed",
+      conclusion: "cancelled",
+      head_sha: "fff",
+    });
+    expect(
+      plan(
+        facts({
+          cancelled: [current],
+          runsAt: () => [
+            current,
+            fork({
+              id: 8,
+              status: "completed",
+              conclusion: "success",
+              head_sha: "fff",
+            }),
+          ],
+        }),
+      ).rerun,
+    ).toEqual([]);
+  });
+
+  test("not a closed pull request, nor one cancelled over a day ago", () => {
+    const cancelled = fork({
+      id: 5,
+      status: "completed",
+      conclusion: "cancelled",
+      head_sha: "fff",
+    });
+    expect(
+      plan(facts({ cancelled: [cancelled], headOf: () => undefined })).rerun,
+    ).toEqual([]);
+    expect(
+      plan(
+        facts({
+          cancelled: [{ ...cancelled, created_at: minutesAgo(25 * 60) }],
+        }),
+      ).rerun,
+    ).toEqual([]);
+  });
+});
+
+describe("contributor CI looks when CI starts or finishes, not on a tight timer", () => {
+  type Workflow = {
+    on: {
+      workflow_run?: { workflows: string[]; types: string[] };
+      schedule?: { cron: string }[];
+    };
+    jobs: Record<string, { "runs-on": string }>;
+  };
+  const ROOT = join(import.meta.dir, "..");
+  const read = (path: string) =>
+    Bun.YAML.parse(readFileSync(join(ROOT, path), "utf8")) as Workflow & {
+      name: string;
+    };
+  const workflow = read(OWN_WORKFLOW);
+
+  // It ran every five minutes on a 16-core runner: 288 runs a day on the most expensive machine.
+  test("it runs on a standard runner, every 15 minutes at the most often as a fallback", () => {
+    for (const job of Object.values(workflow.jobs))
+      expect(job["runs-on"]).toBe("ubuntu-latest");
+    for (const { cron } of workflow.on.schedule ?? []) {
+      const [minute, ...rest] = cron.split(" ");
+      expect(rest).toEqual(["*", "*", "*", "*"]);
+      const minutes = (minute ?? "").split(",").map(Number);
+      for (const m of minutes) expect(Number.isInteger(m)).toBe(true);
+      const sorted = [...minutes].sort((a, b) => a - b);
+      // Minutes between one run and the next, round the hour.
+      const gaps = sorted.map((m, i) =>
+        i + 1 < sorted.length
+          ? (sorted[i + 1] as number) - m
+          : (sorted[0] as number) + 60 - m,
+      );
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(15);
+    }
+  });
+
+  test("it is woken when a run of each watched workflow is requested and when one completes", () => {
+    const names = [
+      ".github/workflows/ci.yml",
+      ".github/workflows/desktop.yml",
+    ].map((path) => read(path).name);
+    expect(workflow.on.workflow_run?.workflows.sort()).toEqual(names.sort());
+    expect(workflow.on.workflow_run?.types.sort()).toEqual([
+      "completed",
+      "requested",
+    ]);
+  });
+
+  test("its own run waiting behind another is never the team waiting", () => {
+    const own = run({
+      id: 2,
+      path: OWN_WORKFLOW,
+      event: "workflow_run",
+      status: "queued",
+      created_at: minutesAgo(WAIT_MINUTES + 2),
+    });
+    const result = plan(
+      facts({
+        active: [own, fork({ id: 3 })],
+        jobsOf: () => [
+          { status: "queued", created_at: minutesAgo(WAIT_MINUTES + 2) },
+        ],
+      }),
+    );
+    expect(result.cancel).toEqual([]);
+  });
+});
+
+describe("watching a requested team run", () => {
+  /** A team job queued at `queuedAt`, with a contributor run active, seen at `now`. */
+  const at = (now: number, queuedAt: number, started = false): Facts =>
+    facts({
+      now,
+      active: [
+        run({
+          id: 2,
+          event: "push",
+          created_at: new Date(queuedAt).toISOString(),
+        }),
+        fork({ id: 3 }),
+      ],
+      jobsOf: (r) =>
+        r.id === 2
+          ? [
+              {
+                status: started ? "in_progress" : "queued",
+                created_at: new Date(queuedAt).toISOString(),
+              },
+            ]
+          : [],
+    });
+
+  test("a team job that goes on waiting pauses the contributor runs as soon as it has waited too long", () => {
+    let clock = NOW;
+    const slept: number[] = [];
+    const result = planWatching(() => at(clock, NOW), {
+      watch: true,
+      sleep: (seconds) => {
+        slept.push(seconds);
+        clock += seconds * 1000;
+      },
+    });
+    expect(result.cancel.map((r) => r.id)).toEqual([3]);
+    // Paused within one poll of the limit, not at the next scheduled look.
+    expect(clock - NOW).toBeGreaterThan(WAIT_MINUTES * 60_000);
+    expect(clock - NOW).toBeLessThanOrEqual(
+      WAIT_MINUTES * 60_000 + POLL_SECONDS * 1000,
+    );
+    expect(new Set(slept)).toEqual(new Set([POLL_SECONDS]));
+  });
+
+  test("a team job that gets a runner ends the watch with nothing paused", () => {
+    let clock = NOW;
+    let looks = 0;
+    const result = planWatching(
+      () => {
+        looks++;
+        return at(clock, NOW, looks > 2);
+      },
+      {
+        watch: true,
+        sleep: (seconds) => {
+          clock += seconds * 1000;
+        },
+      },
+    );
+    expect(result.cancel).toEqual([]);
+    expect(looks).toBe(3);
+  });
+
+  test("without --watch, or with no contributor run active, it looks once", () => {
+    let looks = 0;
+    const once = (f: Facts) => () => {
+      looks++;
+      return f;
+    };
+    planWatching(once(at(NOW, NOW)), { watch: false, sleep: () => {} });
+    expect(looks).toBe(1);
+    looks = 0;
+    const noContributor = facts({
+      active: [run({ id: 2, event: "push" })],
+      jobsOf: () => [{ status: "queued", created_at: minutesAgo(0) }],
+    });
+    expect(teamMayWaitSoon(noContributor)).toBe(false);
+    planWatching(once(noContributor), { watch: true, sleep: () => {} });
+    expect(looks).toBe(1);
+  });
+
+  test("the watch always ends, even if the clock seems not to move", () => {
+    let looks = 0;
+    planWatching(
+      () => {
+        looks++;
+        return at(NOW, NOW);
+      },
+      { watch: true, sleep: () => {} },
+    );
+    expect(looks).toBeLessThanOrEqual(
+      Math.ceil(((WAIT_MINUTES + 1) * 60) / POLL_SECONDS) + 1,
+    );
+  });
+
+  test("a team run just requested, its jobs not yet listed, is worth watching", () => {
+    expect(
+      teamMayWaitSoon(
+        facts({
+          active: [
+            run({
+              id: 2,
+              event: "push",
+              status: "queued",
+              created_at: minutesAgo(0),
+            }),
+            fork({ id: 3 }),
+          ],
+          jobsOf: () => [],
+        }),
+      ),
+    ).toBe(true);
+  });
+});

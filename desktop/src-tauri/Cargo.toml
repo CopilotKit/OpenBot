@@ -1,6 +1,6 @@
 [package]
 name = "openbot-desktop"
-version = "1.1.0"
+version = "1.2.8"
 description = "OpenBot Desktop"
 edition = "2021"
 rust-version = "1.90"
@@ -39,6 +39,13 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 flate2 = "1"
 # Checking the digest of an installer before running it. See `install.rs`.
 sha2 = "0.10"
+# A password 1Password hands over, and the helper answer line that carries it, wiped from memory
+# when dropped. `serde`: the password is read straight into it. See `onepassword/mod.rs`.
+zeroize = { version = "1", features = ["serde"] }
+# Whether a 1Password login belongs to a sign-in's site: the registrable domain (eTLD+1), from the
+# Public Suffix List compiled into the crate. The list moves with the crate's releases, which Renovate
+# already proposes. See `onepassword/site.rs`.
+psl = "2"
 tar = "0.4"
 # Comparing the app's release with its deployment's. See `follow.rs`.
 semver = "1"
@@ -59,7 +66,6 @@ zip = { version = "2.4.2", default-features = false, features = ["deflate-flate2
 tauri-plugin-single-instance = { version = "2.0.0-rc.5", features = ["deep-link"] }
 # The `openbot://` links a click on a notification opens on Windows, registered by the installer.
 tauri-plugin-deep-link = "2"
-portable-pty = "0.9.0"
 tauri-plugin-opener = "2.5.5"
 tauri-plugin-dialog = "2"
 # Puts each window back where the person left it: its size, its place and whether it was maximized.
@@ -81,8 +87,9 @@ tauri-plugin-log = "2.10.1"
 log = "0.4"
 # Redacting anything shaped like a key or a token before a line reaches that file.
 regex = "1"
-# The log's UTC timestamps, and the local offset its first line says. The version Tauri already uses.
-time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+# The log's UTC timestamps, and the local offset its first line says; and reading a sign-in request's
+# `expiresAt` (`onepassword/fill.rs`). The version Tauri already uses.
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset"] }
 # The sign-in to an OpenBot that runs elsewhere, kept in the system's own credential store: Keychain
 # on macOS, Credential Manager on Windows, the Secret Service on Linux. See `connected/credentials.rs`.
 keyring = "4.2"
@@ -91,12 +98,19 @@ keyring = "4.2"
 keyring-core = "1"
 # The loopback relay between the window and that OpenBot: an HTTP/1 server on 127.0.0.1, with the
 # runtime, bodies and streams reqwest and Tauri already build. See `connected/relay.rs`.
+# `bytes` 1.9 or later for `Bytes::from_owner`: the submit body's copy that zeroes itself when
+# its last handle is dropped (`json_or_problem` in `move_to_cloud.rs`).
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
-bytes = "1"
+bytes = "1.9"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# Verifying the ChatGPT sign-in's ID token (RS256) against OpenAI's published keys. The version
+# rustls already builds. See `chatgpt_sign_in.rs`.
+ring = "0.17"
+# This computer's Sign in with ChatGPT host id, a UUIDv4. The version Tauri already builds.
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -128,6 +142,9 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalizati
 # Where WSL keeps a Podman machine's disk, so its drive's free space is checked before Start. See
 # `windows::podman_machine_drive`. The version reqwest already uses.
 windows-registry = "0.6"
+# Clearing the window's history, which WebView2 keeps on disk, before it enters OpenBot. See
+# `install_token::forget_window_history`. The version Tauri's wry already uses.
+webview2-com = "0.39"
 
 [[test]]
 # On the main thread, which AppKit needs, so without the test harness. See the file.

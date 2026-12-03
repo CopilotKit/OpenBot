@@ -3,10 +3,12 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -51,8 +53,21 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
   queryClient.clear();
 });
+
+/**
+ * Until a line in the turn reads `words`, the turn's "Worked for" line opened as a person opens it:
+ * a finished turn's steps are drawn once it is.
+ */
+async function lineSays(view: ReturnType<typeof render>, words: string) {
+  return waitFor(() => {
+    openWorkedFor(view.container);
+    return view.getByText(words);
+  });
+}
 
 afterAll(async () => {
   await settleReactWork();
@@ -111,9 +126,9 @@ test("the tools a live conversation showed by identifier read as what they did",
     ...step("list_bots", "Finance Bot: yours"),
     ...step("remember_personal_fact", '{"id":"m1"}'),
   ]);
-  expect(await view.findByText("Used a skill")).toBeTruthy();
-  expect(await view.findByText("Checked existing Bots")).toBeTruthy();
-  expect(await view.findByText("Saved a memory")).toBeTruthy();
+  expect(await lineSays(view, "Used a skill")).toBeTruthy();
+  expect(await lineSays(view, "Checked existing Bots")).toBeTruthy();
+  expect(await lineSays(view, "Saved a memory")).toBeTruthy();
   for (const identifier of [
     "copilotkit_load_skill",
     "list_bots",
@@ -144,7 +159,7 @@ test("drawing an interface reads as what the Bot did, not the tool's identifier"
     { id: "u1", role: "user", content: "Build a weekend trip budget." },
     ...step("render_ui", '{"rendered":true}'),
   ]);
-  expect(await view.findByText("Drew an interface")).toBeTruthy();
+  expect(await lineSays(view, "Drew an interface")).toBeTruthy();
   expect(view.queryByText("render_ui")).toBeNull();
 });
 
@@ -155,6 +170,31 @@ test("drawing an interface reads as what the Bot did, not the tool's identifier"
  * line is drawn the moment the call starts, before any of its arguments arrive, so its words have to
  * come from the name alone.
  */
+/*
+ * A DRAWING THAT DREW NOTHING DID NOT HAPPEN. Found by the stock AG-UI suite on a Google ADK agent:
+ * it called `render_ui` with no operations beside a question, the runtime answered that nothing was
+ * rendered, and the step read "Drew an interface" for an interface nobody saw.
+ */
+test("a drawing the runtime says drew nothing reads as not drawn", async () => {
+  const view = draw([
+    { id: "u1", role: "user", content: "Which seed variety do I mean?" },
+    ...step(
+      "render_ui",
+      JSON.stringify({
+        status: "error",
+        applied: 0,
+        calls: 0,
+        rejected: [],
+        reason:
+          "operations must be a JSON array of A2UI operation objects; nothing was rendered",
+      }),
+    ),
+  ]);
+  expect(await view.findByText("Didn't draw an interface")).toBeTruthy();
+  expect(view.queryByText("Drew an interface")).toBeNull();
+  expect(view.queryByText("render_ui")).toBeNull();
+});
+
 test("a call to a name with no label reads in words from its first frame", async () => {
   const view = draw(
     [
@@ -183,7 +223,7 @@ test("once a call to a name with no label is answered, it still reads in words",
     { id: "u1", role: "user", content: "Search the web for OpenBot." },
     ...step("web_search", "Error: no tool by that name."),
   ]);
-  expect(await view.findByText("Web search")).toBeTruthy();
+  expect(await lineSays(view, "Web search")).toBeTruthy();
   expect(view.queryByText("web_search")).toBeNull();
 });
 

@@ -2,10 +2,11 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type { GetPersonResponse } from "@/lib/api/generated/model";
 import { getPerson } from "@/lib/api/generated/people/people";
 import { ClientError } from "@/lib/client";
-import { knownRole } from "./roles";
 import { readDeployment } from "@/lib/deployment/queries";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { ensureCurrentOrganization } from "@/lib/organizations/queries";
+import { knownRole } from "./roles";
+import { signInRefused } from "./signed-out";
 
 /**
  * Where this person is in first-run onboarding.
@@ -38,6 +39,11 @@ export type AuthenticatedUser = {
    * one.
    */
   openbotVersion?: string | null;
+  /**
+   * The identity providers they have signed in through (getPerson's `providers`), such as "okta":
+   * where to send them to sign in again, for something that needs a recent sign-in.
+   */
+  providers?: string[];
 };
 
 /** Whether the gate holds: there is an onboarding to do and this person has not finished it. */
@@ -52,11 +58,28 @@ export const authKeys = {
 };
 
 /** An identity provider this deployment can sign somebody in with. */
-export type AuthProviderId = "google" | "microsoft" | "okta";
+export type AuthProviderId = "google" | "apple" | "microsoft" | "okta";
+
+const DRAWN_PROVIDERS: readonly string[] = [
+  "google",
+  "apple",
+  "microsoft",
+  "okta",
+] satisfies AuthProviderId[];
+
+/**
+ * Whether this app has a button for a provider the server offers. A server can offer one this app
+ * doesn't know yet, and an unknown one is left off the screen rather than drawn with no name.
+ */
+function drawnProvider(provider: string): provider is AuthProviderId {
+  return DRAWN_PROVIDERS.includes(provider);
+}
 
 /** What the sign-in screen may offer, answered by the process that knows. */
 export type SignInOptions = {
   providers: AuthProviderId[];
+  /** Whether people sign in through the hosted sign-in, with their account with OpenBot by CopilotKit. */
+  hosted: boolean;
   /**
    * Whether any enterprise identity provider is registered.
    *
@@ -72,7 +95,8 @@ async function signInOptions(): Promise<SignInOptions> {
   // The API's `deployment`, which answers before anybody has signed in, and after in their own.
   const body = await readDeployment({ fallback: "Could not load sign-in" });
   return {
-    providers: body.authProviders,
+    providers: body.authProviders.filter(drawnProvider),
+    hosted: body.hostedSignIn === true,
     sso: body.ssoConfigured,
     ssoRequired: body.ssoRequired,
   };
@@ -116,7 +140,8 @@ async function currentUser(
       fallback: "Could not load the current user",
     });
   } catch (error) {
-    if (error instanceof ClientError && error.status === 401) return null;
+    // Signed out only in OpenBot's own words (./signed-out.ts): never a lost network or a proxy's page.
+    if (signInRefused(error, queryClient)) return null;
     throw error;
   }
   const { person } = answer;
@@ -130,6 +155,7 @@ async function currentUser(
     role: knownRole(person.role),
     onboarding: person.onboarding,
     openbotVersion: answer.openbotVersion,
+    providers: person.providers ?? [],
   };
 }
 

@@ -1,4 +1,4 @@
-import { IconDots } from "@tabler/icons-react";
+import { IconDots } from "@/components/icons";
 import {
   Fragment,
   type ReactNode,
@@ -110,8 +110,7 @@ export function BoardRow({
         <span
           className={cn(
             "flex size-7 shrink-0 items-center justify-center rounded-md border border-border text-[13px] [&_svg]:size-4",
-            waiting &&
-              "border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950",
+            waiting && "border-warning/30 bg-warning/10",
           )}
         >
           {icon}

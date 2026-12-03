@@ -13,8 +13,16 @@ export interface AppAccessRequest {
   appId: string;
   appTitle: string;
   kind: AppAccessRequestKind;
-  /** Read only: waiting, approved, dismissed, or withdrawn by the person who asked. Answering a request is approveAppAccessRequest or dismissAppAccessRequest. */
+  /** Read only: waiting, approved, dismissed, withdrawn by the person who asked, or superseded: closed by OpenBot because nothing is left for an administrator to do, such as an app somebody added since, or one the person can now add or give themselves. Answering a request is approveAppAccessRequest or dismissAppAccessRequest. */
   status: string;
+  /**
+   * What the person said they need the app for, or null.
+   * @maxLength 500
+   * @nullable
+   */
+  note: string | null;
+  /** The person marked the request urgent. */
+  urgent: boolean;
   /**
    * The Bot it is for, or null for a request about the app alone.
    * @nullable
@@ -36,4 +44,6 @@ export interface AppAccessRequest {
    * @nullable
    */
   resolvedBy: string | null;
+  /** The actions asked for, written <app id>/<action name>. Empty for a request that names none, which asks for the app itself. */
+  actions: string[];
 }

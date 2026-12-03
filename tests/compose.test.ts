@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parse } from "yaml";
 
 function composeFile() {
@@ -93,6 +93,13 @@ function runLangGraphAguiModelProbe(
         "tools.current_tools = lambda: SimpleNamespace(model='', effort='')",
         "tools.model_messages = lambda messages: messages",
         "sys.modules['src.tool_runtime'] = tools",
+        // An OpenAI-compatible model is built as `SignedChatOpenAI(model=..., **kwargs)`, which is
+        // `init_chat_model`'s own construction for `openai`: stood in for the same way.
+        "signatures = ModuleType('src.thought_signatures')",
+        "signatures.SignedChatOpenAI = lambda model, **kwargs: {'model': model, 'model_provider': 'openai'}",
+        "signatures.is_gemini = lambda model: False",
+        "signatures.signed = lambda messages, found: messages",
+        "sys.modules['src.thought_signatures'] = signatures",
         "from src import main",
         "chosen = main._model()",
         "print(json.dumps({'base_url': os.environ.get('OPENAI_BASE_URL'), **chosen}))",
@@ -114,11 +121,17 @@ function runLangGraphAguiModelProbe(
       join(dir, "fastapi", "__init__.py"),
       [
         "class FastAPI:",
+        "    def add_middleware(self, *_args, **_kwargs):",
+        "        pass",
         "    def middleware(self, *_args, **_kwargs):",
         "        def decorator(fn):",
         "            return fn",
         "        return decorator",
         "    def get(self, *_args, **_kwargs):",
+        "        def decorator(fn):",
+        "            return fn",
+        "        return decorator",
+        "    def post(self, *_args, **_kwargs):",
         "        def decorator(fn):",
         "            return fn",
         "        return decorator",
@@ -526,6 +539,42 @@ test("runs the TypeScript LangGraph engine beside the others", () => {
   );
 });
 
+/**
+ * Every Bot runs on that engine, and the server refuses a Bot it cannot reach the engine for rather
+ * than run it on its built-in agent. So the server is always told the engine's name on this network,
+ * whatever the deployment sets, as LANGGRAPH_TS_COMPOSE_AG_UI_URL: the address the server tries
+ * last, after one an operator names in LANGGRAPH_TS_AG_UI_URL and after a picked harness that is
+ * the engine (OpenBot Desktop's, which it starts as `agent-harness`).
+ *
+ * The engine is under no profile, so a plain `docker compose up` starts it, and the server does not
+ * wait on it: OpenBot Desktop starts its services by name from images it pulled, and a dependency
+ * would make it start one it never pulled.
+ */
+test("always names the TypeScript engine to the server, and does not make the server wait for it", () => {
+  const services = composeServices();
+  expect(services["agent-langgraph-ts"]?.profiles).toBeUndefined();
+  expect(services.server?.environment?.LANGGRAPH_TS_COMPOSE_AG_UI_URL).toBe(
+    "http://agent-langgraph-ts:4215/",
+  );
+  const dependsOn: unknown = services.server?.depends_on ?? {};
+  const waitsFor = Array.isArray(dependsOn)
+    ? dependsOn
+    : Object.keys(dependsOn as Record<string, unknown>);
+  expect(waitsFor).not.toContain("agent-langgraph-ts");
+
+  for (const env of [
+    {},
+    { LANGGRAPH_TS_AG_UI_URL: "" },
+    { LANGGRAPH_TS_AG_UI_URL: "http://127.0.0.1:4215/" },
+    { PICKED_HARNESS_URL: "http://agent-harness:4215/" },
+  ]) {
+    expect(
+      runComposeConfig(env).services.server.environment
+        .LANGGRAPH_TS_COMPOSE_AG_UI_URL,
+    ).toBe("http://agent-langgraph-ts:4215/");
+  }
+});
+
 test("tags the TypeScript engine's built image by the stack's project, unless LANGGRAPH_TS_IMAGE names one", () => {
   const image = (env: Record<string, string>) =>
     (
@@ -674,6 +723,43 @@ test("publishes every service that holds a secret on loopback only", () => {
       expect(["127.0.0.1:", "[::1]:"]).toContain(mapping[1]);
     }
   }
+  // The artifacts host's, which has no default port: on 127.0.0.1 alone.
+  expect(
+    [...compose.matchAll(/^\s*- "([^"\n]*?)\$\{ARTIFACTS_PORT-\}:3001"/gm)].map(
+      (mapping) => mapping[1],
+    ),
+  ).toEqual(["127.0.0.1:"]);
+});
+
+/**
+ * An artifact's page is served from the artifacts host and framed by the app. OpenBot Desktop gave
+ * the server no artifacts host, so every page read "This page can't be shown here". It names
+ * ARTIFACTS_PORT, and the file makes the host from it: 127.0.0.1 and that port, published to the
+ * same server, so it is another origin than the app's and nothing but this machine can open it.
+ * Without ARTIFACTS_PORT (`scripts/start.sh`) there is no artifacts host, as before.
+ */
+test("serves artifacts from a loopback port of their own where ARTIFACTS_PORT names one", () => {
+  type Port = { host_ip?: string; published?: string; target?: number };
+  const server = (env: Record<string, string>) =>
+    (
+      runComposeConfig(env).services as Record<
+        string,
+        { environment: Record<string, string>; ports?: Port[] }
+      >
+    ).server;
+  const desktop = server({ ARTIFACTS_PORT: "3011", APP_PORT: "3010" });
+  expect(desktop?.environment.ARTIFACTS_PUBLIC_HOST).toBe("127.0.0.1:3011");
+  expect(
+    (desktop?.ports ?? []).filter((port) => port.published === "3011"),
+  ).toEqual([
+    expect.objectContaining({
+      host_ip: "127.0.0.1",
+      published: "3011",
+      target: 3001,
+    }),
+  ]);
+  const checkout = server({});
+  expect(checkout?.environment.ARTIFACTS_PUBLIC_HOST ?? "").toBe("");
 });
 
 /**
@@ -808,21 +894,21 @@ test("passes the selected Anthropic provider and model into the picked harness",
   });
 });
 
-test("mounts the ChatGPT token store directory into the picked harness", () => {
-  const config = runComposeConfig({
-    CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
+test("mounts the ChatGPT token store directory into the ChatGPT plan's engine", () => {
+  const config = runEveryProfileConfig({
+    CHATGPT_PLAN_IMAGE: "openbot-agent-openai-agents:test",
   });
 
-  expect(config.services["agent-harness"].environment).toMatchObject({
+  expect(config.services["agent-chatgpt-plan"].environment).toMatchObject({
     CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
   });
-  expect(config.services["agent-harness"].volumes).toContainEqual(
+  expect(config.services["agent-chatgpt-plan"].volumes).toContainEqual(
     expect.objectContaining({
       type: "bind",
       target: "/root/.langchain",
     }),
   );
-  expect(config.services["agent-harness"].volumes).not.toContainEqual(
+  expect(config.services["agent-chatgpt-plan"].volumes).not.toContainEqual(
     expect.objectContaining({
       type: "bind",
       target: "/root/.langchain/chatgpt-auth.json",
@@ -887,7 +973,12 @@ test("starts each service on the OpenBot image as its own part of it, never as t
   expect(services["agent-computer"].image).toBe(pinned);
   expect(services.supervisor.environment?.COMPUTER_IMAGE).toBe(pinned);
 
-  expect(services.server.entrypoint).toEqual(["/app/bin/openbot", "server"]);
+  // The server's executable and command, in a shell that waits after a refusal (see the test of
+  // that shell below).
+  expect(services.server.entrypoint?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
+  expect(services.server.entrypoint?.[2]).toStartWith(
+    "/app/bin/openbot server &\n",
+  );
   expect(services.server.command ?? null).toBeNull();
   expect(services.server.working_dir).toBe("/app/server");
   expect(services["agent-computer"].entrypoint).toEqual([
@@ -911,7 +1002,7 @@ test("starts each service on the OpenBot image as its own part of it, never as t
 
   // Every other service on that image names an executable too.
   for (const [name, service] of Object.entries(services)) {
-    if (service.image !== pinned) continue;
+    if (service.image !== pinned || name === "server") continue;
     expect({ name, entrypoint: service.entrypoint?.[0] }).toEqual({
       name,
       entrypoint:
@@ -1097,8 +1188,10 @@ test("starts the server once PostgreSQL is healthy, because it migrates as it st
   const server = composeServices().server;
 
   expect(server.command).toBeUndefined();
+  // And once the artifacts bucket is made and versioned, which it checks as it starts.
   expect(server.depends_on).toEqual({
     postgres: { condition: "service_healthy" },
+    "object-storage-init": { condition: "service_completed_successfully" },
   });
 });
 
@@ -1204,11 +1297,7 @@ test("gives the selected harness the same governed callback as the managed Bot",
     OPENBOT_TOOL_URL: "http://callback.example/api/agent-tools/call",
     AGENT_TOOL_TOKEN: "synthetic-callback-token",
   });
-  for (const service of [
-    "agent-harness",
-    "agent-langgraph-agui",
-    "agent-langgraph-ts",
-  ] as const) {
+  for (const service of ["agent-harness", "agent-langgraph-agui"] as const) {
     expect(config.services[service].environment).toMatchObject({
       OPENBOT_TOOL_URL: "http://callback.example/api/agent-tools/call",
       AGENT_TOOL_TOKEN: "synthetic-callback-token",
@@ -1217,6 +1306,21 @@ test("gives the selected harness the same governed callback as the managed Bot",
       "host.docker.internal=host-gateway",
     );
   }
+});
+
+/**
+ * The TypeScript engine calls nothing back: every OpenBot tool it calls is handed back over AG-UI,
+ * as a Bot somebody connects hands it back, so it holds neither the callback's address nor its
+ * secret.
+ */
+test("gives the TypeScript engine no tool callback", () => {
+  const config = runComposeConfig({
+    OPENBOT_TOOL_URL: "http://callback.example/api/agent-tools/call",
+    AGENT_TOOL_TOKEN: "synthetic-callback-token",
+  });
+  const environment = config.services["agent-langgraph-ts"].environment;
+  expect(environment.OPENBOT_TOOL_URL).toBeUndefined();
+  expect(environment.AGENT_TOOL_TOKEN).toBeUndefined();
 });
 
 /**
@@ -1275,6 +1379,8 @@ test("gives the server container addresses, not the host's loopback", () => {
     AGENT_COMPUTER_URL: "http://agent-computer:4100",
   });
   for (const [name, value] of Object.entries(environment)) {
+    // The artifacts host is the one address here a browser opens, never one the server dials.
+    if (name === "ARTIFACTS_PUBLIC_HOST") continue;
     expect(`${name}=${value}`).not.toMatch(/localhost|127\.0\.0\.1|\[::1\]/);
   }
   // Production refuses `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS`, which a local OpenBot needs.
@@ -1300,17 +1406,169 @@ test("gives the server the supervisor unless the deployment empties it", () => {
 test("puts the server beside the database and the Bots, and nothing a Bot can reach beside the database", () => {
   const services = composeServices();
 
-  expect(services.server.networks).toEqual(["data", "default"]);
+  expect(services.server.networks).toEqual(["data", "default", "control"]);
   const besideTheDatabase = Object.entries(services)
     .filter(([, service]) => service.networks?.includes("data"))
     .map(([name]) => name);
-  // `migrate` and `worker` for this one release, on `data` alone, as they always were.
+  // `migrate` and `worker` for this one release, on `data` alone, as they always were. The
+  // artifacts store and its bucket's set-up, on `data` alone: a Bot's computer cannot reach them.
   expect(besideTheDatabase.sort()).toEqual([
     "migrate",
+    "object-storage",
+    "object-storage-init",
     "postgres",
     "server",
     "worker",
   ]);
+  for (const name of ["object-storage", "object-storage-init"])
+    expect(services[name]?.networks).toEqual(["data"]);
+});
+
+/**
+ * The supervisor holds the Docker socket, which is root on the host. Every computer is on `default`,
+ * the shared one and every per-Bot one the supervisor makes there, and each runs what a Bot's shell
+ * asks. So the supervisor is on a network of its own with the server, the one service that calls
+ * it, and nothing else is.
+ */
+test("puts the supervisor on a network with the server alone", () => {
+  const services = composeServices();
+  expect(services.supervisor.networks).toEqual(["control"]);
+  const besideTheSupervisor = Object.entries(services)
+    .filter(([, service]) => service.networks?.includes("control"))
+    .map(([name]) => name);
+  expect(besideTheSupervisor.sort()).toEqual(["server", "supervisor"]);
+  // A service with no `networks:` is on `default`, beside the computers, and never on `control`.
+  expect(services["agent-computer"].networks).toBeUndefined();
+});
+
+/**
+ * Each per-Bot computer's token is derived from COMPUTER_TOKEN and whose computer it is, so a
+ * fallback printed in this file would let anybody work out every computer's token. Neither token
+ * has one: OpenBot Desktop and `scripts/start.sh` mint both, and the computer and the supervisor
+ * refuse to start without them. Not `:?` either, which would fail `compose ps`, `logs` and `stop`
+ * too, and OpenBot Desktop runs those with no secrets in hand.
+ */
+test("falls back to no published token, and still reads without one", () => {
+  const services = composeServices();
+  for (const [name, service] of Object.entries(services))
+    for (const [key, value] of Object.entries(service.environment ?? {}))
+      if (key.endsWith("_TOKEN"))
+        expect({ name, key, published: /openbot-dev-/.test(value) }).toEqual({
+          name,
+          key,
+          published: false,
+        });
+  for (const [name, key] of [
+    ["server", "COMPUTER_TOKEN"],
+    ["server", "SUPERVISOR_TOKEN"],
+    ["agent-computer", "COMPUTER_TOKEN"],
+    ["supervisor", "COMPUTER_TOKEN"],
+    ["supervisor", "SUPERVISOR_TOKEN"],
+  ] as const)
+    expect({ name, value: services[name]?.environment?.[key] }).toEqual({
+      name,
+      value: `\${${key}:-}`,
+    });
+  // With neither set, as OpenBot Desktop's `ps` and `stop` run it, Compose still reads the file.
+  const resolved = runComposeConfig({}).services;
+  expect(resolved.supervisor.environment?.SUPERVISOR_TOKEN ?? "").toBe("");
+  expect(resolved["agent-computer"].environment?.COMPUTER_TOKEN ?? "").toBe("");
+});
+
+/**
+ * Artifacts are kept in a versioned S3-compatible store, never in Postgres. The store runs beside
+ * the database with no published port; a one-shot service makes the bucket and switches versioning
+ * on, on every start, and the server waits for it; the server is pointed at it with exactly the
+ * settings it reads. One set of credentials reaches all three, so the server signs in with the key
+ * the store was started with.
+ */
+test("keeps artifacts in a versioned bucket the server waits for, on a store nothing else reaches", () => {
+  const services = composeServices();
+  const store = services["object-storage"];
+  const init = services["object-storage-init"];
+  expect(store?.image).toStartWith(
+    "ghcr.io/copilotkit/intelligence/local-object-storage@sha256:",
+  );
+  expect(init?.image).toStartWith(
+    "ghcr.io/copilotkit/intelligence/local-object-storage-init@sha256:",
+  );
+  expect(store?.volumes).toEqual(["artifacts-data:/data"]);
+  expect(
+    Object.keys(
+      (parse(composeFile()) as { volumes: Record<string, unknown> }).volumes,
+    ),
+  ).toContain("artifacts-data");
+  expect(composeFile()).not.toMatch(/^\s*- "[^"]*:9000"/m);
+  const script = init?.command?.join(" ") ?? "";
+  expect(script).toContain("mc mb --ignore-existing local/openbot-artifacts");
+  expect(script).toContain("mc version enable local/openbot-artifacts");
+  expect(init?.depends_on).toEqual({
+    "object-storage": { condition: "service_healthy" },
+  });
+  expect(services.server.depends_on?.["object-storage-init"]).toEqual({
+    condition: "service_completed_successfully",
+  });
+
+  const config = runComposeConfig({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  const rendered = config.services as Record<
+    string,
+    { environment: Record<string, string>; ports?: unknown[] }
+  >;
+  expect(rendered["object-storage"]?.ports).toBeUndefined();
+  expect(rendered["object-storage-init"]?.ports).toBeUndefined();
+  expect(rendered["object-storage"]?.environment).toMatchObject({
+    MINIO_ROOT_USER: "0123456789abcdef0123",
+    MINIO_ROOT_PASSWORD: "0123456789abcdef0123456789abcdef01234567",
+  });
+  expect(rendered["object-storage-init"]?.environment).toMatchObject({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  const server = rendered.server?.environment ?? {};
+  expect(
+    Object.fromEntries(
+      Object.entries(server).filter(
+        ([name]) => name.startsWith("ARTIFACTS_") || name.startsWith("S3_"),
+      ),
+    ),
+  ).toEqual({
+    // No artifacts host without ARTIFACTS_PORT (see the test below).
+    ARTIFACTS_PUBLIC_HOST: "",
+    ARTIFACTS_STORE: "s3",
+    ARTIFACTS_BUCKET: "openbot-artifacts",
+    ARTIFACTS_PREFIX: "openbot/",
+    ARTIFACTS_ENDPOINT: "http://object-storage:9000",
+    ARTIFACTS_REGION: "us-east-1",
+    ARTIFACTS_FORCE_PATH_STYLE: "true",
+    ARTIFACTS_ACCESS_KEY_ID: "0123456789abcdef0123",
+    ARTIFACTS_SECRET_ACCESS_KEY: "0123456789abcdef0123456789abcdef01234567",
+  });
+  // The artifacts store's keys are its own: a deployment's files-store keys don't change them,
+  // and Compose hands the files store none of the artifacts store's.
+  const ownKeys = runComposeConfig({
+    OBJECT_STORAGE_ACCESS_KEY: "0123456789abcdef0123",
+    OBJECT_STORAGE_SECRET_KEY: "0123456789abcdef0123456789abcdef01234567",
+    S3_ACCESS_KEY_ID: "AKIAFILESSTOREKEY000",
+    S3_SECRET_ACCESS_KEY: "files-store-secret",
+  }).services.server?.environment;
+  expect(ownKeys?.ARTIFACTS_ACCESS_KEY_ID).toBe("0123456789abcdef0123");
+  expect(ownKeys?.ARTIFACTS_SECRET_ACCESS_KEY).toBe(
+    "0123456789abcdef0123456789abcdef01234567",
+  );
+  expect(ownKeys?.S3_ACCESS_KEY_ID).toBeUndefined();
+  // The store's credentials reach the store, its set-up and the server, and no Bot.
+  const holders = Object.entries(rendered)
+    .filter(([, service]) =>
+      Object.values(service.environment ?? {}).includes(
+        "0123456789abcdef0123456789abcdef01234567",
+      ),
+    )
+    .map(([name]) => name)
+    .sort();
+  expect(holders).toEqual(["object-storage", "object-storage-init", "server"]);
 });
 
 test("hands the desktop's host-access token to the server and nothing else", () => {
@@ -1424,7 +1682,7 @@ test("addresses the server's Bots and endpoints from inside the network", () => 
 });
 
 /**
- * A Google or xAI sign-in is a file the server renews itself, so it reaches the container as the
+ * An xAI sign-in is a file the server renews itself, so it reaches the container as the
  * folder it sits in: the renewal writes a sibling and renames it over the original.
  */
 test("mounts the model sign-in folder into the server, and only there", () => {
@@ -1464,4 +1722,426 @@ test("the computer is given NET_RAW, so ping works on Podman as on Docker", () =
   ).services["agent-computer"];
   expect(computer?.cap_add ?? []).toContain("NET_RAW");
   expect(computer?.cap_drop ?? []).not.toContain("NET_RAW");
+});
+
+/*
+ * The AI connection changes inside the app, with no restart. Engines stop holding provider keys:
+ * with the deployment's model gateway token set (OpenBot Desktop mints one), every engine reaches
+ * models through the server's gateway, which adds the organisation's live key per request. The
+ * Claude and ChatGPT plans each run on an engine of their own, behind a profile, so either can start
+ * alone while everything else keeps running.
+ */
+function runEveryProfileConfig(env: Record<string, string>) {
+  const output = execFileSync(
+    "docker",
+    [
+      "compose",
+      "--env-file",
+      "/dev/null",
+      "--profile",
+      "*",
+      "config",
+      "--format",
+      "json",
+    ],
+    {
+      cwd: join(import.meta.dir, ".."),
+      env: {
+        PATH: process.env.PATH ?? "",
+        PICKED_HARNESS_IMAGE: "openbot-agent-langgraph-agui:test",
+        ...env,
+      },
+      encoding: "utf8",
+    },
+  );
+  return JSON.parse(output) as {
+    services: Record<
+      string,
+      {
+        image?: string;
+        profiles?: string[];
+        ports?: unknown[];
+        healthcheck?: { test?: string[] };
+        environment: Record<string, string>;
+        volumes?: Array<{ type: string; source: string; target: string }>;
+      }
+    >;
+  };
+}
+
+/** What OpenBot Desktop hands Compose for a running personal edition, the person's keys included. */
+const desktopGateway = {
+  MODEL_GATEWAY_TOKEN: "sentinel-gateway-token",
+  OPENBOT_MODEL_GATEWAY_URL: "http://server:3001/api/model-provider",
+  MODEL_GATEWAY_OPENAI_URL: "http://server:3001/api/model-provider/v1",
+  MODEL_GATEWAY_ANTHROPIC_URL:
+    "http://server:3001/api/model-provider/anthropic",
+  CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
+  CHATGPT_PLAN_HARNESS_URL: "http://agent-chatgpt-plan:4216",
+  CLAUDE_PLAN_IMAGE: "openbot-agent-claude-sdk:test",
+  CHATGPT_PLAN_IMAGE: "openbot-agent-openai-agents:test",
+  // The person's own keys and plan token, which the server reads only to import the connection.
+  OPENAI_API_KEY: "sentinel-openai-key",
+  ANTHROPIC_API_KEY: "sentinel-anthropic-key",
+  OPENAI_BASE_URL: "https://api.example.test/v1",
+  CLAUDE_CODE_OAUTH_TOKEN: "sentinel-claude-plan-token",
+};
+
+const providerSecrets = [
+  "sentinel-openai-key",
+  "sentinel-anthropic-key",
+  "sentinel-claude-plan-token",
+];
+
+test("points every engine at the model gateway and gives it no provider key", () => {
+  const config = runEveryProfileConfig(desktopGateway);
+  for (const service of ["agent-harness", "agent-langgraph-agui"]) {
+    const environment = config.services[service].environment;
+    expect(environment).toMatchObject({
+      OPENAI_BASE_URL: "http://server:3001/api/model-provider/v1",
+      ANTHROPIC_BASE_URL: "http://server:3001/api/model-provider/anthropic",
+      OPENAI_API_KEY: "sentinel-gateway-token",
+      ANTHROPIC_API_KEY: "sentinel-gateway-token",
+      OPENBOT_MODEL_GATEWAY_URL: "http://server:3001/api/model-provider",
+    });
+    const given = JSON.stringify(environment);
+    for (const secret of providerSecrets) {
+      expect(given).not.toContain(secret);
+    }
+  }
+});
+
+test("keeps the provider keys for an engine when no gateway token is set", () => {
+  const config = runEveryProfileConfig({
+    OPENAI_API_KEY: "sentinel-openai-key",
+    ANTHROPIC_API_KEY: "sentinel-anthropic-key",
+    OPENAI_BASE_URL: "https://api.example.test/v1",
+  });
+  expect(config.services["agent-langgraph-agui"].environment).toMatchObject({
+    OPENAI_API_KEY: "sentinel-openai-key",
+    ANTHROPIC_API_KEY: "sentinel-anthropic-key",
+    OPENAI_BASE_URL: "https://api.example.test/v1",
+  });
+});
+
+test("never hands a plan to the picked harness, which a plan engine of its own serves", () => {
+  const config = runEveryProfileConfig({
+    ...desktopGateway,
+    CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
+  });
+  const harness = config.services["agent-harness"];
+  expect(harness.environment.CLAUDE_CODE_OAUTH_TOKEN ?? "").toBe("");
+  expect(harness.environment.CHATGPT_AUTH_FILE ?? "").toBe("");
+  expect(JSON.stringify(harness.volumes ?? [])).not.toContain(".langchain");
+});
+
+test("runs a Claude plan on its own engine, with the plan token and an empty Anthropic key", () => {
+  const config = runEveryProfileConfig(desktopGateway);
+  const plan = config.services["agent-claude-plan"];
+  expect(plan).toBeDefined();
+  expect(plan.profiles).toEqual(["claude-plan", "harness"]);
+  expect(plan.image).toBe("openbot-agent-claude-sdk:test");
+  expect(plan.environment).toMatchObject({
+    CLAUDE_CODE_OAUTH_TOKEN: "sentinel-claude-plan-token",
+    // The SDK prefers a key over the plan token, so the key is there and empty.
+    ANTHROPIC_API_KEY: "",
+    ANTHROPIC_BASE_URL: "",
+  });
+  expect(plan.environment.OPENAI_API_KEY ?? "").toBe("");
+  // Reached by the server on the Bots' network, by name: no host port.
+  expect(plan.ports ?? []).toEqual([]);
+  expect(JSON.stringify(plan.healthcheck?.test)).toContain(
+    "127.0.0.1:4212/health",
+  );
+});
+
+test("runs a ChatGPT plan on its own engine, with the store the engine renews mounted", () => {
+  const config = runEveryProfileConfig(desktopGateway);
+  const plan = config.services["agent-chatgpt-plan"];
+  expect(plan).toBeDefined();
+  expect(plan.profiles).toEqual(["chatgpt-plan", "harness"]);
+  expect(plan.image).toBe("openbot-agent-openai-agents:test");
+  expect(plan.environment).toMatchObject({
+    CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
+  });
+  const given = JSON.stringify(plan.environment);
+  for (const secret of providerSecrets) {
+    expect(given).not.toContain(secret);
+  }
+  expect(plan.volumes).toContainEqual(
+    expect.objectContaining({ type: "bind", target: "/root/.langchain" }),
+  );
+  expect(plan.ports ?? []).toEqual([]);
+  expect(JSON.stringify(plan.healthcheck?.test)).toContain(
+    "127.0.0.1:4216/health",
+  );
+});
+
+test("gives the server the gateway token, both plan engines, the connection and the picked harness file", () => {
+  const config = runEveryProfileConfig({
+    ...desktopGateway,
+    OPENBOT_AI_CONNECTION: '{"provider":"anthropic","login":"plan"}',
+    OPENBOT_AI_CONNECTION_CHOSEN_AT: "2026-11-17T23:00:00Z",
+    OPENBOT_PICKED_HARNESS_FILE:
+      "/home/someone/OpenBot/.openbot/picked-harness.json",
+  });
+  expect(config.services.server.environment).toMatchObject({
+    MODEL_GATEWAY_TOKEN: "sentinel-gateway-token",
+    CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
+    CHATGPT_PLAN_HARNESS_URL: "http://agent-chatgpt-plan:4216",
+    OPENBOT_AI_CONNECTION: '{"provider":"anthropic","login":"plan"}',
+    OPENBOT_AI_CONNECTION_CHOSEN_AT: "2026-11-17T23:00:00Z",
+    // Inside the sign-in folder the server already mounts.
+    OPENBOT_PICKED_HARNESS_FILE: "/openbot/picked-harness.json",
+  });
+  const none = runEveryProfileConfig({}).services.server.environment;
+  expect(none.OPENBOT_PICKED_HARNESS_FILE ?? "").toBe("");
+  expect(none.MODEL_GATEWAY_TOKEN ?? "").toBe("");
+});
+
+test("tells every engine where the model gateway is, and the TypeScript engine where both plans are", () => {
+  const config = runEveryProfileConfig(desktopGateway);
+  for (const service of [
+    "agent-harness",
+    "agent-langgraph-ts",
+    "agent-langgraph-agui",
+    "agent-claude-plan",
+    "agent-chatgpt-plan",
+  ]) {
+    expect(config.services[service].environment.OPENBOT_MODEL_GATEWAY_URL).toBe(
+      "http://server:3001/api/model-provider",
+    );
+  }
+  for (const service of ["agent-harness", "agent-langgraph-ts"]) {
+    expect(config.services[service].environment).toMatchObject({
+      CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
+      CHATGPT_PLAN_HARNESS_URL: "http://agent-chatgpt-plan:4216",
+      OPENAI_API_KEY: "sentinel-gateway-token",
+      ANTHROPIC_API_KEY: "sentinel-gateway-token",
+    });
+  }
+});
+
+test("gives the gateway token to the server and the engines, and to no service a Bot's shell runs in", () => {
+  const holders = Object.entries(composeServices())
+    .filter(([, service]) =>
+      JSON.stringify(service.environment ?? {}).includes("MODEL_GATEWAY_TOKEN"),
+    )
+    .map(([name]) => name)
+    .sort();
+  expect(holders).toEqual([
+    "agent-harness",
+    "agent-langgraph-agui",
+    "agent-langgraph-ts",
+    "server",
+  ]);
+});
+
+type HealthCheck = {
+  test?: string[];
+  interval?: string;
+  start_period?: string;
+  start_interval?: string;
+  retries?: number;
+};
+
+/** Each service's healthcheck as written, before Compose interpolates anything. */
+function healthChecks(text: string) {
+  const parsed = parse(text) as {
+    services: Record<string, { healthcheck?: HealthCheck }>;
+  };
+  return Object.fromEntries(
+    Object.entries(parsed.services).map(([name, service]) => [
+      name,
+      service.healthcheck,
+    ]),
+  );
+}
+
+/** Compose's own escaping undone: `$$` in the file is one `$` in the container. */
+function asTheContainerSeesIt(text: string) {
+  return text.replaceAll("$$", "$");
+}
+
+/**
+ * A computer or a supervisor that answers 500 is not healthy. Their checks used to `await fetch` and
+ * nothing more, which passes on any answer at all. Run here as the container runs them, against a
+ * server that answers 500 and then 200.
+ */
+test("the server's, computer's and supervisor's health checks fail on an error answer", async () => {
+  let status = 500;
+  const health = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => new Response("{}", { status }),
+  });
+  try {
+    const checks = healthChecks(composeFile());
+    for (const [name, port] of [
+      ["server", 3001],
+      ["agent-computer", 4100],
+      ["supervisor", 4300],
+    ] as const) {
+      const command = checks[name]?.test;
+      expect(command?.[0]).toBe("CMD-SHELL");
+      const shell = asTheContainerSeesIt(command?.[1] ?? "").replace(
+        `127.0.0.1:${port}`,
+        `127.0.0.1:${health.port}`,
+      );
+      expect(shell).toContain(`127.0.0.1:${health.port}`);
+      // Not spawnSync: the answering server is in this process, and must keep running.
+      const run = () =>
+        Bun.spawn(["sh", "-c", shell], {
+          env: { PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
+        }).exited;
+      status = 500;
+      expect({ name, status, exit: await run() }).toEqual({
+        name,
+        status,
+        exit: 1,
+      });
+      status = 200;
+      expect({ name, status, exit: await run() }).toEqual({
+        name,
+        status,
+        exit: 0,
+      });
+    }
+  } finally {
+    health.stop(true);
+  }
+}, 30_000);
+
+/**
+ * docker-compose.healthchecks.yml: once a minute after a fast start, laid over this file by
+ * `scripts/start.sh` and OpenBot Desktop where the engine runs `start_interval`. Every service it
+ * names is one this file checks, so a renamed service cannot drop out of it unnoticed, and every
+ * service this file checks with an interpreter is in it.
+ */
+test("the once-a-minute health checks cover every service checked here, and Compose reads them laid over", () => {
+  const base = healthChecks(composeFile());
+  const overlay = healthChecks(
+    readFileSync(
+      join(import.meta.dir, "..", "docker-compose.healthchecks.yml"),
+      "utf8",
+    ),
+  );
+  const checked = Object.entries(base)
+    .filter(([, check]) => (check?.test?.length ?? 0) > 0)
+    .map(([name]) => name)
+    .sort();
+  expect(Object.keys(overlay).sort()).toEqual(checked);
+  for (const [name, check] of Object.entries(overlay))
+    expect({ name, ...check }).toEqual({
+      name,
+      interval: "60s",
+      start_period: expect.stringMatching(/^\d+s$/),
+      start_interval: "1s",
+      retries: 3,
+    });
+
+  const resolved = JSON.parse(
+    execFileSync(
+      "docker",
+      [
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "docker-compose.healthchecks.yml",
+        "--env-file",
+        "/dev/null",
+        "--profile",
+        "*",
+        "config",
+        "--format",
+        "json",
+      ],
+      {
+        cwd: join(import.meta.dir, ".."),
+        env: { PATH: process.env.PATH ?? "" },
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    ),
+  ) as {
+    services: Record<
+      string,
+      { healthcheck?: HealthCheck & { test?: string[] } }
+    >;
+  };
+  for (const name of checked) {
+    const check = resolved.services[name]?.healthcheck;
+    // The test itself is the base file's; only when it runs changes.
+    expect({ name, test: check?.test }).toEqual({
+      name,
+      test: base[name]?.test?.map(asTheContainerSeesIt),
+    });
+    expect({ name, interval: check?.interval }).toEqual({
+      name,
+      interval: "1m0s",
+    });
+    expect({ name, start_interval: check?.start_interval }).toEqual({
+      name,
+      start_interval: "1s",
+    });
+  }
+});
+
+/**
+ * The server exits 78 when it refuses to start, and refuses again until its settings change, so
+ * `restart: unless-stopped` used to start it again at once, for ever. The shell around it waits
+ * after a 78, passes every other exit straight on, and hands a stop to the server. Run here as the
+ * container runs it, with the server stood in for and the wait shortened.
+ */
+describe("the shell the server runs in", () => {
+  const directory = mkdtempSync(join(tmpdir(), "openbot-server-shell-"));
+  const stub = join(directory, "openbot");
+  const script = () => {
+    const entrypoint = (
+      parse(composeFile()) as {
+        services: { server: { entrypoint: string[] } };
+      }
+    ).services.server.entrypoint;
+    return asTheContainerSeesIt(entrypoint[2] ?? "")
+      .replace("/app/bin/openbot server", `${stub} server`)
+      .replace("sleep 300", "sleep 20");
+  };
+  const start = (server: string) => {
+    writeFileSync(stub, `#!/bin/sh\n${server}\n`, { mode: 0o755 });
+    return Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+  };
+
+  test("after a refusal it says so and waits, and a stop ends the wait with 78", async () => {
+    const shell = start('echo "No licence." >&2; exit 78');
+    await Bun.sleep(1_500);
+    expect(shell.exitCode).toBeNull();
+    const began = Date.now();
+    shell.kill("SIGTERM");
+    expect(await shell.exited).toBe(78);
+    expect(Date.now() - began).toBeLessThan(5_000);
+    const said = await new Response(shell.stderr).text();
+    expect(said).toContain("No licence.");
+    expect(said).toContain("The server refused to start (exit 78)");
+  }, 20_000);
+
+  test("passes any other exit straight on, at once", async () => {
+    const began = Date.now();
+    expect(await start("exit 3").exited).toBe(3);
+    expect(await start("exit 0").exited).toBe(0);
+    expect(Date.now() - began).toBeLessThan(5_000);
+  }, 20_000);
+
+  test("hands a stop to the server, which shuts down as it would on its own", async () => {
+    const shell = start(
+      'sleep 30 & pause=$!; trap \'kill "$pause"; echo "stopping cleanly" >&2; exit 0\' TERM; wait "$pause"',
+    );
+    await Bun.sleep(1_000);
+    shell.kill("SIGTERM");
+    expect(await shell.exited).toBe(0);
+    expect(await new Response(shell.stderr).text()).toContain(
+      "stopping cleanly",
+    );
+    rmSync(directory, { recursive: true, force: true });
+  }, 20_000);
 });

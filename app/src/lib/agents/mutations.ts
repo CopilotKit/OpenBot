@@ -6,12 +6,16 @@ import {
   hideBot,
   issueBotCallbackToken,
   pinBot,
+  removeBotKey,
   revokeBotCallbackToken,
   unhideBot,
   unpinBot,
   updateBot,
 } from "@/lib/api/generated/bots/bots";
-import type { CreateBotRequest } from "@/lib/api/generated/model";
+import type {
+  CreateBotRequest,
+  UpdateBotRequest,
+} from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
@@ -54,7 +58,7 @@ export function updateAgentMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
       agentId: string;
-      input: AgentInput;
+      input: UpdateBotRequest;
     }): Promise<AgentProfile> =>
       (
         await updateBot(
@@ -177,6 +181,23 @@ export function revokeCallbackTokenMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
+    onSuccess: () => invalidateAgents(queryClient),
+  });
+}
+
+/**
+ * Stop sending a key to the address a Bot runs at (removeBotKey). Setting or replacing one is
+ * `updateAgentMutationOptions` with the update's write-only `auth`; the key is never read back, so
+ * the Bot read again says only that none is set (`hasAuth`).
+ */
+export function removeAgentKeyMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async (agentId: string): Promise<AgentProfile> =>
+      (
+        await removeBotKey(organizationId(), agentId, once(), {
+          fallback: FALLBACK,
+        })
+      ).bot,
     onSuccess: () => invalidateAgents(queryClient),
   });
 }

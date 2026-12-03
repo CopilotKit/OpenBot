@@ -46,7 +46,12 @@ import {
   KEPT_FOR_PERSON_MS,
   RECORDER_ACTION_NOTICE_AT,
 } from "../shared/limits";
-import { OpenBotError, ORGANIZATION_ID } from "../shared/openbot-client";
+import {
+  COMPANY_SIGN_IN_REQUIRED,
+  OpenBotError,
+  organizationOf,
+  updateRequiredSentence,
+} from "../shared/openbot-client";
 import { isRecordablePage } from "../shared/origin";
 import {
   allowsOpenBot,
@@ -85,6 +90,7 @@ import {
 import { maskContentEvent } from "./content-masking";
 import {
   forgetContentPorts,
+  IDLE_FRAME,
   injectRecordingScripts,
   postToContentPorts,
   stopRecordingScripts,
@@ -193,8 +199,6 @@ export function recordingRecovery(): RecordingRecovery | null {
 const READY_TIMEOUT_MS = 5_000;
 const STOP_WATCHDOG_MS = 120_000;
 const ME_FRESH_MS = 60_000;
-/** How often a running recording asks OpenBot whether its connection still stands. */
-const CONNECTION_CHECK_MS = 30_000;
 /** While the offscreen port is down, content events wait here; beyond either cap the oldest go, counted (Decision 19). */
 const QUEUE_EVENTS = 2_000;
 const QUEUE_BYTES = 8 * 1024 * 1024;
@@ -202,9 +206,11 @@ const QUEUE_BYTES = 8 * 1024 * 1024;
 const ACTION_EVENTS = new Set(["click", "input", "submit", "key"]);
 /** The content events that are the person's steps: held until each one's save is known (steps.ts). */
 const STEP_EVENTS = ACTION_EVENTS;
-/** The held steps are written at once when they change, then at most this often while they keep changing: a step
- * reaches storage within this long of arriving, and a chatty page costs at most ten writes a second. */
+/** The held steps are written to storage.session at once when they change, then at most this often while they keep
+ * changing: a step reaches storage within this long of arriving. */
 const HELD_WRITE_MS = 100;
+/** How often, at most, a change only to the calls or the agent context (not to the person's steps) is written to disk. */
+const HELD_DISK_MS = 1_000;
 /** The most digests of what was typed into sensitive fields kept per tab, latest last: a digest comes with each keystroke,
  * so this is a few secrets typed lately. */
 const TYPED_SECRETS = 64;
@@ -271,6 +277,8 @@ const SENTENCES = {
   keptReplaced: "This browser was connected to another OpenBot or person.",
   authorityUnavailable: TRAJECTORY_GATE_REFUSALS.authorityUnavailable.message,
   forbidden: "OpenBot does not let you record. Ask whoever runs it.",
+  // The Recorder's own words for SSO_REQUIRED, never the answer's: the popup offers the way in beside it.
+  companySignIn: COMPANY_SIGN_IN_REQUIRED,
 } as const;
 
 type SignedOutReason = "revoked" | "removed" | "organization";
@@ -556,6 +564,8 @@ type Live = {
   openbotUrl: string;
   token: string;
   userId: string;
+  /** The organization of the connection it records with (`organizationOf`). */
+  organizationId?: string;
 };
 
 type StopMode =
@@ -573,6 +583,9 @@ const signedOutReason = (error: unknown): SignedOutReason | null =>
  * text in its answer, which the popup would show in the Recorder's own voice. */
 const sentenceFor = (error: unknown, fallback: string): string => {
   if (!(error instanceof OpenBotError)) return fallback;
+  const update = updateRequiredSentence(error);
+  if (update) return update;
+  if (error.companySignInRequired) return SENTENCES.companySignIn;
   if (error.body?.code === RECORDER_AUTHORITY_UNAVAILABLE)
     return SENTENCES.authorityUnavailable;
   return error.status === 403 ? SENTENCES.forbidden : fallback;
@@ -586,12 +599,27 @@ function report(what: string): (error: unknown) => void {
   return (error) => console.error(`Recorder: ${what} failed`, error);
 }
 
-function liveFrom(record: DrainRecord, token: string): Live {
+/** The organization a connection records into, by name: OpenBot's latest answer about it, else what its grant said. */
+export function organizationNameOf(
+  me: RecorderMe | null,
+  connection: ConnectionRecord,
+): { organizationName?: string } {
+  const name = me?.organization?.name ?? connection.organizationName;
+  return name ? { organizationName: name } : {};
+}
+
+function liveFrom(
+  record: DrainRecord,
+  connection: Pick<ConnectionRecord, "token" | "organizationId">,
+): Live {
   return {
     recordingId: record.recordingId,
     openbotUrl: record.openbotUrl,
-    token,
+    token: connection.token,
     userId: record.userId,
+    ...(connection.organizationId
+      ? { organizationId: connection.organizationId }
+      : {}),
   };
 }
 
@@ -689,7 +717,8 @@ export function installRecording(
 
   /** What this browser is recording, told to OpenBot whenever the phase or the recording changes and every 30 s while
    * one runs (activity.ts): with the live recording's connection, else the stored one, whatever made it. A signed-out
-   * answer goes the way the connection check's does. */
+   * answer ends the recording through the sign-out path: it is how a running recording learns its connection was
+   * revoked or signed out. */
   const activity = createActivityReport({
     state: () => state,
     target: async () => {
@@ -698,6 +727,7 @@ export function installRecording(
           openbotUrl: live.openbotUrl,
           token: live.token,
           userId: live.userId,
+          organizationId: live.organizationId,
         };
       const connection = await currentConnection();
       return connection
@@ -705,6 +735,7 @@ export function installRecording(
             openbotUrl: connection.openbotUrl,
             token: connection.token,
             userId: connection.user.id,
+            organizationId: connection.organizationId,
           }
         : null;
     },
@@ -817,14 +848,16 @@ export function installRecording(
       };
     // What the previous service worker held for this recording is taken up as soon as it can be: a step that comes
     // meanwhile takes its place behind them.
-    const held = record ? await readLocal("heldSteps") : undefined;
+    // From storage.session, which holds the latest of them while the browser runs (storage.local's copy is for after a
+    // quit, and may be a second behind).
+    const held = record ? await readSession("heldSteps") : undefined;
     if (held && held.recordingId === record?.recordingId) restoredSteps = held;
     if (state.phase !== "recording") return;
     const narration = (await readSession("stream"))?.narration;
     if (narration) external = { language: narration.language, before: "" };
     const connection = await currentConnection();
     if (!record || !connection || !ownedBy(record, connection)) return;
-    live = liveFrom(record, connection.token);
+    live = liveFrom(record, connection);
     openSteps(live.recordingId, takeRestored(live.recordingId));
   })();
   ready.catch(report("loading the recorder state"));
@@ -1286,10 +1319,15 @@ export function installRecording(
   // ---- The held steps, kept in storage ----------------------------------------------------------
   //
   // A service worker's memory goes when Chrome stops it, and with it every step it still held (waiting out its window
-  // for the call that saves it). So the live recording's held steps are written to storage.local as they change: a
-  // restarted service worker takes them up again, and after a browser quit they go with the recording's drain, as the
-  // rest of the recording is kept (storage.session would not outlive the quit). The first change is written at once,
-  // later ones at most every HELD_WRITE_MS.
+  // for the call that saves it). So the live recording's held steps are kept as they change, in two places:
+  //
+  // - storage.session, which lives in the browser's memory: every change, the first at once and later ones at most
+  //   every HELD_WRITE_MS. A restarted service worker takes them up from here, calls and agent context included.
+  // - storage.local, on disk, for after a browser quit (storage.session does not outlive it): there the held steps go
+  //   with the recording's drain, as the rest of the recording is kept. A change to the person's steps (one arrived, or
+  //   left) is written as it reaches storage.session; a change only to the calls a step may own or to the agent context
+  //   (the traffic of a chatty page, many a second) at most every HELD_DISK_MS. That was up to ten writes a second to
+  //   disk for as long as a page kept talking; a quit now loses at most the last second of calls, never a step.
   //
   // The agent events' context (the Threads open in each tab, the runs the page asked for, the Thread linked last) goes
   // in the same write, so a restarted service worker's clicks carry the Thread they would have. A link takes its place
@@ -1305,9 +1343,31 @@ export function installRecording(
   let agentWritten: string | null = null;
   let heldTimer: unknown = null;
   let heldWrittenAt = Number.NEGATIVE_INFINITY;
-  /** What storage holds, as JSON (null: nothing); undefined until this service worker wrote it. */
+  /** What storage.session holds, as JSON (null: nothing); undefined until this service worker wrote it. */
   let heldWritten: string | null | undefined;
   let heldWrites: Promise<void> = Promise.resolve();
+  /** The held steps as last written to storage.session, for storage.local. */
+  let heldLatest: { value: HeldSteps | null; text: string | null } = {
+    value: null,
+    text: null,
+  };
+  let diskTimer: unknown = null;
+  let diskWrittenAt = Number.NEGATIVE_INFINITY;
+  /** What storage.local holds, as JSON, and the person's steps in it; undefined until this service worker wrote it. */
+  let diskWritten: string | null | undefined;
+  let diskSteps: string | null | undefined;
+
+  /** The person's steps in what is held, as JSON: the part a browser quit must never lose. */
+  function stepsOf(value: HeldSteps | null): string | null {
+    return value
+      ? JSON.stringify([
+          value.recordingId,
+          value.steps.queue,
+          value.steps.typed,
+          value.steps.speech,
+        ])
+      : null;
+  }
 
   function heldChanged(recordingId: string, assembler: StepAssembler): void {
     heldSource = { recordingId, assembler };
@@ -1326,9 +1386,10 @@ export function installRecording(
       : null;
   }
 
-  /** Writes what the steps hold now and the agent context (or removes them when they hold nothing). The write is issued
-   * at once, in order with the ones before it; resolves once it is in storage. */
-  function writeHeld(): Promise<void> {
+  /** Writes what the steps hold now and the agent context (or removes them when they hold nothing) to storage.session,
+   * and to storage.local when the person's steps changed or `disk` says so, else later (the section's header says
+   * when). The writes are issued at once, in order with the ones before them; resolves once they are in storage. */
+  function writeHeld(options: { disk?: boolean } = {}): Promise<void> {
     if (heldTimer !== null) stepTimers.clear(heldTimer);
     heldTimer = null;
     heldWrittenAt = deps.now();
@@ -1344,14 +1405,40 @@ export function installRecording(
           }
         : null;
     const text = value ? JSON.stringify(value) : null;
-    if (text === heldWritten) return heldWrites;
-    heldWritten = text;
-    agentWritten = agent ? JSON.stringify(agent) : null;
-    const write = (
-      value ? writeLocal("heldSteps", value) : removeLocal("heldSteps")
-    ).catch(report("keeping the held steps"));
-    heldWrites = Promise.all([heldWrites, write]).then(() => undefined);
+    heldLatest = { value, text };
+    if (text !== heldWritten) {
+      heldWritten = text;
+      agentWritten = agent ? JSON.stringify(agent) : null;
+      keep(
+        value ? writeSession("heldSteps", value) : removeSession("heldSteps"),
+      );
+    }
+    if (options.disk || stepsOf(value) !== diskSteps) return writeHeldToDisk();
+    if (text !== diskWritten && diskTimer === null)
+      diskTimer = stepTimers.set(
+        () => void writeHeldToDisk(),
+        Math.max(0, diskWrittenAt + HELD_DISK_MS - deps.now()),
+      );
     return heldWrites;
+  }
+
+  /** Writes the held steps last kept in storage.session to storage.local (or removes them there). */
+  function writeHeldToDisk(): Promise<void> {
+    if (diskTimer !== null) stepTimers.clear(diskTimer);
+    diskTimer = null;
+    diskWrittenAt = deps.now();
+    const { value, text } = heldLatest;
+    if (text === diskWritten) return heldWrites;
+    diskWritten = text;
+    diskSteps = stepsOf(value);
+    keep(value ? writeLocal("heldSteps", value) : removeLocal("heldSteps"));
+    return heldWrites;
+  }
+
+  /** One more write of the held steps, in order with the ones before it. */
+  function keep(write: Promise<void>): void {
+    const kept = write.catch(report("keeping the held steps"));
+    heldWrites = Promise.all([heldWrites, kept]).then(() => undefined);
   }
 
   /** Held items are about to leave: when the agent context changed since it was written, it is written first, with
@@ -1713,8 +1800,10 @@ export function installRecording(
         openbotUrl: connection.openbotUrl,
         token: connection.token,
         userId: connection.user.id,
+        ...(connection.organizationId
+          ? { organizationId: connection.organizationId }
+          : {}),
       };
-      watchConnection();
       external = session.narration
         ? { language: session.narration.language, before: "" }
         : null;
@@ -1767,7 +1856,6 @@ export function installRecording(
       // Roll back in reverse.
       live = null;
       external = null;
-      unwatchConnection();
       network = null;
       networkMode = "off";
       steps?.clear();
@@ -1835,7 +1923,6 @@ export function installRecording(
     if (state.phase !== "recording" || !live) return;
     const current = live;
     live = null;
-    unwatchConnection();
     await trackStop(endRecording(current, mode));
   }
 
@@ -1888,7 +1975,7 @@ export function installRecording(
     // passed in from now on belongs to none.
     speechHold = null;
     external = null;
-    await writeHeld();
+    await writeHeld({ disk: true });
     // Only the person's Stop succeeds. A Disconnect, a discard or a sign-out ends the recording midway: what it streamed
     // live is in Intelligence already, and its outcome says why it ended.
     const message: BackgroundToOffscreen =
@@ -2021,49 +2108,13 @@ export function installRecording(
       : "revoked";
   }
 
-  // ---- The connection check while recording -------------------------------------------------
-
-  /** While a recording runs, OpenBot is asked every 30 s whether the connection it records under still stands: a
-   * browser revoked in OpenBot's Settings, or a connection OpenBot signed out, would otherwise go on streaming until the
-   * popup or the 12-hour keep-alive asked. A signed-out answer ends the recording through the sign-out path (a failed
-   * outcome, reason signed-out, its streams halted, everything kept for its person). OpenBot not answering, or
-   * answering anything else, says nothing about the connection: the recording goes on through an outage, and the next
-   * check asks again. */
-  let connectionCheck: unknown = null;
-  function watchConnection(): void {
-    unwatchConnection();
-    connectionCheck = deps.timers.set(() => {
-      connectionCheck = null;
-      void ready.then(checkConnection).catch(report("checking the connection"));
-    }, CONNECTION_CHECK_MS);
-  }
-
-  function unwatchConnection(): void {
-    if (connectionCheck !== null) deps.timers.clear(connectionCheck);
-    connectionCheck = null;
-  }
-
-  async function checkConnection(): Promise<void> {
-    const current = live;
-    if (!current || state.phase !== "recording") return;
-    try {
-      await getRecorderIdentity(ORGANIZATION_ID, {
-        target: { openbotUrl: current.openbotUrl, token: current.token },
-      });
-    } catch (error) {
-      const reason = signedOutReason(error);
-      if (reason)
-        await handleSignedOut(
-          reason,
-          current.token,
-          current.userId,
-          current.openbotUrl,
-        );
-    }
-    // Still recording (OpenBot answered, could not answer, or the person connected again first): asked again later.
-    if (live && state.phase === "recording" && connectionCheck === null)
-      watchConnection();
-  }
+  // ---- Whether the connection still stands while recording ---------------------------------
+  //
+  // A browser revoked in OpenBot's Settings, or a connection OpenBot signed out, would otherwise go on streaming until
+  // the popup or the 12-hour keep-alive asked. The activity report (activity.ts) is that question: it goes every 30 s
+  // while a recording runs, signed with the recording's own token, through the same Recorder guard as recorder/me, and
+  // its signed-out answer ends the recording through the sign-out path (a failed outcome, reason signed-out, its
+  // streams halted, everything kept for its person). A second request every 30 s only to ask the same was waste.
 
   // ---- Signed out ----------------------------------------------------------------------------
 
@@ -2501,10 +2552,10 @@ export function installRecording(
       return null;
     }
     const connection = await currentConnection();
-    const token =
-      connection && ownedBy(record, connection) ? connection.token : "";
+    const owner =
+      connection && ownedBy(record, connection) ? connection : { token: "" };
     await trackStop(
-      endRecording(liveFrom(record, token), { kind: "person" }, stopping),
+      endRecording(liveFrom(record, owner), { kind: "person" }, stopping),
     );
     return record.recordingId;
   }
@@ -2521,8 +2572,6 @@ export function installRecording(
       await stopWithoutConnection();
       return;
     }
-    // The checks the previous service worker ran went with it.
-    watchConnection();
     const capture = deps.createNetworkCapture(networkDeps, {
       fallback: deps.createPageFallback(),
     });
@@ -2554,7 +2603,7 @@ export function installRecording(
       return;
     }
     await trackStop(
-      endRecording(liveFrom(record, ""), {
+      endRecording(liveFrom(record, { token: "" }), {
         kind: "signed-out",
         reason: await waitingReason(),
         forgot: true,
@@ -2617,7 +2666,7 @@ export function installRecording(
     )
       return cached.value;
     try {
-      const value = await getRecorderIdentity(ORGANIZATION_ID, {
+      const value = await getRecorderIdentity(organizationOf(connection), {
         target: connection,
       });
       await writeSession("me", { value, fetchedAt: deps.now() });
@@ -2661,6 +2710,7 @@ export function installRecording(
             openbotUrl: connection.openbotUrl,
             user: { name: connection.user.name, email: connection.user.email },
             via: connection.via,
+            ...organizationNameOf(me, connection),
           }
         : null,
       me: connection ? me : null,
@@ -2679,7 +2729,7 @@ export function installRecording(
     const connection = await currentConnection();
     if (!connection) return { ok: false, error: SENTENCES.noConnection };
     try {
-      const answer = await getRecorderLearning(ORGANIZATION_ID, {
+      const answer = await getRecorderLearning(organizationOf(connection), {
         target: connection,
       });
       learningSpace = answer.learning;
@@ -2734,7 +2784,7 @@ export function installRecording(
       state.phase === "recording" &&
       live !== null &&
       state.tabIds.includes(tabId);
-    if (!followed) return { type: "background.capture", active: false };
+    if (!followed) return IDLE_FRAME;
     const site = siteOf(state.topUrls[tabId]);
     const narrating = narratingIn(state);
     const mark = {
@@ -2760,9 +2810,7 @@ export function installRecording(
     const tabId = port.sender?.tab?.id;
     try {
       port.postMessage(
-        tabId === undefined
-          ? { type: "background.capture", active: false }
-          : captureFor(tabId, frameUrl),
+        tabId === undefined ? IDLE_FRAME : captureFor(tabId, frameUrl),
       );
     } catch {
       // The frame went away.
@@ -3068,8 +3116,9 @@ export function installRecording(
     void network
       ?.addTab(tabId, url ?? "")
       .catch(report("following a tab the person used"));
-    // A script still in the tab from an earlier recording is not injected again: it is told to capture, and shown the
-    // 50-action notice if it is open, as a new script is when it says hello.
+    // A script still in the tab from an earlier recording is not started twice: the injection above opens its closed
+    // port again, and its hello is answered as a new script's is. One whose port is open is told here to capture, and
+    // shown the 50-action notice if it is open.
     postToContentPorts([tabId], captureFor(tabId));
     if (state.noticeOpen)
       postToContentPorts(

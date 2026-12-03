@@ -1,12 +1,7 @@
 import { ruleTitle } from "@openbot/shared/tool-name";
-import {
-  IconChevronRight,
-  IconLock,
-  IconPlus,
-  IconShieldCheck,
-} from "@tabler/icons-react";
 import { type UseMutationResult, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,7 +19,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -46,6 +40,7 @@ import {
   type HostFolderGrant,
   hostAccessQueryOptions,
 } from "@/lib/computers/host-access";
+import { failureSaid } from "@/lib/load-failure";
 
 /**
  * The tool pattern the rule form shows as its example. It has to match real tool names, which start
@@ -193,9 +188,6 @@ export function RuleRow({
     .join(" ");
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {locked ? <IconLock /> : <IconShieldCheck />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
         {match ? (
@@ -206,10 +198,15 @@ export function RuleRow({
         {locked ? <ItemDescription>Locked</ItemDescription> : null}
       </ItemContent>
       <ItemActions>
+        {/* Locked, the same select, shown and not changeable: one control on every row. */}
         {locked ? (
-          <span className="text-muted-foreground text-sm">
-            {labels[rule.behaviour]}
-          </span>
+          <LabelSelect
+            disabled
+            label={`Behaviour for ${title}`}
+            labels={labels}
+            onChange={() => undefined}
+            value={rule.behaviour}
+          />
         ) : (
           <>
             <LabelSelect
@@ -292,9 +289,6 @@ export function RuleForm({
   return (
     <>
       <Item render={<button onClick={show} type="button" />} size="sm">
-        <ItemMedia variant="icon">
-          <IconPlus />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>
@@ -350,7 +344,7 @@ export function RuleForm({
             </form>
             {save.error ? (
               <p className="mt-4 text-destructive text-sm" role="alert">
-                {save.error.message}
+                {failureSaid(save.error)}
               </p>
             ) : null}
           </DialogBody>

@@ -4,11 +4,12 @@ import {
   IconMicrophone,
   IconPlayerStopFilled,
   IconX,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { LiveWaveform } from "@/components/ui/live-waveform";
+import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { useDictation } from "./use-dictation";
@@ -58,7 +59,8 @@ export function DictationButton({
 /**
  * LIVE DICTATION'S ONE BUTTON. The microphone starts it, and while it listens the same button is Stop,
  * in the same place and size, so the way out is where the way in was. Stopping keeps every word in
- * the box and sends nothing; Enter in the box does the same.
+ * the box and sends nothing; Enter in the box does the same. Send stops it too, waits for the last
+ * words, and sends them, in one press.
  */
 function LiveDictationButton({
   dictation,
@@ -98,7 +100,7 @@ function LiveDictationButton({
       title="Stop dictation"
       className="relative size-8 shrink-0 self-end rounded-full bg-muted text-foreground hover:bg-muted"
       disabled={stopping}
-      onClick={session.stop}
+      onClick={() => void session.stop()}
       size="icon"
       type="button"
       variant="ghost"
@@ -264,7 +266,7 @@ function RecordingControls({
       >
         {state.phase === "error" ? (
           <p className="text-sm text-destructive" role="alert">
-            {state.error}
+            {failureSaid(state.error)}
           </p>
         ) : state.phase === "requesting" ? (
           <p className="text-sm text-muted-foreground" role="status">

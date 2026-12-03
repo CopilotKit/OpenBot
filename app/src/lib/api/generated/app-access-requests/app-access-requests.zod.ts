@@ -54,6 +54,8 @@ export const ListAppAccessRequestsQueryParams = zod.object({
     ),
 });
 
+export const listAppAccessRequestsResponseAppAccessRequestsItemNoteMax = 500;
+
 export const listAppAccessRequestsResponseNextCursorMax = 4096;
 
 export const listAppAccessRequestsResponseNextCursorRegExp = new RegExp(
@@ -76,8 +78,16 @@ export const ListAppAccessRequestsResponse = zod.object({
           status: zod
             .string()
             .describe(
-              "Read only: waiting, approved, dismissed, or withdrawn by the person who asked. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
+              "Read only: waiting, approved, dismissed, withdrawn by the person who asked, or superseded: closed by OpenBot because nothing is left for an administrator to do, such as an app somebody added since, or one the person can now add or give themselves. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
             ),
+          note: zod
+            .string()
+            .max(listAppAccessRequestsResponseAppAccessRequestsItemNoteMax)
+            .nullable()
+            .describe("What the person said they need the app for, or null."),
+          urgent: zod
+            .boolean()
+            .describe("The person marked the request urgent."),
           botId: zod
             .string()
             .nullable()
@@ -94,6 +104,11 @@ export const ListAppAccessRequestsResponse = zod.object({
             .string()
             .nullable()
             .describe("The id of the person who answered or withdrew it."),
+          actions: zod
+            .array(zod.string())
+            .describe(
+              "The actions asked for, written <app id>/<action name>. Empty for a request that names none, which asks for the app itself.",
+            ),
         })
         .describe(
           "A person's request to an administrator about one app, as the person and the administrator both read it.",
@@ -113,7 +128,7 @@ export const ListAppAccessRequestsResponse = zod.object({
 });
 
 /**
- * Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app's state: turning it on, giving it to the Bot, or connecting its shared account. Asking again answers the same request while it is waiting. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask.
+ * Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app's state: turning it on, giving it to the Bot, or connecting its shared account. Leave botId out to ask for an app nobody has added yet, for everyone in the organization: the request is to turn it on, and its botId is null. With actions, the request is to give the Bot those actions of the app, including a Bot that already has some of the app, and its kind is grant. Asking again answers the same request while it is waiting, with any new actions added to it, and its note and urgent set again. note and urgent are for the administrator who answers. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask, and anybody signed in may ask for an app alone. Asking is how a person gets an app while the organization's apps are locked down (getAppsSetting); while they're open a person adds and connects an app themselves (createApp, approveBotApp), and asks only for what stays an administrator's, such as giving an app to a Bot nobody owns (the app's restrictedBy says why). A waiting request is closed as superseded once nothing is left for an administrator to do.
  * @summary Ask an administrator for an app
  */
 
@@ -144,20 +159,61 @@ export const createAppAccessRequestBodyBotIdRegExp = new RegExp("\\S");
 export const createAppAccessRequestBodyAppIdMax = 200;
 
 export const createAppAccessRequestBodyAppIdRegExp = new RegExp("\\S");
+export const createAppAccessRequestBodyActionsItemMax = 300;
+
+export const createAppAccessRequestBodyActionsItemRegExp = new RegExp("\\S");
+export const createAppAccessRequestBodyActionsMax = 50;
+
+export const createAppAccessRequestBodyNoteMax = 500;
 
 export const CreateAppAccessRequestBody = zod.object({
   botId: zod
     .string()
     .min(1)
     .max(createAppAccessRequestBodyBotIdMax)
-    .regex(createAppAccessRequestBodyBotIdRegExp),
+    .regex(createAppAccessRequestBodyBotIdRegExp)
+    .optional()
+    .describe(
+      "The Bot the app is for. Left out, the request is for an app nobody has added yet, to turn it on for everyone.",
+    ),
   appId: zod
     .string()
     .min(1)
     .max(createAppAccessRequestBodyAppIdMax)
     .regex(createAppAccessRequestBodyAppIdRegExp)
-    .describe("The app's id, or its name."),
+    .describe(
+      "The app's id, or its name. For an app from the directory that nobody has added yet, the slug of its directory entry (the part of its entry id after directory:).",
+    ),
+  actions: zod
+    .array(
+      zod
+        .string()
+        .min(1)
+        .max(createAppAccessRequestBodyActionsItemMax)
+        .regex(createAppAccessRequestBodyActionsItemRegExp),
+    )
+    .min(1)
+    .max(createAppAccessRequestBodyActionsMax)
+    .optional()
+    .describe(
+      "Actions of the app the Bot needs, written <app id>/<action name>, for a Bot that was given the app but not these. Needs botId.",
+    ),
+  note: zod
+    .string()
+    .max(createAppAccessRequestBodyNoteMax)
+    .optional()
+    .describe(
+      "What the person needs the app for, in their words, for the administrator who answers. Left out or blank, the request has no note. Asking again while the request waits replaces its note.",
+    ),
+  urgent: zod
+    .boolean()
+    .optional()
+    .describe(
+      "The person needs it soon. Left out, the request is not urgent. Asking again while the request waits sets it again.",
+    ),
 });
+
+export const createAppAccessRequestResponseNoteMax = 500;
 
 export const CreateAppAccessRequestResponse = zod
   .object({
@@ -172,8 +228,14 @@ export const CreateAppAccessRequestResponse = zod
     status: zod
       .string()
       .describe(
-        "Read only: waiting, approved, dismissed, or withdrawn by the person who asked. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
+        "Read only: waiting, approved, dismissed, withdrawn by the person who asked, or superseded: closed by OpenBot because nothing is left for an administrator to do, such as an app somebody added since, or one the person can now add or give themselves. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
       ),
+    note: zod
+      .string()
+      .max(createAppAccessRequestResponseNoteMax)
+      .nullable()
+      .describe("What the person said they need the app for, or null."),
+    urgent: zod.boolean().describe("The person marked the request urgent."),
     botId: zod
       .string()
       .nullable()
@@ -190,6 +252,11 @@ export const CreateAppAccessRequestResponse = zod
       .string()
       .nullable()
       .describe("The id of the person who answered or withdrew it."),
+    actions: zod
+      .array(zod.string())
+      .describe(
+        "The actions asked for, written <app id>/<action name>. Empty for a request that names none, which asks for the app itself.",
+      ),
   })
   .describe(
     "A person's request to an administrator about one app, as the person and the administrator both read it.",
@@ -236,7 +303,7 @@ export const DeleteAppAccessRequestHeader = zod.object({
 export const DeleteAppAccessRequestResponse = zod.void();
 
 /**
- * Do what a request asks: turn the app on, give the Bot its actions, or confirm the app's shared account is connected. actions names the actions to give. Without it the Bot gets only the actions that only read. The request is answered before anything changes, so a second answer loses. A change that can't be made puts the request back to wait, and the answer says what is missing. Recorded on the audit trail. Only an administrator may approve.
+ * Do what a request asks: turn the app on, give the Bot its actions, or confirm the app's shared account is connected. actions names the actions to give. Without it the Bot gets the actions the request names, or, for a request that names none, every action of the app (only the actions that only read where the organization's apps are locked down). The request is answered before anything changes, so a second answer loses. A change that can't be made puts the request back to wait, and the answer says what is missing. Recorded on the audit trail. Only an administrator may approve.
  * @summary Approve a request for an app
  */
 
@@ -290,9 +357,11 @@ export const ApproveAppAccessRequestBody = zod.object({
     .max(approveAppAccessRequestBodyActionsMax)
     .optional()
     .describe(
-      "The actions to give the Bot, written <app id>/<action name>. Left out, the Bot gets only the actions that only read.",
+      "The actions to give the Bot, written <app id>/<action name>. Left out, the Bot gets every action of the app, or the actions that only read where the organization's apps are locked down.",
     ),
 });
+
+export const approveAppAccessRequestResponseAppAccessRequestNoteMax = 500;
 
 export const ApproveAppAccessRequestResponse = zod.object({
   appAccessRequest: zod
@@ -308,8 +377,14 @@ export const ApproveAppAccessRequestResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Read only: waiting, approved, dismissed, or withdrawn by the person who asked. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
+          "Read only: waiting, approved, dismissed, withdrawn by the person who asked, or superseded: closed by OpenBot because nothing is left for an administrator to do, such as an app somebody added since, or one the person can now add or give themselves. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
         ),
+      note: zod
+        .string()
+        .max(approveAppAccessRequestResponseAppAccessRequestNoteMax)
+        .nullable()
+        .describe("What the person said they need the app for, or null."),
+      urgent: zod.boolean().describe("The person marked the request urgent."),
       botId: zod
         .string()
         .nullable()
@@ -326,6 +401,11 @@ export const ApproveAppAccessRequestResponse = zod.object({
         .string()
         .nullable()
         .describe("The id of the person who answered or withdrew it."),
+      actions: zod
+        .array(zod.string())
+        .describe(
+          "The actions asked for, written <app id>/<action name>. Empty for a request that names none, which asks for the app itself.",
+        ),
     })
     .describe(
       "A person's request to an administrator about one app, as the person and the administrator both read it.",
@@ -374,6 +454,8 @@ export const DismissAppAccessRequestHeader = zod.object({
     ),
 });
 
+export const dismissAppAccessRequestResponseNoteMax = 500;
+
 export const DismissAppAccessRequestResponse = zod
   .object({
     id: zod.string().min(1),
@@ -387,8 +469,14 @@ export const DismissAppAccessRequestResponse = zod
     status: zod
       .string()
       .describe(
-        "Read only: waiting, approved, dismissed, or withdrawn by the person who asked. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
+        "Read only: waiting, approved, dismissed, withdrawn by the person who asked, or superseded: closed by OpenBot because nothing is left for an administrator to do, such as an app somebody added since, or one the person can now add or give themselves. Answering a request is approveAppAccessRequest or dismissAppAccessRequest.",
       ),
+    note: zod
+      .string()
+      .max(dismissAppAccessRequestResponseNoteMax)
+      .nullable()
+      .describe("What the person said they need the app for, or null."),
+    urgent: zod.boolean().describe("The person marked the request urgent."),
     botId: zod
       .string()
       .nullable()
@@ -405,6 +493,11 @@ export const DismissAppAccessRequestResponse = zod
       .string()
       .nullable()
       .describe("The id of the person who answered or withdrew it."),
+    actions: zod
+      .array(zod.string())
+      .describe(
+        "The actions asked for, written <app id>/<action name>. Empty for a request that names none, which asks for the app itself.",
+      ),
   })
   .describe(
     "A person's request to an administrator about one app, as the person and the administrator both read it.",

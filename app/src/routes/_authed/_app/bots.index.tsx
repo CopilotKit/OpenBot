@@ -1,33 +1,35 @@
-import {
-  IconBook,
-  IconBrain,
-  IconChevronRight,
-  IconPlus,
-} from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotRoster } from "@/components/bots/bot-roster";
+import { IconChevronRight } from "@/components/icons";
 import {
+  PageAddButton,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
 } from "@/lib/deployment/queries";
+import { currentOrganizationId } from "@/lib/organizations/current";
+import {
+  organizationHasOthersQueryOptions,
+  useOrganizationAudience,
+} from "@/lib/organizations/queries";
+import { loadFirstScreen } from "@/lib/route-data";
 
 /** Just longer than the sheet's 200ms exit, so it has finished sliding away before the page changes. */
 const SHEET_CLOSE_MS = 240;
@@ -35,6 +37,28 @@ const SHEET_CLOSE_MS = 240;
 /** Creating a Bot is a search-parameter state, so the roster stays mounted and Back closes it. */
 export const Route = createFileRoute("/_authed/_app/bots/")({
   validateSearch: z.object({ new: z.boolean().optional() }),
+  loader: async ({ context }) => {
+    // A router built without the app's context, as some tests build, has nothing to warm.
+    if (!context.queryClient) return;
+    /*
+     * The description says whether anybody else is in the organization, which the page asks only in
+     * the team edition (`useOrganizationAudience`); `ensureQueryData` ignores that condition, so the
+     * edition is read first.
+     */
+    const capabilities = await context.queryClient
+      .ensureQueryData(deploymentCapabilitiesQueryOptions())
+      .catch(() => undefined);
+    const organization = currentOrganizationId();
+    await loadFirstScreen(context.queryClient, [
+      deploymentCapabilitiesQueryOptions(),
+      agentListQueryOptions(),
+      agentListQueryOptions(true),
+      botAttentionQueryOptions(),
+      ...(capabilities?.edition === "team" && organization !== undefined
+        ? [organizationHasOthersQueryOptions(organization)]
+        : []),
+    ]);
+  },
   component: BotsPage,
 });
 
@@ -43,22 +67,17 @@ function BotsPage() {
   const navigate = Route.useNavigate();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  // The only member of their organization has nobody to share a Bot with them.
+  const alone = useOrganizationAudience().alone === true;
   return (
     <PageShell
       action={
-        <Button
-          render={(props) => (
-            <Link {...props} search={{ new: true }} to="/bots" />
-          )}
-          size="sm"
-          variant="ghost"
-        >
-          <IconPlus />
+        <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
           New Bot
-        </Button>
+        </PageAddButton>
       }
       description={
-        personal
+        personal || alone
           ? "Your Bots for everyday work."
           : "Manage your Bots and access those shared with you."
       }
@@ -104,9 +123,6 @@ function WhatYourBotsLearn() {
         {memory ? (
           <>
             <Item render={<Link to="/memory" />} size="sm">
-              <ItemMedia variant="icon">
-                <IconBrain />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Memory</ItemTitle>
                 <ItemDescription>
@@ -121,9 +137,6 @@ function WhatYourBotsLearn() {
           </>
         ) : null}
         <Item render={<Link to="/skills" />} size="sm">
-          <ItemMedia variant="icon">
-            <IconBook />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Skills</ItemTitle>
             <ItemDescription>

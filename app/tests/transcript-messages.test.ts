@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import {
   seedMessage,
+  shownTranscript,
   stashFirstMessage,
   takeFirstMessage,
   transcriptMessages,
@@ -79,5 +80,38 @@ describe("the first-message stash", () => {
     stashFirstMessage("channel_d", "for d");
     expect(takeFirstMessage("channel_d")?.text).toBe("for d");
     expect(takeFirstMessage("channel_c")?.text).toBe("for c");
+  });
+});
+
+/**
+ * A conversation opened again: what was on screen last time shows while its history is read, so
+ * switching between conversations does not empty the transcript and slide every message in again.
+ */
+describe("shownTranscript", () => {
+  const kept: Message[] = [
+    { id: "1", role: "user", content: "hi" },
+    { id: "2", role: "assistant", content: "hello" },
+  ];
+  const live: Message[] = [{ id: "3", role: "user", content: "next" }];
+
+  test("while history loads, the kept conversation shows", () => {
+    expect(shownTranscript({ live, kept, loading: true })).toEqual({
+      messages: kept,
+      fromKept: true,
+    });
+  });
+
+  test("once history is in, the agent's messages show, even with one kept", () => {
+    expect(shownTranscript({ live, kept, loading: false })).toEqual({
+      messages: live,
+      fromKept: false,
+    });
+  });
+
+  test("a conversation with nothing kept loads as before", () => {
+    expect(shownTranscript({ live, kept: null, loading: true })).toEqual({
+      messages: live,
+      fromKept: false,
+    });
   });
 });

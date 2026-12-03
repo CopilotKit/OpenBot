@@ -3,11 +3,6 @@ import {
   type AttachmentsConfig,
   useAttachments,
 } from "@copilotkit/react-core/v2";
-import {
-  IconArrowUp,
-  IconPlayerStopFilled,
-  IconPlus,
-} from "@tabler/icons-react";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,
@@ -19,6 +14,7 @@ import {
   type ChangeEvent,
   type DragEvent,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -27,8 +23,15 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import {
+  IconArrowUp,
+  IconLoader2,
+  IconPlayerStopFilled,
+  IconPlus,
+} from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
-import { RoutineComposerButton } from "@/components/routines/new-routine-button";
+import { TrialNote } from "@/components/plan/trial-note";
+import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
   classifyAttachment,
@@ -40,6 +43,7 @@ import {
 } from "@/lib/channels/attachments";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { newId } from "@/lib/new-id";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";
 import { AttachmentStrip } from "./attachment-strip";
@@ -50,6 +54,7 @@ import {
   heldAttachmentsConfig,
   heldFileOf,
   previewUrlOf,
+  restoringFile,
   stagedRowId,
 } from "./attachments";
 import {
@@ -66,13 +71,27 @@ import {
   enforceSingleAgent,
   toDraft,
 } from "./draft";
+import { MESSAGE_BOX_FRAME } from "./frame";
 import { screenPickedFiles } from "./picked-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
+import {
+  loadHeldFiles,
+  readSavedDraft,
+  type SavedStagedFile,
+  savedDraftKey,
+  saveHeldFiles,
+  stillHeld,
+  toSavedStagedFile,
+  writeSavedDraft,
+} from "./saved-draft";
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
 
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
+
+/** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
+const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
 
 /**
  * The SDK's upload failure, derived rather than imported for the reason `attachments.ts` records
@@ -144,10 +163,16 @@ function stagedMimeType(attachment: Attachment): string {
 
 const MAX_HEIGHT_PX = 220;
 /**
- * Two `text-sm` lines: the compact composer's message box sits on its own row above the controls,
- * so it opens two lines tall and grows from there.
+ * Two lines: the compact composer's message box opens two lines tall and grows from there. 22.5px
+ * lines at 15px; 24px lines at the 16px a touch screen gets (see `inputClassName`).
  */
-const COMPACT_MIN_HEIGHT_PX = 38;
+const COMPACT_MIN_HEIGHT_PX = 45;
+const COMPACT_TOUCH_MIN_HEIGHT_PX = 48;
+/**
+ * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
+ * minimum (80px) is an inline style no class can beat.
+ */
+const ONE_LINE_HEIGHT_PX = 24;
 const COMPACT_MAX_HEIGHT_PX = 160;
 
 export type ComposerProps = {
@@ -306,11 +331,31 @@ export type ComposerProps = {
    */
   queuedAttachmentCount?: number;
   /**
-   * The Bot this box sends to and the conversation it is in, for the clock beside `+` that sets up
-   * a routine for them. Absent draws no clock: a box with no conversation yet has nowhere for a
-   * routine to post. Drawn by the compact layout, the one a conversation uses.
+   * Which conversation's unsent message this box holds, so it is kept in this browser and put back
+   * when the box opens again (`saved-draft.ts`): after switching conversations and back, or a
+   * reload. A conversation's id, or a name for a screen with no conversation yet. Absent keeps
+   * nothing, as before.
    */
-  routine?: { agentId: string; channelId: string };
+  draftKey?: string;
+  /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
+  placeholder?: string;
+  /**
+   * What a screen reader calls the box. "Message" unless a screen asks something else of it, and
+   * then the same words the empty box shows, so hearing it and seeing it say one thing.
+   */
+  label?: string;
+  /** False leaves the microphone out, for a box whose words are not a message (Routines). */
+  dictates?: boolean;
+  /**
+   * True turns the send arrow into a spinner while `onSubmit` is out, for a box with no Stop to
+   * show that it is working (Routines). A conversation has Stop, so it leaves this off.
+   */
+  spinsWhileSending?: boolean;
+  /**
+   * True draws the words and the controls in one row, so the empty box is one line tall and grows
+   * as the words wrap (Routines). Only the full-size box has it; a compact box keeps its two rows.
+   */
+  oneLine?: boolean;
 };
 
 /**
@@ -384,7 +429,16 @@ const UNACCEPTED_DROP_REASON = {
 const UNREADABLE_DROP_REASON =
   "couldn't be attached. Attach it with + instead.";
 
+/** A file a saved draft had staged more than a day ago: OpenBot holds an unsent file for a day. */
+const LAPSED_REASON =
+  "was removed after a day without being sent. Attach it again.";
+
 export function Composer({
+  placeholder: emptyPlaceholder = "Ask anything",
+  label = "Message",
+  dictates = true,
+  spinsWhileSending = false,
+  oneLine = false,
   className,
   editorClassName,
   compact = false,
@@ -408,10 +462,25 @@ export function Composer({
   droppedAttachments,
   // Nothing parked is the right answer for every caller without a queue, which is most of them.
   queuedAttachmentCount = 0,
-  routine,
+  draftKey,
 }: ComposerProps) {
-  const [value, setValue] = useState<Segment[]>(
-    initialValue ? [{ type: "text", text: initialValue }] : [],
+  /*
+   * Where this composer keeps its unsent message, and what it had kept, read once as it mounts.
+   * Words handed in by the caller (`initialValue`, `initialFiles`) are a message being put back on
+   * purpose, so they take the place of a saved one, and become the saved one from then on.
+   */
+  const [savedKey] = useState(() =>
+    draftKey ? savedDraftKey(draftKey) : undefined,
+  );
+  const [saved] = useState(() =>
+    savedKey && !initialValue && !initialFiles?.length
+      ? readSavedDraft(savedKey)
+      : undefined,
+  );
+  const [value, setValue] = useState<Segment[]>(() =>
+    initialValue
+      ? [{ type: "text", text: initialValue }]
+      : (saved?.segments ?? []),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submitInFlight = useRef(false);
@@ -438,6 +507,12 @@ export function Composer({
   valueRef.current = value;
   /** The box as it was when live dictation began: each transcript replaces what came after it. */
   const liveBase = useRef<Segment[]>([]);
+  /**
+   * The box as live dictation last wrote it, kept as it is written rather than read back from
+   * `value`: Send waits for the last words, and sends these even if the render showing them has not
+   * happened yet. Typing lets dictation go, so nothing else writes the box while this is in use.
+   */
+  const liveLatest = useRef<Segment[]>([]);
   const dictation = useDictation(
     {
       onTranscript: (transcript, intent) => {
@@ -447,9 +522,12 @@ export function Composer({
       },
       onLiveStart: () => {
         liveBase.current = valueRef.current;
+        liveLatest.current = valueRef.current;
       },
       onLiveText: (transcript) => {
-        setValue(appendDictation(liveBase.current, transcript));
+        const next = appendDictation(liveBase.current, transcript);
+        liveLatest.current = next;
+        setValue(next);
       },
     },
     disabled || voiceCall?.active === true,
@@ -509,9 +587,9 @@ export function Composer({
    * channel until the sweeper's 24-hour window expired. Grouping the rows by the composer that
    * staged them is what makes both sides count the same set.
    *
-   * NOT A DRAFT ID. Nothing about the message is saved anywhere by this, and nothing survives a
-   * reload: a remount mints a new key and the rows the old one staged become somebody else's
-   * problem, which is to say the sweeper's.
+   * NOT A DRAFT ID, but kept with the draft (`saved-draft.ts`): a composer putting back the files a
+   * saved draft staged goes on in the group they were staged in, so the server still counts the set
+   * this composer can see. A composer with nothing to put back mints a new one.
    *
    * `newId()` rather than `crypto.randomUUID()`, which does not exist outside a secure context —
    * on a deployment reached at plain `http://<address>` the call is not merely wrong, it throws,
@@ -522,7 +600,7 @@ export function Composer({
    * render to be thrown away — cheap, but it would also mean the id nobody keeps is minted
    * hundreds of times per composer.
    */
-  const [uploadGroup] = useState(newId);
+  const [uploadGroup] = useState(() => saved?.uploadGroup ?? newId());
 
   /**
    * EVERY SERVER ROW THIS COMPOSER HAS CREATED AND NOT YET ACCOUNTED FOR.
@@ -536,8 +614,16 @@ export function Composer({
    */
   const uploadedRows = useRef<Set<string>>(new Set());
 
+  /** When each row was uploaded, kept with a saved draft so a stale one is not put back. */
+  const stagedAt = useRef<Map<string, number>>(
+    new Map(saved?.staged.map((file) => [file.attachmentId, file.stagedAt])),
+  );
+
   const recordUpload = useCallback((attachmentId: string) => {
     uploadedRows.current.add(attachmentId);
+    if (!stagedAt.current.has(attachmentId)) {
+      stagedAt.current.set(attachmentId, Date.now());
+    }
   }, []);
 
   /**
@@ -896,6 +982,145 @@ export function Composer({
     restoredFiles.current = true;
     void stageFiles(initialFiles);
   }, [canAttach, initialFiles, stageFiles]);
+
+  /*
+   * THE SAVED DRAFT'S FILES, PUT BACK ON THE STRIP ONCE THE STRIP CAN TAKE THEM.
+   *
+   * Until they are back, the draft that is written below still lists them, so a composer that
+   * cannot take files right now (a conversation whose Bot was deleted) does not forget them by
+   * saving an empty strip over them.
+   */
+  const pendingStaged = useRef<SavedStagedFile[]>(saved?.staged ?? []);
+  const pendingHeld = useRef(Boolean(saved && saved.heldFiles > 0 && savedKey));
+  const [draftRestored, setDraftRestored] = useState(false);
+  const restoringDraft = useRef(false);
+  useEffect(() => {
+    if (restoringDraft.current || !savedKey || !canAttach) {
+      return;
+    }
+    restoringDraft.current = true;
+    const now = Date.now();
+    // A file staged on a conversation is put back only there, and only while the server holds it.
+    const restorable = channelId
+      ? pendingStaged.current.filter((file) => stillHeld(file, now))
+      : [];
+    const lapsed = channelId
+      ? pendingStaged.current.filter((file) => !stillHeld(file, now))
+      : [];
+    if (lapsed.length > 0) {
+      setRejected((current) => [
+        ...current,
+        ...lapsed.map((file) => ({
+          id: newId(),
+          name: file.filename ?? "Attachment",
+          reason: LAPSED_REASON,
+        })),
+      ]);
+    }
+    const heldWanted = pendingHeld.current && !channelId && holdsFilesUntilSent;
+    void (async () => {
+      try {
+        if (restorable.length > 0) {
+          // Counted as a pick is, so a file dropped while these come back is screened against them.
+          stagedCount.current += restorable.length;
+          staging.current += restorable.length;
+          try {
+            await processFiles(restorable.map(restoringFile));
+          } finally {
+            staging.current -= restorable.length;
+          }
+        }
+        if (heldWanted) {
+          const files = await loadHeldFiles(savedKey);
+          if (files.length > 0) await stageFiles(files);
+        }
+      } finally {
+        pendingStaged.current = [];
+        pendingHeld.current = false;
+        setDraftRestored(true);
+      }
+    })();
+  }, [
+    canAttach,
+    channelId,
+    holdsFilesUntilSent,
+    processFiles,
+    savedKey,
+    stageFiles,
+  ]);
+
+  /*
+   * KEEP THE MESSAGE AS IT STANDS, on every change: the words, and every file on the strip that has
+   * finished uploading. What a send in flight is carrying is not on `staged`, so pressing Send is
+   * what clears it, and a send that fails puts the words and the files back, which saves them again.
+   * A parked message leaves the strip the same way, and the queue owns it from then on.
+   */
+  // Undefined until the first save, which so forgets any files a draft no longer lists.
+  const savedHeld = useRef<readonly File[] | undefined>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `draftRestored` is the trigger to save once the saved files are back.
+  useEffect(() => {
+    if (!savedKey) {
+      return;
+    }
+    /*
+     * ON A SCREEN WHOSE SEND STARTS A CONVERSATION, THE MESSAGE IS KEPT UNTIL THE CONVERSATION HAS
+     * IT. Cleared at Send, a page closed while the conversation was still being made lost the words.
+     * So the draft stays as it was sent until the start keeps the message with its conversation and
+     * forgets this one (`useStartChannel`), or a failed send puts the words back.
+     */
+    if (holdsFilesUntilSent && !channelId && isSubmitting) {
+      return;
+    }
+    const current = staged.flatMap((attachment) => {
+      const rowId = stagedRowId(attachment);
+      if (rowId === undefined) return [];
+      const file = toSavedStagedFile(
+        attachment,
+        stagedAt.current.get(rowId) ?? Date.now(),
+      );
+      return file ? [file] : [];
+    });
+    const shown = new Set(current.map((file) => file.attachmentId));
+    const held = staged
+      .filter((attachment) => attachment.status === "ready")
+      .map(heldFileOf)
+      .filter((file): file is File => file !== undefined);
+    writeSavedDraft(savedKey, {
+      segments: value,
+      uploadGroup,
+      staged: [
+        ...pendingStaged.current.filter(
+          (file) => !shown.has(file.attachmentId),
+        ),
+        ...current,
+      ],
+      heldFiles: pendingHeld.current
+        ? Math.max(saved?.heldFiles ?? 0, held.length)
+        : held.length,
+      savedAt: Date.now(),
+    });
+    const before = savedHeld.current;
+    if (
+      holdsFilesUntilSent &&
+      !channelId &&
+      !pendingHeld.current &&
+      (before === undefined ||
+        held.length !== before.length ||
+        held.some((file, index) => file !== before[index]))
+    ) {
+      savedHeld.current = held;
+      saveHeldFiles(savedKey, held);
+    }
+  }, [
+    savedKey,
+    value,
+    staged,
+    uploadGroup,
+    draftRestored,
+    holdsFilesUntilSent,
+    channelId,
+    isSubmitting,
+  ]);
 
   /**
    * The image half of a paste that our own listener let through.
@@ -1301,6 +1526,21 @@ export function Composer({
   );
 
   /**
+   * RETURN ON A TOUCH KEYBOARD STARTS A NEW LINE, AND ONLY THE SEND BUTTON SENDS.
+   *
+   * On a phone, Return sits under Backspace and is pressed for a new line as often as for anything
+   * else, so a message went half-written. On a touch keyboard `submitOnEnter` is off, so Return
+   * types a line break and Send is the one way to send. A computer keeps Enter to send and
+   * Shift+Enter for a new line.
+   *
+   * AND A SENT MESSAGE DROPS THE KEYBOARD. On a phone the keyboard covers half the screen, and the
+   * answer is what the person wants to see next, so once a message goes the box lets go of the
+   * caret, the one thing a page can do to put a phone's keyboard away. A computer keeps the caret
+   * in the box, to type the next message straight away. Asked of the same pointer as Return.
+   */
+  const touchTyping = useTouchTyping();
+
+  /**
    * The single submit path for Enter, the send button, and the form.
    *
    * `submitInFlight` is a ref rather than `isSubmitting` because a second Enter can land before
@@ -1312,7 +1552,7 @@ export function Composer({
       // sends: the person reads what was heard first, and the next Enter sends it. Asked before
       // anything else, so an empty box still stops listening.
       if (dictation.live.session.active) {
-        dictation.live.session.stop();
+        void dictation.live.session.stop();
         return;
       }
       // `canSendDraft` rather than `isEmpty`: a screenshot with no words is a message, and an
@@ -1331,10 +1571,35 @@ export function Composer({
         return;
       }
 
+      // Bots can't run until a card is added: the dialog says why, and every word stays where it
+      // was typed, so the message goes with one press once the card is there.
+      if (stopIfNeedsCard()) return;
+
       // Before anything is cleared or parked: a held send keeps every word where it was typed.
       if (onSendHeld) {
         onSendHeld();
         return;
+      }
+
+      // The message is going, sent or parked: on a touch keyboard the box lets go of the caret, so
+      // the keyboard drops and the answer has the screen. See `touchTyping` above.
+      if (touchTyping) {
+        promptAreaRef.current?.blur();
+        /*
+         * The selection goes too, or the box takes the caret straight back. Tapping Send moves
+         * focus but leaves the selection in the box, and when the box empties, prompt-area puts the
+         * caret back where that selection was. In Chromium a selection placed inside an editable
+         * element focuses it, and the keyboard comes back up.
+         */
+        const selection = window.getSelection();
+        if (
+          selection?.anchorNode &&
+          containerRef.current?.contains(selection.anchorNode)
+        ) {
+          selection.removeAllRanges();
+        }
+        // A caret owed from dictation, whose words this is sending, is owed no longer.
+        wantsFocus.current = false;
       }
 
       /*
@@ -1456,7 +1721,8 @@ export function Composer({
         setIsSubmitting(false);
         // Asked for here, performed in the effect below, which runs after the commit that clears
         // `isSubmitting` and so after the render the caret would otherwise be placed against.
-        wantsFocus.current = true;
+        // Not on a touch keyboard: the caret back would bring the keyboard back over the answer.
+        if (!touchTyping) wantsFocus.current = true;
       }
     },
     [
@@ -1471,6 +1737,7 @@ export function Composer({
       releaseStagedRows,
       removeAttachment,
       staged,
+      touchTyping,
     ],
   );
 
@@ -1481,6 +1748,39 @@ export function Composer({
     sendDictatedDraft.current = false;
     void submitDraft(value);
   }, [value, submitDraft]);
+
+  /**
+   * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.
+   *
+   * Enter only stops (see `submitDraft`), so the person can read what was heard first. The Send
+   * button is the other choice: it stops listening, waits for the recognizer's last words, then sends
+   * through `submitDraft` like any other send, with every one of its checks. "waiting" while the last
+   * words are on their way, "heard" once they are in. A failure sends nothing, and the notice above
+   * the box says why; so does a stop that heard nothing, with nothing else to send.
+   */
+  const [dictatedSend, setDictatedSend] = useState<"waiting" | "heard" | null>(
+    null,
+  );
+  const sendWhileDictating = () => {
+    if (dictatedSend) return;
+    // Still asking the system for permission: nothing has been heard, and the box is what goes.
+    if (dictation.live.state.phase === "preparing")
+      liveLatest.current = valueRef.current;
+    setDictatedSend("waiting");
+    void dictation.live.session
+      .stop()
+      .then((heard) => setDictatedSend(heard ? "heard" : null));
+  };
+  useEffect(() => {
+    if (dictatedSend !== "heard") return;
+    setDictatedSend(null);
+    const segments = liveLatest.current;
+    if (!canSendDraft(toDraft(segments, staged))) {
+      dictation.live.session.report(NOTHING_HEARD);
+      return;
+    }
+    void submitDraft(segments);
+  }, [dictatedSend, dictation.live.session, staged, submitDraft]);
 
   const wasDictating = useRef(false);
   /**
@@ -1498,6 +1798,12 @@ export function Composer({
   useEffect(() => {
     if (wasDictating.current && !dictation.busy) wantsFocus.current = true;
     wasDictating.current = dictation.busy;
+    // Dictation that ended by sending its words, on a touch keyboard: the send let go of the caret
+    // to drop the keyboard, and taking it back here would raise it again over the answer.
+    if (touchTyping && submitInFlight.current) {
+      wantsFocus.current = false;
+      return;
+    }
     if (disabled || isBusy || dictation.busy) {
       return;
     }
@@ -1508,11 +1814,38 @@ export function Composer({
     wantsFocus.current = false;
     claimedAutoFocus.current = true;
     promptAreaRef.current?.focus();
-  }, [autoFocus, disabled, isBusy, dictation.busy]);
+  }, [autoFocus, disabled, isBusy, dictation.busy, touchTyping]);
 
+  /** The Send button: the one way into the form's submit. Enter goes to `submitDraft` directly. */
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (dictation.live.session.active) {
+      sendWhileDictating();
+      return;
+    }
     void submitDraft(value);
+  };
+
+  /**
+   * Runs before prompt-area's own keys, which skip any key this prevents.
+   *
+   * On a touch keyboard: Cmd or Ctrl+Enter still sends, for an iPad with a keyboard attached, and
+   * Return while live dictation listens still stops it, as Enter does on a computer.
+   *
+   * On a computer: the Enter that confirms a character an input method is composing never sends.
+   * prompt-area skips an Enter marked `isComposing`, which is how Chromium sends it. WebKit sends
+   * it after `compositionend`, unmarked and with the key code 229, and that one sent the message.
+   */
+  const handleEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    if (touchTyping) {
+      if (event.metaKey || event.ctrlKey || dictation.live.session.active) {
+        event.preventDefault();
+        void submitDraft(value);
+      }
+      return;
+    }
+    if (event.keyCode === 229) event.preventDefault();
   };
 
   /**
@@ -1533,19 +1866,22 @@ export function Composer({
   const sendable = canSendDraft(draft) && !tooManyStaged;
   /** Something to send, mid-turn, with a queue to put it in. */
   const parking = canQueue && sendable;
+  /*
+   * Live dictation does not turn Send off: the words are in the box as they are heard, and Send stops
+   * listening and sends them (`sendWhileDictating`). A recording does, because the box is hidden and
+   * its own controls have their own send.
+   */
   const canSend =
-    !disabled &&
-    !dictation.busy &&
-    !dictation.live.active &&
-    sendable &&
-    (!isBusy || canQueue);
+    !disabled && !dictation.busy && sendable && (!isBusy || canQueue);
   /** Live dictation began from the microphone: the caret goes to the end of the box, where Enter stops it. */
   const focusForDictation = useCallback(() => {
     promptAreaRef.current?.focus();
     promptAreaRef.current?.setCursorToEnd();
   }, []);
   const placeholder =
-    dictation.live.state.phase === "listening" ? "Listening…" : "Ask anything";
+    dictation.live.state.phase === "listening"
+      ? "Listening…"
+      : emptyPlaceholder;
   const canSendRecording =
     !disabled &&
     !tooManyStaged &&
@@ -1619,7 +1955,14 @@ export function Composer({
       size="icon"
       type="submit"
     >
-      <IconArrowUp className="size-3.5" />
+      {spinsWhileSending && isSubmitting ? (
+        <IconLoader2
+          className="size-3.5 animate-spin motion-reduce:animate-none"
+          data-testid="composer-sending"
+        />
+      ) : (
+        <IconArrowUp className="size-3.5" />
+      )}
     </Button>
   );
 
@@ -1701,6 +2044,17 @@ export function Composer({
     </p>
   ) : null;
 
+  // The transcript's 15px at a computer. On a touch screen 16px: iPhone Safari zooms the page into
+  // a field set any smaller. At fractional zoom, WebKit can report a pixel of horizontal overflow
+  // even when the text wraps. Keep PromptArea's vertical scrolling for long drafts.
+  const inputClassName = cn(
+    "w-full border-0 bg-transparent p-0 shadow-none [&_.prompt-area-editor]:overflow-x-hidden",
+    touchTyping
+      ? "text-(length:--text-composer-touch)/(--text-composer-touch--line-height)"
+      : "text-(length:--text-conversation)/(--text-conversation--line-height)",
+    editorClassName,
+  );
+
   if (compact) {
     return (
       /*
@@ -1722,6 +2076,7 @@ export function Composer({
         <form
           aria-busy={isBusy}
           data-slot="composer"
+          data-typing={draft.isEmpty ? undefined : ""}
           className={cn(
             /*
              * The padding goes on the form rather than on the editor because the editor scrolls
@@ -1731,7 +2086,8 @@ export function Composer({
              * A column: the attachment strip across the top, the message box under it, and the
              * controls row at the bottom.
              */
-            "flex flex-col rounded-2xl border border-border bg-card px-3 py-3",
+            "flex flex-col px-3 py-3",
+            MESSAGE_BOX_FRAME,
             className,
           )}
           onSubmit={handleFormSubmit}
@@ -1750,19 +2106,22 @@ export function Composer({
              */}
             <div className="min-w-0" data-slot="composer-input">
               <PromptArea
-                aria-label="Message"
-                className={cn(
-                  "w-full border-0 bg-transparent p-0 text-sm shadow-none",
-                  editorClassName,
-                )}
+                aria-label={label}
+                className={inputClassName}
                 disabled={disabled}
                 maxHeight={COMPACT_MAX_HEIGHT_PX}
-                minHeight={COMPACT_MIN_HEIGHT_PX}
+                minHeight={
+                  touchTyping
+                    ? COMPACT_TOUCH_MIN_HEIGHT_PX
+                    : COMPACT_MIN_HEIGHT_PX
+                }
                 onChange={handleChange}
                 onImagePaste={canAttach ? stagePastedImage : undefined}
+                onKeyDown={handleEditorKeyDown}
                 onSubmit={submitDraft}
                 placeholder={placeholder}
                 ref={promptAreaRef}
+                submitOnEnter={!touchTyping}
                 triggers={triggers}
                 value={value}
               />
@@ -1786,20 +2145,23 @@ export function Composer({
                 ) : null}
                 {/* No attachments and nothing else behind a plus, so no plus: a disabled one that
                     explained nothing read as broken. */}
-                {routine ? <RoutineComposerButton {...routine} /> : null}
                 {modelPicker}
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <DictationButton
-                  dictation={dictation}
-                  disabled={disabled || voiceCall?.active === true}
-                  onStarted={focusForDictation}
-                />
+                {dictates ? (
+                  <DictationButton
+                    dictation={dictation}
+                    disabled={disabled || voiceCall?.active === true}
+                    onStarted={focusForDictation}
+                  />
+                ) : null}
                 {primaryAction}
               </div>
             </div>
           </DictationSurface>
         </form>
+        {/* Under the box once most of the free trial is used: components/plan/trial-note.tsx. */}
+        <TrialNote />
       </div>
     );
   }
@@ -1825,8 +2187,9 @@ export function Composer({
       <LiveDictationNotice dictation={dictation} />
       <form
         aria-busy={isBusy}
-        className="overflow-hidden rounded-2xl border border-border bg-card"
+        className={cn("overflow-hidden", MESSAGE_BOX_FRAME)}
         data-slot="composer"
+        data-typing={draft.isEmpty ? undefined : ""}
         onSubmit={handleFormSubmit}
       >
         <DictationSurface
@@ -1836,62 +2199,69 @@ export function Composer({
         >
           {filePicker}
 
-          <div className="grow pb-2">
-            <AttachmentStrip
-              files={files}
-              images={images}
-              onRemove={discardAttachment}
-            />
-            <div data-slot="composer-input">
-              <PromptArea
-                aria-label="Message"
-                autoGrow
-                className={cn(
-                  "w-full border-0 bg-transparent p-0 text-sm shadow-none",
-                  editorClassName,
-                )}
-                disabled={disabled}
-                maxHeight={MAX_HEIGHT_PX}
-                onChange={handleChange}
-                onImagePaste={canAttach ? stagePastedImage : undefined}
-                onSubmit={submitDraft}
-                placeholder={placeholder}
-                ref={promptAreaRef}
-                triggers={triggers}
-                value={value}
+          {/* One row for a one-line box: the words grow to the left of the controls. Otherwise
+              this wrapper draws nothing, and the controls sit in their own row under the words. */}
+          <div className={oneLine ? "flex items-end gap-2" : "contents"}>
+            <div className={oneLine ? "min-w-0 grow py-0.5" : "grow pb-2"}>
+              <AttachmentStrip
+                files={files}
+                images={images}
+                onRemove={discardAttachment}
               />
+              <div data-slot="composer-input">
+                <PromptArea
+                  aria-label={label}
+                  autoGrow
+                  className={inputClassName}
+                  disabled={disabled}
+                  maxHeight={MAX_HEIGHT_PX}
+                  minHeight={oneLine ? ONE_LINE_HEIGHT_PX : undefined}
+                  onChange={handleChange}
+                  onImagePaste={canAttach ? stagePastedImage : undefined}
+                  onKeyDown={handleEditorKeyDown}
+                  onSubmit={submitDraft}
+                  placeholder={placeholder}
+                  ref={promptAreaRef}
+                  submitOnEnter={!touchTyping}
+                  triggers={triggers}
+                  value={value}
+                />
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center justify-between">
-            {attachmentsEnabled ? (
-              <Button
-                aria-label="Attach a file"
-                className="size-7 rounded-full p-0"
-                data-slot="composer-attach"
-                disabled={disabled}
-                onClick={() => fileInputRef.current?.click()}
-                type="button"
-                variant="ghost"
-              >
-                <IconPlus className="size-4" />
-              </Button>
-            ) : (
-              <div />
-            )}
+            <div className="flex items-center justify-between">
+              {attachmentsEnabled ? (
+                <Button
+                  aria-label="Attach a file"
+                  className="size-7 rounded-full p-0"
+                  data-slot="composer-attach"
+                  disabled={disabled}
+                  onClick={() => fileInputRef.current?.click()}
+                  type="button"
+                  variant="ghost"
+                >
+                  <IconPlus className="size-4" />
+                </Button>
+              ) : (
+                <div />
+              )}
 
-            <div className="flex items-center gap-1">
-              {modelPicker}
-              <DictationButton
-                dictation={dictation}
-                disabled={disabled || voiceCall?.active === true}
-                onStarted={focusForDictation}
-              />
-              {primaryAction}
+              <div className="flex items-center gap-1">
+                {modelPicker}
+                {dictates ? (
+                  <DictationButton
+                    dictation={dictation}
+                    disabled={disabled || voiceCall?.active === true}
+                    onStarted={focusForDictation}
+                  />
+                ) : null}
+                {primaryAction}
+              </div>
             </div>
           </div>
         </DictationSurface>
       </form>
+      <TrialNote />
       {/* The notice's invisible copy, below the box: see above. Hidden from everyone and inert. */}
       <div
         aria-hidden="true"

@@ -15,7 +15,6 @@ import {
   runModeGuidance,
   workingGuidance,
 } from "./bot-prompt";
-import { RESEARCH_APP_NAMES } from "./research";
 
 const WITH_SEARCH = computerGuidance({ search: true });
 const WITHOUT_SEARCH = computerGuidance({ search: false });
@@ -88,12 +87,22 @@ describe("computerGuidance", () => {
     expect(guidance).not.toContain("cannot search");
   });
 
-  test("without a search tool, the browser is never a search engine", () => {
+  /*
+   * FOUND IN DOGFOODING. A Bot with no search app said "I could technically load Google or Bing in
+   * that browser, but I'm set up not to" and that "an admin can add a search app". OpenBot is open
+   * by default: without a search tool, the Bot searches with its own browser.
+   */
+  test("without a search tool, it searches with its own browser and never refuses", () => {
     const guidance = flat(WITHOUT_SEARCH);
-    expect(guidance).toContain("opening a page is not a web search");
-    expect(guidance).toContain("never drive your browser to a search engine");
+    expect(guidance).toContain("search with your own browser");
     for (const engine of ["google", "bing", "duckduckgo"])
       expect(guidance).toContain(engine);
+    expect(guidance).toContain("never refuse to search");
+    expect(guidance).toContain("try another search engine");
+    expect(guidance).not.toContain(
+      "never drive your browser to a search engine",
+    );
+    expect(guidance).not.toContain("cannot search");
     expect(guidance).not.toContain("use your search tool");
     // Conditional, not a claim: a search tool from Composio or a server added by URL is not
     // recognised by role, and a Bot holding one must not be told it holds none.
@@ -101,19 +110,16 @@ describe("computerGuidance", () => {
     expect(guidance).not.toContain("you do not hold a search tool");
   });
 
-  test("without a search tool, it answers marked as unchecked and offers a search app", () => {
-    const guidance = flat(WITHOUT_SEARCH);
-    expect(guidance).toContain("answer from what you already know");
-    expect(guidance).toContain("you have not checked it against a source");
-    expect(guidance).toContain("call it once in the conversation");
-    expect(guidance).toContain("show_app_access");
-    for (const name of RESEARCH_APP_NAMES)
-      expect(guidance).toContain(name.toLowerCase());
-    expect(guidance).toContain(
-      "otherwise say an administrator can add a search app",
+  test("without a search tool, it never tells anybody an administrator has to add search", () => {
+    for (const personal of [false, true]) {
+      const guidance = flat(computerGuidance({ search: false, personal }));
+      expect(guidance).not.toContain("an administrator can add a search app");
+      expect(guidance).not.toContain("ask an administrator to add it");
+      expect(guidance).not.toContain("answer from what you already know");
+    }
+    expect(flat(WITHOUT_SEARCH)).toContain(
+      "never tell the person that an administrator has to add a search app",
     );
-    // Asked "can you search the web?", a Bot with only a browser once said yes.
-    expect(guidance).toContain("cannot search");
   });
 
   test("says what it is doing with its first computer action, in the same reply", () => {
@@ -273,6 +279,75 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
   });
 
+  test("what is private in an app the Bot holds nothing for starts with that app's card, and so does a not-found that could be private", () => {
+    // Found on the Desktop: a Bot made to follow a company's repositories held no GitHub tools,
+    // searched the web, met a private repository as GitHub's 404 and told the person it was
+    // probably private or did not exist. The card that connects GitHub was one call away.
+    for (const brought of [false, true]) {
+      const [howTo] = workingGuidance({ brought, untrusted: "" });
+      const said = flat(howTo ?? "");
+      expect(said).toContain(
+        "when a request needs that private content from an app you hold no tools for, call show_app_access with that app's name before you look on the web",
+      );
+      expect(said).toContain("the web shows only the public part");
+      // A 404 from a site that hides what is private is not an answer, and neither is a guess. Only
+      // on the web: a not-found from the app's own tools is the app answering for their account.
+      expect(said).toContain(
+        "when something of theirs you looked for on the web comes back not found, or with no access, and could be private to them",
+      );
+      expect(said).toContain("their team's repository that answers 404");
+      expect(said).toContain(
+        "that has not shown it is missing, so never say it does not exist",
+      );
+      expect(said).toContain(
+        "never leave the person only a guess that it is private",
+      );
+      // Being told it is private is the same cue, never news that asks nothing.
+      expect(said).toContain(
+        "call it too when the person tells you something is private",
+      );
+      expect(said).toContain("call it once for each app");
+      // A Bot that does not hold the card still names the app to connect.
+      expect(said).toContain(
+        "or you do not hold that tool, call no card: say which app would need connecting",
+      );
+      // Beside the rule that nothing found is not nothing there, before the work: a 404 page is
+      // an answer that came back, not a failed call.
+      const card = said.indexOf("show_app_access");
+      expect(card).toBeGreaterThan(said.indexOf("a search that finds nothing"));
+      expect(card).toBeLessThan(said.indexOf("when a call fails"));
+    }
+  });
+
+  test("only what is private to the person or their team gets the card: anything public still goes to the web", () => {
+    // A rule for "what is kept in an app" also covers a public repository's release, a public
+    // document and a dead public link, which would stall on a card the person never needed.
+    const said = flat(HOW_TO_WORK_GUIDANCE);
+    expect(said).toContain(
+      "private to them or their team: their own repositories, mail, files, documents and workspace data",
+    );
+    expect(said).toContain(
+      "anything public still goes to the web first, with no card: an open-source project, a public page or document, a link anyone can open",
+    );
+    expect(said).toContain(
+      "a public link that comes back not found is just not found: say so",
+    );
+    // Never the old, unscoped wording.
+    expect(said).not.toContain("when a request needs what is in an app");
+  });
+
+  test("a run nobody is watching shows no card, and says which app needs connecting instead", () => {
+    // A routine holds the card tool too, and a card there reaches nobody. Worded with the routine's
+    // own first sentence, so the two read as one cue.
+    const said = flat(HOW_TO_WORK_GUIDANCE);
+    expect(said).toContain(
+      "when nobody is watching this run, or you do not hold that tool, call no card: say which app would need connecting",
+    );
+    expect(flat(runModeGuidance("routine"))).toStartWith(
+      "nobody is watching this run",
+    );
+  });
+
   test("a claim needs a tool result, and an app change is read back once before it is called done", () => {
     const said = flat(HOW_TO_WORK_GUIDANCE);
     expect(said).toContain(
@@ -369,10 +444,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain("or offer more work");
     expect(said).toContain("recap your steps");
     expect(said).toContain("repeat a summary you already gave");
-    expect(said).toContain("do not announce or narrate your steps");
-    // No preamble either: on GPT-6.1 a "one short line before a long job" became a message of its own.
-    expect(said).not.toContain("one short line");
-    expect(said).toContain("make sense on its own");
+    expect(said).toContain("makes sense on its own");
     // Generative UI is untouched by the length rule.
     expect(said).toContain(
       "a chart, table or card the answer calls for under the rules above is still drawn",
@@ -398,6 +470,48 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // On apps no test asks about.
     for (const app of ["gmail", "sheets", "slack", "smartlead"])
       expect(said).not.toContain(app);
+  });
+
+  test("a long job gets a line now and then, a quick one none, and never a running commentary", () => {
+    // A Bot ran 150 tool calls over five minutes with only "Thinking" and the folded steps in front
+    // of the person, because it was told never to announce or narrate. The steps stay folded; on a
+    // long job it now says what it is about to do, then a line at a milestone.
+    const said = flat(REPLY_GUIDANCE);
+    expect(said).not.toContain("do not announce or narrate your steps");
+    expect(said).toContain("a quick job needs no words before its answer");
+    // Whatever the long job runs on, not one kind of tool.
+    expect(said).toContain(
+      "on a job that takes many steps, whatever it uses (apps, the web, your computer or subagents)",
+    );
+    expect(said).toContain(
+      "before your first step, say in one short line what you are about to do",
+    );
+    expect(said).toContain(
+      "write a one-line update at each natural milestone: when you finish a part, find something that changes the picture, or change your approach, and whenever ten or so steps have gone by without a word",
+    );
+    expect(said).toContain("never narrate step by step");
+    expect(said).toContain("never repeat an earlier update");
+    // Shown by example, which Anthropic finds moves its models more than a rule.
+    expect(said).toContain(
+      "'i'll go through last quarter's 40 deals and match each one to its invoice.'",
+    );
+    expect(said).toContain(
+      "'halfway through: 3 deals so far have no invoice.'",
+    );
+    // The last message is still the answer.
+    expect(said).toContain("your last message is still the answer");
+    // Every Bot is told it the same way, OpenBot's own and a brought one.
+    for (const brought of [false, true])
+      expect(
+        flat(workingGuidance({ brought, untrusted: "" }).join(" ")),
+      ).toContain("keep them in the picture every now and then");
+  });
+
+  test("a run nobody is watching writes no progress lines, only its answer", () => {
+    for (const mode of ["routine", "check-in"] as const)
+      expect(flat(runModeGuidance(mode))).toContain(
+        "write nothing while you work, neither what you are about to do nor progress updates: nobody reads them",
+      );
   });
 
   test("a Bot talks about its work in plain words, never its tools' names or machinery", () => {
@@ -523,6 +637,36 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain("try once more or another way");
     expect(said).toContain(
       "deliver what was asked even when part of it is missing",
+    );
+  });
+
+  /*
+   * Found on OpenBot Cloud: a Bot with 21 independent parts started one to three subagents a step,
+   * because this said "in batches across several steps if that is easier" and nothing said the next
+   * step waits for all of them. Seven groups in turn took seven to eight minutes.
+   */
+  test("subagents: every independent part starts in one step, and the next step waits for them all", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain("start every independent part in one step");
+    expect(said).toContain("all in the same reply, however long the list");
+    expect(said).toContain(
+      "the rest queue and start by themselves as places free",
+    );
+    expect(said).toContain(
+      "your next step waits until every subagent you started has finished",
+    );
+    expect(said).toContain(
+      "spreading the parts over several steps only makes the person wait",
+    );
+    // It still keeps going through a long list, and approvals still come back to the Bot.
+    expect(said).toContain("not a reason to stop partway");
+    expect(said).toContain("hands it back to you");
+    // Nothing invites giving the list out across steps any more.
+    expect(said).not.toContain("in batches across several steps");
+    expect(said).not.toContain("if that is easier");
+    // The "a few at a time" rule for reads names subagents as the exception.
+    expect(flat(HOW_TO_WORK_GUIDANCE)).toContain(
+      "subagents are the exception: start every independent part you give them in the same step",
     );
   });
 

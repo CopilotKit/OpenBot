@@ -3,7 +3,7 @@ import {
   IconCheck,
   IconPlus,
   IconUserCircle,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
@@ -18,6 +18,7 @@ import { shownSubtitle } from "@/lib/agents/subtitle";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
+import { loadFailureText, unavailableSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 import { chooseBot } from "./chosen-bot";
 import { useFuse } from "./context";
@@ -58,7 +59,13 @@ export function BotsSheet({ onClose }: { onClose: () => void }) {
     >
       <div className="flex flex-col gap-3.5">
         {agents.isPending ? null : agents.error ? (
-          <ErrorNotice error="Couldn't load your Bots. Try again in a moment." />
+          <ErrorNotice
+            error={loadFailureText(
+              agents.error,
+              "Couldn't load your Bots. Try again in a moment.",
+            )}
+            held={unavailableSaid(agents.error) !== undefined}
+          />
         ) : agents.data.length === 0 ? (
           <p className={fuseText.muted}>You don't have a Bot yet.</p>
         ) : (
@@ -76,9 +83,9 @@ export function BotsSheet({ onClose }: { onClose: () => void }) {
                 <Item
                   aria-pressed={selected}
                   className={cn(
-                    "flex-nowrap gap-3.5 rounded-[18px] border-0 px-2 py-2 text-left hover:bg-[var(--openfuse-pressed)]",
+                    "flex-nowrap gap-3.5 rounded-[18px] border-0 px-2 py-2 text-left hover:bg-[var(--openfuse-hover)]",
                     selected &&
-                      "bg-[var(--openfuse-sky)] hover:bg-[var(--openfuse-sky)]",
+                      "bg-[var(--openfuse-selected)] hover:bg-[var(--openfuse-selected)]",
                   )}
                   key={agent.id}
                   render={

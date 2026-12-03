@@ -36,10 +36,12 @@ from pathlib import Path
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from model_providers import SPEC, bot_settings
+from run_model_key import RunModelKey
 
 from ag_ui_antigravity import create_antigravity_app
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from google.antigravity import CapabilitiesConfig
 from google.antigravity.models import GeminiAPIEndpoint
 
 from .whole_thread import OpenBotAntigravityAgent
@@ -48,6 +50,23 @@ TOKEN_HEADER = "x-openbot-agent-token"
 
 #: The Gemini row this Bot is pinned to. Both variable names come from it.
 _GOOGLE = SPEC["providers"]["google"]
+
+#: None of the harness's own tools: only the ones OpenBot sends with each run.
+#:
+#: The harness ships a shell (`run_command`), file viewing, writing and editing, web search, URL
+#: reading, scheduling and subagents, and they run on whatever machine runs this engine: its
+#: container on OpenBot Desktop, or the laptop of someone who started it by hand. A Bot reaches its
+#: computer, its apps, the web and Routines through OpenBot's tools instead, under the deployment's
+#: approvals and audit trail, as every other engine does. `ag_ui_antigravity` builds the agent with
+#: the harness's defaults on and every call allowed (`policy.allow_all()`), and the tool's own
+#: description tells the model it can "run commands directly on the USER's system", so a Bot on a
+#: long job reached for `ls`, `grep -rn /` and `cat` on the engine's machine.
+#:
+#: An empty `enabled_tools` is the SDK's documented switch, and it takes every one of them out of
+#: what the model is offered rather than refusing the call after it is made. `ask_question` stays
+#: off, as it was: OpenBot's own tool asks the person. Subagents stay off, as the integration had
+#: them.
+_ONLY_OPENBOT_TOOLS = CapabilitiesConfig(enable_subagents=False, enabled_tools=[])
 
 
 def _model() -> str:
@@ -88,13 +107,17 @@ def _agent() -> OpenBotAntigravityAgent:
         return OpenBotAntigravityAgent(
             model=model,
             endpoint=GeminiAPIEndpoint(base_url=base_url, api_key=api_key),
+            capabilities=_ONLY_OPENBOT_TOOLS,
         )
     # Named rather than left to the SDK's own environment read, so a missing key is this Bot's
     # failure at start-up rather than a stream that opens and dies.
-    return OpenBotAntigravityAgent(model=model, api_key=api_key)
+    return OpenBotAntigravityAgent(model=model, api_key=api_key, capabilities=_ONLY_OPENBOT_TOOLS)
 
 
 app = create_antigravity_app(_agent(), path="/")
+# Gemini is reached with Google's own key, never OpenBot's model gateway, so no run's token is ever
+# sent anywhere from here; the server's props still never reach the agent. See run_model_key.py.
+app.add_middleware(RunModelKey)
 
 
 @app.middleware("http")

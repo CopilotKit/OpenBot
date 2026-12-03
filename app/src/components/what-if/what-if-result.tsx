@@ -5,22 +5,15 @@ import type {
   WhatIfResult,
   WhatIfVerdict,
 } from "@openbot/shared/what-if";
+import { Link } from "@tanstack/react-router";
+import type * as React from "react";
 import {
   IconBan,
-  IconChecks,
   IconCircleCheck,
   IconHandStop,
   IconInfoCircle,
-  IconLifebuoy,
-  IconLockAccess,
   IconMessageQuestion,
-  IconPlug,
-  IconPuzzle,
-  IconShieldCheck,
-  IconWorld,
-} from "@tabler/icons-react";
-import { Link } from "@tanstack/react-router";
-import type * as React from "react";
+} from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   Item,
@@ -28,7 +21,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -41,20 +33,6 @@ import { cn } from "@/lib/utils";
  * and its verdict as a pill. The control that settles the action is tinted; the ones a real action
  * would never reach are faded and say so. Each row links to the Admin page its setting lives on.
  */
-
-/** The same icons the Admin sidebar gives the pages these controls are set on. */
-const ICONS: Record<
-  WhatIfLayerId,
-  React.ComponentType<{ className?: string }>
-> = {
-  grant: IconPuzzle,
-  app_allowlist: IconPlug,
-  capabilities: IconLockAccess,
-  network: IconWorld,
-  boundaries: IconShieldCheck,
-  safety: IconLifebuoy,
-  approvals: IconChecks,
-};
 
 /** What the row's detail line is about, by control. */
 const BASIS_WORDS: Record<WhatIfLayerId, string> = {
@@ -79,20 +57,20 @@ const PAGE_WORDS: Record<NonNullable<WhatIfLayer["page"]>, string> = {
 const VERDICTS: Record<WhatIfVerdict, { label: string; tone: string }> = {
   allows: {
     label: "Allows",
-    tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    tone: "bg-success/10 text-success",
   },
   refuses: { label: "Refuses", tone: "bg-destructive/10 text-destructive" },
   asks: {
     label: "Asks first",
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning/10 text-warning",
   },
   hands_off: {
     label: "Hands off",
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning/10 text-warning",
   },
   trial: {
     label: "Would refuse",
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning/10 text-warning",
   },
 };
 
@@ -100,8 +78,8 @@ const VERDICTS: Record<WhatIfVerdict, { label: string; tone: string }> = {
 const DECIDES_ROW: Record<WhatIfVerdict, string> = {
   allows: "",
   refuses: "bg-destructive/5",
-  asks: "bg-amber-500/5",
-  hands_off: "bg-amber-500/5",
+  asks: "bg-warning/5",
+  hands_off: "bg-warning/5",
   trial: "",
 };
 
@@ -116,7 +94,7 @@ export const OUTCOMES: Record<
   allowed: {
     label: "Allowed",
     icon: IconCircleCheck,
-    tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    tone: "bg-success/10 text-success",
   },
   refused: {
     label: "Refused",
@@ -126,12 +104,12 @@ export const OUTCOMES: Record<
   asks: {
     label: "Asks first",
     icon: IconMessageQuestion,
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning/10 text-warning",
   },
   hands_off: {
     label: "Person does it",
     icon: IconHandStop,
-    tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    tone: "bg-warning/10 text-warning",
   },
 };
 
@@ -154,7 +132,6 @@ export function VerdictPill({ verdict }: { verdict: WhatIfVerdict }) {
 }
 
 function LayerRow({ layer }: { layer: WhatIfLayer }) {
-  const Icon = ICONS[layer.id];
   const hasFooter = layer.basis || layer.rule || layer.caveat || layer.page;
   return (
     <Item
@@ -167,9 +144,6 @@ function LayerRow({ layer }: { layer: WhatIfLayer }) {
       data-unreached={layer.unreached ? "true" : undefined}
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <Icon />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         {/* `line-clamp-none` makes the title a block, so the tag keeps its own space. */}
         <ItemTitle className="line-clamp-none">
@@ -192,7 +166,7 @@ function LayerRow({ layer }: { layer: WhatIfLayer }) {
         <VerdictPill verdict={layer.verdict} />
       </ItemActions>
       {hasFooter ? (
-        <ItemFooter className="flex-col items-start gap-1 pl-11 text-muted-foreground text-xs">
+        <ItemFooter className="flex-col items-start gap-1 text-muted-foreground text-xs">
           {layer.basis ? (
             <span className="[overflow-wrap:anywhere]">
               <span className="font-medium text-foreground/80">
@@ -239,17 +213,10 @@ export function WhatIfResultView({
 }) {
   const outcome = OUTCOMES[result.outcome];
   const decider = result.layers.find((layer) => layer.decides);
-  const rows = cn(inDialog && "bg-muted dark:bg-muted");
   return (
     <div className="flex flex-col" data-what-if-result={result.outcome}>
-      <PageRows className={cn(rows, inDialog && "mt-0")}>
+      <PageRows className={inDialog ? "mt-0" : undefined}>
         <Item size="sm" data-what-if-headline>
-          <ItemMedia
-            className={cn("rounded-full", outcome.tone)}
-            variant="icon"
-          >
-            <outcome.icon />
-          </ItemMedia>
           <ItemContent className="min-w-0">
             <ItemTitle className="line-clamp-none">{outcome.label}</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -260,7 +227,7 @@ export function WhatIfResultView({
           </ItemContent>
         </Item>
       </PageRows>
-      <PageRows className={rows}>
+      <PageRows>
         {result.layers.map((layer, index) => (
           <div key={layer.id}>
             {index > 0 ? <Separator /> : null}

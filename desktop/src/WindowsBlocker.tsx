@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { asProblem, Failure, type Problem } from "./Problem";
+import { SetupPage } from "./SetupPage";
 import { StatusLine } from "./SetupProgress";
 
 export type Blocker =
   | "wsl-absent"
-  | "wsl-one"
   | "wsl-no-kernel"
   | "virtual-machine-platform-disabled"
   | "virtualization-disabled"
@@ -20,11 +20,9 @@ type Fixed = "restart-needed" | "done" | "declined";
 
 /** How long the line saying Windows will ask stays on screen before its prompt covers it. */
 export const BEFORE_PROMPT_MS = 2500;
-/** How long after a declined prompt OpenBot asks again by itself. */
-export const ASK_AGAIN_MS = 15_000;
 
 const DECLINED =
-  "OpenBot needs Windows' permission to turn on a feature it needs. It asks again in a moment, or choose Try again.";
+  "OpenBot needs Windows' permission to turn on a feature it needs. Choose Try again when you're ready.";
 
 /*
  * Windows Subsystem for Linux is named here because it is the Windows feature the person turns on:
@@ -56,15 +54,9 @@ const SCREENS: Record<
     },
     administrator: "you",
   },
-  "wsl-one": {
-    title: "Switch Windows Subsystem for Linux to version 2",
-    why: "WSL is installed but set to version 1. OpenBot needs version 2.",
-    fix: { asks: "OpenBot switches it now. This takes a few seconds." },
-    administrator: "you",
-  },
   "wsl-no-kernel": {
     title: "Finish installing Windows Subsystem for Linux",
-    why: "WSL is turned on, but part of it is missing, so OpenBot can't run yet.",
+    why: "WSL is turned on, but OpenBot needs WSL 2 and it isn't installed yet. Any Linux distributions you run on WSL 1 stay as they are.",
     fix: {
       asks: "Windows will ask for your permission so OpenBot can finish setting it up. Then Windows needs one restart.",
     },
@@ -112,8 +104,9 @@ export function commandsIn(instruction: string): string[] {
  * No button first: the screen says what Windows will ask and why, leaves it a moment to be read,
  * and OpenBot runs the commands behind Windows's own administrator prompt by itself, then hands
  * over to the restart. An install step informs the person and moves forward (the product's call
- * for 1.0.1). A prompt the person says no to is said plainly and asked again by itself, with Try
- * again for now; only a failure asks for Try again alone. The commands are still here, for somebody
+ * for 1.0.1). A prompt the person says no to is their answer: said plainly, with Try again, and
+ * asked again only when they choose it (1.2.7 asked again every 15 s, forever). A failure also
+ * offers Try again. The commands are still here, for somebody
  * who would rather run them, or whose machine will not let OpenBot. They come from the native
  * side's instruction, which is what its tests hold to, in a block that copies whole, because nobody
  * should have to retype `dism.exe /online /enable-feature …` from a sentence.
@@ -127,7 +120,6 @@ export function WindowsBlocker({
   onRestartNeeded,
   onCleared = () => window.location.reload(),
   beforePromptMs = BEFORE_PROMPT_MS,
-  askAgainMs = ASK_AGAIN_MS,
 }: {
   blocker: Blocker;
   /** The native instruction; only the commands in it are shown. */
@@ -137,7 +129,6 @@ export function WindowsBlocker({
   /** The fix ran and nothing else is needed: check the machine again. */
   onCleared?: () => void;
   beforePromptMs?: number;
-  askAgainMs?: number;
 }) {
   const screen = SCREENS[blocker];
   const commands = commandsIn(instruction);
@@ -158,11 +149,9 @@ export function WindowsBlocker({
     try {
       const fixed = await invoke<Fixed>("windows_fix", { blocker });
       if (fixed === "restart-needed") onRestartNeeded();
-      else if (fixed === "declined") {
-        // Said plainly, and asked again by itself after a while.
-        setDeclined(true);
-        timer.current = setTimeout(() => void fix(), askAgainMs);
-      } else onCleared();
+      // Said plainly, and asked again only on Try again.
+      else if (fixed === "declined") setDeclined(true);
+      else onCleared();
     } catch (error) {
       setFailure(asProblem(error));
     } finally {
@@ -238,52 +227,54 @@ export function WindowsBlocker({
   );
 
   return (
-    <main>
-      <div className="sheet blocker-sheet">
-        <p className="steps-of">Before OpenBot can start</p>
-        <h1>{screen.title}</h1>
-        <p className="lede">{screen.why}</p>
-        {screen.fix ? (
-          <>
-            <p className="blocker-asks">{screen.fix.asks}</p>
-            {!declined && !failure && (
-              <StatusLine>
-                {fixing
-                  ? "Setting up Windows. Approve the Windows prompt when it asks. This can take a few minutes."
-                  : "Getting ready to set up Windows…"}
-              </StatusLine>
-            )}
-            {declined && (
-              <p className="caution" role="status">
-                {DECLINED}
-              </p>
-            )}
-            {failure && <Failure problem={failure} />}
-            {/* Only after a prompt said no or a failure: never a gate before the prompt. */}
-            {(declined || failure) && (
-              <div className="row">
-                <button type="button" disabled={fixing} onClick={() => fix()}>
-                  Try again
-                </button>
-              </div>
-            )}
-            <details className="blocker-manual">
-              <summary>Or run the commands yourself</summary>
-              {steps}
-            </details>
-          </>
-        ) : (
-          <>
-            {steps}
-            <p className="footnote">
-              {blocker === "nested-virtualization-unavailable"
-                ? "Windows on a Mac with Apple silicon cannot do this in any virtual machine app. Use a Windows PC, or an x64 cloud virtual machine whose size supports nested virtualization."
-                : "In a virtual machine, turn on nested virtualization for it in the host's settings instead."}
+    <SetupPage
+      heading={screen.title}
+      lede={screen.why}
+      footer={
+        screen.fix &&
+        (declined || failure) && (
+          <div className="row">
+            <button type="button" disabled={fixing} onClick={() => fix()}>
+              Try again
+            </button>
+          </div>
+        )
+      }
+    >
+      {screen.fix ? (
+        <>
+          <p className="blocker-asks">{screen.fix.asks}</p>
+          {!declined && !failure && (
+            <StatusLine>
+              {fixing
+                ? "Setting up Windows. Approve the Windows prompt when it asks. This can take a few minutes."
+                : "Getting ready to set up Windows…"}
+            </StatusLine>
+          )}
+          {declined && (
+            <p className="caution" role="status">
+              {DECLINED}
             </p>
-          </>
-        )}
-      </div>
-    </main>
+          )}
+          {failure && <Failure problem={failure} />}
+          {/* Only after a prompt said no or a failure: never a gate before the prompt. */}
+
+          <details className="blocker-manual">
+            <summary>Or run the commands yourself</summary>
+            {steps}
+          </details>
+        </>
+      ) : (
+        <>
+          {steps}
+          <p className="footnote">
+            {blocker === "nested-virtualization-unavailable"
+              ? "Windows on a Mac with Apple silicon cannot do this in any virtual machine app. Use a Windows PC, or an x64 cloud virtual machine whose size supports nested virtualization."
+              : "In a virtual machine, turn on nested virtualization for it in the host's settings instead."}
+          </p>
+        </>
+      )}
+    </SetupPage>
   );
 }
 
@@ -301,37 +292,39 @@ export function WindowsRestart({
   const [restarting, setRestarting] = useState(false);
   const [failure, setFailure] = useState<Problem | null>(null);
   return (
-    <main>
-      <div className="sheet blocker-sheet">
-        <p className="steps-of">Before OpenBot can start</p>
-        <h1>Restart Windows to finish</h1>
-        <p className="lede">{lede}</p>
-        {restarting && <StatusLine>Restarting Windows…</StatusLine>}
-        {failure && <Failure problem={failure} />}
-        <div className="row">
-          <button
-            type="button"
-            disabled={restarting}
-            onClick={async () => {
-              setRestarting(true);
-              setFailure(null);
-              try {
-                await invoke("windows_restart");
-              } catch (error) {
-                setFailure(asProblem(error));
-                setRestarting(false);
-              }
-            }}
-          >
-            Restart now
-          </button>
-        </div>
-        <p className="footnote">
-          Save your work in other apps first. To restart later, use the Start
-          menu, then open OpenBot.
-        </p>
-      </div>
-    </main>
+    <SetupPage
+      heading="Restart Windows to finish"
+      lede={lede}
+      footer={
+        <>
+          <p className="footnote">
+            Save your work in other apps first. To restart later, use the Start
+            menu, then open OpenBot.
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              disabled={restarting}
+              onClick={async () => {
+                setRestarting(true);
+                setFailure(null);
+                try {
+                  await invoke("windows_restart");
+                } catch (error) {
+                  setFailure(asProblem(error));
+                  setRestarting(false);
+                }
+              }}
+            >
+              Restart now
+            </button>
+          </div>
+        </>
+      }
+    >
+      {restarting && <StatusLine>Restarting Windows…</StatusLine>}
+      {failure && <Failure problem={failure} />}
+    </SetupPage>
   );
 }
 

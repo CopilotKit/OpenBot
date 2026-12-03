@@ -1,7 +1,7 @@
-import { IconBrandGithub, IconChevronRight } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -12,7 +12,12 @@ import {
   type LinkableProvider,
   LinkedAccountSection,
   linkableProviderTitle,
+  providerIcon,
 } from "@/components/settings/linked-accounts";
+import {
+  identityVendorLogo,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
 import {
   linkedNotice,
   visibleLinkedNotice,
@@ -25,9 +30,9 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import { IDENTITY_SUMMARIES, isBrokeredGithub } from "@/lib/connections/rows";
 import { linkedAccountsQueryOptions } from "@/lib/identity/queries";
-import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import {
   connectionsQueryOptions,
   personalConnections,
@@ -71,8 +76,9 @@ export function IdentityConnectionPage({
 
   return (
     <PageShell
-      backButton={{ label: "Connections", linkProps: { to: "/connections" } }}
+      backButton={{ label: "Apps", linkProps: { to: "/connections" } }}
       description={IDENTITY_SUMMARIES[provider]}
+      media={<IdentityMark provider={provider} />}
       title={title}
     >
       {notice ? (
@@ -95,6 +101,23 @@ export function IdentityConnectionPage({
         </>
       ) : null}
     </PageShell>
+  );
+}
+
+/**
+ * The vendor's mark beside the page's title, as on its tile in Apps: GitHub's bundled mark, and
+ * Slack's own icon.
+ */
+function IdentityMark({ provider }: { provider: LinkableProvider }) {
+  const Icon = providerIcon(provider);
+  return (
+    <ItemMedia className="size-10" variant="icon">
+      <PluginLogo
+        fallback={<Icon className="size-5" />}
+        logo={identityVendorLogo(provider)}
+        name={linkableProviderTitle(provider)}
+      />
+    </ItemMedia>
   );
 }
 
@@ -126,9 +149,6 @@ function GithubTools() {
           render={<Link params={{ key: app.id }} to="/connections/$key" />}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconBrandGithub />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>GitHub tools</ItemTitle>
             <ItemDescription>

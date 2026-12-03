@@ -1,13 +1,12 @@
 import type { LearningPersonalReview } from "@openbot/shared/learning";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Fragment, type ReactNode, useState } from "react";
 import {
   IconCheck,
   IconChevronRight,
   IconShare,
   IconSparkles,
-  IconUserCheck,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -15,7 +14,6 @@ import {
 } from "@/components/layout/page-shell";
 import { LearnedSkillDialog } from "@/components/learning/learned-skill-dialog";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
-import { skillTitle } from "@/lib/learning/display";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,10 +28,10 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { skillTitle } from "@/lib/learning/display";
 import {
   decideSharingMutationOptions,
   reviewPersonProposalMutationOptions,
@@ -46,6 +44,7 @@ import {
   personProposalQueryOptions,
   sharingRequestsQueryOptions,
 } from "@/lib/learning/queries";
+import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 const CHOICES: {
@@ -68,7 +67,7 @@ const CHOICES: {
 ];
 
 /** What a section says when the settings it depends on did not load. */
-function SettingsError({ message }: { message?: string }) {
+function SettingsError({ message }: { message?: ReactNode }) {
   return (
     <p className="mt-4 text-destructive text-sm" role="alert">
       {message ?? "Couldn't load Learning settings. Try again in a moment."}
@@ -86,7 +85,7 @@ export function WhoApprovesSection() {
   if (settings.error || !settings.data)
     return (
       <PageSection title="Approval">
-        <SettingsError message={settings.error?.message} />
+        <SettingsError message={failureSaid(settings.error)} />
       </PageSection>
     );
   const current = settings.data.personalReview ?? "admins";
@@ -97,9 +96,6 @@ export function WhoApprovesSection() {
           render={<button onClick={() => setOpen(true)} type="button" />}
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconUserCheck />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>{LABEL}</ItemTitle>
             <ItemDescription>
@@ -173,7 +169,7 @@ function WhoApprovesDialog({
           </PageRows>
           {save.error ? (
             <p className="mt-3 text-destructive text-sm" role="alert">
-              {save.error.message}
+              {failureSaid(save.error)}
             </p>
           ) : null}
         </DialogBody>
@@ -220,7 +216,7 @@ export function PeopleProposalsSection() {
   if (settings.error)
     return (
       <PageSection title="From people's recordings">
-        <SettingsError message={settings.error.message} />
+        <SettingsError message={failureSaid(settings.error)} />
       </PageSection>
     );
   if (!admins) return null;
@@ -239,7 +235,7 @@ export function PeopleProposalsSection() {
     >
       {people.isPending ? null : people.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {people.error.message}
+          {failureSaid(people.error)}
         </p>
       ) : (
         <>
@@ -279,9 +275,6 @@ export function PeopleProposalsSection() {
                     }
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <IconSparkles />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>
                         {skillTitle(proposal.title, proposal.description)}
@@ -367,11 +360,11 @@ export function SharingRequestsSection() {
       description="Approve a request to open a skill to every Bot."
     >
       {settings.error ? (
-        <SettingsError message={settings.error.message} />
+        <SettingsError message={failureSaid(settings.error)} />
       ) : null}
       {requests.isPending ? null : requests.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {requests.error.message}
+          {failureSaid(requests.error)}
         </p>
       ) : rows.length === 0 ? (
         <PageEmpty icon={IconShare} title="No requests to share">
@@ -398,9 +391,6 @@ export function SharingRequestsSection() {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconShare />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{skillTitle(request.skillName)}</ItemTitle>
                   <ItemDescription>{request.name}</ItemDescription>
@@ -419,7 +409,7 @@ export function SharingRequestsSection() {
             <>
               {decide.error ? (
                 <p className="mr-auto text-destructive text-sm" role="alert">
-                  {decide.error.message}
+                  {failureSaid(decide.error)}
                 </p>
               ) : null}
               <Button

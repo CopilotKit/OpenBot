@@ -1,16 +1,14 @@
-import {
-  IconBook,
-  IconChalkboardTeacher,
-  IconChevronRight,
-  IconDots,
-  IconPlus,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { TEACH_A_BOT } from "@/components/browser/browser-nav-item";
+import {
+  IconChalkboardTeacher,
+  IconChevronRight,
+  IconDots,
+} from "@/components/icons";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import {
+  PageAddButton,
   PageRows,
   PageSection,
   PageShell,
@@ -43,57 +41,60 @@ import { grantSummary } from "@/lib/agents/grant-summary";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
+import {
+  type Failure,
+  failureSaid,
+  isHeld,
+  loadFailure,
+} from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { removeSkillMutationOptions } from "@/lib/skills/mutations";
 import { type Skill, skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
-import { EditSkill } from "./edit-skill";
 import { NewSkill } from "./new-skill";
 
 /**
  * Skills: the one page, for every Bot, that answers "what does it know how to do?", in the main
  * menu. It was Capabilities → Skills, Settings → Skills, and Settings → Learning.
  *
- * 1. Your skills: one list of the skills that are yours, each marked with how it was made. Skills
- *    you wrote open the side panel; in the personal edition the skills written for every Bot open
- *    their own page with a switch per Bot (`/skills/$slug`); learned ones open their dialog
- *    and keep the team edition's sharing switches (`LearningSharing`).
- * 2. Workspace skills, team edition only: the admin's, read-only.
- * 3. Waiting for your review: what OpenBot proposes, with Learn now and automatic approval.
- * 4. Teach a Bot: one row to the recording page, where OpenBot can run a browser for you.
+ * 1. Your skills: one list of the skills that are yours, each marked with how it was made. Every
+ *    skill someone wrote opens its own screen, read first, with Edit for the form
+ *    (`/skills/$slug`); learned ones open their dialog and keep the team edition's sharing switches
+ *    (`LearningSharing`).
+ * 2. Teach a Bot: record a task.
+ * 3. Proposed skills: review what OpenBot suggests.
+ * 4. Workspace skills, team edition only: the admin's. Each opens the same screen, with no Edit.
+ * 5. Who else's Bots use your skills, team edition only: after the lists, so both are read first.
  *
- * Writing and editing a skill you own is a search parameter, as it was on Capabilities, so the list
- * stays behind the panel and the form is linkable and closed by Back.
+ * Writing a new skill in the team edition is a search parameter, as it was on Capabilities, so the
+ * list stays behind the panel and the panel is linkable and closed by Back.
  */
-export function SkillsSettingsPage({
-  creating,
-  editing,
-}: {
-  creating: boolean;
-  /** The slug being edited, or undefined. */
-  editing?: string;
-}) {
+export function SkillsSettingsPage({ creating }: { creating: boolean }) {
   const navigate = useNavigate();
   const paths = useManagePaths();
   const personal = paths.edition === "personal";
   const skillList = useQuery(skillListQueryOptions());
   const me = useQuery(currentUserQueryOptions());
+  const browser = useQuery(browserStateQueryOptions());
   const { data: agents } = useQuery(agentListQueryOptions());
   const { data: hiddenAgents } = useQuery(agentListQueryOptions(true));
-  const browser = useQuery(browserStateQueryOptions());
-  const [error, setError] = useState<string | null>(null);
+  // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
+  const [error, setError] = useState<Failure | null>(null);
   const removeSkill = useMutation({
     ...removeSkillMutationOptions(queryClient),
-    onError: (thrown: Error) => setError(thrown.message),
+    onError: (thrown: Error) => setError(thrown),
     onSuccess: () => setError(null),
   });
 
-  // Creating wins if both are somehow set: it is the more recent intent.
-  const showCreate = creating;
-  const showEdit = !showCreate && editing !== undefined;
   const loaded = !skillList.isPending && !me.isPending;
   /** Both reads answered, so `written` is the whole truth and an empty list means none. */
   const writtenKnown = skillList.data !== undefined && me.data !== undefined;
+  /*
+   * OpenBot holding off (a move, or the database out of reach) is said once, here, for the page:
+   * the sections below read from the same organization, and said it two more times.
+   */
+  const heldAbove =
+    loaded && !writtenKnown && isHeld([skillList.error, me.error]);
   const skills = skillList.data ?? [];
   /*
    * The server has already left out skills this person may not see. Theirs are the ones they own;
@@ -105,19 +106,27 @@ export function SkillsSettingsPage({
 
   const writtenRow = (skill: Skill) => (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBook />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>
-          {skill.title}
-          <SkillMark>Written</SkillMark>
-        </ItemTitle>
-        {/* What it is for, not its command: the `/` menu finds a skill by its name. */}
-        {skill.summary ? (
-          <ItemDescription>{skill.summary}</ItemDescription>
-        ) : null}
-      </ItemContent>
+      {/*
+       * The name and summary open the skill's screen. The menu sits beside that link, not inside
+       * it, so the row can't be one link through `render`, and has no chevron: a chevron outside
+       * the link would open nothing.
+       */}
+      <Link
+        className="min-w-0 flex-1"
+        params={{ slug: skill.slug }}
+        to="/skills/$slug"
+      >
+        <ItemContent>
+          <ItemTitle>
+            {skill.title}
+            <SkillMark>Written</SkillMark>
+          </ItemTitle>
+          {/* What it is for, not its command: the `/` menu finds a skill by its name. */}
+          {skill.summary ? (
+            <ItemDescription>{skill.summary}</ItemDescription>
+          ) : null}
+        </ItemContent>
+      </Link>
       <ItemActions>
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -136,8 +145,9 @@ export function SkillsSettingsPage({
               <DropdownMenuItem
                 onClick={() =>
                   navigate({
-                    to: "/skills",
-                    search: { edit: skill.slug },
+                    to: "/skills/$slug",
+                    params: { slug: skill.slug },
+                    search: { edit: true },
                   })
                 }
               >
@@ -171,9 +181,6 @@ export function SkillsSettingsPage({
     return (
       // A real link with no children: children passed to `render` replace the row's own.
       <Item render={<Link {...paths.skill(skill.slug)} />} size="sm">
-        <ItemMedia variant="icon">
-          <IconBook />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>
             {skill.title}
@@ -197,112 +204,113 @@ export function SkillsSettingsPage({
     ? [...mine.map(writtenRow), ...(personal ? everyBot.map(everyBotRow) : [])]
     : [];
 
-  return (
-    <DetailPanel
-      detail={
-        showCreate ? (
-          <NewSkill />
-        ) : editing ? (
-          <EditSkill slug={editing} />
-        ) : null
-      }
-      onClose={() => navigate({ to: "/skills", search: {} })}
-      open={showCreate || showEdit}
-    >
-      <PageShell
-        className="@container"
-        description="Skills are how your Bots do a task your way. Write one, teach a Bot by showing it, or review what OpenBot proposes."
-        title="Skills"
+  /*
+   * No menu on these rows: a workspace skill is the admin's, and the person reading this can't
+   * edit it, delete it or choose which Bots carry it. Each opens its screen to be read. Hidden
+   * when there are none.
+   */
+  const workspace =
+    !personal && everyBot.length > 0 ? (
+      <PageSection
+        description="An admin writes these for everyone and picks which Bots use them."
+        title="Workspace skills"
       >
-        {error ? (
-          <p className="mt-4 text-destructive text-sm" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {loaded && !writtenKnown ? (
-          <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load the skills you wrote. Try again in a moment.
-          </p>
-        ) : null}
-
-        <LearningSharing
-          action={
-            <Button
-              render={(props) =>
-                // The personal edition's skills each have a switch per Bot, so a new one is written
-                // on the page that leads to those switches. Elsewhere a person's own skill is
-                // written in the panel beside the list.
-                personal ? (
-                  <Link {...props} {...paths.newSkill()} />
-                ) : (
-                  <Link {...props} search={{ new: true }} to="/skills" />
-                )
-              }
-              size="sm"
-              variant="ghost"
-            >
-              <IconPlus />
-              New skill
-            </Button>
-          }
-          written={written}
-          writtenKnown={writtenKnown}
-        />
-
-        {/*
-         * No menu on these rows: a workspace skill is the admin's, and the person reading this can't
-         * edit it, delete it or choose which Bots carry it. Hidden when there are none.
-         */}
-        {!personal && everyBot.length > 0 ? (
-          <PageSection
-            description="An admin writes these for everyone and picks which Bots use them."
-            title="Workspace skills"
-          >
-            <PageRows>
-              {everyBot.map((skill, index) => (
-                <StaggerItem index={index} key={skill.id}>
-                  <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <IconBook />
-                    </ItemMedia>
-                    <ItemContent>
-                      <ItemTitle>{skill.title}</ItemTitle>
-                      {skill.summary ? (
-                        <ItemDescription>{skill.summary}</ItemDescription>
-                      ) : null}
-                    </ItemContent>
-                  </Item>
-                  {index !== everyBot.length - 1 && <Separator />}
-                </StaggerItem>
-              ))}
-            </PageRows>
-          </PageSection>
-        ) : null}
-
-        <LearningReview />
-
-        {/* Only where OpenBot can run a browser for this person. */}
-        {browser.data?.available ? (
-          <PageSection title={TEACH_A_BOT}>
-            <PageRows>
-              <Item render={<Link to="/browser" />} size="sm">
-                <ItemMedia variant="icon">
-                  <IconChalkboardTeacher />
-                </ItemMedia>
+        <PageRows>
+          {everyBot.map((skill, index) => (
+            <StaggerItem index={index} key={skill.id}>
+              <Item
+                render={
+                  <Link params={{ slug: skill.slug }} to="/skills/$slug" />
+                }
+                size="sm"
+              >
                 <ItemContent>
-                  <ItemTitle>Record a task</ItemTitle>
-                  <ItemDescription>
-                    Show a Bot a task once in your browser, and OpenBot turns
-                    the steps into a skill.
-                  </ItemDescription>
+                  <ItemTitle>{skill.title}</ItemTitle>
+                  {skill.summary ? (
+                    <ItemDescription>{skill.summary}</ItemDescription>
+                  ) : null}
                 </ItemContent>
                 <ItemActions>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                 </ItemActions>
               </Item>
-            </PageRows>
-          </PageSection>
+              {index !== everyBot.length - 1 && <Separator />}
+            </StaggerItem>
+          ))}
+        </PageRows>
+      </PageSection>
+    ) : null;
+
+  return (
+    <DetailPanel
+      detail={creating ? <NewSkill /> : null}
+      onClose={() => navigate({ to: "/skills", search: {} })}
+      open={creating}
+    >
+      <PageShell
+        action={
+          <PageAddButton
+            link={
+              personal
+                ? paths.newSkill()
+                : { search: { new: true }, to: "/skills" }
+            }
+          >
+            New skill
+          </PageAddButton>
+        }
+        className="@container"
+        description="Write a skill, teach a Bot by showing it, or review what OpenBot proposes."
+        learnMore="Skills are how your Bots do a task your way."
+        title="Skills"
+      >
+        {error ? (
+          <p className="mt-4 text-destructive text-sm" role="alert">
+            {failureSaid(error)}
+          </p>
         ) : null}
+        {loaded && !writtenKnown ? (
+          <p className="mt-4 text-destructive text-sm" role="alert">
+            {loadFailure(
+              [skillList.error, me.error],
+              "Couldn't load the skills you wrote. Try again in a moment.",
+            )}
+          </p>
+        ) : null}
+
+        <LearningSharing
+          afterSkills={
+            <>
+              <PageSection title="Learning">
+                {browser.data?.available && (
+                  <PageRows>
+                    <Item render={<Link to="/browser" />} size="sm">
+                      <ItemMedia variant="icon">
+                        <IconChalkboardTeacher />
+                      </ItemMedia>
+                      <ItemContent>
+                        <ItemTitle>Record a task</ItemTitle>
+                        <ItemDescription>
+                          Show a Bot a task once in your browser. When Learning
+                          is on, OpenBot automatically checks your recording for
+                          skills.
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        <IconChevronRight className="size-4 text-muted-foreground" />
+                      </ItemActions>
+                    </Item>
+                  </PageRows>
+                )}
+                <LearningReview heldAbove={heldAbove} />
+              </PageSection>
+              {workspace}
+            </>
+          }
+          heldAbove={heldAbove}
+          written={written}
+          writtenKnown={writtenKnown}
+        />
       </PageShell>
     </DetailPanel>
   );

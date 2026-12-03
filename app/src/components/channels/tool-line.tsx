@@ -1,4 +1,75 @@
-import type { ReactNode } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type SyntheticEvent,
+  useContext,
+  useState,
+} from "react";
+import { IconChevronRight } from "@/components/icons";
+import { useToolPlace } from "@/lib/copilot/tool-place";
+
+/**
+ * Inside a fold that draws what it holds once it is opened (`drawnWhenOpened`): the rows drawn there
+ * are history, drawn at rest, as they were when every fold drew its rows with the conversation. A
+ * row mounted after the conversation opened otherwise takes itself for one arriving live, and faded
+ * and slid in each time a "Worked for" line was opened (`useArrivedLive` in chat-transcript.tsx).
+ */
+export const DrawnWhenOpened = createContext(false);
+
+/**
+ * The lines a person opened, by the tool call (or the group of calls) each one draws.
+ *
+ * KEPT OUTSIDE THE LINE, so a line the person opened stays open while they read it. The SDK draws a
+ * tool call through a renderer it may replace, and the transcript can draw a row again, either of
+ * which builds the `<details>` anew; held in the element alone, its open state went with it and the
+ * output the person was reading folded shut under them. Kept for this page only: a reload, or a
+ * conversation opened again later, starts with every line folded, as a reply is first drawn.
+ */
+const opened = new Set<string>();
+
+/** Forget every line opened on this page, as a reload does. For tests. */
+export function forgetOpenedLines(): void {
+  opened.clear();
+}
+
+/**
+ * Whether a fold's contents are drawn: not until it is first opened, and from then on while it is on
+ * screen, so closing it again keeps what the person had open inside it ("Show all", a step they had
+ * opened). `onToggle` goes on the `<details>`, `onSummaryClick` on its `<summary>`.
+ *
+ * DRAWN ON THE CLICK, NOT ONLY ON THE TOGGLE. The browser opens a `<details>` and tells it so a task
+ * later, so drawn on `toggle` alone a fold opened empty for a frame before what it holds appeared. A
+ * click (a press, or Enter or Space on the summary) is React's to render before the browser paints,
+ * so the fold opens with its contents in it. A fold opened by code is drawn on its toggle.
+ *
+ * A FOLDED STEP DRAWS NOTHING BENEATH IT. Seen in the nightly soak, on a conversation with one long
+ * turn (thirty meetings of a megabyte, read in 1,650 parts, then thirty DMs): every step's result
+ * was drawn inside its folded line, Markdown and all, every step's line inside its folded group, and
+ * every group inside the turn's folded "Worked for" line, though nobody could see any of it until
+ * they opened them. The tab held 30 MB of text in 33,000 elements, and anything that read the
+ * page's text then (the soak's own check for the answer) took Chromium's renderer to 4.7 GB and the
+ * tab was killed. A closed `<details>` shows none of what it holds, lays none of it out and gives
+ * none of it to a screen reader, so drawing it only once opened changes nothing anyone sees.
+ *
+ * Used where a fold holds only what is read when it is opened: a step's result (`StepFold`), a
+ * group's list of steps and a finished turn's "Worked for" rows (`ToolLine`'s `drawnWhenOpened`).
+ * A fold holding a card the page needs while folded (a terminal) still draws it.
+ */
+export function useDrawnOnceOpened(initiallyOpen: boolean): {
+  drawn: boolean;
+  onToggle: (event: SyntheticEvent<HTMLDetailsElement>) => void;
+  onSummaryClick: () => void;
+} {
+  const [drawn, setDrawn] = useState(initiallyOpen);
+  return {
+    drawn,
+    onToggle: (event) => {
+      if (event.currentTarget.open) setDrawn(true);
+    },
+    // Opening or closing: either way it has been, or is about to be, opened.
+    onSummaryClick: () => setDrawn(true),
+  };
+}
 
 /**
  * One line for one thing a Bot did.
@@ -26,8 +97,23 @@ export function ToolLine({
   interrupted,
   byYou,
   bare,
+  detailOnOneLine,
+  openKey,
+  live,
+  drawnWhenOpened,
   children,
 }: {
+  /**
+   * What it opens to is drawn only once it is opened (`useDrawnOnceOpened`), for a line holding
+   * nothing that must be on the page while folded: a group's list of steps, which can run to
+   * thousands. Lines holding a card the page reads (an approval, a terminal) leave it unset.
+   */
+  drawnWhenOpened?: boolean;
+  /**
+   * What is under way right now, shown beneath the line while it is folded and hidden once it is
+   * opened, where the full list says the same and more. Only for a line that opens.
+   */
+  live?: ReactNode;
   /** Drawn before the label, small and muted. A group of steps puts its kinds here. */
   icon?: ReactNode;
   /** What was done, in a couple of words: "Searched Slack", "Filled in", "Read the page". */
@@ -77,11 +163,30 @@ export function ToolLine({
    * inside another left two scrollbars side by side.
    */
   bare?: boolean;
+  /**
+   * The detail names what the step acted on (a command, a file), not why it failed, so it stays on
+   * one line, truncated, even on a failed step. The reason is in what the line opens to.
+   */
+  detailOnOneLine?: boolean;
+  /**
+   * What this line is remembered by while the page is open, so it stays open when it is drawn again.
+   * Inside a tool call the transcript draws, the call's own id, unless one is given.
+   */
+  openKey?: string;
 }) {
+  const place = useToolPlace();
+  const key = openKey ?? place?.toolCallId;
+  // Whether the line is folded, for what it shows beneath itself only then (`live`).
+  const [folded, setFolded] = useState(
+    () => !(key !== undefined && opened.has(key)),
+  );
+  const contents = useDrawnOnceOpened(!folded);
+  // Inside a fold that draws once opened, whatever this line holds is at rest too.
+  const atRestAbove = useContext(DrawnWhenOpened);
   const tone = refused
     ? "text-destructive"
     : failed
-      ? "text-amber-600 dark:text-amber-500"
+      ? "text-warning"
       : "text-muted-foreground";
 
   /*
@@ -90,7 +195,10 @@ export function ToolLine({
    * work. So on those rows the detail wraps in full, and the row wraps too, putting it under the
    * label when it does not fit beside it. Every other row keeps one line, its detail truncated.
    */
-  const saysWhy = (refused === true || failed === true) && Boolean(detail);
+  const saysWhy =
+    (refused === true || failed === true) &&
+    Boolean(detail) &&
+    detailOnOneLine !== true;
 
   const text = (
     <span
@@ -137,20 +245,43 @@ export function ToolLine({
     </span>
   );
 
-  if (!children) return <div className="my-1.5">{text}</div>;
+  /*
+   * Laid out as the summary of a line that opens is, so a line that comes to open once its step
+   * is done (a page read, then the pages it read) does not move. As a block, a line with an icon
+   * taller than its words sat two or three pixels lower than the same line opening to something.
+   */
+  if (!children) return <div className="my-1.5 flex min-w-0">{text}</div>;
 
-  return (
-    <details className="tool-line my-1.5 min-w-0">
+  const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const open = event.currentTarget.open;
+    contents.onToggle(event);
+    setFolded(!open);
+    if (!key) return;
+    if (open) opened.add(key);
+    else opened.delete(key);
+  };
+
+  const line = (
+    <details
+      className={`tool-line min-w-0 ${live ? "mt-1.5" : "my-1.5"}`}
+      // Folded until the person opens it, and open again if it is drawn anew while they read it.
+      open={key !== undefined && opened.has(key)}
+      onToggle={remember}
+    >
       {/*
        * Native <details> owns expansion because SDK tool renderers can be re-invoked independently
        * of this component's React state.
        */}
-      <summary className="flex cursor-pointer list-none items-baseline gap-1.5">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details' own control; the press only draws what it opens to (`useDrawnOnceOpened`). */}
+      <summary
+        className="flex cursor-pointer list-none items-center gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        onClick={drawnWhenOpened ? contents.onSummaryClick : undefined}
+      >
         <span
           aria-hidden
-          className="tool-line-chevron shrink-0 text-xs text-muted-foreground transition-transform"
+          className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
         >
-          ▸
+          <IconChevronRight className="size-3.5" />
         </span>
         {text}
       </summary>
@@ -158,11 +289,26 @@ export function ToolLine({
        * Headings are cut down to the size of the surrounding text. A tool result is markdown a
        * server wrote for a model, so its `#` is a section marker rather than a page title.
        */}
-      <div
-        className={`mt-2 border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
-      >
-        {children}
-      </div>
+      {drawnWhenOpened && !contents.drawn ? null : (
+        <div
+          className={`mt-2 border-border border-l pl-3 text-xs ${bare ? "" : "max-h-80 overflow-auto"} [&_h1]:text-sm [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium`}
+        >
+          {/* Always the provider, so a line that comes to draw once opened keeps its rows mounted. */}
+          <DrawnWhenOpened.Provider
+            value={atRestAbove || drawnWhenOpened === true}
+          >
+            {children}
+          </DrawnWhenOpened.Provider>
+        </div>
+      )}
     </details>
+  );
+  if (!live) return line;
+  // Only while folded: opened, the line's own rows say the same, and nothing is said twice.
+  return (
+    <div className="mb-1.5 min-w-0">
+      {line}
+      {folded ? <div className="mt-1">{live}</div> : null}
+    </div>
   );
 }

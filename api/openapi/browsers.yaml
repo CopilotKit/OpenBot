@@ -28,6 +28,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -43,6 +45,8 @@ paths:
           $ref: '#/components/responses/BrowserForbidden'
         '404':
           $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '504':
@@ -88,6 +92,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -109,6 +115,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -157,6 +165,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -178,6 +188,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -232,6 +244,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -309,6 +323,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -330,6 +346,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -366,6 +384,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -383,6 +403,8 @@ paths:
           $ref: './common.yaml#/components/responses/BotNotFound'
         '409':
           $ref: '#/components/responses/BrowserConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -419,6 +441,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -434,6 +458,8 @@ paths:
           $ref: '#/components/responses/BrowserForbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         default:
@@ -464,6 +490,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -531,6 +559,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -552,6 +582,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -599,6 +631,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -620,6 +654,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -669,6 +705,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -746,6 +784,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -767,6 +807,8 @@ paths:
           $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/BrowserRequestNotJson'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/BrowserUnfinished'
         '502':
@@ -802,6 +844,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -1273,6 +1317,9 @@ components:
       description: >-
         The body does not match, the address is not a web address, a narration
         time does not fit the recording, or the Idempotency-Key is missing.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1304,6 +1351,9 @@ components:
       description: >-
         The sign-in does not allow this, the browser is somebody else's own, or
         nothing can be recorded in a Bot's browser here.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1336,6 +1386,9 @@ components:
         The caller does not hold control of the Bot's computer, the recording is
         not theirs or not running, the browser is not open, or the Idempotency-
         Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1377,6 +1430,9 @@ components:
     BrowserRequestNotJson:
       description: >-
         The body was not sent as JSON.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1395,7 +1451,12 @@ components:
                 traceId: trace_example
     BrowserTooManyConnections:
       description: >-
-        Too many Recorder connections were asked for at once.
+        Too many Recorder connections were asked for at once. Or the caller
+        is asking too fast for the limit every signed-in operation has
+        (TooManyRequests), answered with RATE_LIMITED and Retry-After.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1417,6 +1478,9 @@ components:
         The server could not complete the request, or did part of it: a browser
         that was cleared whose record could not be written, or a Recorder that
         could not be connected.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1448,6 +1512,9 @@ components:
       description: >-
         The browser's computer could not be reached, or the browser failed and
         said why.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1468,6 +1535,9 @@ components:
       description: >-
         This OpenBot cannot run the browser: it has no way to run a person's
         browser, or its setup stops one opening.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1488,6 +1558,9 @@ components:
       description: >-
         The browser, or its computer, took too long to answer. The page may
         still be loading.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:

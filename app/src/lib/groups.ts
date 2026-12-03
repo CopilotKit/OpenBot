@@ -1,3 +1,4 @@
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
   mutationOptions,
   type QueryClient,
@@ -15,7 +16,6 @@ import type {
   ConversationMember,
   ConversationMessage,
 } from "@/lib/api/generated/model";
-import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   type AgentChannel,
@@ -61,6 +61,7 @@ function groupMessageOf(
     status: message.status,
     createdAt: message.createdAt ?? "",
     ...(message.reason === undefined ? {} : { reason: message.reason }),
+    ...(message.declined ? { declined: true } : {}),
     ...(message.answeredBy === undefined
       ? {}
       : { answeredBy: message.answeredBy }),
@@ -93,8 +94,10 @@ export type GroupMessage = {
    */
   status: string;
   createdAt: string;
-  /** Why a waiting Bot is waiting, when it is. */
+  /** Why a waiting Bot is waiting, when it is, in words for the person reading. */
   reason?: string;
+  /** A failed reply its person chose not to share: a choice, drawn as a notice and not an error. */
+  declined?: true;
   /** For an answer relayed from another Bot through `message_bot`: which Bot answered. */
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
@@ -121,8 +124,10 @@ export const groupKeys = {
 };
 
 /**
- * The shared transcript. Bot turns run on the server with nobody's browser attached, so the page
- * polls while a turn is still owed an answer and stops once every Bot has spoken.
+ * The shared transcript. Bot turns run on the server with nobody's browser attached, so while a turn
+ * is owed an answer the page reads it every second and a half, up to a deadline
+ * ({@link streamingReply}), and stops once every Bot has spoken. Otherwise the conversation's own
+ * events read it again (`useChannelEvents`).
  */
 export function groupQueryOptions(channelId: string) {
   return queryOptions({
@@ -156,25 +161,52 @@ export function groupQueryOptions(channelId: string) {
       };
     },
     refetchInterval: (query) =>
-      query.state.data?.messages.some(
-        (message) =>
-          message.status === "running" || message.status === "queued",
-      ) || awaitingFirstReply(query.state.data)
-        ? 1_500
-        : false,
+      streamingReply(query.state.data) ? 1_500 : false,
   });
 }
 
 /**
- * The last line is still a person's: the server has queued it but no Bot has started yet. Bounded,
- * so a turn the server gave up on before any Bot started does not poll for ever.
+ * How long after a Bot's reply began its words are still read as they stream. The server ends a turn
+ * it runs at five minutes; this allows twice that. A reply still running after it is one the server
+ * gave up on, and reading it every second and a half for ever (as before) only cost requests.
  */
-function awaitingFirstReply(data: GroupConversation | undefined) {
+export const GROUP_STREAM_MS = 10 * 60_000;
+
+/**
+ * Whether a turn is owed an answer now, so the transcript is read again every second and a half: a
+ * reply queued or running, begun within {@link GROUP_STREAM_MS}, or the person's last line not yet
+ * answered (`awaitingFirstReply`, bounded the same way). A reply that says it is running past the
+ * deadline is one the server gave up on; it used to be read for as long as it said so, for good.
+ */
+export function streamingReply(
+  data: GroupConversation | undefined,
+  now = Date.now(),
+): boolean {
+  return (
+    (data?.messages.some(
+      (message) =>
+        (message.status === "running" || message.status === "queued") &&
+        now - Date.parse(message.createdAt) < GROUP_STREAM_MS,
+    ) ??
+      false) ||
+    awaitingFirstReply(data, now)
+  );
+}
+
+/**
+ * The last line is still a person's: the server has queued it but no Bot has started yet. Bounded,
+ * so a turn the server gave up on before any Bot started does not poll for ever. The transcript
+ * draws "Thinking" under that line for as long as this holds (`group-chat.tsx`).
+ */
+export function awaitingFirstReply(
+  data: GroupConversation | undefined,
+  now = Date.now(),
+) {
   const last = data?.messages.at(-1);
   return (
     last !== undefined &&
     last.agentId === null &&
-    Date.now() - Date.parse(last.createdAt) < 10 * 60_000
+    now - Date.parse(last.createdAt) < GROUP_STREAM_MS
   );
 }
 

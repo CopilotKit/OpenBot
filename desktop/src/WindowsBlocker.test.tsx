@@ -1,6 +1,20 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  jest,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 
 let invokeCalls: Array<{ command: string; args?: unknown }> = [];
 let answer: (command: string) => Promise<unknown> = async () => null;
@@ -12,9 +26,8 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
-const { commandsIn, WindowsBlocker, WindowsRestart } = await import(
-  "./WindowsBlocker"
-);
+const { BEFORE_PROMPT_MS, commandsIn, WindowsBlocker, WindowsRestart } =
+  await import("./WindowsBlocker");
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(() => {
@@ -78,8 +91,8 @@ test("a fix with no restart checks the machine again, with no click", async () =
   answer = async () => "done";
   render(
     <WindowsBlocker
-      blocker="wsl-one"
-      instruction="Run `wsl --set-default-version 2`."
+      blocker="wsl-no-kernel"
+      instruction="Run `wsl --update`."
       onRestartNeeded={noRestart}
       onCleared={() => {
         cleared = true;
@@ -90,33 +103,55 @@ test("a fix with no restart checks the machine again, with no click", async () =
   await waitFor(() => expect(cleared).toBe(true));
 });
 
-/** Saying no to Windows' prompt is recoverable: said plainly, asked again by itself, and Try again. */
-test("a declined prompt is said without an error, and asked again by itself and on Try again", async () => {
+/**
+ * Saying no to Windows' prompt is the person's answer, and recoverable: said plainly, with Try
+ * again, and asked again only then. In 1.2.7 the screen raised Windows' prompt again every 15 s,
+ * forever. Here an hour passes on the page's timers with the prompt raised once, then Try again
+ * raises it once more.
+ */
+test("a declined prompt is said without an error, and asked again only on Try again", async () => {
   let asked = 0;
   answer = async () => {
     asked += 1;
     return "declined";
   };
-  const view = render(
-    <WindowsBlocker
-      blocker="wsl-absent"
-      instruction="Run `wsl --install`."
-      onRestartNeeded={noRestart}
-      beforePromptMs={10}
-      askAgainMs={200}
-    />,
-  );
-  await view.findByText(
-    "OpenBot needs Windows' permission to turn on a feature it needs. It asks again in a moment, or choose Try again.",
-  );
-  expect(view.queryByRole("alert")).toBeNull();
-  // Asked again by itself after the wait.
-  await waitFor(() => expect(asked).toBe(2), { timeout: 2000 });
-  // And at once on Try again.
-  fireEvent.click(await view.findByRole("button", { name: "Try again" }));
-  await waitFor(() => expect(asked).toBe(3));
-  expect(view.getByText("Or run the commands yourself")).toBeTruthy();
-  expect(view.getByText("wsl --install")).toBeTruthy();
+  jest.useFakeTimers();
+  try {
+    const view = render(
+      <WindowsBlocker
+        blocker="wsl-absent"
+        instruction="Run `wsl --install`."
+        onRestartNeeded={noRestart}
+      />,
+    );
+    // The line saying what Windows will ask has its moment on screen, then the prompt comes up.
+    await act(async () => {
+      jest.advanceTimersByTime(BEFORE_PROMPT_MS);
+    });
+    expect(asked).toBe(1);
+    expect(view.queryByRole("alert")).toBeNull();
+    // An hour, five seconds at a time so each answer settles: nothing asks again by itself.
+    for (let step = 0; step < 720; step += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+      });
+    }
+    expect(asked).toBe(1);
+    expect(
+      view.getByText(
+        "OpenBot needs Windows' permission to turn on a feature it needs. Choose Try again when you're ready.",
+      ),
+    ).toBeTruthy();
+    // Try again asks once more, at once.
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    });
+    expect(asked).toBe(2);
+    expect(view.getByText("Or run the commands yourself")).toBeTruthy();
+    expect(view.getByText("wsl --install")).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("a fix that fails says so, with Try again and the commands", async () => {

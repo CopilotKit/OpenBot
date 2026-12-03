@@ -1,24 +1,18 @@
-import {
-  IconBell,
-  IconChevronRight,
-  IconMessage,
-  IconPlayerPause,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { BotNeedsYou } from "@/components/needs-you/board";
 import { DoneTasks, useNeedsYou } from "@/components/needs-you/needs-you";
+import { NotificationsOfferRow } from "@/components/notifications/notifications-offer-row";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -32,6 +26,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
 import {
   setBotNotifyMutationOptions,
   setBotPausedMutationOptions,
@@ -40,13 +35,12 @@ import {
   type BotNotify,
   botLifecycleQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import {
-  requestNotificationPermission,
-  useNotificationPermission,
-} from "@/lib/notifications/permission";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
-import { BotActivityGlance, BotActivityRow } from "./activity";
+import { BotActivityRow } from "./activity";
 import { BotPausedBanner } from "./pause-banner";
+import { BotRoutinesSummary } from "./routines-summary";
 
 const NOTIFY_LABEL: Record<BotNotify, string> = {
   all: "Everything",
@@ -54,15 +48,30 @@ const NOTIFY_LABEL: Record<BotNotify, string> = {
   none: "Nothing (badges only)",
 };
 
-/** The top of a Bot's page: its orb, what it is for and what it does. */
+/** The top of a Bot's page: its orb, what it is for and what it does, and whose it is. */
 export function BotProfileHeader({
   agent,
 }: {
   agent: Pick<
     AgentProfile,
     "name" | "title" | "roleDescription" | "avatarSeed"
-  >;
+  > &
+    Partial<Pick<AgentProfile, "mine" | "ownerless">>;
 }) {
+  const team =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "team";
+  /*
+   * WHOSE IT IS, in the team edition: the person's own, or one nobody owns that everyone in the
+   * organization uses, which only an admin gives apps. FOUND IN DOGFOODING: a member asked his
+   * organization's shared assistant for an app, not knowing it wasn't his, or why that mattered.
+   */
+  const whose = !team
+    ? null
+    : agent.ownerless === true
+      ? `${SHARED_BOT_LINE}.`
+      : agent.mine === true
+        ? "Your Bot."
+        : null;
   return (
     <div className="mt-6 flex items-center gap-3">
       <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={40} />
@@ -76,6 +85,11 @@ export function BotProfileHeader({
         <p className="line-clamp-2 text-muted-foreground text-sm">
           {agent.roleDescription}
         </p>
+        {whose ? (
+          <p className="text-muted-foreground text-sm" data-testid="bot-whose">
+            {whose}
+          </p>
+        ) : null}
       </div>
     </div>
   );
@@ -100,8 +114,6 @@ export function BotProfile({
   const { done } = useNeedsYou(agent.id);
   const pause = useMutation(setBotPausedMutationOptions(queryClient));
   const notify = useMutation(setBotNotifyMutationOptions(queryClient));
-  // The browser's answer, shared with the prompt a conversation offers, so a yes there shows here.
-  const permission = useNotificationPermission();
 
   return (
     <>
@@ -122,14 +134,14 @@ export function BotProfile({
         ) : null}
         {lifecycle.isPending ? null : lifecycle.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            Couldn't load this Bot's settings. Try again in a moment.
+            {loadFailure(
+              lifecycle.error,
+              "Couldn't load this Bot's settings. Try again in a moment.",
+            )}
           </p>
         ) : (
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconPlayerPause />
-              </ItemMedia>
               <ItemContent>
                 {/* On means working, the way a responsibility's Active switch reads: titled "Paused",
                     the row showed the word "Paused" beside a switch that was off for a running Bot. */}
@@ -153,9 +165,6 @@ export function BotProfile({
             </Item>
             <Separator />
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconBell />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Notifications</ItemTitle>
                 <ItemDescription>
@@ -197,40 +206,16 @@ export function BotProfile({
                 </Select>
               </ItemActions>
             </Item>
-            {permission === "default" ? (
-              <>
-                <Separator />
-                <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <IconBell />
-                  </ItemMedia>
-                  <ItemContent>
-                    <ItemTitle>Browser notifications</ItemTitle>
-                    <ItemDescription>
-                      Off in this browser. Turn them on to hear when a Bot needs
-                      you.
-                    </ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <Button
-                      onClick={() => void requestNotificationPermission()}
-                      size="sm"
-                      variant="outline"
-                    >
-                      Turn on
-                    </Button>
-                  </ItemActions>
-                </Item>
-              </>
-            ) : null}
+            {/*
+             * Browser notifications, until they are on: the same one press as the offer in a
+             * conversation and Settings' switch, which all read one state, so a yes anywhere shows here.
+             */}
+            <NotificationsOfferRow />
             <Separator />
             <Item
               render={<Link to="/channel/new" search={{ agent: agent.id }} />}
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconMessage />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Message {agent.name}</ItemTitle>
                 <ItemDescription>Start a conversation.</ItemDescription>
@@ -244,7 +229,7 @@ export function BotProfile({
         )}
       </PageSection>
 
-      <BotActivityGlance agentId={agent.id} />
+      <BotRoutinesSummary agentId={agent.id} />
       <DoneTasks done={done} />
       {settings}
       {manage}

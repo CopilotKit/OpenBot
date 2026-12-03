@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { RELEASE_FROM_INSIDE } from "../shared/kubernetes-promotion";
 import {
   parseReleaseManifest,
   planUpgrade,
@@ -154,13 +155,11 @@ interface ComposeConfiguration {
 const ACCEPTED = ".openbot-release.json";
 const JOURNAL = ".openbot-update-journal.json";
 const LOCK = ".openbot-update.lock";
+
 /** Asks a server for its release from inside its own container. `/release` answers only a loopback
  * peer, and a published port or a Service reaches the server from somewhere else. */
-export const RELEASE_FROM_INSIDE = [
-  "bun",
-  "-e",
-  "const r=await fetch('http://127.0.0.1:'+(process.env.PORT||process.env.SERVER_PORT||3001)+'/release'); if(!r.ok)process.exit(1); console.log(JSON.stringify(await r.json()));",
-];
+export { RELEASE_FROM_INSIDE };
+
 const IMAGE_VARIABLES: Record<string, string> = {
   server: "SERVER_IMAGE",
   supervisor: "SUPERVISOR_IMAGE",
@@ -429,6 +428,35 @@ function uses(configuration: ComposeConfiguration, service: string) {
  * release's file does, and an installation on that file is still run as it requires. */
 function ownServices(configuration: ComposeConfiguration) {
   return uses(configuration, "worker") ? ["server", "worker"] : ["server"];
+}
+/** The shared computer and the supervisor: not the server's image's services, but made again with
+ * it, where the installation runs them, so all three hold the same tokens and networks. A release
+ * that changes either (this one moved the supervisor onto a network of its own and stopped falling
+ * back to published tokens) would otherwise leave them on the old ones beside a new server. Their
+ * volumes are kept; the supervisor replaces each per-Bot computer still holding an old token the
+ * next time it is asked for it, keeping that computer's volumes too. */
+const COMPANIONS = ["agent-computer", "supervisor"];
+/** The fixed values docker-compose.yml once fell back to for these two tokens, printed in the
+ * repository. Each per-Bot computer's token is derived from COMPUTER_TOKEN, so with these anybody
+ * could work out every computer's. */
+const PUBLISHED_TOKENS = new Set([
+  "openbot-dev-computer-token",
+  "openbot-dev-supervisor-token",
+]);
+/** The computer and supervisor tokens the server in `configuration` would be given that are
+ * missing or published: COMPUTER_TOKEN always, SUPERVISOR_TOKEN where it calls a supervisor. */
+export function unsetComputerTokens(
+  configuration: Pick<ComposeConfiguration, "services">,
+) {
+  const environment = configuration.services.server?.environment ?? {};
+  const needed = ["COMPUTER_TOKEN"];
+  if (environment.COMPUTER_SUPERVISOR_URL?.trim())
+    needed.push("SUPERVISOR_TOKEN");
+  return needed.filter((name) => {
+    if (!(name in environment)) return false;
+    const value = environment[name]?.trim() ?? "";
+    return !value || PUBLISHED_TOKENS.has(value);
+  });
 }
 /** `ownServices`, with `migrate` where the file uses it. Otherwise the server applies its
  * migrations when it starts. */
@@ -907,6 +935,13 @@ async function inspect(
       requireBundledBackupTarget(after, database);
       if (new URL(database).hostname !== "postgres")
         libpqEnvironment(database, env);
+      // Before anything stops: this release's Compose file has no fallback for either token, and the
+      // updater writes no new keys into .env.
+      const unset = unsetComputerTokens(after);
+      if (unset.length)
+        throw new Error(
+          `Set ${unset.join(" and ")} in .env to a long random value of its own (openssl rand -hex 32 makes one), then plan the update again. This release no longer falls back to the fixed ${unset.length === 1 ? "value" : "values"} earlier releases published, and the update makes the computer and the supervisor again with the new ${unset.length === 1 ? "one" : "ones"}. Nothing was stopped.`,
+        );
     } else libpqEnvironment(env.DATABASE_URL, env);
     plan.composeProject = before.name;
     for (const [name, service] of Object.entries(after.services))
@@ -1097,6 +1132,22 @@ export async function applyLocalUpdate(
         ],
         { cwd: root },
       );
+    // The computer and the supervisor, where this installation runs them and the candidate defines
+    // them (COMPANIONS): pulled with the server's images, before anything stops, and made again
+    // with the server.
+    const companions: string[] = [];
+    if (options.topology === "image")
+      for (const service of COMPANIONS)
+        if (
+          verified.candidateImages[service] &&
+          (
+            await run(
+              compose(["ps", "--quiet", service], root, initial.composeProject),
+              { cwd: root, env },
+            )
+          ).trim()
+        )
+          companions.push(service);
     if (options.topology === "image")
       await pullCandidateImages(
         root,
@@ -1104,7 +1155,7 @@ export async function applyLocalUpdate(
         initial.composeProject,
         candidateEnv,
         run,
-        candidateServices,
+        [...candidateServices, ...companions],
         candidateServices.map(
           (service) => verified.candidateImages[service] ?? "",
         ),
@@ -1244,6 +1295,9 @@ export async function applyLocalUpdate(
             "--no-build",
             "--no-deps",
             ...ownServices(activatedConfiguration),
+            ...companions.filter(
+              (service) => activatedConfiguration.services[service],
+            ),
           ],
           root,
           initial.composeProject,

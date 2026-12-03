@@ -1,4 +1,4 @@
-import { IconUsersGroup } from "@tabler/icons-react";
+import { IconUsersGroup } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
@@ -30,7 +30,11 @@ export function ForATeam({ children }: { children?: ReactNode }) {
   return (
     <PageEmpty
       action={
-        <Button onClick={openTeamFeatures} size="sm" variant="outline">
+        <Button
+          onClick={() => openTeamFeatures("admin")}
+          size="sm"
+          variant="outline"
+        >
           <OpenBotLogo />
           <span>
             Meet OpenBot for Business

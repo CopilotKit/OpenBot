@@ -98,6 +98,7 @@ function draw(
   checkIns: readonly unknown[] = [],
   /** Drawn under the Needs you board, as OpenFuse's Activity draws it. */
   boardAbove = false,
+  routines: readonly unknown[] = [],
 ) {
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = pathOf(input);
@@ -107,7 +108,10 @@ function draw(
     if (path === CONVERSATIONS_PATH)
       return Response.json(conversationPage([MAIN]));
     return (
-      answerScheduleLists(input, init, { checkIns }) ??
+      answerScheduleLists(input, init, {
+        checkIns: checkIns as never,
+        routines: routines as never,
+      }) ??
       answerBotsList(input, init, { visible: [{ id: BOT, name: "Scout" }] }) ??
       Response.json({ error: "unexpected" }, { status: 404 })
     );
@@ -313,16 +317,12 @@ test("a task the person stopped reads Stopped on its row, in its card's words, a
   const row = (title: string) =>
     view.getByText(title).closest("[data-slot=item]") as HTMLElement;
   expect(row("Task stopped").dataset.taskState).toBe("stopped");
-  expect(
-    row("Task stopped").querySelector(".tabler-icon-player-stop"),
-  ).not.toBeNull();
-  expect(
-    row("Task stopped").querySelector(".tabler-icon-alert-triangle"),
-  ).toBeNull();
+  expect(row("Task stopped").querySelector(".icon-player-stop")).not.toBeNull();
+  expect(row("Task stopped").querySelector(".icon-alert-triangle")).toBeNull();
   expect(row("Task stopped").querySelector(".bg-destructive")).toBeNull();
   expect(row("Task failed").dataset.taskState).toBe("failed");
   expect(
-    row("Task failed").querySelector(".tabler-icon-alert-triangle"),
+    row("Task failed").querySelector(".icon-alert-triangle"),
   ).not.toBeNull();
 
   // One that couldn't finish on its own still says so.
@@ -476,4 +476,102 @@ test("a working task's row opens its thread and does not offer Mark done", async
     expect(
       (await row(title)).getByRole("button", { name: "Mark done" }),
     ).toBeTruthy();
+});
+
+test("a scheduled routine says when it runs, in words, never how long ago it was due", async () => {
+  const view = draw(
+    {
+      scheduled: [
+        item({
+          id: "routine:r1",
+          kind: "routine",
+          title: "Standup summary",
+          status: "due",
+          // Due two weeks ago: it read "due · 2 weeks ago".
+          at: new Date(Date.now() - 14 * 86_400_000).toISOString(),
+        }),
+      ],
+    },
+    [],
+    [],
+    false,
+    [
+      {
+        id: "r1",
+        botId: BOT,
+        schedule: "Every weekday at 9:00",
+        cron: "0 9 * * 1-5",
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        instruction: "Post the standup summary.",
+        title: "Standup summary",
+        conversation: { id: "c1", name: null, title: "Standup", gone: false },
+        enabled: true,
+        nextRunAt: "2999-01-01T09:00:00.000Z",
+        lastRun: null,
+        goalId: null,
+        createdAt: NOW,
+      },
+    ],
+  );
+  expect(
+    await view.findByText("Routine · On · Every weekday at 9:00"),
+  ).toBeTruthy();
+  expect(view.queryByText(/ago/)).toBeNull();
+});
+
+test("a finished task's Open sits on the right with the row's other actions, not under its text", async () => {
+  const view = draw({}, [task("ready", "ready_for_review")]);
+  const done = within(
+    (await view.findByRole("heading", { name: "Done" })).closest(
+      "section",
+    ) as HTMLElement,
+  );
+  const open = done.getByText("Open");
+  expect(open.closest("[data-slot=item-actions]")).not.toBeNull();
+  expect(open.closest("[data-slot=item-content]")).toBeNull();
+});
+
+test("a follow-up says when it is due, or that it was, in one phrase", async () => {
+  const view = draw(
+    {
+      scheduled: [
+        item({
+          id: "wake:soon",
+          kind: "follow_up",
+          title: "Check the invoice",
+          status: "due",
+          at: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+          cancellable: true,
+        }),
+        item({
+          id: "wake:late",
+          kind: "follow_up",
+          title: "Chase the receipt",
+          status: "due",
+          at: new Date(Date.now() - 14 * 86_400_000).toISOString(),
+          cancellable: true,
+        }),
+      ],
+    },
+    [],
+  );
+  expect(await view.findByText("Follow-up · due in 3 hours")).toBeTruthy();
+  expect(view.getByText("Follow-up · was due 2 weeks ago")).toBeTruthy();
+});
+
+test("a routine at work says Running now, in the Routines page's words", async () => {
+  const view = draw(
+    {
+      inProgress: [
+        item({
+          id: "routine:r1",
+          kind: "routine",
+          title: "Morning inbox summary",
+          status: "running",
+        }),
+      ],
+    },
+    [],
+  );
+  expect(await view.findByText("Routine · Running now")).toBeTruthy();
 });

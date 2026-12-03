@@ -3,11 +3,11 @@ import {
   missingFrom,
   type WhatIfAction,
 } from "@openbot/shared/what-if";
-import { IconSparkles } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
+import { IconSparkles } from "@/components/icons";
 import {
   PageCard,
   PageSection,
@@ -24,18 +24,34 @@ import { ActionChips } from "@/components/what-if/action-chips";
 import { WhatIfResultView } from "@/components/what-if/what-if-result";
 import { isComposing } from "@/lib/composing";
 import {
+  type Failure,
+  failureOf,
+  failureSaid,
+  loadFailure,
+} from "@/lib/load-failure";
+import { searchText } from "@/lib/search-text";
+import {
   askWhatIf,
   checkWhatIf,
   type WhatIfChecked,
 } from "@/lib/what-if/check";
+import { handedOver } from "@/lib/what-if/handover";
 import { whatIfVocabularyQueryOptions } from "@/lib/what-if/queries";
 
 /**
- * `action` is an action to start from, as JSON: what "Try a change" on an Audit row's "Why did this
- * happen?" hands over, so the admin can change one thing and check again.
+ * `from` names an action to start from: what "Try a change" on an Audit row's "Why did this happen?"
+ * hands over (lib/what-if/handover.ts), so the admin can change one thing and check again. `action`
+ * is the same as JSON in the address, as a link from before the hand-over, or from a tab that keeps
+ * nothing, carries it.
+ *
+ * Both are read as the text they were in the address (`searchText`): the router reads every value as
+ * JSON, and an all-digit handle, bare, arrived as a number and failed the page.
  */
 export const Route = createFileRoute("/_authed/admin/what-if")({
-  validateSearch: z.object({ action: z.string().optional() }),
+  validateSearch: z.object({
+    action: z.preprocess(searchText, z.string().optional()),
+    from: z.preprocess(searchText, z.string().max(64).optional()),
+  }),
   component: WhatIfPage,
 });
 
@@ -69,16 +85,18 @@ function WhatIfPage() {
   const vocabulary = useQuery(whatIfVocabularyQueryOptions());
   const [text, setText] = useState("");
   const [asking, setAsking] = useState(false);
-  const [askProblem, setAskProblem] = useState<string | null>(null);
+  const [askProblem, setAskProblem] = useState<Failure | null>(null);
   const [unclear, setUnclear] = useState<string | null>(null);
   /** The question the chips were read from, until the admin starts over. */
   const [asked, setAsked] = useState<string | null>(null);
   const [action, setActionState] = useState<WhatIfAction>(
-    () => actionFrom(search.action) ?? EMPTY_WHAT_IF_ACTION,
+    () =>
+      actionFrom(handedOver(search.from) ?? search.action) ??
+      EMPTY_WHAT_IF_ACTION,
   );
   const [checked, setChecked] = useState<WhatIfChecked | null>(null);
   const [checking, setChecking] = useState(false);
-  const [checkProblem, setCheckProblem] = useState<string | null>(null);
+  const [checkProblem, setCheckProblem] = useState<Failure | null>(null);
   const question = text.trim();
 
   const setAction = (next: WhatIfAction) => {
@@ -101,7 +119,7 @@ function WhatIfPage() {
         setAction(reading.action);
       }
     } catch (thrown) {
-      setAskProblem((thrown as Error).message);
+      setAskProblem(failureOf(thrown, String(thrown)));
     } finally {
       setAsking(false);
     }
@@ -118,7 +136,7 @@ function WhatIfPage() {
     try {
       setChecked(await checkWhatIf(action, asked ?? undefined));
     } catch (thrown) {
-      setCheckProblem((thrown as Error).message);
+      setCheckProblem(failureOf(thrown, String(thrown)));
     } finally {
       setChecking(false);
     }
@@ -170,13 +188,10 @@ function WhatIfPage() {
             data-what-if-problem
             role="alert"
           >
-            {askProblem}
+            {failureSaid(askProblem)}
           </p>
         ) : unclear ? (
-          <p
-            className="text-amber-700 text-sm dark:text-amber-500"
-            data-what-if-unclear
-          >
+          <p className="text-warning text-sm" data-what-if-unclear>
             {unclear}
           </p>
         ) : null}
@@ -204,7 +219,10 @@ function WhatIfPage() {
         >
           {vocabulary.isError ? (
             <p className="text-destructive text-sm" role="alert">
-              Couldn't load this OpenBot's Bots and apps. Try again in a moment.
+              {loadFailure(
+                vocabulary.error,
+                "Couldn't load this OpenBot's Bots and apps. Try again in a moment.",
+              )}
             </p>
           ) : (
             <ActionChips
@@ -223,7 +241,7 @@ function WhatIfPage() {
           ) : null}
           {checkProblem ? (
             <p className="mt-3 text-destructive text-sm" role="alert">
-              {checkProblem}
+              {failureSaid(checkProblem)}
             </p>
           ) : null}
         </PageCard>

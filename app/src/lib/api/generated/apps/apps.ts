@@ -53,6 +53,7 @@ import type {
   SetAppAccountModeHeaders,
   SetAppOAuthClientHeaders,
   ShortenedToolNames,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateAppHeaders,
@@ -136,6 +137,7 @@ export const getListAppsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -175,6 +177,7 @@ export type ListAppsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -185,6 +188,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -215,6 +219,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -245,6 +250,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -271,6 +277,7 @@ export function useListApps<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -301,7 +308,7 @@ export const getCreateAppUrl = (organizationId: string) => {
 };
 
 /**
- * Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. Only an administrator may. With from=address, add a server by its HTTPS address, and anybody signed in may. OpenBot asks the server how it is reached first. It refuses an address the MCP allowlist doesn't approve, a server that needs a key nobody gave, and an address already added, naming that app in the problem's appId. Only an administrator may give a server a key, because every Bot that uses the server uses it. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. A repeated request with the same Idempotency-Key and body returns the first result.
+ * Add an app in one of two ways. With from=directory, add an entry of listAppDirectory: a catalogue entry, with the instance host or vault credential it needs, or an app from the wider directory. With from=address, add a server by its HTTPS address. The app is added for everyone in the organization. While the organization's apps are open (getAppsSetting), any member may add one, in the same press that connects it; where they're locked down only an administrator may, and anybody else is answered 403 PERMISSION_DENIED. Either way only an administrator gives a server a key that everyone's Bots use (token), or adds an app that needs what only an administrator can enter. OpenBot asks a server added by its address how it is reached first. It refuses an address the MCP allowlist doesn't approve, a server that needs a key nobody gave, and an address already added, naming that app in the problem's appId. A server that signs each person in answers with signIn true, and each person then connects their own account. Answers 201 with the app. Adding a directory entry that is already added updates that app with what the request names, and answers it the same way. An entry listAppDirectory offers as a sign-in in place of its key (keyVersion) is added as that sign-in; with connectsWith key it is added with its key instead, as its own app, and each person then connects it with their key. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Add an app
  */
 export const createApp = async (
@@ -352,6 +359,7 @@ export const getCreateAppMutationOptions = <
     | AppAddForbiddenResponse
     | OrganizationNotFoundResponse
     | AppAddConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -402,6 +410,7 @@ export type CreateAppMutationError =
   | AppAddForbiddenResponse
   | OrganizationNotFoundResponse
   | AppAddConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -422,6 +431,7 @@ export const useCreateApp = <
     | AppAddForbiddenResponse
     | OrganizationNotFoundResponse
     | AppAddConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -476,6 +486,7 @@ export const getGetAppQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -517,6 +528,7 @@ export type GetAppQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | AppNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -527,6 +539,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -557,6 +570,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -587,6 +601,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -613,6 +628,7 @@ export function useGetApp<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | AppNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -643,7 +659,7 @@ export const getReplaceAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+ * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
  * @summary Add or replace a server at a chosen id
  */
 export const replaceApp = async (
@@ -695,6 +711,7 @@ export const getReplaceAppMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -743,6 +760,7 @@ export type ReplaceAppMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ReplaceAppMutationVariables = {
@@ -762,6 +780,7 @@ export const useReplaceApp = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -789,8 +808,8 @@ export const getUpdateAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Change who may give the app to a Bot: any Bot's owner, for their own Bot (any), only an administrator (admin), or null for the default for the app's account. Recorded on the audit trail. When owners stop deciding, the approvals to use the app's shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. Only an administrator may.
- * @summary Change who may give an app to a Bot
+ * Change who may give the app to a Bot: any Bot's owner, for their own Bot (any), only an administrator (admin), or null for the default (AppOwnerGrants). Recorded on the audit trail. When owners stop deciding, the approvals to use the app's shared account that their gifts made are withdrawn. What they gave stays, for an administrator to keep or take back. everyBot gives the app to every Bot in the organization, Bots made later included, or takes back what giving it to every Bot gave, with one row on the audit trail for the change. Only an administrator may.
+ * @summary Change who may give an app to a Bot, or give it to every Bot
  */
 export const updateApp = async (
   organizationId: string,
@@ -841,6 +860,7 @@ export const getUpdateAppMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -889,6 +909,7 @@ export type UpdateAppMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateAppMutationVariables = {
@@ -899,7 +920,7 @@ export type UpdateAppMutationVariables = {
 };
 
 /**
- * @summary Change who may give an app to a Bot
+ * @summary Change who may give an app to a Bot, or give it to every Bot
  */
 export const useUpdateApp = <
   TError =
@@ -908,6 +929,7 @@ export const useUpdateApp = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -935,7 +957,7 @@ export const getDeleteAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. Only an administrator of the organization may.
+ * Remove an app for everybody in the organization. Every member's connection to it is ended, at the app's own service too, every Bot stops being able to use its actions, and a server's key is retired. Recorded on the audit trail. Removing can stop partway when the service behind the app doesn't answer. The app then stays, and removing it again is safe and finishes the job. Routines can't be removed. An administrator of the organization may. While the organization's apps are open, so may the member who added the app, as addedBy records them. Nobody else may.
  * @summary Remove an app
  */
 export const deleteApp = async (
@@ -981,6 +1003,7 @@ export const getDeleteAppMutationOptions = <
     | AppRemovalForbiddenResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1031,6 +1054,7 @@ export type DeleteAppMutationError =
   | AppRemovalForbiddenResponse
   | AppNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -1051,6 +1075,7 @@ export const useDeleteApp = <
     | AppRemovalForbiddenResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1126,6 +1151,7 @@ export const getRefreshAppMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1174,6 +1200,7 @@ export type RefreshAppMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RefreshAppMutationVariables = {
@@ -1192,6 +1219,7 @@ export const useRefreshApp = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1278,6 +1306,7 @@ export const getSetAppAccountModeMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppAccountModeUnavailableResponse
@@ -1334,6 +1363,7 @@ export type SetAppAccountModeMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppAccountModeUnavailableResponse
@@ -1355,6 +1385,7 @@ export const useSetAppAccountMode = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppAccountModeUnavailableResponse
@@ -1440,6 +1471,7 @@ export const getSetAppOAuthClientMutationOptions = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1494,6 +1526,7 @@ export type SetAppOAuthClientMutationError =
   | AdminOnlyResponse
   | AppNotFoundResponse
   | AppConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type SetAppOAuthClientMutationVariables = {
@@ -1513,6 +1546,7 @@ export const useSetAppOAuthClient = <
     | AdminOnlyResponse
     | AppNotFoundResponse
     | AppConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1555,7 +1589,7 @@ export const getListAppDirectoryUrl = (
 };
 
 /**
- * Return one page of what can be added with createApp: the apps in OpenBot's own catalogue (source catalogue) in the catalogue's own order, then apps from the wider directory (source directory) by title, ignoring case, and then by id. appId names the app an entry was added as, or is null. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read the catalogue. Only an administrator sees the wider directory, so anybody else's list holds catalogue entries only, and asking for source=directory is refused. Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they're already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.
+ * Return one page of what can be added with createApp: the apps in OpenBot's own catalogue (source catalogue) in the catalogue's own order, then apps from the wider directory (source directory), the ones a person signs in to before the ones that take a key, each by title, ignoring case, and then by id. So a screen can show the pages as they arrive, in the order it shows them. appId names the app an entry was added as, or is null. An app that connects with a key but signs in through its vendor is listed once, as the sign-in, with keyVersion naming the same app connected with its key. search narrows the list to entries whose name or description holds it, ignoring case. source narrows it to one kind. Anybody signed in may read it, the wider directory included. While the organization's apps are open (getAppsSetting), anybody may add what they find (createApp); where they're locked down an administrator adds it, and anybody else asks for it (createAppAccessRequest). Where no directory is set up, the list holds the catalogue only and source=directory is unavailable. In the personal edition the catalogue leaves out entries meant for a team, unless they're already added. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search and source that made it, so changing either starts again without one.
  * @summary List the apps that can be added
  */
 export const listAppDirectory = async (
@@ -1590,6 +1624,7 @@ export const getListAppDirectoryQueryOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1640,6 +1675,7 @@ export type ListAppDirectoryQueryError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | AppStateConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | AppServiceFailedResponse
   | AppDirectoryUnavailableResponse
@@ -1653,6 +1689,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1690,6 +1727,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1727,6 +1765,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1760,6 +1799,7 @@ export function useListAppDirectory<
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | AppStateConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | AppServiceFailedResponse
     | AppDirectoryUnavailableResponse
@@ -1823,6 +1863,7 @@ export const getGetAppSetupQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1862,6 +1903,7 @@ export type GetAppSetupQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1871,6 +1913,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1899,6 +1942,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1927,6 +1971,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1951,6 +1996,7 @@ export function useGetAppSetup<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2008,6 +2054,7 @@ export const getGetShortenedToolNamesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2052,6 +2099,7 @@ export type GetShortenedToolNamesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -2061,6 +2109,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2093,6 +2142,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2125,6 +2175,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -2153,6 +2204,7 @@ export function useGetShortenedToolNames<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

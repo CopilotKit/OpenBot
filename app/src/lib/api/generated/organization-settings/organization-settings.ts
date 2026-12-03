@@ -19,6 +19,8 @@ import type {
 
 import type {
   AdminOnlyResponse,
+  AppsSetting,
+  ArtifactCollaborationSetting,
   CheckSetupHeaders,
   ComputerActionPage,
   Deployment,
@@ -36,10 +38,18 @@ import type {
   SetupChecklist,
   SignOutUnfinishedResponse,
   StopInactiveComputersHeaders,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateAppsSettingHeaders,
+  UpdateAppsSettingRequest,
+  UpdateArtifactCollaborationSettingHeaders,
+  UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsHeaders,
   UpdateOrganizationSettingsRequest,
+  UpdateWindowsAllowlistHeaders,
+  UpdateWindowsAllowlistRequest,
+  WindowsAllowlist,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -101,7 +111,7 @@ export const getGetDeploymentUrl = (organizationId: string) => {
 };
 
 /**
- * Return what this OpenBot offers and how people sign in to it: the edition, the features the apps draw, how large an attached file may be, and the sign-in options. Anybody may read it, signed in or not, because the sign-in screen reads it first. Signed in, it is answered in an organization the caller is a member of, and an organization they are not in, the organization `default` included, answers exactly as one that does not exist. Nobody signed in reads it in the organization `default`. It names no identity provider and no version: only whether single sign-on is set up and required.
+ * Return what this OpenBot offers and how people sign in to it: the edition, the features the apps draw, how large an attached file may be, and the sign-in options. Anybody may read it, signed in or not, because the sign-in screen reads it first. Signed in, it is answered in an organization the caller is a member of, and an organization they are not in, the organization `default` included, answers exactly as one that does not exist. Nobody signed in reads it in the organization `default`. It names no identity provider and no build: only whether single sign-on is set up and required, and which API versions and which releases of each OpenBot app it serves. It is never refused for the app's version, so an app reads it first to learn whether it, or the OpenBot, needs an update.
  * @summary Read what this OpenBot offers
  */
 export const getDeployment = async (
@@ -295,6 +305,7 @@ export const getGetOrganizationSettingsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -340,6 +351,7 @@ export type GetOrganizationSettingsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -349,6 +361,7 @@ export function useGetOrganizationSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -381,6 +394,7 @@ export function useGetOrganizationSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -413,6 +427,7 @@ export function useGetOrganizationSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -441,6 +456,7 @@ export function useGetOrganizationSettings<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -477,7 +493,7 @@ export const getUpdateOrganizationSettingsUrl = (organizationId: string) => {
 };
 
 /**
- * Change the settings sent and keep the rest. Each change is recorded on the audit trail with what it was before. Requiring single sign-on needs an identity provider registered first, and signs out everybody who signed in another way, apart from the administrators the deployment's configuration names and the caller. Requiring single sign-on applies to signing in to the whole OpenBot, so it is set only in the organization `default`: sending ssoRequired in any other organization answers 409. Only an administrator of the organization may change them.
+ * Change the settings sent and keep the rest. The settings sent are saved all or none: if any one is refused, none is saved. context is read-only, and sending it answers 400 with nothing saved. Each change is recorded on the audit trail with what it was before. Requiring single sign-on needs an identity provider registered first, and signs out everybody who signed in another way, apart from the administrators the deployment's configuration names and the caller. Where this OpenBot may keep more than one organization, requiring single sign-on is each organization's own rule: its members sign in through an identity provider, and saving it signs out only this organization's members who signed in another way. Where it keeps only one organization, that organization's rule holds for everybody who signs in, and sending ssoRequired in any other organization answers 409. Only an administrator of the organization may change them. Where people sign in with their OpenBot by CopilotKit account (hostedSignIn in getDeployment), single sign-on can't be required: sending ssoRequired true answers 409 with the code HOSTED_SIGN_IN_ONLY.
  * @summary Change the organization's settings
  */
 export const updateOrganizationSettings = async (
@@ -532,6 +548,7 @@ export const getUpdateOrganizationSettingsMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | SettingsConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignOutUnfinishedResponse
     | UnexpectedErrorResponse,
@@ -587,6 +604,7 @@ export type UpdateOrganizationSettingsMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | SettingsConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | SignOutUnfinishedResponse
   | UnexpectedErrorResponse;
@@ -606,6 +624,7 @@ export const useUpdateOrganizationSettings = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | SettingsConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | SignOutUnfinishedResponse
     | UnexpectedErrorResponse,
@@ -686,6 +705,7 @@ export const getStopInactiveComputersMutationOptions = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -734,6 +754,7 @@ export type StopInactiveComputersMutationError =
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type StopInactiveComputersMutationVariables = {
@@ -751,6 +772,7 @@ export const useStopInactiveComputers = <
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -773,6 +795,708 @@ export const useStopInactiveComputers = <
 > => {
   return useMutation(
     getStopInactiveComputersMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetAppsSettingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps`;
+};
+
+/**
+ * Return whether the organization's apps are open, the default, or locked down (AppsSetting). Every member may read it, so the app can say what giving an app to a Bot will do. In the personal edition apps are always open, and it can't be changed.
+ * @summary Read whether the organization's apps are open
+ */
+export const getAppsSetting = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppsSetting> => {
+  return apiRequest<AppsSetting>(getGetAppsSettingUrl(organizationId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAppsSettingQueryKey = (organizationId: string) => {
+  return [`/api/v2/organizations/${organizationId}/settings/apps`] as const;
+};
+
+export const getGetAppsSettingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAppsSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAppsSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetAppsSettingQueryKey(organizationId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getAppsSetting>>> = ({
+    signal,
+  }) => getAppsSetting(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAppsSetting>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetAppsSettingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAppsSetting>>
+>;
+export type GetAppsSettingQueryError =
+  | UnauthenticatedResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetAppsSetting<
+  TData = Awaited<ReturnType<typeof getAppsSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAppsSetting>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppsSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getAppsSetting>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetAppsSetting<
+  TData = Awaited<ReturnType<typeof getAppsSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAppsSetting>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAppsSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getAppsSetting>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetAppsSetting<
+  TData = Awaited<ReturnType<typeof getAppsSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAppsSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read whether the organization's apps are open
+ */
+
+export function useGetAppsSetting<
+  TData = Awaited<ReturnType<typeof getAppsSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getAppsSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetAppsSettingQueryOptions(organizationId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateAppsSettingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/apps`;
+};
+
+/**
+ * Open the organization's apps or lock them down (AppsSetting). Locking down takes nothing back unless takeBackWhatOpenGave is sent too. The change, and anything taken back, is recorded on the audit trail. Only an administrator of the organization may change it.
+ * @summary Open the organization's apps, or lock them down
+ */
+export const updateAppsSetting = async (
+  organizationId: string,
+  updateAppsSettingRequest: UpdateAppsSettingRequest,
+  headers: UpdateAppsSettingHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AppsSetting> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AppsSetting>(getUpdateAppsSettingUrl(organizationId), {
+    ...options,
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(updateAppsSettingRequest),
+  });
+};
+
+export const getUpdateAppsSettingMutationKey = () =>
+  ["updateAppsSetting"] as const;
+
+export const getUpdateAppsSettingMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateAppsSetting>>,
+    TError,
+    UpdateAppsSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateAppsSetting>>,
+  TError,
+  UpdateAppsSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateAppsSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateAppsSetting>>,
+    UpdateAppsSettingMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return updateAppsSetting(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateAppsSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateAppsSetting>>
+>;
+export type UpdateAppsSettingMutationBody = UpdateAppsSettingRequest;
+export type UpdateAppsSettingMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateAppsSettingMutationVariables = {
+  organizationId: string;
+  data: UpdateAppsSettingRequest;
+  headers: UpdateAppsSettingHeaders;
+};
+
+/**
+ * @summary Open the organization's apps, or lock them down
+ */
+export const useUpdateAppsSetting = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateAppsSetting>>,
+      TError,
+      UpdateAppsSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateAppsSetting>>,
+  TError,
+  UpdateAppsSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateAppsSettingMutationOptions(options), queryClient);
+};
+export const getGetWindowsAllowlistUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-allowlist`;
+};
+
+/**
+ * Return the organization's list of the programs Bots may use on its Windows computers, and whether this OpenBot has Windows computers at all (WindowsAllowlist). Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only an administrator of the organization may read it.
+ * @summary Read the programs Bots may use on Windows computers
+ */
+export const getWindowsAllowlist = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsAllowlist> => {
+  return apiRequest<WindowsAllowlist>(
+    getGetWindowsAllowlistUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetWindowsAllowlistQueryKey = (organizationId: string) => {
+  return [
+    `/api/v2/organizations/${organizationId}/settings/windows-allowlist`,
+  ] as const;
+};
+
+export const getGetWindowsAllowlistQueryOptions = <
+  TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsAllowlist>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetWindowsAllowlistQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getWindowsAllowlist>>
+  > = ({ signal }) =>
+    getWindowsAllowlist(organizationId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getWindowsAllowlist>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetWindowsAllowlistQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getWindowsAllowlist>>
+>;
+export type GetWindowsAllowlistQueryError =
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetWindowsAllowlist<
+  TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsAllowlist>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWindowsAllowlist>>,
+          TError,
+          Awaited<ReturnType<typeof getWindowsAllowlist>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetWindowsAllowlist<
+  TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsAllowlist>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWindowsAllowlist>>,
+          TError,
+          Awaited<ReturnType<typeof getWindowsAllowlist>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetWindowsAllowlist<
+  TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsAllowlist>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the programs Bots may use on Windows computers
+ */
+
+export function useGetWindowsAllowlist<
+  TData = Awaited<ReturnType<typeof getWindowsAllowlist>>,
+  TError =
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsAllowlist>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetWindowsAllowlistQueryOptions(
+    organizationId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateWindowsAllowlistUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/windows-allowlist`;
+};
+
+/**
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+ * @summary Choose the programs Bots may use on Windows computers
+ */
+export const updateWindowsAllowlist = async (
+  organizationId: string,
+  updateWindowsAllowlistRequest: UpdateWindowsAllowlistRequest,
+  headers: UpdateWindowsAllowlistHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsAllowlist> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsAllowlist>(
+    getUpdateWindowsAllowlistUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateWindowsAllowlistRequest),
+    },
+  );
+};
+
+export const getUpdateWindowsAllowlistMutationKey = () =>
+  ["updateWindowsAllowlist"] as const;
+
+export const getUpdateWindowsAllowlistMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateWindowsAllowlist>>,
+    TError,
+    UpdateWindowsAllowlistMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateWindowsAllowlist>>,
+  TError,
+  UpdateWindowsAllowlistMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateWindowsAllowlistMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateWindowsAllowlist>>,
+    UpdateWindowsAllowlistMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return updateWindowsAllowlist(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateWindowsAllowlistMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateWindowsAllowlist>>
+>;
+export type UpdateWindowsAllowlistMutationBody = UpdateWindowsAllowlistRequest;
+export type UpdateWindowsAllowlistMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateWindowsAllowlistMutationVariables = {
+  organizationId: string;
+  data: UpdateWindowsAllowlistRequest;
+  headers: UpdateWindowsAllowlistHeaders;
+};
+
+/**
+ * @summary Choose the programs Bots may use on Windows computers
+ */
+export const useUpdateWindowsAllowlist = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateWindowsAllowlist>>,
+      TError,
+      UpdateWindowsAllowlistMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateWindowsAllowlist>>,
+  TError,
+  UpdateWindowsAllowlistMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateWindowsAllowlistMutationOptions(options),
     queryClient,
   );
 };
@@ -827,6 +1551,7 @@ export const getGetModelUsageQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -868,6 +1593,7 @@ export type GetModelUsageQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -878,6 +1604,7 @@ export function useGetModelUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -908,6 +1635,7 @@ export function useGetModelUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -938,6 +1666,7 @@ export function useGetModelUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -964,6 +1693,7 @@ export function useGetModelUsage<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1047,6 +1777,7 @@ export const getListComputerActionsQueryOptions = <
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1094,6 +1825,7 @@ export type ListComputerActionsQueryError =
   | UnauthenticatedResponse
   | AdminOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1104,6 +1836,7 @@ export function useListComputerActions<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1138,6 +1871,7 @@ export function useListComputerActions<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1172,6 +1906,7 @@ export function useListComputerActions<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1202,6 +1937,7 @@ export function useListComputerActions<
     | UnauthenticatedResponse
     | AdminOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1240,7 +1976,7 @@ export const getGetSetupChecklistUrl = (organizationId: string) => {
 };
 
 /**
- * Return what this OpenBot has set up and what it still needs, each row with its fix. An administrator, or somebody running OpenBot on their own, reads it as the one who sets it up; anybody else reads which parts work, and that an administrator sets the rest up.
+ * Return what this OpenBot has set up and what it still needs, each row with its fix. An administrator, or somebody running OpenBot on their own, reads it as the one who sets it up; anybody else reads which parts work, and that an administrator sets the rest up. On OpenBot Cloud, where each person can connect their own AI, the model row is the reader's: ready when the AI their runs use, their own or else the organization's, can answer, and needing setup only when neither can. No model key in this OpenBot's configuration is needed there.
  * @summary Read the setup checklist
  */
 export const getSetupChecklist = async (
@@ -1263,6 +1999,7 @@ export const getGetSetupChecklistQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1307,6 +2044,7 @@ export type GetSetupChecklistQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1316,6 +2054,7 @@ export function useGetSetupChecklist<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1348,6 +2087,7 @@ export function useGetSetupChecklist<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1380,6 +2120,7 @@ export function useGetSetupChecklist<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1408,6 +2149,7 @@ export function useGetSetupChecklist<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1489,6 +2231,7 @@ export const getCheckSetupMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1537,6 +2280,7 @@ export type CheckSetupMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CheckSetupMutationVariables = {
@@ -1554,6 +2298,7 @@ export const useCheckSetup = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1575,4 +2320,383 @@ export const useCheckSetup = <
   TContext
 > => {
   return useMutation(getCheckSetupMutationOptions(options), queryClient);
+};
+export const getGetArtifactCollaborationSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/artifact-collaboration`;
+};
+
+/**
+ * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read the organization's artifact collaboration switches
+ */
+export const getArtifactCollaborationSetting = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ArtifactCollaborationSetting> => {
+  return apiRequest<ArtifactCollaborationSetting>(
+    getGetArtifactCollaborationSettingUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetArtifactCollaborationSettingQueryKey = (
+  organizationId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/settings/artifact-collaboration`,
+  ] as const;
+};
+
+export const getGetArtifactCollaborationSettingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetArtifactCollaborationSettingQueryKey(organizationId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+  > = ({ signal }) =>
+    getArtifactCollaborationSetting(organizationId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetArtifactCollaborationSettingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+>;
+export type GetArtifactCollaborationSettingQueryError =
+  | UnauthenticatedResponse
+  | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getArtifactCollaborationSetting>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Read the organization's artifact collaboration switches
+ */
+
+export function useGetArtifactCollaborationSetting<
+  TData = Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+  TError =
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getArtifactCollaborationSetting>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetArtifactCollaborationSettingQueryOptions(
+    organizationId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateArtifactCollaborationSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/artifact-collaboration`;
+};
+
+/**
+ * Turn presence, or pages' use of connected apps, on or off for the organization. Turning presence off clears who has what open at once; turning apps off refuses every page's app call from then on. The change is recorded on the audit trail. Only an administrator of the organization may change them.
+ * @summary Turn artifact presence or connected apps in pages on or off
+ */
+export const updateArtifactCollaborationSetting = async (
+  organizationId: string,
+  updateArtifactCollaborationSettingRequest: UpdateArtifactCollaborationSettingRequest,
+  headers: UpdateArtifactCollaborationSettingHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ArtifactCollaborationSetting> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ArtifactCollaborationSetting>(
+    getUpdateArtifactCollaborationSettingUrl(organizationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(updateArtifactCollaborationSettingRequest),
+    },
+  );
+};
+
+export const getUpdateArtifactCollaborationSettingMutationKey = () =>
+  ["updateArtifactCollaborationSetting"] as const;
+
+export const getUpdateArtifactCollaborationSettingMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+    TError,
+    UpdateArtifactCollaborationSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+  TError,
+  UpdateArtifactCollaborationSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateArtifactCollaborationSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+    UpdateArtifactCollaborationSettingMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return updateArtifactCollaborationSetting(
+      organizationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateArtifactCollaborationSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>
+>;
+export type UpdateArtifactCollaborationSettingMutationBody =
+  UpdateArtifactCollaborationSettingRequest;
+export type UpdateArtifactCollaborationSettingMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateArtifactCollaborationSettingMutationVariables = {
+  organizationId: string;
+  data: UpdateArtifactCollaborationSettingRequest;
+  headers: UpdateArtifactCollaborationSettingHeaders;
+};
+
+/**
+ * @summary Turn artifact presence or connected apps in pages on or off
+ */
+export const useUpdateArtifactCollaborationSetting = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+      TError,
+      UpdateArtifactCollaborationSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateArtifactCollaborationSetting>>,
+  TError,
+  UpdateArtifactCollaborationSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateArtifactCollaborationSettingMutationOptions(options),
+    queryClient,
+  );
 };

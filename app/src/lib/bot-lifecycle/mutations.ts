@@ -1,4 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { agentKeys } from "@/lib/agents/queries";
 import {
   pauseBot,
   resetBot,
@@ -6,6 +7,7 @@ import {
   stopBotHandoff,
 } from "@/lib/api/generated/bots/bots";
 import { cancelFollowUp } from "@/lib/api/generated/follow-ups/follow-ups";
+import type { AppAccessRequestRoute } from "@/lib/api/generated/model";
 import {
   updateBotNotificationSettings,
   updateNotificationSettings,
@@ -82,8 +84,12 @@ export function resetBotMutationOptions(queryClient: QueryClient) {
       ).deleted,
     onSuccess: async () => {
       await invalidateLifecycle(queryClient);
-      // Conversations were deleted; the roster has to drop them.
-      await queryClient.invalidateQueries({ queryKey: channelKeys.all });
+      // Conversations were deleted; the roster has to drop them, and the Bots panel's order, which
+      // reads each Bot's `lastConversationAt` from the Bots list, has to forget them too.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+        queryClient.invalidateQueries({ queryKey: agentKeys.lists() }),
+      ]);
     },
   });
 }
@@ -131,6 +137,27 @@ export function setUpdateRoutingMutationOptions(queryClient: QueryClient) {
         { routing: { [variables.kind]: variables.transports } },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Could not save where updates go" },
+      );
+    },
+    onSuccess: () => invalidateLifecycle(queryClient),
+  });
+}
+
+/**
+ * Where an admin hears that someone asked for access to an app: `all`, or only the ways listed. Only
+ * this one route is sent, so a change made to another kind on another device is kept.
+ */
+export function setAppAccessRequestRouteMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (route: AppAccessRequestRoute) => {
+      await updateNotificationSettings(
+        organizationId(),
+        "me",
+        { routing: { appAccessRequest: route } },
+        { "Idempotency-Key": idempotencyKey() },
+        { fallback: "Could not save where you hear about app requests" },
       );
     },
     onSuccess: () => invalidateLifecycle(queryClient),

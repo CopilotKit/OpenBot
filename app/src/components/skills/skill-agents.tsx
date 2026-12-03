@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { failureSaid } from "@/lib/load-failure";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
 
 /**
@@ -35,8 +36,7 @@ export function SkillAgents({
     grant.mutate({ agentId, granted: !on, kind: "skill", ref: slug });
 
   return (
-    <div className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium">Bots</h2>
+    <div className="mt-2 flex flex-col gap-2">
       {mine.length === 0 ? (
         <p className="text-muted-foreground text-xs">
           You don't have a Bot of your own yet.
@@ -73,7 +73,7 @@ export function SkillAgents({
       )}
       {grant.error ? (
         <p className="text-destructive text-xs" role="alert">
-          {grant.error.message}
+          {failureSaid(grant.error)}
         </p>
       ) : null}
     </div>

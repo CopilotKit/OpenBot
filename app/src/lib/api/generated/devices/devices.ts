@@ -31,6 +31,7 @@ import type {
   RegisterDeviceHeaders,
   RegisterDeviceRequest,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   TransportUnavailableResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
@@ -83,7 +84,7 @@ export const getListDevicesUrl = (
 };
 
 /**
- * Return one page of the phones a person registered for push notifications, the first registered first. Never a device's push token. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the phones a person registered for push notifications in this organization, the first registered first. Never a device's push token. Only the person themselves may list them; there is no administrator view. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's devices
  */
 export const listDevices = async (
@@ -119,6 +120,7 @@ export const getListDevicesQueryOptions = <
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -170,6 +172,7 @@ export type ListDevicesQueryError =
   | UnauthenticatedResponse
   | OwnOnlyResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -180,6 +183,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -211,6 +215,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -242,6 +247,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -269,6 +275,7 @@ export function useListDevices<
     | UnauthenticatedResponse
     | OwnOnlyResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -309,7 +316,7 @@ export const getRegisterDeviceUrl = (
 };
 
 /**
- * Register one of the person's phones for push notifications under the id the app made for it, or replace what that id holds. The app sends its current push token every time it starts, so a token that changed replaces the old one and the device is never registered twice. Answers 200 whether the id was new or held a registration already. A token another account holds moves only once that account signed out on the phone. Only the person themselves may register their devices, and only where this deployment sends push notifications (listNotificationTransports).
+ * Register one of the person's phones for push notifications under the id the app made for it, or replace what that id holds. A device is registered in one organization, the one the address names, and gets push notifications only from the person's Bots there. A person in several organizations registers the phone in each one they want notifications from, under the same id. The app sends its current push token every time it starts, so a token that changed replaces the old one and the device is never registered twice. Answers 200 whether the id was new or held a registration already. A token another account holds moves only once that account signed out on the phone. Only the person themselves may register their devices, and only where this deployment sends push notifications to phones (its OpenBot phone app's project is set up).
  * @summary Register a device for push notifications
  */
 export const registerDevice = async (
@@ -365,6 +372,7 @@ export const getRegisterDeviceMutationOptions = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | DeviceConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -420,6 +428,7 @@ export type RegisterDeviceMutationError =
   | OwnOnlyResponse
   | TransportUnavailableResponse
   | DeviceConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RegisterDeviceMutationVariables = {
@@ -440,6 +449,7 @@ export const useRegisterDevice = <
     | OwnOnlyResponse
     | TransportUnavailableResponse
     | DeviceConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -471,7 +481,7 @@ export const getDeleteDeviceUrl = (
 };
 
 /**
- * Stop sending push notifications to one of the person's phones. The app does this when the person signs out on it, so another account can register the phone after them. Only the person themselves may remove their devices. A device already removed is not found, which a client can read as done.
+ * Stop sending push notifications to one of the person's phones from this organization. Its registrations in the person's other organizations stay. The app does this in each organization when the person signs out on it, so another account can register the phone after them. Only the person themselves may remove their devices. A device already removed is not found, which a client can read as done.
  * @summary Stop push notifications to a device
  */
 export const deleteDevice = async (
@@ -521,6 +531,7 @@ export const getDeleteDeviceMutationOptions = <
     | OwnOnlyResponse
     | DeviceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -575,6 +586,7 @@ export type DeleteDeviceMutationError =
   | OwnOnlyResponse
   | DeviceNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteDeviceMutationVariables = {
@@ -594,6 +606,7 @@ export const useDeleteDevice = <
     | OwnOnlyResponse
     | DeviceNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,

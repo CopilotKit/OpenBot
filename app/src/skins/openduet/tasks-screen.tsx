@@ -6,6 +6,7 @@ import { NeedsYouRows, useNeedsYou } from "@/components/needs-you/needs-you";
 import { useStalledHandoffs } from "@/components/needs-you/stalled-handoffs";
 import { RoutinesList } from "@/components/routines/routines-list";
 import { SuggestionsInbox } from "@/components/suggestions/proactive-panel";
+import { failureSaid } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
 import { mergeRoutines } from "@/lib/routines/merged";
@@ -127,7 +128,7 @@ function SwitchTab({
         FOCUS,
         on
           ? "text-openduet-ink"
-          : "text-openduet-ink-3 hover:text-openduet-ink-2",
+          : "text-openduet-ink-2 hover:text-openduet-ink",
       )}
       id={`openduet-tasks-tab-${id}`}
       onClick={() => onView(id)}
@@ -199,7 +200,7 @@ function ActiveView() {
       })}
       {waiting.error ? (
         <p className="text-destructive text-sm" role="alert">
-          {waiting.error.message}
+          {failureSaid(waiting.error)}
         </p>
       ) : null}
       <Section count={routineCount} label="Routines">

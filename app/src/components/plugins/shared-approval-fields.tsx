@@ -1,6 +1,5 @@
-import { IconBuildingBank, IconUsersGroup } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useId } from "react";
+import { Fragment, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -8,9 +7,9 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+import { failureSaid } from "@/lib/load-failure";
 import {
   type ApprovalMember,
   approvalNamesNobody,
@@ -155,7 +154,7 @@ function NamedMembers({
         </p>
         {teams.isPending ? null : teams.error ? (
           <p className="text-destructive text-sm" role="alert">
-            {teams.error.message}
+            {failureSaid(teams.error)}
           </p>
         ) : teams.data.teams.length === 0 ? (
           <p className="text-muted-foreground text-sm">
@@ -187,7 +186,6 @@ function NamedMembers({
         <div className="flex flex-col gap-2">
           {deleted.map((member) => (
             <NamedRow
-              icon={<IconUsersGroup />}
               key={`team:${member.value}`}
               onRemove={() => remove(member)}
               removeLabel="Remove a team that no longer exists"
@@ -197,7 +195,6 @@ function NamedMembers({
           {groups.map((member) => (
             <NamedRow
               description="Directory group"
-              icon={<IconBuildingBank />}
               key={`group:${member.value}`}
               onRemove={() => remove(member)}
               removeLabel={`Remove directory group ${member.value}`}
@@ -220,13 +217,11 @@ function NamedMembers({
 
 /** One thing the audience already names, with the button that takes it out. Muted, for a dialog. */
 function NamedRow({
-  icon,
   title,
   description,
   removeLabel,
   onRemove,
 }: {
-  icon: ReactNode;
   title: string;
   description?: string;
   removeLabel: string;
@@ -234,7 +229,6 @@ function NamedRow({
 }) {
   return (
     <Item data-shared-member size="xs" variant="muted">
-      <ItemMedia variant="icon">{icon}</ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none break-words">{title}</ItemTitle>
         {description ? <ItemDescription>{description}</ItemDescription> : null}

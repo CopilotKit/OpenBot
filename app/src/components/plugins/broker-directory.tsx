@@ -1,18 +1,30 @@
-import { IconKey, IconPlug, IconSearch } from "@tabler/icons-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, type LinkOptions, useNavigate } from "@tanstack/react-router";
+import {
+  type UseInfiniteQueryResult,
+  useInfiniteQuery,
+  useQueries,
+  useQuery,
+} from "@tanstack/react-query";
+import { Link, type LinkOptions } from "@tanstack/react-router";
 import * as React from "react";
+import {
+  AppsNavigation,
+  AppsToolbar,
+} from "@/components/connections/apps-toolbar";
+import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import {
-  type ConnectInNewTab,
-  useConnectInNewTab,
-} from "@/components/plugins/connect-in-new-tab";
+import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
+import { KeyVersionLine } from "@/components/plugins/key-version";
 import { AppInitial, LOGO_TILE } from "@/components/plugins/plugin-logo";
+import { RefusalSaid } from "@/components/plugins/refusal-said";
+import {
+  type DirectoryPressMode,
+  useDirectoryPress,
+} from "@/components/plugins/use-directory-press";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,14 +37,29 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
+import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
+import {
+  categories,
+  categorySearch,
+  type DiscoveryCategory,
+  popularNames,
+  sameAppName,
+} from "@/lib/apps/discovery";
 import {
   appsQueryOptions,
   type DirectoryApp,
-  directoryAppsQueryOptions,
+  type DirectoryAppPage,
+  directoryAppPagesQueryOptions,
   directorySlug,
+  popularAppQueryOptions,
 } from "@/lib/apps/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useAppsOpen } from "@/lib/enterprise/apps-open";
+import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
+import { sentTo } from "@/lib/organizations/admin-names";
+import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
   type DirectoryAppState,
   directoryAppState,
@@ -42,9 +69,7 @@ import {
   consentBreadth,
   coverageWarning,
   keyNeededLine,
-  matchingApps,
 } from "@/lib/plugins/enablement-notes";
-import { invalidatePlugins } from "@/lib/plugins/mutations";
 import {
   directoryDescriptions,
   directoryReadFailure,
@@ -54,20 +79,22 @@ import {
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 
 /**
- * The active broker's directory, searched rather than listed.
- *
- * The catalogue on the previous screen is a reviewed handful, and every entry there is a decision
- * somebody made about a vendor. This is a directory nobody here has reviewed, which is why it is a
- * search field and not a list: the only sensible entry point into a directory that size is the name
- * of the app you already came looking for.
+ * The active broker's directory. Connections offers curated picks and category shortcuts;
+ * Admin retains its paged list. Both use the same directory entries and connection actions.
  *
  * Adding one is account-wide, and it still reads nothing. Every app here is reached as whoever is
- * asking, so a person's own connection is what makes their own mail or messages readable. In the
- * personal edition Add goes straight on to that connection; in the team edition it is each
- * person's own step, and every added row says whether the person looking has taken it.
+ * asking, so a person's own connection is what makes their own mail or messages readable.
  *
- * A COMPONENT AND NOT A ROUTE, so both directory routes are the same screen rather than two that
- * drift. A route file importing another route file is how that drift starts, so neither does. Every
+ * ONE PRESS, WHEREVER IT IS OPENED. Somebody who may add apps (the personal edition's one person, or
+ * an admin of their organization, which is OpenBot Cloud's usual case) presses Connect: the app is
+ * added for everybody and their own sign-in or key form follows on the same press, from Connections
+ * and from Admin alike. Admin's Browse apps used to stop at "Add", and the row then asked for a
+ * second press to Connect; "turn it on, then connect it" was a step nobody read as one. With apps
+ * open a member connects in the same press; locked down, a member asks an admin for it. `place`
+ * decides only where the back button and the app's page go.
+ *
+ * A COMPONENT AND NOT A ROUTE, so every directory route is the same screen rather than several that
+ * drift. A route file importing another route file is how that drift starts, so none does. Every
  * vendor word is read from {@link providerVocabulary}; nothing here spells a vendor, and nothing
  * here branches on which one it is — a `provider === "composio"` test inside a screen is the same
  * mistake wearing a conditional.
@@ -75,9 +102,65 @@ import { connectionsQueryOptions } from "@/lib/plugins/queries";
 /** Placeholder rows while the directory loads: enough to fill the view, not to suggest a count. */
 const LOADING_ROWS = ["a", "b", "c", "d", "e", "f"];
 
-export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
-  // The provider's client, which is the app's own one; a screen mounted under another is refetched there.
-  const queryClient = useQueryClient();
+/** The results' section on Browse apps, which a category or "Browse all apps" scrolls back to. */
+const RESULTS_ID = "directory-results";
+
+/** Where the directory was opened from: a person's Connections, or Admin's Apps. */
+export type DirectoryPlace = "connections" | "admin";
+
+/**
+ * An app's mark in the directory: the vendor's own where the broker supplies one, and its initial
+ * where it does not, so a list of third parties still has a fixed left edge. A logo that fails to
+ * load falls back to the initial too, as the Apps page's `PluginLogo` does: a broken image in the
+ * row looked like the screen had failed.
+ */
+function DirectoryMark({
+  logo,
+  name,
+}: {
+  logo: string | null | undefined;
+  name: string;
+}) {
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
+  const shown = logo && failedUrl !== logo ? logo : null;
+  return (
+    <ItemMedia
+      variant={shown ? "image" : "icon"}
+      className={shown ? LOGO_TILE : undefined}
+    >
+      {shown ? (
+        <img alt="" src={shown} onError={() => setFailedUrl(shown)} />
+      ) : (
+        <AppInitial name={name} />
+      )}
+    </ItemMedia>
+  );
+}
+
+/**
+ * What a press does for this person, opened from `place`. Admin is opened only by an admin, so
+ * there it is always Connect. With apps open (`open`, the organization's switch) a member connects
+ * too; locked down, a member asks an admin.
+ */
+export function directoryPressMode(input: {
+  edition: "team" | "personal";
+  place: DirectoryPlace;
+  role: string | null | undefined;
+  open?: boolean;
+}): DirectoryPressMode {
+  if (input.edition === "personal" || input.place === "admin") return "connect";
+  return isOrganizationAdmin(input.role) || input.open === true
+    ? "connect"
+    : "request";
+}
+
+export function BrokerDirectory({
+  provider,
+  place = "admin",
+}: {
+  provider: PluginsProvider;
+  place?: DirectoryPlace;
+}) {
   const paths = useManagePaths();
   const { directoryLabel } = providerVocabulary(provider);
   const [search, setSearch] = React.useState("");
@@ -88,39 +171,71 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
    */
   const [query, setQuery] = React.useState("");
   React.useEffect(() => {
-    const timer = setTimeout(() => setQuery(search), 250);
+    const timer = setTimeout(() => {
+      if (search.trim()) setCategory(null);
+      setQuery(search);
+    }, 250);
     return () => clearTimeout(timer);
   }, [search]);
 
-  const apps = useQuery(directoryAppsQueryOptions(query));
   /*
-   * WHAT A FAILED ADD SAID, KEPT WHERE A SECOND ADD CANNOT ERASE IT.
-   *
-   * ONE OBSERVER SERVES EVERY BUTTON, which is what `enable.variables` below is already written
-   * around — and the same fact makes `enable.error` unusable as the place a refusal lives.
-   * `MutationObserver.mutate` does `this.#currentMutation?.removeObserver(this)` and rebuilds, so
-   * `error`, `isPending` and `variables` describe ONLY the most recent press. An admin pressing Add
-   * on Slack and then, a beat later, on Gmail watched Slack's row revert from "Adding…" to "Add"
-   * with its request still in flight — and when Slack came back 409, or 503, or carrying the
-   * vendor's own sentence about a bad key, the banner never showed it, because `enable.error` was
-   * Gmail's and Gmail's was null. What was left was a row saying "Add" and no record of a failure.
-   *
-   * THE MUTATION-LEVEL `onError` STILL FIRES AFTER `removeObserver`, which is why this works and
-   * reading the observer does not. It is the shape the sibling grant screen already uses
-   * (`plugin-bot-page.tsx`), arriving at the one screen that was reading the observer instead.
+   * A page at a time: the first as soon as it comes, the next as the person scrolls toward the end
+   * (`MoreWhenSeen`). Reading every page before drawing any kept this screen on its placeholders
+   * for a quarter of a minute.
    */
-  const [enableError, setEnableError] = React.useState<string | null>(null);
-  /*
-   * AND WHICH ROWS ARE IN FLIGHT, FOR THE SAME REASON AND OUT OF THE SAME HOOKS.
-   *
-   * `enable.isPending && enable.variables?.directoryEntryId === entry.id` is the observer again: it names the
-   * most recent press and no other, so pressing Add on a second app put the FIRST row back to "Add"
-   * with its request still open — an invitation to press it again, which asks the server to enable
-   * an app it is already enabling. A set of slugs is what survives the rebuild, added in `onMutate`
-   * and removed in `onSettled` so it drains on a refusal exactly as it does on a success.
-   */
-  const [adding, setAdding] = React.useState<ReadonlySet<string>>(new Set());
+  const discover = place === "connections";
+  const [category, setCategory] = React.useState<DiscoveryCategory | null>(
+    null,
+  );
+  const [all, setAll] = React.useState(false);
+  const popular = discover && !category && !all && !query.trim();
+  const picks = useQueries({
+    queries: popularNames.map((name) => ({
+      ...popularAppQueryOptions(name),
+      enabled: popular,
+    })),
+  });
+  const featured = picks.flatMap(
+    (result, index) =>
+      result.data?.apps.find((app) =>
+        sameAppName(app.title, popularNames[index]),
+      ) ?? [],
+  );
+  const loadingPicks = popular && picks.some((result) => result.isPending);
+  const showFeatured = popular && (loadingPicks || featured.length > 0);
+  const apps = useInfiniteQuery({
+    ...directoryAppPagesQueryOptions(
+      category ? categorySearch[category] : query,
+    ),
+    enabled: !showFeatured,
+  });
+  const toolbar = React.useRef<HTMLDivElement>(null);
+  function choose(next: DiscoveryCategory | null, showAll = false) {
+    setCategory(next);
+    setAll(showAll);
+    setSearch("");
+    setQuery("");
+    // Back to the results' title when it has scrolled up under the stuck toolbar.
+    const results = document.getElementById(RESULTS_ID);
+    if (results && toolbar.current) {
+      const bottom = toolbar.current.getBoundingClientRect().bottom;
+      if (results.getBoundingClientRect().top < bottom) {
+        results.style.scrollMarginTop = `${toolbar.current.offsetHeight}px`;
+        results.scrollIntoView({ block: "start" });
+      }
+    }
+  }
   const personal = paths.edition === "personal";
+  const role = useQuery(currentUserQueryOptions()).data?.role;
+  const open = useAppsOpen();
+  const mode = directoryPressMode({
+    edition: paths.edition,
+    place,
+    role,
+    open,
+  });
+  /** From Connections the app's page is under Connections, in either edition. */
+  const ownPages = personal || place === "connections";
   /*
    * WHETHER EACH ADDED APP IS CONNECTED, which the directory itself cannot say: it knows an app is
    * added, and adding records the app without signing anybody in to it. These are the reads the
@@ -128,161 +243,199 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
    */
   const plugins = useQuery(appsQueryOptions());
   const connections = useQuery(connectionsQueryOptions());
+  /** A member's own requests still waiting, so a row they asked for reads "Requested". */
+  const mine = useQuery(myAppRequestsQueryOptions(mode === "request"));
+  const requested = new Set((mine.data ?? []).map((request) => request.appKey));
   /*
-   * ONE SIGN-IN AT A TIME, IN A NEW TAB, the way a Bot's Connect card starts one
-   * (`AppAccessAction`). `signingIn` names the row it is for, so only that row says it is waiting.
+   * WHO A REQUEST WENT TO, under Requested: the organization's admins, any of whom can answer it,
+   * as a Bot's card says it (`RequestAction`). Read only while something is asked for.
    */
-  const tab = useConnectInNewTab();
-  const [signingIn, setSigningIn] = React.useState<string | null>(null);
-  const navigate = useNavigate();
-  const enable = useMutation({
-    ...addDirectoryAppMutationOptions(queryClient),
-    onMutate: (input: { directoryEntryId: string }) => {
-      setEnableError(null);
-      setAdding((held) => new Set(held).add(input.directoryEntryId));
-    },
-    onError: (thrown: Error) => setEnableError(thrown.message),
-    /*
-     * SPELLED OUT RATHER THAN INHERITED, because the spread above carries an `onSettled` of its own
-     * — `invalidatePlugins` — and a second one here replaces it rather than running beside it. The
-     * refetch is what turns the added row into its connection state, so dropping it would leave the list claiming
-     * the app is still addable until something else invalidated.
-     */
-    onSettled: (_data, _error, input) => {
-      setAdding((held) => {
-        const left = new Set(held);
-        left.delete(input.directoryEntryId);
-        return left;
-      });
-      return invalidatePlugins(queryClient);
-    },
-  });
-  const listed = matchingApps(apps.data ?? []);
+  const sent = sentTo(useOrganizationAdmins(requested.size > 0));
+  const press = useDirectoryPress(mode);
+  const { tab, signingIn } = press;
+  const { waiting } = tab;
+  const entries = showFeatured
+    ? featured
+    : (apps.data?.pages.flatMap((page) => page.apps) ?? []);
+  const pending = showFeatured
+    ? loadingPicks && !featured.length
+    : apps.isPending;
+  const failure = showFeatured || apps.data ? null : apps.error;
+  /** How many the whole list holds; counted from the rows only once they are all here. */
+  const total =
+    apps.data?.pages[0]?.total ?? (apps.hasNextPage ? null : entries.length);
   const stateOf = (entry: DirectoryApp) =>
     directoryAppState(entry, {
       servers: plugins.data,
       connections: connections.data?.connections,
     });
 
+  const listed = showFeatured
+    ? [
+        ...entries.filter((entry) => entry.appId === null),
+        ...entries.filter((entry) => entry.appId !== null),
+      ]
+    : entries;
   /*
-   * WATCHED WHILE THE SIGN-IN IS OPEN in the other tab: the connections are read again every two
-   * seconds until the row reads connected, and then the wait ends. Coming back from the tab proves
-   * nothing, so the server is what is asked.
+   * Browse apps lays the directory out as a grid of separate cards, not one `PageRows` list: the
+   * layout skill's accepted Connections tiles precedent, because apps are picked out by their mark
+   * rather than read down a list. Admin's directory stays a list of rows.
    */
-  const { waiting, stopWaiting } = tab;
-  React.useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => {
-      void queryClient.invalidateQueries({
-        queryKey: connectionsQueryOptions().queryKey,
-      });
-    }, 2_000);
-    return () => clearInterval(timer);
-  }, [waiting, queryClient]);
+  const Rows = discover ? "div" : PageRows;
+  /*
+   * WHERE AN ADDED KEY VERSION'S PAGE IS, beside the sign-in it was offered under. Its key form opens
+   * on arrival while this person hasn't connected it, as Connect on a key app's own row does.
+   */
+  const keyVersionLink = (keyAppId: string | null): LinkOptions | null => {
+    if (keyAppId === null) return null;
+    if (!ownPages) return paths.plugin(keyAppId);
+    const keyState = directoryAppState(
+      { appId: keyAppId, connectsWith: "key" },
+      { servers: plugins.data, connections: connections.data?.connections },
+    );
+    return {
+      to: "/connections/$key",
+      params: { key: keyAppId },
+      ...(keyState.kind === "not_connected"
+        ? { search: { connect: true } }
+        : {}),
+    };
+  };
+
   const signedIn =
     signingIn !== null &&
     listed.some(
       (entry) => entry.id === signingIn && stateOf(entry).kind === "connected",
     );
+  const { signedIn: endSignIn } = press;
   React.useEffect(() => {
-    if (!signedIn) return;
-    stopWaiting();
-    setSigningIn(null);
-  }, [signedIn, stopWaiting]);
-
-  /*
-   * An app that turned out to take a key goes to its page with the key form open: there is no
-   * sign-in page to send anybody to.
-   */
-  const openKeyForm = React.useCallback(
-    (serverId: string) =>
-      void navigate({
-        to: "/connections/$key",
-        params: { key: serverId },
-        search: { connect: true },
-      }),
-    [navigate],
+    if (signedIn) endSignIn();
+  }, [signedIn, endSignIn]);
+  const description = directoryDescriptions(
+    personal
+      ? "personal"
+      : place === "admin"
+        ? "team"
+        : mode === "request"
+          ? "request"
+          : "connect",
   );
-  const signingInServer = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (!tab.needsKey || !signingInServer.current) return;
-    if (personal) openKeyForm(signingInServer.current);
-  }, [tab.needsKey, personal, openKeyForm]);
-
-  /** Start this person's own sign-in to an app that is already added. */
-  const connect = (entryId: string, serverId: string) => {
-    setEnableError(null);
-    stopWaiting();
-    setSigningIn(entryId);
-    signingInServer.current = serverId;
-    tab.open(serverId);
-  };
-
-  /*
-   * ADD, AND IN THE PERSONAL EDITION GO STRAIGHT ON TO CONNECTING. The one person is also the admin,
-   * so adding an app and signing in to it are one decision. An app that signs in opens its sign-in in
-   * a new tab on the same press (the tab is claimed on the click, before the app is added, or the
-   * browser blocks it). An app that takes a key opens its page with the key form. In the team
-   * edition Add stays the admin's act for everybody, and the row then says the admin's own account
-   * isn't connected.
-   */
-  const add = (entry: DirectoryApp) => {
-    const how = directoryConnect(entry);
-    if (personal && how === "sign-in") {
-      stopWaiting();
-      setSigningIn(entry.id);
-      signingInServer.current = null;
-      tab.openAfter(async () => {
-        const serverId = await enable.mutateAsync({
-          directoryEntryId: entry.id,
-        });
-        signingInServer.current = serverId;
-        return serverId;
-      });
-      return;
-    }
-    if (personal && how === "key") {
-      enable
-        .mutateAsync({ directoryEntryId: entry.id })
-        .then(openKeyForm, () => {
-          // Said by the mutation's own `onError`.
-        });
-      return;
-    }
-    enable.mutate({ directoryEntryId: entry.id });
-  };
-  const tabError = signingIn ? tab.error : null;
 
   return (
     <PageShell
-      backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
-      description={directoryDescriptions(paths.edition).page}
+      backButton={
+        discover
+          ? undefined
+          : { label: paths.pluginsLabel, linkProps: paths.plugins() }
+      }
+      description={description.page}
       title={directoryLabel}
     >
+      {discover && (
+        <>
+          <AppsNavigation provider={provider} browsing />
+          <AppsToolbar
+            ref={toolbar}
+            search={search}
+            onSearch={setSearch}
+            mayAdd={mode === "connect"}
+            placeholder="Search the app directory"
+          >
+            {/*
+             * The chosen category is `secondary`, pressed: the filled main variant stays the
+             * toolbar's Add, the page's one filled button.
+             */}
+            <fieldset
+              className="mt-2 flex flex-wrap gap-1.5"
+              aria-label="Categories"
+            >
+              {categories.map((name) => (
+                <Button
+                  key={name}
+                  size="xs"
+                  variant={category === name ? "secondary" : "outline"}
+                  aria-pressed={category === name}
+                  onClick={() => choose(category === name ? null : name)}
+                >
+                  {name}
+                </Button>
+              ))}
+              <Button
+                size="xs"
+                variant="outline"
+                render={
+                  <Link to="/connections" search={{ view: "catalogue" }} />
+                }
+              >
+                Available here
+              </Button>
+            </fieldset>
+          </AppsToolbar>
+        </>
+      )}
       <PageSection
-        description={directoryDescriptions(paths.edition).search}
-        title="Apps"
+        className={discover ? "mt-4" : undefined}
+        action={
+          discover ? (
+            <div className="flex items-center gap-3">
+              {!showFeatured && total !== null && !pending && (
+                <span className="text-muted-foreground text-sm tabular-nums">
+                  {total.toLocaleString()}{" "}
+                  {query
+                    ? total === 1
+                      ? "match"
+                      : "matches"
+                    : total === 1
+                      ? "app"
+                      : "apps"}
+                </span>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => choose(null, !all || !!category)}
+              >
+                {all && !category ? "Show popular apps" : "Browse all apps"}
+              </Button>
+            </div>
+          ) : undefined
+        }
+        description={discover ? undefined : description.search}
+        id={discover ? RESULTS_ID : undefined}
+        title={
+          discover
+            ? (category ??
+              (query
+                ? "Search results"
+                : showFeatured
+                  ? "Popular apps"
+                  : "All apps"))
+            : "Apps"
+        }
       >
-        {enableError || tabError ? (
+        {press.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
-            {enableError ?? tabError}
+            <RefusalSaid error={press.error} />
           </p>
         ) : null}
 
-        <Input
-          aria-label="Search apps"
-          className="mt-4"
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search by app name"
-          value={search}
-        />
+        {!discover && (
+          <Input
+            aria-label="Search apps"
+            className="mt-4"
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by app name"
+            value={search}
+          />
+        )}
 
         {/*
-         * Pending, error, empty, rows. Pending draws placeholder rows: the full directory takes a
-         * couple of seconds to arrive, and a bare search box over blank space read as a page with
-         * nothing on it. They assert nothing, so no sentence claims anything mid-fetch.
+         * Pending, error, empty, rows. Pending draws placeholder rows until the first page comes,
+         * since a bare search box over blank space read as a page with nothing on it. They assert
+         * nothing, so no sentence claims anything mid-fetch. The error is the first page's: a later
+         * page that fails keeps the rows already here and says so under them (`MoreWhenSeen`).
          */}
-        {apps.isPending ? (
+        {pending ? (
           <div aria-busy="true" aria-label="Loading apps" role="status">
             <PageRows>
               {LOADING_ROWS.map((key, index) => (
@@ -301,7 +454,7 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
               ))}
             </PageRows>
           </div>
-        ) : apps.error ? (
+        ) : failure ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {/*
              * The server's own sentence, as the enable failure above already does. A keyless
@@ -309,128 +462,298 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
              * the single thing an operator who reached this URL needs to read; the derived line
              * stays as the fallback for a failure that arrived carrying no message of its own.
              */}
-            {apps.error.message || directoryReadFailure(provider)}
+            {loadFailure(
+              failure,
+              failure.message || directoryReadFailure(provider),
+            )}
           </p>
         ) : listed.length === 0 ? (
           <PageEmpty
             icon={query ? IconSearch : IconPlug}
-            title={query ? "No matches" : "No apps"}
+            title={query || category ? "No matches" : "No apps"}
           >
             {query
               ? `No app matches "${query}".`
-              : "No apps to show yet. Try again in a moment."}
+              : category
+                ? `No apps in ${category} here yet.`
+                : "No apps to show yet. Try again in a moment."}
           </PageEmpty>
         ) : (
           <>
-            {/* How many there are, before the list: with no search, this is the whole directory. */}
-            <p className="mt-4 text-muted-foreground text-xs">
-              {query
-                ? `${listed.length.toLocaleString()} ${listed.length === 1 ? "match" : "matches"}`
-                : `${listed.length.toLocaleString()} apps. Search by name to narrow them.`}
-            </p>
-            <PageRows className="mt-2">
-              {listed.map((entry, index) => {
-                // One mutation serves every row, so which rows are mid-request is tracked beside it
-                // rather than read off it. See `adding` above.
-                const isAdding = adding.has(entry.id);
-                const state = stateOf(entry);
-                const mine = signingIn === entry.id;
+            {/*
+             * How many there are, before the list: with no search, this is the whole directory,
+             * counted by the server across every page rather than by the rows read so far.
+             */}
+            {!discover && (
+              <p className="mt-4 text-muted-foreground text-xs">
+                {query
+                  ? total === null
+                    ? null
+                    : `${total.toLocaleString()} ${total === 1 ? "match" : "matches"}`
+                  : total === null
+                    ? "Search by name to narrow them."
+                    : `${total.toLocaleString()} apps. Search by name to narrow them.`}
+              </p>
+            )}
+            <div className={discover ? "@container" : undefined}>
+              <Rows
+                className={
+                  discover ? "mt-2 grid gap-3 @min-[36rem]:grid-cols-2" : "mt-2"
+                }
+              >
+                {listed.map((entry, index) => {
+                  // One mutation serves every row, so which rows are mid-request is tracked beside it
+                  // rather than read off it (`useDirectoryPress`).
+                  const isAdding = press.adding.has(entry.id);
+                  const slug = directorySlug(entry.id) ?? entry.id;
+                  const state = stateOf(entry);
+                  const mine = signingIn === entry.id;
 
-                return (
-                  <React.Fragment key={entry.id}>
-                    {/* The test id names the screen, not the vendor: this module draws whichever
+                  return (
+                    <React.Fragment key={entry.id}>
+                      {/* The test id names the screen, not the vendor: this module draws whichever
                       broker is active, and the id is not user-visible. */}
-                    <Item
-                      data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
-                      size="sm"
-                    >
-                      {/* The vendor's own mark where the broker supplies one, and its initial where it
-                        does not, so a list of third parties still has a fixed left edge. */}
-                      <ItemMedia
-                        variant={entry.logo ? "image" : "icon"}
-                        className={entry.logo ? LOGO_TILE : undefined}
+                      <Item
+                        className={
+                          discover
+                            ? "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[1fr_auto] items-start gap-3 bg-card p-4"
+                            : undefined
+                        }
+                        variant={discover ? "outline" : undefined}
+                        data-testid={`directory-${directorySlug(entry.id) ?? entry.id}`}
+                        size="sm"
                       >
-                        {entry.logo ? (
-                          <img alt="" src={entry.logo} />
-                        ) : (
-                          <AppInitial name={entry.title} />
-                        )}
-                      </ItemMedia>
-                      <ItemContent>
-                        <ItemTitle>{entry.title}</ItemTitle>
-                        <ItemDescription>{entry.summary}</ItemDescription>
-                        <KeyNeededNote app={entry} />
-                        {entry.appId !== null ? null : (
-                          <CoverageNote app={entry} />
-                        )}
-                        {entry.appId !== null ? null : (
-                          <BreadthNote app={entry} />
-                        )}
-                        {mine ? (
-                          <SignInNote name={entry.title} tab={tab} />
-                        ) : null}
-                      </ItemContent>
-                      <ItemActions>
-                        {/* The size of the decision, stated before it is made: an app is not one
+                        <DirectoryMark logo={entry.logo} name={entry.title} />
+                        <ItemContent>
+                          <ItemTitle>{entry.title}</ItemTitle>
+                          <ItemDescription title={entry.summary}>
+                            {entry.summary}
+                          </ItemDescription>
+                          <KeyNeededNote app={entry} />
+                          {entry.appId !== null ? null : (
+                            <CoverageNote app={entry} />
+                          )}
+                          {entry.appId !== null ? null : (
+                            <BreadthNote app={entry} />
+                          )}
+                          {entry.keyVersion ? (
+                            <KeyVersionLine
+                              keyVersion={entry.keyVersion}
+                              link={keyVersionLink(entry.keyVersion.appId)}
+                              mode={mode}
+                              onPress={() => press.pressKey(entry)}
+                              pending={press.addingKey.has(entry.id)}
+                            />
+                          ) : null}
+                          {mine ? (
+                            <SignInNote name={entry.title} tab={tab} />
+                          ) : null}
+                        </ItemContent>
+                        <ItemActions
+                          className={
+                            discover
+                              ? "col-span-2 justify-between border-t pt-2"
+                              : undefined
+                          }
+                        >
+                          {/* The size of the decision, stated before it is made: an app is not one
                           tool, and "167 actions" is what says so. */}
-                        <span className="text-muted-foreground text-xs">
-                          {entry.actionCount} actions
-                        </span>
-                        {/*
-                         * An app this deployment already has says where it stands rather than
-                         * offering Add again. A second Add would ask the server to record an app it
-                         * already holds, and there is nothing on the row to suggest that would be
-                         * harmless.
-                         */}
-                        {state.kind === "addable" ? (
-                          <Button
-                            disabled={isAdding || (mine && tab.pending)}
-                            onClick={() => add(entry)}
-                            size="sm"
-                            variant="outline"
-                          >
-                            {isAdding ? "Adding…" : "Add"}
-                          </Button>
-                        ) : (
-                          <DirectoryRowState
-                            connectLink={
-                              directoryConnect(entry) === "key" &&
-                              state.kind === "not_connected"
-                                ? personal
-                                  ? {
-                                      to: "/connections/$key",
-                                      params: { key: state.serverId },
-                                      search: { connect: true },
-                                    }
-                                  : paths.plugin(state.serverId)
-                                : null
-                            }
-                            name={entry.title}
-                            onConnect={
-                              state.kind === "not_connected"
-                                ? () => connect(entry.id, state.serverId)
-                                : undefined
-                            }
-                            opening={mine && tab.pending}
-                            personal={personal}
-                            state={state}
-                            waiting={mine && waiting}
-                          />
-                        )}
-                      </ItemActions>
-                    </Item>
-                    {index !== listed.length - 1 && <Separator />}
-                  </React.Fragment>
-                );
-              })}
-            </PageRows>
+                          <span className="text-muted-foreground text-xs">
+                            {entry.actionCount} actions
+                          </span>
+                          {/*
+                           * An app this deployment already has says where it stands rather than
+                           * offering to add it again. A second add would ask the server to record an
+                           * app it already holds, and there is nothing on the row to suggest that
+                           * would be harmless.
+                           */}
+                          {state.kind === "addable" && mode === "request" ? (
+                            requested.has(slug) ? (
+                              sent ? (
+                                <span
+                                  className="flex max-w-56 flex-col items-end text-right text-muted-foreground text-xs"
+                                  role="status"
+                                >
+                                  <span>Requested</span>
+                                  <span>{sent}</span>
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground text-xs">
+                                  Requested
+                                </span>
+                              )
+                            ) : (
+                              <Button
+                                aria-label={`Request ${entry.title}`}
+                                disabled={press.requesting.has(slug)}
+                                onClick={() => press.press(entry)}
+                                size="sm"
+                                variant="outline"
+                              >
+                                {press.requesting.has(slug)
+                                  ? "Requesting…"
+                                  : "Request"}
+                              </Button>
+                            )
+                          ) : state.kind === "addable" ? (
+                            /*
+                             * Connect, never Add: the press adds the app and goes straight on to this
+                             * person's own sign-in or key form (`useDirectoryPress`).
+                             */
+                            <Button
+                              aria-label={
+                                isAdding ? undefined : `Connect ${entry.title}`
+                              }
+                              disabled={isAdding || (mine && tab.pending)}
+                              onClick={() => press.press(entry)}
+                              size="sm"
+                              variant="outline"
+                            >
+                              {isAdding ? "Connecting…" : "Connect"}
+                            </Button>
+                          ) : (
+                            <DirectoryRowState
+                              connectLink={
+                                directoryConnect(entry) === "key" &&
+                                state.kind === "not_connected"
+                                  ? ownPages
+                                    ? {
+                                        to: "/connections/$key",
+                                        params: { key: state.serverId },
+                                        search: { connect: true },
+                                      }
+                                    : paths.plugin(state.serverId)
+                                  : null
+                              }
+                              name={entry.title}
+                              onConnect={
+                                state.kind === "not_connected"
+                                  ? () =>
+                                      press.connect(entry.id, state.serverId)
+                                  : undefined
+                              }
+                              opening={mine && tab.pending}
+                              personal={ownPages}
+                              state={state}
+                              waiting={mine && waiting}
+                            />
+                          )}
+                        </ItemActions>
+                      </Item>
+                      {!discover && index !== listed.length - 1 && (
+                        <Separator />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </Rows>
+            </div>
+            {!showFeatured && (
+              <MoreWhenSeen
+                failure={directoryReadFailure(provider)}
+                pages={apps}
+              />
+            )}
           </>
+        )}
+        {discover && (
+          <p className="mt-4 text-xs text-muted-foreground">
+            {personal
+              ? "OpenBot hasn’t reviewed these apps."
+              : "Nobody in your organization has reviewed these apps."}
+          </p>
         )}
       </PageSection>
       {/* OpenBot's step before a sign-in, in OpenBot Desktop's window. */}
       {tab.consentStep}
     </PageShell>
   );
+}
+
+/**
+ * The next page of the directory, asked for as the end of the list comes into view.
+ *
+ * Nothing to see while it works: the rows simply continue. A margin below the view asks a little
+ * before the person reaches the end, so the rows are usually there when they do, and a screen
+ * taller than one page fills itself, since the end is in view as soon as a page lands. A page that
+ * fails keeps every row already here, says so beneath them, and offers to try again.
+ */
+function MoreWhenSeen({
+  pages,
+  failure,
+}: {
+  pages: Pick<
+    UseInfiniteQueryResult<{ pages: DirectoryAppPage[] }>,
+    | "data"
+    | "hasNextPage"
+    | "isFetchingNextPage"
+    | "isFetchNextPageError"
+    | "fetchNextPage"
+    | "error"
+  >;
+  /** What to say when a page fails and the server said nothing of its own. */
+  failure: string;
+}) {
+  const end = React.useRef<HTMLDivElement>(null);
+  const {
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    error,
+  } = pages;
+  /*
+   * Watched afresh each time a page lands. An observer reports only a change, so one left in place
+   * says nothing when the end is still in view after the rows grew, and the list would stop short
+   * on a tall screen.
+   */
+  const landed = pages.data?.pages.length ?? 0;
+
+  React.useEffect(() => {
+    const element = end.current;
+    if (
+      !element ||
+      landed === 0 ||
+      !hasNextPage ||
+      isFetchingNextPage ||
+      isFetchNextPageError ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting))
+          void fetchNextPage({ cancelRefetch: false });
+      },
+      { rootMargin: "0px 0px 600px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    landed,
+  ]);
+
+  if (!hasNextPage) return null;
+  if (isFetchNextPageError)
+    return (
+      <div className="mt-4 flex flex-col items-start gap-3">
+        <p className="text-destructive text-sm" role="alert">
+          {loadFailure(error, error?.message || failure)}
+        </p>
+        <Button
+          onClick={() => void fetchNextPage()}
+          size="sm"
+          variant="outline"
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  return <div aria-hidden="true" data-testid="directory-more" ref={end} />;
 }
 
 /**
@@ -506,10 +829,7 @@ function DirectoryRowState({
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
         {/* Decorative: the word beside it already says which. */}
-        <span
-          aria-hidden="true"
-          className="size-1.5 rounded-full bg-emerald-500"
-        />
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
         Connected
       </span>
     );

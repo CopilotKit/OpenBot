@@ -1,4 +1,3 @@
-import { IconShare } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -8,12 +7,12 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { failureSaid } from "@/lib/load-failure";
 import {
   approvalNamesTeam,
   decideSharedUseMutationOptions,
@@ -62,7 +61,7 @@ export function SharedUseRequests() {
     <PageSection title="Shared account requests">
       {decide.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {decide.error.message}
+          {failureSaid(decide.error)}
         </p>
       ) : null}
       <PageRows>
@@ -70,9 +69,6 @@ export function SharedUseRequests() {
           <Fragment key={request.id}>
             {index > 0 ? <Separator /> : null}
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconShare />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle className="line-clamp-none">
                   {request.botName} wants the shared {request.title} account

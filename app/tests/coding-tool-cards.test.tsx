@@ -202,7 +202,7 @@ test("an edit is a diff of what it replaced, in red, and what it put in, in gree
   expect(removed?.textContent).toBe('Removed:     return f"Hello, {name}!"');
   expect(added?.textContent).toBe('Added:     return f"Hi, {name}!"');
   expect(removed?.parentElement?.className).toContain("bg-red-500/10");
-  expect(added?.parentElement?.className).toContain("bg-emerald-500/10");
+  expect(added?.parentElement?.className).toContain("bg-success/10");
 });
 
 test("an edit that replaced every occurrence says so", async () => {
@@ -273,7 +273,8 @@ test("a run of reads and searches is one line, as Claude Code folds it, that ope
   const line = await view.findByText("Read 1 file and searched for 4 patterns");
   // One row for the run, not five.
   expect(cards(view)).toEqual([]);
-  (line.closest("details") as HTMLDetailsElement).open = true;
+  // Opened, as a person clicking it does: its steps are drawn once it is.
+  fireEvent.click(line);
   // Each step says what it found, as it would standing alone. Read numbers the empty line after the
   // final newline too.
   expect(readableLines(view.container, "ol > li details > summary")).toEqual([

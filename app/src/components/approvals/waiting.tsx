@@ -4,17 +4,17 @@ import {
   approvalPhrase,
   approvalWords,
 } from "@openbot/shared/tool-name";
-import {
-  IconDots,
-  IconHandStop,
-  IconMessageQuestion,
-  IconX,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { ShareDetails, shareOf } from "@/components/approvals/share-details";
+import {
+  IconDots,
+  IconHandStop,
+  IconMessageQuestion,
+  IconX,
+} from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   BoardRow,
@@ -57,20 +57,21 @@ import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ApprovalDecision,
-  type ApprovalInboxData,
+  type ApprovalQueueData,
   answerPersonQuestionMutationOptions,
-  approvalInboxOptions,
+  approvalQueueOptions,
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
 import type { WaitingWhere } from "@/lib/tasks/groups";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
-type WaitingQuestion = ApprovalInboxData["questions"][number];
-type WaitingRequest = ApprovalInboxData["requests"][number];
+type WaitingQuestion = ApprovalQueueData["questions"][number];
+type WaitingRequest = ApprovalQueueData["requests"][number];
 
 /**
  * What waits on the person in the approval inbox, for one Bot or for all of them: the questions its
@@ -78,7 +79,7 @@ type WaitingRequest = ApprovalInboxData["requests"][number];
  * the Bot whose conversation it is.
  */
 function useWaiting(agentId: string | undefined) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const ours = (botId: string) => agentId === undefined || botId === agentId;
   return {
     error: inbox.error,
@@ -134,7 +135,7 @@ function QuestionRow({
         </Button>
         {answer.error ? (
           <p role="alert" className="text-sm text-destructive">
-            {answer.error.message}
+            {failureSaid(answer.error)}
           </p>
         ) : null}
       </ItemFooter>
@@ -297,7 +298,7 @@ function RequestRow({
       )}
       {decision.error ? (
         <p role="alert" className="basis-full pl-11 text-sm text-destructive">
-          {decision.error.message}
+          {failureSaid(decision.error)}
         </p>
       ) : null}
     </Item>
@@ -393,7 +394,7 @@ function QuestionBoardRow({ question }: { question: WaitingQuestion }) {
         meta={[
           dismiss.error ? (
             <span className="text-destructive" key="error" role="alert">
-              {dismiss.error.message}
+              {failureSaid(dismiss.error)}
             </span>
           ) : null,
         ]}
@@ -484,7 +485,7 @@ function AnswerDialog({
           <InputGroupAddon align="block-end">
             {answer.error ? (
               <InputGroupText className="text-destructive text-xs" role="alert">
-                {answer.error.message}
+                {failureSaid(answer.error)}
               </InputGroupText>
             ) : (
               <InputGroupText className="gap-1 font-normal text-xs">
@@ -538,7 +539,7 @@ function RequestAnswers({
     <>
       {decision.error ? (
         <span className="text-destructive text-xs" role="alert">
-          {decision.error.message}
+          {failureSaid(decision.error)}
         </span>
       ) : null}
       {handOff ? (
@@ -683,7 +684,7 @@ function QuestionAnswers({
     <>
       {dismiss.error ? (
         <span className="text-destructive text-xs" role="alert">
-          {dismiss.error.message}
+          {failureSaid(dismiss.error)}
         </span>
       ) : null}
       <Button onClick={() => setAnswering(true)} size="sm">
@@ -818,7 +819,7 @@ export function WaitingForYou({
     <>
       {error ? (
         <p role="alert" className="mt-4 text-sm text-destructive">
-          {error.message}
+          {failureSaid(error)}
         </p>
       ) : null}
       {rows.length > 0 ? (

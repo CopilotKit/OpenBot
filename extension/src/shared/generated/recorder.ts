@@ -160,11 +160,27 @@ export interface RecorderConnectionGrant {
   token: string;
   connection: RecorderConnection;
   user: RecorderUser;
+  /** The organization the connection works in, the one the connect code was made in. The Recorder names it in every address it calls from now on. Absent from a server that keeps every connection in `default`. */
+  organizationId?: string;
+  /** What people call that organization, so the Recorder can say where it records. Absent from a server that keeps every connection in `default`. */
+  organizationName?: string;
 }
+
+/**
+ * The organization this connection records into, so the Recorder can say where it records. Absent from a server that keeps every connection in `default`.
+ */
+export type RecorderIdentityOrganization = {
+  /** The organization's id. Opaque. */
+  id: string;
+  /** What people call it. */
+  name: string;
+};
 
 export interface RecorderIdentity {
   user: RecorderUser;
   connectionId: string;
+  /** The organization this connection records into, so the Recorder can say where it records. Absent from a server that keeps every connection in `default`. */
+  organization?: RecorderIdentityOrganization;
 }
 
 /**
@@ -287,8 +303,28 @@ export interface Problem {
   traceId: string;
   /** The switch an administrator can turn on for this person, when the refusal is for want of one (isolatedComputers). */
   capability?: string;
+  /** On a refusal of a step on an app that only an administrator can take, why it is theirs, as an app's restrictedBy names it (for example bot_ownerless). code stays the refusal's own; this says which rule refused it, so a client can pick its sentence and name the administrators. A later OpenBot may add reasons; read one you don't know as an administrator's step. */
+  restrictedBy?: string;
   /** What is wrong, item by item, when a refusal has more than one reason: each entry names the item and says what is wrong with it. */
   problems?: ProblemProblemsItem[];
+  /** On CLIENT_UPDATE_REQUIRED, the app the OpenBot-Client header named that is older than this OpenBot serves. A later OpenBot may name another app; read one you don't know as other. */
+  client?: string;
+  /** On CLIENT_UPDATE_REQUIRED, the oldest release of that app this OpenBot serves. */
+  minimumVersion?: string;
+  /** On CLIENT_UPDATE_REQUIRED, true when the minimum the app is below was raised because of a security problem in older releases. */
+  security?: boolean;
+  /**
+   * On PLAN_REQUIRED, where an owner or an admin goes in the browser to add a card, or to update it after a failed payment. Null for a member, who asks an admin.
+   * @maxLength 2048
+   * @nullable
+   */
+  addCardUrl?: string | null;
+  /**
+   * On SEAT_REQUIRED, where an owner or an admin goes in the browser to add one more seat to the organization's plan. It comes back to OpenBot once the seat is added, and the invitation can be sent then. Null for anyone who can't add a seat.
+   * @maxLength 2048
+   * @nullable
+   */
+  addSeatUrl?: string | null;
 }
 
 /**
@@ -347,7 +383,7 @@ export type PayloadTooLargeResponse = Problem;
 export type RecorderJsonOnlyResponse = Problem;
 
 /**
- * Too many connect codes are live for this person at once.
+ * Too many connect codes are live for this person at once. Or the caller is asking too fast for the limit every signed-in operation has (TooManyRequests), answered with RATE_LIMITED and Retry-After.
  */
 export type TooManyRecorderConnectCodesResponse = Problem;
 
@@ -360,6 +396,11 @@ export type ServerErrorResponse = Problem;
  * Any other status, in the same problem details shape. The statuses listed for an operation are the ones its own rules produce; this covers the rest, such as a proxy in front of the server refusing a request too large to read (413, 414, 431) or a gateway that cannot reach it (502, 503, 504). A client reads detail and retryable from it like any other problem.
  */
 export type UnexpectedErrorResponse = Problem;
+
+/**
+ * The caller (the person, their API key or their organization) is asking faster than this OpenBot answers for any one of them, or already has one of these running. Any signed-in operation can answer this. Normal use doesn't reach the limit. Try again after the seconds Retry-After gives.
+ */
+export type TooManyRequestsResponse = Problem;
 
 /**
  * There is no such live connection: it was never the person's, or it has already ended. Or the organization does not exist.
@@ -392,7 +433,7 @@ export type RecorderOriginRefusedResponse = Problem;
 export type RecorderSignedOutResponse = RecorderProblem;
 
 /**
- * The caller holds no role in this organization.
+ * The caller holds no role in this organization, or the organization requires signing in through the company's identity provider and the caller hasn't (SSO_REQUIRED). Or a deletion of the caller's account stopped partway and is still finishing (ACCOUNT_PENDING_DELETION), which every operation but getAccountDeletion and requestAccountDeletion answers until the account is gone.
  */
 export type ForbiddenResponse = Problem;
 

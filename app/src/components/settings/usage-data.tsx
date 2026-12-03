@@ -1,4 +1,3 @@
-import { IconChartBar } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
@@ -6,13 +5,13 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { setUsageDataMutationOptions } from "@/lib/desktop/mutations";
 import { desktopUsageDataQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { loadFailure } from "@/lib/load-failure";
 
 /** What OpenBot Desktop sends, and what it never does, in full. */
 export const USAGE_DATA_DOC =
@@ -37,9 +36,6 @@ export function UsageDataSection() {
     <PageSection title="Privacy">
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconChartBar />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Share usage data</ItemTitle>
             <ItemDescription className="line-clamp-none">
@@ -57,7 +53,10 @@ export function UsageDataSection() {
             </ItemDescription>
             {change.error ? (
               <p className="text-destructive text-sm" role="alert">
-                Couldn't change this setting. Try again.
+                {loadFailure(
+                  change.error,
+                  "Couldn't change this setting. Try again.",
+                )}
               </p>
             ) : null}
           </ItemContent>

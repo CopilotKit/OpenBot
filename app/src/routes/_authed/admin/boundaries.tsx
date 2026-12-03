@@ -1,12 +1,8 @@
-import {
-  IconChevronRight,
-  IconListSearch,
-  IconPlus,
-  IconShieldX,
-} from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { IconChevronRight, IconPlus, IconShieldX } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -19,7 +15,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -27,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { ruleLabel } from "@/lib/boundaries/rules";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
 import { actionPolicyQueryOptions } from "@/lib/computers/queries";
+import { failureSaid } from "@/lib/load-failure";
 
 export const Route = createFileRoute("/_authed/admin/boundaries")({
   component: BoundariesPage,
@@ -51,14 +47,9 @@ function BoundariesPage() {
   const policy = savePolicy.data ?? stored.data ?? null;
 
   const addRule = (
-    <Button
-      render={(props) => <Link {...props} to="/admin/boundaries/new" />}
-      size="sm"
-      variant="ghost"
-    >
-      <IconPlus />
+    <PageAddButton link={{ to: "/admin/boundaries/new" }}>
       Add rule
-    </Button>
+    </PageAddButton>
   );
 
   if (!policy) {
@@ -67,7 +58,7 @@ function BoundariesPage() {
         {/* Nothing until the policy is known: a rule list that guesses is worse than a blank. */}
         {stored.error ? (
           <p className="text-destructive text-sm" role="alert">
-            {stored.error.message}
+            {failureSaid(stored.error)}
           </p>
         ) : null}
       </PageShell>
@@ -116,9 +107,6 @@ function BoundariesPage() {
                     )}
                     size="sm"
                   >
-                    <ItemMedia variant="icon">
-                      <IconShieldX />
-                    </ItemMedia>
                     <ItemContent className="min-w-0">
                       <ItemTitle>{label.name}</ItemTitle>
                       {label.description ? (
@@ -170,9 +158,6 @@ function BoundariesPage() {
             render={(props) => <Link {...props} to="/admin/audit" />}
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconListSearch />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Stopped actions</ItemTitle>
               <ItemDescription>
@@ -205,7 +190,7 @@ function BoundariesPage() {
         </PageRows>
         {savePolicy.error ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
-            {savePolicy.error.message}
+            {failureSaid(savePolicy.error)}
           </p>
         ) : null}
       </PageSection>

@@ -1,18 +1,13 @@
-import {
-  IconChevronRight,
-  IconClock,
-  IconPlayerPause,
-} from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
+import { IconChevronRight, IconClock } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import {
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
-import { goalStatusOf } from "@/components/responsibilities/goal-page";
 import { KIND_LABEL } from "@/components/responsibilities/triggers";
 import { useGoalTriggers } from "@/components/responsibilities/use-goal-reads";
 import {
@@ -24,11 +19,11 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import {
   type ResponsibilityRecord,
@@ -89,9 +84,6 @@ function RoutineItem({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        {routine.enabled ? <IconClock /> : <IconPlayerPause />}
-      </ItemMedia>
       <ItemContent className={routine.enabled ? "" : "opacity-60"}>
         {/* The clamp is on the words: on the title itself it undid the gap before the kind label. */}
         <ItemTitle>
@@ -159,7 +151,6 @@ function GoalItem({
       goalCanEnd(goal, routines, undefined) &&
       !goal.endsWhenMet);
   const triggers = useGoalTriggers(goal.id, { enabled: triggersDecide });
-  const Icon = goalStatusOf(goal.status).icon;
   const starts =
     goal.status === "active"
       ? goalStarts(
@@ -193,9 +184,6 @@ function GoalItem({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <Icon />
-      </ItemMedia>
       <ItemContent className={goal.status === "active" ? "" : "opacity-60"}>
         <ItemTitle>
           {goal.title}
@@ -279,7 +267,10 @@ export function RoutinesList({
       {/* One read failing leaves the other two listed, and says which part is missing. */}
       {failed.length > 0 ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load your {failed.join(" and ")}. Try again in a moment.
+          {loadFailure(
+            [routines.error, goals.error, checkIns.error],
+            `Couldn't load your ${failed.join(" and ")}. Try again in a moment.`,
+          )}
         </p>
       ) : null}
 

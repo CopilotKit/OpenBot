@@ -1,18 +1,14 @@
-import {
-  IconChevronRight,
-  IconDeviceDesktop,
-  IconNetwork,
-  IconUsersGroup,
-  IconWorld,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { PageRows } from "@/components/layout/page-shell";
+import { useEdition } from "@/components/edition/for-a-team";
+import { IconChevronRight } from "@/components/icons";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -29,7 +25,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -47,6 +42,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   removeNetworkPolicyMutationOptions,
   setNetworkPolicyMutationOptions,
+  setWindowsAllowlistMutationOptions,
   terminateInactiveComputersMutationOptions,
 } from "@/lib/enterprise/mutations";
 import {
@@ -56,7 +52,9 @@ import {
   type NetworkMode,
   type NetworkPolicy,
   type NetworkScopeKind,
+  windowsAllowlistQueryOptions,
 } from "@/lib/enterprise/queries";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
 import { type TeamSummary, teamListQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
@@ -127,9 +125,6 @@ export function InactiveComputersSection() {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <IconDeviceDesktop />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Stop inactive computers</ItemTitle>
                 <ItemDescription>
@@ -153,6 +148,215 @@ export function InactiveComputersSection() {
         </>
       )}
     </ControlsSection>
+  );
+}
+
+/** A program's executable name as the server keeps it (`api/openapi/admin-settings.yaml`): a file name Windows allows, no folder. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: a Windows file name may not hold a control character, so this refuses them.
+const EXECUTABLE = /^[^\\/:*?"<>|\x00-\x1fA-Z]{1,250}\.exe$/;
+
+const WINDOWS_ALLOWLIST_TITLE = "Programs Bots may use on Windows computers";
+
+/**
+ * Admin, Computers: the programs Bots may use on Windows computers.
+ *
+ * Off, OpenBot sends no list and each Windows computer keeps the one it was installed with, so a
+ * computer connected by hand doesn't change. On, this list replaces every computer's own, even when
+ * empty. A name is saved trimmed and lower case, as the computer compares it. Drawn only in the team
+ * edition and where this OpenBot has Windows computers (the setting's own `available`); its address
+ * is apart from the other settings, whose answer the apps already released hold closed.
+ *
+ * A list that can't be read says so in place, as the other sections on this page do: leaving the
+ * section out would read as "this OpenBot has no Windows computers" to an admin whose list is on.
+ * A program is added in a dialog from the last row, as an address is under Apps, Connectors.
+ */
+export function WindowsAllowlistSection() {
+  const edition = useEdition();
+  const allowlist = useQuery({
+    ...windowsAllowlistQueryOptions(),
+    enabled: edition === "team",
+  });
+  const save = useMutation(setWindowsAllowlistMutationOptions(queryClient));
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [refused, setRefused] = useState(false);
+  if (edition !== "team" || allowlist.isPending) return null;
+  if (allowlist.error)
+    return (
+      <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            allowlist.error,
+            "Couldn't load the programs Bots may use on Windows computers. Try again in a moment.",
+          )}
+        </p>
+      </PageSection>
+    );
+  if (!allowlist.data.available) return null;
+  const { enabled, apps } = allowlist.data;
+  const saving = save.isPending;
+  const close = () => {
+    setAdding(false);
+    setName("");
+    setRefused(false);
+    save.reset();
+  };
+  const add = () => {
+    const program = name.trim().toLowerCase();
+    if (!EXECUTABLE.test(program)) {
+      setRefused(true);
+      return;
+    }
+    if (apps.includes(program)) {
+      close();
+      return;
+    }
+    save.mutate({ enabled, apps: [...apps, program] }, { onSuccess: close });
+  };
+  return (
+    <PageSection title={WINDOWS_ALLOWLIST_TITLE}>
+      <PageRows>
+        <Item size="sm">
+          <ItemContent>
+            <ItemTitle>Only the programs listed here</ItemTitle>
+            <ItemDescription className="line-clamp-none">
+              {!enabled
+                ? "Off: each Windows computer keeps the programs it was installed with."
+                : apps.length === 0
+                  ? "Bots can't use any program until you add one."
+                  : `Bots can use ${apps.length} ${apps.length === 1 ? "program" : "programs"} on every Windows computer.`}
+            </ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Switch
+              aria-label={WINDOWS_ALLOWLIST_TITLE}
+              checked={enabled}
+              disabled={saving}
+              onCheckedChange={(next) => save.mutate({ enabled: next, apps })}
+            />
+          </ItemActions>
+        </Item>
+        {enabled ? (
+          <>
+            {apps.map((program) => (
+              <div key={program}>
+                <Separator />
+                <Item size="sm">
+                  <ItemContent>
+                    <ItemTitle className="font-mono">{program}</ItemTitle>
+                  </ItemContent>
+                  <ItemActions>
+                    <Button
+                      aria-label={`Remove ${program}`}
+                      disabled={saving}
+                      onClick={() =>
+                        save.mutate({
+                          enabled,
+                          apps: apps.filter((entry) => entry !== program),
+                        })
+                      }
+                      size="sm"
+                      type="button"
+                      variant="ghost"
+                    >
+                      Remove
+                    </Button>
+                  </ItemActions>
+                </Item>
+              </div>
+            ))}
+            <Separator />
+            <Item
+              render={
+                <button
+                  disabled={saving}
+                  onClick={() => {
+                    save.reset();
+                    setAdding(true);
+                  }}
+                  type="button"
+                />
+              }
+              size="sm"
+            >
+              <ItemContent>
+                <ItemTitle>Add a program</ItemTitle>
+                <ItemDescription>
+                  By its file name, like notepad.exe.
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </ItemActions>
+            </Item>
+          </>
+        ) : null}
+      </PageRows>
+      {save.error && !adding ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {failureSaid(save.error)}
+        </p>
+      ) : null}
+      <Dialog
+        onOpenChange={(open) => (open ? setAdding(true) : close())}
+        open={adding}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a program</DialogTitle>
+            <DialogDescription>
+              Bots can use it on every Windows computer.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            id="windows-program-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              add();
+            }}
+          >
+            <DialogBody className="mt-4 space-y-2">
+              <Label htmlFor="windows-program">Program</Label>
+              <Input
+                aria-invalid={refused || undefined}
+                autoComplete="off"
+                id="windows-program"
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setRefused(false);
+                }}
+                placeholder="notepad.exe"
+                spellCheck={false}
+                value={name}
+              />
+              {refused ? (
+                <p className="text-destructive text-sm" role="alert">
+                  Enter the program's file name, like notepad.exe, without a
+                  folder.
+                </p>
+              ) : save.error ? (
+                <p className="text-destructive text-sm" role="alert">
+                  {failureSaid(save.error)}
+                </p>
+              ) : null}
+            </DialogBody>
+          </form>
+          <DialogFooter className="mt-4">
+            <Button onClick={close} size="sm" type="button" variant="outline">
+              Cancel
+            </Button>
+            <Button
+              disabled={saving || !name.trim()}
+              form="windows-program-form"
+              size="sm"
+              type="submit"
+            >
+              {saving ? "Adding…" : "Add"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </PageSection>
   );
 }
 
@@ -215,9 +419,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
           }
           size="sm"
         >
-          <ItemMedia variant="icon">
-            <IconWorld />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Organization</ItemTitle>
             <ItemDescription>
@@ -245,13 +446,6 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
               }
               size="sm"
             >
-              <ItemMedia variant="icon">
-                {policy.scopeKind === "team" ? (
-                  <IconUsersGroup />
-                ) : (
-                  <IconNetwork />
-                )}
-              </ItemMedia>
               <ItemContent>
                 {/* A long team name wraps, and the row is a button, whose words center unless told. */}
                 <ItemTitle className="text-left">{titleOf(policy)}</ItemTitle>
@@ -266,7 +460,10 @@ function NetworkPolicies({ data }: { data: EnterpriseOverview }) {
       </PageRows>
       {teams.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          Couldn't load teams. Try again in a moment.
+          {loadFailure(
+            teams.error,
+            "Couldn't load teams. Try again in a moment.",
+          )}
         </p>
       ) : null}
       {known.some(
@@ -315,7 +512,7 @@ function SweepNow() {
       ) : null}
       {sweep.error ? (
         <span className="text-destructive text-sm" role="alert">
-          {sweep.error.message}
+          {failureSaid(sweep.error)}
         </span>
       ) : null}
     </div>
@@ -531,7 +728,7 @@ function NetworkDialog({
           </form>
           {(save.error ?? remove.error) ? (
             <p className="text-destructive text-sm" role="alert">
-              {(save.error ?? remove.error)?.message}
+              {failureSaid(save.error ?? remove.error)}
             </p>
           ) : null}
         </DialogBody>

@@ -26,7 +26,7 @@ import {
 } from "@testing-library/react";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
 import type { AgentProfile } from "@/lib/agents/queries";
-import type { ApprovalInboxData } from "@/lib/approvals";
+import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import type { BotActivity, BotAttention } from "@/lib/bot-lifecycle/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
@@ -184,7 +184,7 @@ const channels = [
   }),
 ];
 
-const inbox: ApprovalInboxData = {
+const inbox: ApprovalQueueData & Partial<ApprovalSettingsData> = {
   enabled: true,
   rules: [],
   teamRules: [],
@@ -918,7 +918,7 @@ describe("every OpenBot surface stays reachable", () => {
     [/^Home$/, "/"],
     // OpenBot's own destinations, from the shared navigation list its sidebar draws.
     [/^Bots$/, "/bots"],
-    [/^Connections$/, "/connections"],
+    [/^Apps$/, "/connections"],
     [/^Admin$/, "/admin"],
     [/^Settings$/, "/settings"],
   ];
@@ -1050,7 +1050,7 @@ describe("each tab is OpenBot's own sections for the centre Bot", () => {
         calls.some(
           (call) =>
             call.method === "POST" &&
-            call.path === `${CHECK_IN_ITEMS_PATH}/s-fuse/start`,
+            call.path === `${CHECK_IN_ITEMS_PATH}/s-fuse/work-on`,
         ),
       ).toBe(true),
     );

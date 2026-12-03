@@ -32,6 +32,8 @@ const NOTICE =
 /** The desktop app's dictation runs on macOS and Windows; Chromium on Linux CI says it is a Mac. */
 const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const IPHONE =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -122,11 +124,19 @@ async function open(
   layout: "home" | "thread",
   theme: "light" | "dark",
   chips = false,
+  /** A phone: a finger is the only pointer. */
+  touch = false,
 ) {
-  const page = await browser.newPage({
-    viewport: { width: 1000, height: 760 },
-    userAgent: MAC,
-  });
+  const page = await browser.newPage(
+    touch
+      ? {
+          viewport: { width: 390, height: 760 },
+          userAgent: IPHONE,
+          hasTouch: true,
+          isMobile: true,
+        }
+      : { viewport: { width: 1000, height: 760 }, userAgent: MAC },
+  );
   page.on("pageerror", (error) => console.error(error));
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -254,4 +264,68 @@ describe.skipIf(!asked)("the microphone's notice", () => {
       await page.close();
     }
   }, 60_000);
+});
+
+describe.skipIf(!asked)("composer text on a phone", () => {
+  // iPhone Safari zooms the page into a field set under 16px, so a touch screen gets 16px.
+  for (const layout of ["thread", "home"] as const) {
+    test(`${layout}: the message box is 16px`, async () => {
+      const page = await open(layout, "light", false, true);
+      try {
+        const editor = page.getByRole("textbox", { name: "Message" });
+        const set = await editor.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return { font: style.fontSize, line: style.lineHeight };
+        });
+        expect(set).toEqual({ font: "16px", line: "24px" });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+});
+
+describe.skipIf(!asked)("composer text at zoom", () => {
+  for (const layout of ["thread", "home"] as const) {
+    test(`${layout}: drafts wrap and scroll vertically`, async () => {
+      const page = await open(layout, "light");
+      try {
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = "1.25";
+        });
+        const editor = page.getByRole("textbox", { name: "Message" });
+        await editor.fill(
+          `https://example.com/${"long-reference-".repeat(40)}`,
+        );
+        const wrapped = await editor.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            font: style.fontSize,
+            line: style.lineHeight,
+            overflowX: style.overflowX,
+            overflowWidth: element.scrollWidth - element.clientWidth,
+            height: element.scrollHeight,
+          };
+        });
+        expect(wrapped.overflowX).toBe("hidden");
+        expect(wrapped.font).toBe("15px");
+        expect(wrapped.line).toBe("22.5px");
+        expect(wrapped.overflowWidth).toBeLessThanOrEqual(1);
+        expect(wrapped.height).toBeGreaterThan(45);
+
+        await editor.fill("A line in a long draft.\n".repeat(40));
+        expect(
+          await editor.evaluate((element) => {
+            element.scrollTop = element.scrollHeight;
+            return {
+              overflowY: getComputedStyle(element).overflowY,
+              canScroll: element.scrollTop > 0,
+            };
+          }),
+        ).toEqual({ overflowY: "auto", canScroll: true });
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
 });

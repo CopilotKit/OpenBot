@@ -17,6 +17,8 @@ export const MODEL_REFUSED = "OPENBOT_MODEL_REFUSED";
 export const MODEL_AUTH_REQUIRED = "OPENBOT_MODEL_AUTH_REQUIRED";
 export const MODEL_BILLING = "OPENBOT_MODEL_BILLING";
 export const MODEL_UNREACHABLE = "OPENBOT_MODEL_UNREACHABLE";
+/** The request was still too long after every way of making room: the latest message is. */
+export const MODEL_MESSAGE_TOO_LONG = "OPENBOT_MODEL_MESSAGE_TOO_LONG";
 
 /** What a person reads when a run fails for a reason that is not the provider's. */
 export const RUN_FAILED =
@@ -47,6 +49,18 @@ export class ModelDeclinedError extends Error {
   constructor(words: string) {
     super(words || "The model declined to answer this request.");
     this.name = "ModelDeclinedError";
+  }
+}
+
+/**
+ * The provider refused the request as too long even with every earlier result cleared and every
+ * earlier message cut (`context-room.ts`), so what is left is the latest message itself. Carries the
+ * provider's own words; the server says the rest.
+ */
+export class MessageTooLongError extends Error {
+  constructor(words: string) {
+    super(words || "The request is too long for the model.");
+    this.name = "MessageTooLongError";
   }
 }
 
@@ -129,6 +143,57 @@ export function statusOf(link: Link): number | undefined {
     if (typeof value === "number" && value >= 400 && value <= 599) return value;
   }
   return undefined;
+}
+
+/**
+ * The status each provider answers a kind of error with, by the kind its error body names, read in
+ * order (a key named "invalid" is still a key): Anthropic's `type` (`overloaded_error` is its 529),
+ * OpenAI's `type` and `code`, Google's `status`. The same table as the server's `model-billing.ts`.
+ */
+const STATUS_OF_KIND: readonly [RegExp, number][] = [
+  [/billing_error|payment_required/, 402],
+  [/authentication|invalid_api_key|api_key_invalid|unauthenticated/, 401],
+  [/permission/, 403],
+  [/not_found/, 404],
+  [/request_too_large|payload_too_large/, 413],
+  [/rate_limit|insufficient_quota|resource_exhausted|too_many_requests/, 429],
+  [/overloaded/, 529],
+  [/unavailable/, 503],
+  [/timeout|deadline_exceeded/, 504],
+  [/server_error|api_error|internal/, 500],
+  [/invalid|bad_request|context_length|failed_precondition/, 400],
+];
+
+/**
+ * The status of a provider's error sent part way through a stream that began with a 200.
+ *
+ * Anthropic's SDK throws its `event: error` as an `APIError` with no status and the frame as its
+ * body (`{"type":"error","error":{"type":"overloaded_error",…}}`), and OpenAI's throws
+ * `data: {"error":{…}}` the same way. Only an error carrying a provider's body is read, and only by
+ * a kind the providers name: a socket's own `code` is not one.
+ */
+function streamedStatus(link: Link): number | undefined {
+  const body = bodyOf(link);
+  if (!body || typeof body !== "object") return undefined;
+  const nested = asRecord(body.error);
+  for (const value of [nested?.code, body.code])
+    if (typeof value === "number" && value >= 400 && value <= 599) return value;
+  const kind = [
+    body.type,
+    body.code,
+    body.status,
+    nested?.type,
+    nested?.code,
+    nested?.status,
+  ]
+    .filter(
+      (value): value is string =>
+        typeof value === "string" && value !== "error",
+    )
+    .join(" ")
+    .toLowerCase();
+  if (!kind) return undefined;
+  return STATUS_OF_KIND.find(([pattern]) => pattern.test(kind))?.[1];
 }
 
 /** The provider's error body, as each SDK keeps it. */
@@ -285,6 +350,13 @@ export function runFailure(
         ...(category ? { category } : {}),
       };
     }
+    if (link instanceof MessageTooLongError) {
+      return {
+        message: link.message,
+        code: MODEL_MESSAGE_TOO_LONG,
+        category: "invalid_request",
+      };
+    }
     if (link instanceof ModelDeclinedError) {
       return {
         message: link.message,
@@ -295,7 +367,8 @@ export function runFailure(
   }
 
   for (const link of chain) {
-    const status = statusOf(link);
+    // An error the provider sent part way through its stream has no status of its own.
+    const status = statusOf(link) ?? streamedStatus(link);
     if (status === undefined) continue;
     const words = providerWords(link);
     const category = categoryFor(

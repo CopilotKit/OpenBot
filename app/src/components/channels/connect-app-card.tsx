@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { Button } from "@/components/ui/button";
 import { type CardPlace, useCarryOn } from "@/lib/copilot/carry-on";
+import { failureSaid } from "@/lib/load-failure";
+import { invalidateAppConnection } from "@/lib/plugins/mutations";
 import {
   connectionsQueryOptions,
   personalConnections,
@@ -66,7 +68,7 @@ export function ConnectAppCard({
     connections.data?.connections ?? [],
   ).some((row) => row.serverId === serverId && row.revoked !== true);
   // Every card drawn here is a refusal, so the app was blocked when the Bot asked.
-  const { carried, offer } = useCarryOn({
+  const { carried, inHand, offer } = useCarryOn({
     place,
     ready: connections.data ? connected : null,
     blockedWhenAsked: true,
@@ -75,13 +77,14 @@ export function ConnectAppCard({
 
   /*
    * The grants a Bot holds are read per conversation, so the turn that follows has to be asked
-   * against a store that knows about the new account. Invalidated once, on the edge.
+   * against a store that knows about the new account. The app's reads are invalidated once, on the
+   * edge (`invalidateAppConnection`); nothing else on screen changed.
    */
   const was = useRef(connected);
   useEffect(() => {
     if (connected && !was.current) {
       stopWaiting();
-      void queryClient.invalidateQueries();
+      void invalidateAppConnection(queryClient);
     }
     was.current = connected;
   }, [connected, stopWaiting]);
@@ -100,7 +103,7 @@ export function ConnectAppCard({
       {connected ? (
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm" role="status">
-            {carried || offer
+            {carried || inHand || offer
               ? `${title} is connected.`
               : `${title} is connected. Ask again and the Bot can use it.`}
           </p>
@@ -149,7 +152,7 @@ export function ConnectAppCard({
           ) : null}
           {error ? (
             <p className="break-words text-destructive text-sm" role="status">
-              {error}
+              {failureSaid(error)}
             </p>
           ) : null}
         </div>

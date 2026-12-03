@@ -1,5 +1,4 @@
 import type { ListedRecorderConnection } from "@openbot/shared/recorder-api";
-import { IconBrowser } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import {
@@ -21,10 +20,10 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { revokeRecorderConnectionMutationOptions } from "@/lib/recorder/mutations";
 import { recorderConnectionsQueryOptions } from "@/lib/recorder/queries";
 import { relativeTime } from "@/lib/relative-time";
@@ -50,7 +49,10 @@ export function ConnectedBrowsers({
     <PageSection title="Connected browsers">
       {connections.isPending ? null : connections.error ? (
         <p className="text-destructive text-sm" role="alert">
-          Couldn't load your connected browsers. Try again in a moment.
+          {loadFailure(
+            connections.error,
+            "Couldn't load your connected browsers. Try again in a moment.",
+          )}
         </p>
       ) : connections.data.connections.length === 0 ? (
         <PageEmpty>No browsers connected yet.</PageEmpty>
@@ -102,9 +104,6 @@ function ConnectedBrowserRow({
   return (
     <>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconBrowser />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{name}</ItemTitle>
           <ItemDescription>
@@ -154,7 +153,7 @@ function ConnectedBrowserRow({
             </p>
             {revoke.error ? (
               <p className="mt-2 text-destructive" role="alert">
-                {revoke.error.message}
+                {failureSaid(revoke.error)}
               </p>
             ) : null}
           </DialogBody>

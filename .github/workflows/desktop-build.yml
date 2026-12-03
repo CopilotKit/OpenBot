@@ -31,9 +31,6 @@ on:
         description: A JSON array of platforms to build, from macos, windows and linux.
         type: string
         default: '["macos","windows"]'
-    secrets:
-      OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_SECRET:
-        required: false
 
 permissions:
   contents: read
@@ -53,6 +50,7 @@ jobs:
   app:
     name: app (${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'macos' && 'macos-latest' || matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'openbot-windows-16core') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core') }}
+    timeout-minutes: 60 # usually 6 to 12 minutes; one step alone may take 30
     strategy:
       fail-fast: false
       matrix:
@@ -93,10 +91,50 @@ jobs:
         with:
           workspaces: desktop/src-tauri
           key: ${{ matrix.platform }}
-      - if: matrix.platform == 'linux'
+      # Go builds the 1Password helper (desktop/scripts/onepassword-helper.ts) on every platform. The
+      # same exact release as the signing workflows, and no cache, by the rule above.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.11
+          cache: false
+      # The Linux helper needs CGO, built with `zig cc`, which pins the glibc baseline to 2.28. Zig
+      # comes from ziglang.org through download.sh and is checked against its pinned SHA-256 before
+      # it is used, the way prefetch-tauri-tools.sh checks what it fetches. Windows builds its helper
+      # without CGO, so it gets no C compiler; the Mac uses Xcode's clang.
+      - name: Install Zig for the Linux helper
+        if: matrix.platform == 'linux'
+        shell: bash
+        env:
+          ZIG_VERSION: 0.17.1
+          ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          if [ "$(uname -m)" != x86_64 ]; then
+            echo "::error::Zig is pinned for x86_64 Linux only, not $(uname -m)."
+            exit 1
+          fi
+          # shellcheck source=/dev/null
+          source desktop/scripts/download.sh
+          archive="$RUNNER_TEMP/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          download -o "$archive" "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          echo "$ZIG_SHA256  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-$ZIG_VERSION" >> "$GITHUB_PATH"
+      # The Linux system libraries, from the .deb files an earlier run kept (install-linux-build-deps.sh).
+      # Not for a release, like the caches above: the script then downloads them as it always did.
+      # Keyed by the runner image, whose package lists say which versions install.
+      - name: Name the runner image
+        id: image
+        if: matrix.platform == 'linux' && inputs.channel != 'release'
+        run: echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - name: Cache the Linux system libraries
+        if: matrix.platform == 'linux' && inputs.channel != 'release'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: desktop-apt-${{ runner.arch }}-${{ steps.image.outputs.image }}-${{ hashFiles('desktop/scripts/install-linux-build-deps.sh') }}
+      - name: Install the Linux system libraries
+        if: matrix.platform == 'linux'
+        run: bash desktop/scripts/install-linux-build-deps.sh "$RUNNER_TEMP/apt-archives"
       - run: bun install --frozen-lockfile
         working-directory: desktop
       - run: bun run typecheck
@@ -104,6 +142,19 @@ jobs:
       - name: Desktop version regressions
         run: bun test scripts/desktop-version.test.ts
         working-directory: desktop
+      # The helper's own Go tests, on the Mac: its check of 1Password's library is darwin and cgo
+      # only, and signs its test libraries with codesign. CGO_ENABLED is set so those tests cannot be
+      # compiled out without failing. This job is the Mac runner every desktop change already gates
+      # on ("app / app (macos)"). A tree from before the helper existed has none to test.
+      - name: 1Password helper tests
+        if: matrix.platform == 'macos' && hashFiles('desktop/onepassword-helper/go.mod') != ''
+        working-directory: desktop/onepassword-helper
+        env:
+          CGO_ENABLED: "1"
+          OPENBOT_REQUIRE_SHIPPED_VAULT_TEST: "1"
+        run: |
+          go vet ./...
+          go test ./...
       - name: Prepare build version
         shell: bash
         env:
@@ -126,6 +177,30 @@ jobs:
           case "$PLATFORM" in
             macos) bun desktop/scripts/cli-bundle.ts darwin arm64 ;;
             windows) bun desktop/scripts/cli-bundle.ts win32 x64 ;;
+          esac
+          echo "bundled=true" >> "$GITHUB_OUTPUT"
+      # The 1Password helper (desktop/onepassword-helper), in every installer. It is built before
+      # `tauri build` because build.rs pins its digest, and on the Mac signed ad hoc first for the
+      # same reason: signing rewrites the file. Whether the app offers 1Password on a platform is
+      # helper::available()'s call, not this one. A tree from before the helper existed has no
+      # overlay to add it, so it builds without one and says so rather than failing.
+      - name: Build the 1Password helper
+        id: helper
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if ! test -f desktop/src-tauri/tauri.onepassword-helper.conf.json; then
+            echo "No 1Password helper bundled: this tree has no tauri.onepassword-helper.conf.json" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$PLATFORM" in
+            macos)
+              bun desktop/scripts/onepassword-helper.ts darwin arm64
+              bash desktop/scripts/sign-onepassword-helper.sh desktop/src-tauri/onepassword-helper/openbot-1password - desktop/src-tauri/onepassword-helper.entitlements.plist
+              ;;
+            windows) bun desktop/scripts/onepassword-helper.ts win32 x64 ;;
+            linux) bun desktop/scripts/onepassword-helper.ts linux x64 ;;
           esac
           echo "bundled=true" >> "$GITHUB_OUTPUT"
       # The image manifest the images workflow published for this commit. build.rs compiles it into
@@ -165,7 +240,7 @@ jobs:
       # there: the Windows resource step needs an .ico, and macOS wants an .icns, neither of
       # which a compile would miss.
       #
-      # The CLI and pin variables are exported here and nowhere else, so the Rust tests below
+      # The CLI, helper and pin variables are exported here and nowhere else, so the Rust tests below
       # build unpinned. They are exported only when set, because build.rs reads any value of
       # OPENBOT_PINNED_DEPLOYMENT, even an empty one, as a path.
       #
@@ -177,16 +252,18 @@ jobs:
         working-directory: desktop
         env:
           APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos' && '-' || '' }}
-          OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_ID: ${{ vars.OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_ID }}
-          OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_SECRET: ${{ secrets.OPENBOT_GOOGLE_MODEL_OAUTH_CLIENT_SECRET }}
-          OPENBOT_GOOGLE_MODEL_OAUTH_QUOTA_PROJECT: ${{ vars.OPENBOT_GOOGLE_MODEL_OAUTH_QUOTA_PROJECT }}
           BUNDLED_CLI: ${{ steps.cli.outputs.bundled }}
+          BUNDLED_HELPER: ${{ steps.helper.outputs.bundled }}
           PINNED_MANIFEST: ${{ steps.pinned.outputs.path }}
         run: |
           args=(--config src-tauri/tauri.build-version.conf.json)
           if [ "$BUNDLED_CLI" = "true" ]; then
             args+=(--config src-tauri/tauri.bundled-cli.conf.json)
             export OPENBOT_BUNDLED_CLI=1
+          fi
+          if [ "$BUNDLED_HELPER" = "true" ]; then
+            args+=(--config src-tauri/tauri.onepassword-helper.conf.json)
+            export OPENBOT_ONEPASSWORD_HELPER=1
           fi
           if [ -n "$PINNED_MANIFEST" ]; then
             export OPENBOT_PINNED_DEPLOYMENT="$PINNED_MANIFEST"
@@ -242,6 +319,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Verify packaged Mac version and ad-hoc signature
         if: matrix.platform == 'macos'
+        env:
+          BUNDLED_HELPER: ${{ steps.helper.outputs.bundled }}
         run: |
           # Tauri removes the temporary .app after producing a DMG. Check its payload.
           images=(desktop/src-tauri/target/release/bundle/dmg/*.dmg)
@@ -251,6 +330,9 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${images[0]}"
           trap 'hdiutil detach "$mount"' EXIT
           export OPENBOT_VERIFY_APP="$mount/OpenBot.app"
+          if [ "$BUNDLED_HELPER" = "true" ]; then
+            bash desktop/scripts/verify-onepassword-helper.sh "$mount/OpenBot.app" adhoc
+          fi
           python3 - <<'PY'
           import json, os, pathlib, plistlib, subprocess
           build = json.loads(pathlib.Path('desktop/build-version.json').read_text())
@@ -270,38 +352,36 @@ jobs:
           print(f"Verified packaged Mac version: {build['version']}")
           PY
       # Frontend assets and platform dependencies are ready after the packaged build.
-      # Include main.rs regressions as well as lib.rs; ignored live tests remain opt-in, apart from
-      # the image download's on Linux, below.
+      # Include main.rs regressions as well as lib.rs; ignored live tests remain opt-in. The ones
+      # that need the runner's Docker run beside this build, in desktop.yml's live jobs.
       - name: Rust regression tests
         run: cargo test --locked --lib --bins
         working-directory: desktop/src-tauri
-      # The back end's image download against a real containerd: the k3s node the CLI creates, a
-      # registry and a throttling proxy, on the runner's Docker. Linux runners have Docker; the
-      # others do not.
-      - name: Back end image download regression tests
-        if: matrix.platform == 'linux'
-        run: cargo test --locked --lib local_images::live -- --ignored --test-threads=1
+      # The real app, in its real window, signed in at an OpenBot's own origin with that OpenBot's
+      # session cookie, quit and launched again, still signed in: WKWebView's and WebView2's own
+      # persistent cookie stores, which no mock has. Against the OpenBot stand-in, with a debug build
+      # (its test seams are debug-only) under an identifier and a home of its own.
+      - name: Window sign-in survives a quit and a relaunch
+        if: matrix.platform == 'macos' || matrix.platform == 'windows'
+        shell: bash
         working-directory: desktop/src-tauri
-      # An announced release's images downloaded while the version that runs stays up, against the
-      # same node, registry and proxy, with Docker as OpenBot's engine: the update afterwards
-      # downloads nothing, and a disk short of room downloads nothing at all.
-      - name: Update download ahead regression tests
-        if: matrix.platform == 'linux'
-        run: cargo test --locked --lib update_ready::live -- --ignored --test-threads=1
-        working-directory: desktop/src-tauri
-      # OpenBot's machine on Windows shares one network namespace with every WSL distro, so a
-      # stopped machine's port rules outlive it. Reproduced on real netavark, both generations
-      # Podman runs on WSL, in a privileged lab on the runner's Docker, then cleared.
-      - name: Stale port rule regression tests
-        if: matrix.platform == 'linux'
-        run: cargo test --locked --lib netavark_rules::live -- --ignored --test-threads=1
-        working-directory: desktop/src-tauri
-      # The folder sandbox on the runner's Docker: what a Bot is told when its command fails, runs
-      # too long or out of memory, or cannot start, for each way that happens.
-      - name: Folder sandbox answer regression tests
-        if: matrix.platform == 'linux'
-        run: cargo test --locked --lib host_access::live -- --ignored --test-threads=1
-        working-directory: desktop/src-tauri
+        timeout-minutes: 20
+        env:
+          OPENBOT_E2E_LOGS: ${{ runner.temp }}/window-e2e
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          cargo build --locked
+          app=target/debug/openbot-desktop
+          if [ "$PLATFORM" = windows ]; then app="$app.exe"; fi
+          # Relative: the test runs in this folder, and a Windows path is not bash's.
+          OPENBOT_E2E_APP="$app" cargo test --locked --lib window_e2e -- --ignored --nocapture
+      - name: Keep the window sign-in run's logs
+        if: failure() && (matrix.platform == 'macos' || matrix.platform == 'windows')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-e2e-logs-${{ matrix.platform }}
+          path: ${{ runner.temp }}/window-e2e
+          if-no-files-found: ignore
       # The binary run as the Recorder's browsers run it: the native messaging host Chrome starts, and
       # the install that writes its manifests. The host name and extension id come from
       # shared/recorder-extension.json, which the Rust reads at compile time.

@@ -20,10 +20,20 @@ What keeps it to that:
   window at `ENTER_PATH` with it; the relay answers with a cookie (`HttpOnly`, `SameSite=Strict`)
   and from then on refuses (403) anything that does not carry it. A page in the person's browser,
   or another program on this computer, has no way to learn it.
+- The cookie comes on a page of the relay's own (`ENTRY_PAGE`), which goes on to the app from the
+  relay's origin. Not a redirect: on the Mac the window arrives from its own `tauri://` page, and
+  WebKit keeps a `SameSite=Strict` cookie off every request of a navigation that began on another
+  site, the redirect's next request included, so the app's first page was refused. The hop from
+  the relay's own page is same-site, and carries it. That page has no script and no secret in it,
+  sends no referrer (the address it was opened at holds the secret), and replaces itself in the
+  window's history.
 - It forwards to the typed address and nowhere else: only origin-form request targets (no absolute
   URL, no CONNECT), and a redirect is handed back to the page, never followed.
 - On the way out it drops `Origin`, `Cookie`, `Referer`, `Forwarded` and `X-Forwarded-*`, and any
   `Authorization` the page sent. On the way back it drops `Set-Cookie`.
+
+It adds this app to the `OpenBot-Client` header the page sent, or sends this app's alone, so the
+OpenBot knows which apps a request came through (`client_version`).
 
 Bodies are passed on as they arrive, both ways, so a chat answer streams. A WebSocket upgrade is
 passed on and the two connections are joined.
@@ -36,6 +46,11 @@ the page sees only the answer (`Forward::send`).
 The access token is replaced shortly before it ends, and when that OpenBot answers 401 to a request
 with no body the request is sent once more with a new one. When the refresh itself is refused the
 sign-in is over: the relay says so once (`Ended::SessionEnded`) and stops answering.
+
+A 429 from OpenBot (over its limit for a person, an API key or an organization) is an answer like
+any other: passed to the page as it came, status, `Retry-After` and body, and never said to the
+shell as `Ended::Unreachable`. A refresh answered 429 keeps the sign-in, and the page is answered a
+429 of the same shape (`over_the_limit`) until the wait OpenBot gave is over (`rate_limited`).
 */
 
 use super::sign_in::Session;
@@ -58,6 +73,36 @@ pub const ENTER_PATH: &str = "/.openbot-relay/enter";
 const OWN_PREFIX: &str = "/.openbot-relay/";
 /// The cookie that carries the run's secret from the window.
 pub const COOKIE: &str = "openbot-relay";
+
+/// What the entry answers, with the cookie: a page that sends the window on to the app at once,
+/// from the relay's own origin, so the next request carries the `SameSite=Strict` cookie. A
+/// refresh rather than a script, and one that replaces the page in the window's history (HTML's
+/// declarative refresh navigates with "replace").
+const ENTRY_PAGE: &str = concat!(
+    "<!doctype html><html><head><meta charset=\"utf-8\">",
+    "<meta name=\"color-scheme\" content=\"light dark\">",
+    "<meta http-equiv=\"refresh\" content=\"0;url=/\">",
+    "<title>OpenBot</title></head><body></body></html>"
+);
+
+/// The entry page, sending the window on to `to`, which `app_page` has passed.
+fn entry_page(to: &str) -> String {
+    ENTRY_PAGE.replace("url=/\"", &format!("url={to}\""))
+}
+
+/**
+Whether `to` is plainly a page of the app on the relay's own origin: a path from the root, of
+lowercase letters, digits, `-`, `_` and single `/`, at most 100 characters. Never `//` (another
+host), never a scheme, a query, a quote or an escape: it goes into the entry page's refresh.
+*/
+pub fn app_page(to: &str) -> bool {
+    to.len() <= 100
+        && to.starts_with('/')
+        && !to.contains("//")
+        && to
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'/'))
+}
 
 /// The request header that names the organisation the person is working in. A token carries no
 /// session, and a person can belong to several, so every request says which. Set by the shell
@@ -208,6 +253,15 @@ impl Relay {
     pub fn entry(&self) -> String {
         format!("{}{ENTER_PATH}?key={}", self.origin(), self.secret)
     }
+
+    /// The entry, sending the window on to the app's page `to` (such as `/connections`) in place
+    /// of its home. A `to` that isn't plainly one of the app's own pages (`app_page`) is home.
+    pub fn entry_to(&self, to: &str) -> String {
+        if to == "/" || !app_page(to) {
+            return self.entry();
+        }
+        format!("{}&to={to}", self.entry())
+    }
 }
 
 impl Drop for Relay {
@@ -317,6 +371,8 @@ fn dropped_on_the_way_out(name: &HeaderName) -> bool {
         || name.starts_with("sec-fetch-")
         // The shell names the organisation, not the page.
         || name.eq_ignore_ascii_case(ORGANIZATION_HEADER)
+        // Passed on with this app added after it (`client_version::added_to`).
+        || name.eq_ignore_ascii_case(crate::client_version::HEADER)
 }
 
 /// Whether a request for `path` is one of OpenBot's own that takes the person's sign-in: its API,
@@ -367,9 +423,16 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                 "This relay is for the OpenBot window.",
             );
         }
+        // Where the app opens: `to`, when it names one of the app's own pages, else its home.
+        let to = request
+            .uri()
+            .query()
+            .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("to=")))
+            .filter(|to| app_page(to))
+            .unwrap_or("/");
+        // A page, not a redirect: see the module's documentation.
         return Response::builder()
-            .status(StatusCode::SEE_OTHER)
-            .header(header::LOCATION, "/")
+            .status(StatusCode::OK)
             .header(
                 header::SET_COOKIE,
                 format!(
@@ -377,8 +440,19 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                     shared.secret
                 ),
             )
+            .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
             .header(header::CACHE_CONTROL, "no-store")
-            .body(Empty::new().map_err(|never| match never {}).boxed())
+            // The address this page was opened at holds the secret: the app is not told it.
+            .header(header::REFERRER_POLICY, "no-referrer")
+            .header(
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; frame-ancestors 'none'",
+            )
+            .body(
+                Full::new(Bytes::from(entry_page(to)))
+                    .map_err(|never| match never {})
+                    .boxed(),
+            )
             .expect("the entry response");
     }
 
@@ -431,6 +505,14 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
         }
         headers.append(name.clone(), value.clone());
     }
+    // Which apps the request came through: the page's own name, then this app's. On everything it
+    // passes on, so OpenBot knows this app is asking whatever the page is.
+    if let (Ok(name), Some(named)) = (
+        HeaderName::from_bytes(crate::client_version::HEADER.as_bytes()),
+        crate::client_version::added_to(request.headers()),
+    ) {
+        headers.insert(name, named);
+    }
     // The person's sign-in and their organisation, for OpenBot's own API only.
     let signed_in = carries_the_sign_in(request.uri().path());
     let organization = shared
@@ -455,7 +537,7 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
     let access = if signed_in {
         match token(&shared, None).await {
             Ok(access) => Some(access),
-            Err((status, said)) => return plain(status, said),
+            Err(answer) => return *answer,
         }
     } else {
         None
@@ -493,23 +575,56 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
         upgrading,
         idempotent,
     };
+    // What can be sent again after a refused token: nothing, or a body held whole.
+    let again = match &body {
+        Outgoing::Empty => Some(Outgoing::Empty),
+        Outgoing::Whole(whole) => Some(Outgoing::Whole(whole.clone())),
+        Outgoing::Streamed(_) => None,
+    };
     let mut answered = match forward.send(&shared, access.as_deref(), body).await {
         Ok(answered) => answered,
         Err(error) => return unreachable(&shared, error),
     };
     // A 401 to a request that carried no sign-in is somebody else's refusal, and is handed back.
-    if let (Some(access), true) = (access, answered.status() == StatusCode::UNAUTHORIZED) {
-        // The token was refused. A new one, and the request once more when it had no body to
-        // send again; a request with a body is answered as it was, and the next one is signed in.
+    // So is one that is not the token's (`for_the_token`).
+    let mut for_the_token = false;
+    if access.is_some() && answered.status() == StatusCode::UNAUTHORIZED {
+        let body;
+        (answered, body) = match held(answered).await {
+            Ok(held) => held,
+            Err(error) => return unreachable(&shared, error),
+        };
+        for_the_token = refused_for_the_token(answered.headers(), &body);
+    }
+    if let (Some(access), true) = (access, for_the_token) {
+        // The token was refused. A new one, and the request once more when it had no body or
+        // holds its body whole (a write with an Idempotency-Key, sent again with the same key); a
+        // body that streamed is answered as it was, and the next request is signed in.
         match token(&shared, Some(access.clone())).await {
-            Ok(newer) if no_body && newer != access => {
-                answered = match forward.send(&shared, Some(&newer), Outgoing::Empty).await {
+            Ok(newer) if again.is_some() && newer != access => {
+                let again = again.unwrap_or(Outgoing::Empty);
+                answered = match forward.send(&shared, Some(&newer), again).await {
                     Ok(answered) => answered,
                     Err(error) => return unreachable(&shared, error),
                 };
             }
             Ok(_) => {}
-            Err((status, said)) => return plain(status, said),
+            Err(answer) => return *answer,
+        }
+    }
+    // A good token that lacks a scope OpenBot now needs: a refresh can't add one, so the sign-in
+    // ends and the person signs in again. The page gets the 403 as it came.
+    if signed_in && answered.status() == StatusCode::FORBIDDEN {
+        let body;
+        (answered, body) = match held(answered).await {
+            Ok(held) => held,
+            Err(error) => return unreachable(&shared, error),
+        };
+        if super::sign_in::says_insufficient_scope(answered.headers(), &body) {
+            let session = shared.session.clone();
+            let what = format!("{} {}", forward.method, forward.destination.path());
+            let _ = tokio::task::spawn_blocking(move || session.lacks_scope(&what)).await;
+            end_session(&shared);
         }
     }
 
@@ -566,6 +681,47 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                 "OpenBot's answer could not be passed on.",
             )
         })
+}
+
+/// The code a hosted OpenBot answers when an admin's proof from OpenBot by CopilotKit has run out:
+/// the session is fine, and the page renews the proof itself (`app/src/lib/auth/renewal.ts`).
+const RENEWAL_REQUIRED: &str = "HOSTED_SIGN_IN_RENEWAL_REQUIRED";
+/// The header that names where that renewal goes.
+const RENEWAL_HEADER: &str = "openbot-sign-in";
+
+/**
+Whether OpenBot's 401 is the token's: `WWW-Authenticate: Bearer error="invalid_token"`, or no
+challenge at all, as an OpenBot from before it said which. Never the hosted proof needing renewal
+(`OpenBot-Sign-In`, or its code in the body), which is the page's to handle while the sign-in is
+fine, and never a 401 with some other challenge.
+*/
+fn refused_for_the_token(headers: &HeaderMap, body: &[u8]) -> bool {
+    let renewal = headers.contains_key(RENEWAL_HEADER)
+        || serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|body| body.get("code")?.as_str().map(str::to_owned))
+            .is_some_and(|code| code == RENEWAL_REQUIRED);
+    if renewal {
+        return false;
+    }
+    if !headers.contains_key(header::WWW_AUTHENTICATE) {
+        return true;
+    }
+    super::sign_in::challenges(headers).any(|error| error == "invalid_token")
+}
+
+/// OpenBot's answer with its body read whole, to look into a refusal (they are small) before it is
+/// passed on: the answer as it came, and its body.
+async fn held(answered: reqwest::Response) -> reqwest::Result<(reqwest::Response, Bytes)> {
+    let status = answered.status();
+    let version = answered.version();
+    let headers = answered.headers().clone();
+    let body = answered.bytes().await?;
+    let mut again = hyper::Response::new(body.clone());
+    *again.status_mut() = status;
+    *again.version_mut() = version;
+    *again.headers_mut() = headers;
+    Ok((reqwest::Response::from(again), body))
 }
 
 /// The body of the page's request, as it is passed on.
@@ -672,28 +828,65 @@ fn closed_unanswered(error: &reqwest::Error) -> bool {
 }
 
 /// An access token, off the async threads: a refresh is a blocking request. On a sign-in that has
-/// ended, the relay says so and stops; the page is answered 401.
+/// ended, the relay says so and stops; the page is answered 401. Over its limit, the OpenBot
+/// answered the refresh 429: the page is answered 429 as the OpenBot answers one (`over_the_limit`),
+/// and nothing is said to the shell, because the connection is fine.
 async fn token(
     shared: &Arc<Shared>,
     refused: Option<String>,
-) -> Result<String, (StatusCode, &'static str)> {
+) -> Result<String, Box<Response<Body>>> {
     let session = shared.session.clone();
     let got = tokio::task::spawn_blocking(move || match refused {
         Some(used) => session.after_refused(&used),
         None => session.access(),
     })
     .await;
-    match got {
-        Ok(Ok(access)) => Ok(access),
+    let answer = match got {
+        Ok(Ok(access)) => return Ok(access),
         Ok(Err(problem)) if kind_of(&problem) == Some(Kind::SessionEnded) => {
             end_session(shared);
-            Err((StatusCode::UNAUTHORIZED, "The sign-in has ended."))
+            plain(StatusCode::UNAUTHORIZED, "The sign-in has ended.")
+        }
+        Ok(Err(problem)) if kind_of(&problem) == Some(Kind::Busy) => {
+            over_the_limit(shared.session.busy_for())
         }
         Ok(Err(_)) | Err(_) => {
             say_unreachable(shared);
-            Err((StatusCode::BAD_GATEWAY, "OpenBot could not be reached."))
+            plain(StatusCode::BAD_GATEWAY, "OpenBot could not be reached.")
         }
-    }
+    };
+    Err(Box::new(answer))
+}
+
+/// The page's answer when the OpenBot is over its limit for the refresh its request needed: a 429
+/// shaped as the OpenBot's own (`application/problem+json`, `code: RATE_LIMITED`, `Retry-After` in
+/// whole seconds), so the page waits and asks again exactly as it does for one the OpenBot sent.
+fn over_the_limit(left: Option<Duration>) -> Response<Body> {
+    let seconds = left
+        .map_or(crate::rate_limited::UNSAID, |left| {
+            // Whole seconds, rounded up: never sooner than the OpenBot said.
+            Duration::from_secs(left.as_secs() + u64::from(left.subsec_nanos() > 0))
+        })
+        .clamp(crate::rate_limited::AT_LEAST, crate::rate_limited::AT_MOST)
+        .as_secs();
+    let problem = serde_json::json!({
+        "type": "https://open.bot/errors/rate-limited",
+        "title": "Too Many Requests",
+        "status": 429,
+        "code": "RATE_LIMITED",
+        "detail": "OpenBot is getting a lot of requests right now. Try again in a moment.",
+    });
+    Response::builder()
+        .status(StatusCode::TOO_MANY_REQUESTS)
+        .header(header::CONTENT_TYPE, "application/problem+json")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::RETRY_AFTER, seconds.to_string())
+        .body(
+            Full::new(Bytes::from(problem.to_string()))
+                .map_err(|never| match never {})
+                .boxed(),
+        )
+        .expect("a 429 response")
 }
 
 fn end_session(shared: &Arc<Shared>) {
@@ -760,7 +953,7 @@ fn on_the_relay(shared: &Shared, location: &HeaderValue) -> HeaderValue {
 #[cfg(test)]
 mod tests {
     use super::super::credentials::{in_memory, Store};
-    use super::super::fake_openbot::{raw_request, FakeOpenBot, Shape};
+    use super::super::fake_openbot::{no_browser, raw_request, FakeOpenBot, Shape};
     use super::*;
     use std::io::Read;
 
@@ -821,8 +1014,7 @@ mod tests {
 
     fn enter(relay: &Relay) -> Window {
         let entered = http().get(relay.entry()).send().unwrap();
-        assert_eq!(entered.status(), 303);
-        assert_eq!(entered.headers()["location"], "/");
+        assert_eq!(entered.status(), 200);
         let cookie = entered.headers()["set-cookie"].to_str().unwrap().to_owned();
         assert!(
             cookie.ends_with("; HttpOnly; SameSite=Strict; Path=/"),
@@ -1002,6 +1194,32 @@ mod tests {
         assert_eq!(sent["body"], r#"{"message":"hello"}"#);
         // The token never comes back to the page.
         assert!(!sent.to_string().contains(&window.cookie));
+    }
+
+    /// OpenBot hears which apps a request came through: the name the window's page gave, then this
+    /// app's, on OpenBot's API and on its pages alike. A page that names none is this app alone.
+    #[test]
+    fn openbot_hears_the_pages_app_and_then_this_one() {
+        let rig = rig();
+        let window = rig.window();
+        let mine = format!("desktop/{}", crate::client_version::app_version());
+        let sent = window.echo(window.get(ECHO).header("openbot-client", "web/1.1.0"));
+        assert_eq!(
+            sent["headers"]["openbot-client"],
+            format!("web/1.1.0 {mine}")
+        );
+        let sent = window.echo(window.get(ECHO));
+        assert_eq!(sent["headers"]["openbot-client"], mine.as_str());
+        let page = window
+            .get("/landing")
+            .header("openbot-client", "web/1.1.0")
+            .send()
+            .unwrap();
+        assert_eq!(page.status(), 200);
+        assert_eq!(
+            rig.openbot.seen_at("/landing")[0].header("openbot-client"),
+            Some(format!("web/1.1.0 {mine}").as_str())
+        );
     }
 
     #[test]
@@ -1248,6 +1466,195 @@ mod tests {
         assert!(rig.ended.lock().unwrap().is_empty());
     }
 
+    /**
+    Which 401s are the token's: OpenBot says so with `WWW-Authenticate: Bearer
+    error="invalid_token"`, and an older OpenBot says nothing at all. Only those lead to a refresh
+    and the request once more. A 401 that is the hosted sign-in's proof needing renewal
+    (`OpenBot-Sign-In`, or the code `HOSTED_SIGN_IN_RENEWAL_REQUIRED`) is the page's to handle and
+    the sign-in is fine, and a 401 with some other challenge is not the token's: both go back to
+    the page as they came, with no refresh.
+
+    Before: every 401 to a signed request used a refresh token and sent the request again, the
+    hosted renewal's included.
+    */
+    #[test]
+    fn only_a_401_for_the_token_leads_to_a_refresh() {
+        let refreshes = |rig: &Rig| {
+            rig.openbot
+                .token_requests()
+                .iter()
+                .filter(|request| request["grant_type"] == "refresh_token")
+                .count()
+        };
+        let renewal = serde_json::json!({
+            "status": 401,
+            "code": "HOSTED_SIGN_IN_RENEWAL_REQUIRED",
+            "detail": "Sign in again to keep going.",
+        });
+        let plain = serde_json::json!({ "error": "unauthorized" });
+        let invalid_token: &[(&str, &str)] =
+            &[("www-authenticate", "Bearer error=\"invalid_token\"")];
+        let sign_in_header: &[(&str, &str)] = &[("openbot-sign-in", "/api/auth/hosted/start")];
+        let other_challenge: &[(&str, &str)] = &[("www-authenticate", "Basic realm=\"proxy\"")];
+        let expired_both_ways: &[(&str, &str)] = &[
+            ("www-authenticate", "Bearer error=\"invalid_token\""),
+            ("openbot-sign-in", "/api/auth/hosted/start"),
+        ];
+        for (what, headers, body, refreshed) in [
+            ("invalid_token", invalid_token, plain.clone(), true),
+            (
+                "no challenge at all (an older OpenBot)",
+                &[][..],
+                plain.clone(),
+                true,
+            ),
+            ("OpenBot-Sign-In", sign_in_header, renewal.clone(), false),
+            ("the renewal code alone", &[][..], renewal.clone(), false),
+            (
+                "the renewal beside invalid_token",
+                expired_both_ways,
+                renewal.clone(),
+                false,
+            ),
+            ("another challenge", other_challenge, plain.clone(), false),
+        ] {
+            let rig = rig();
+            let window = rig.window();
+            rig.openbot.echo_refuses(Some((401, headers, body.clone())));
+            let answered = window.get(ECHO).send().unwrap();
+            assert_eq!(answered.status(), 401, "{what}");
+            let headers_back = answered.headers().clone();
+            let body_back: serde_json::Value = answered.json().unwrap();
+            assert_eq!(body_back, body, "{what}: the body as it came");
+            for (name, value) in headers {
+                assert_eq!(headers_back[*name], *value, "{what}: {name}");
+            }
+            assert_eq!(refreshes(&rig), usize::from(refreshed), "{what}");
+            assert_eq!(
+                rig.openbot.seen_at(ECHO).len(),
+                if refreshed { 2 } else { 1 },
+                "{what}"
+            );
+            assert!(rig.ended.lock().unwrap().is_empty(), "{what}");
+            assert!(
+                rig.store.get(&rig.openbot.address()).unwrap().is_some(),
+                "{what}"
+            );
+        }
+    }
+
+    /**
+    The same for a write that is safe to send twice: one with an Idempotency-Key whose body the
+    relay holds whole. Refused for a token that ran out, it goes again once with the new token,
+    the same body and the same key, and the page sees only the answer. A write without the key,
+    or one whose body streams, is still answered as it was.
+
+    Before: such a write failed on the stale token's 401, and the page showed the person an error
+    for something that would have worked.
+    */
+    #[test]
+    fn a_write_held_whole_goes_again_once_with_the_new_token_after_a_401() {
+        let rig = rig();
+        let window = rig.window();
+        let first = rig.session.access().unwrap();
+        rig.openbot.expire_access_tokens();
+
+        let sent = window.echo(
+            window
+                .request(reqwest::Method::POST, ECHO)
+                .header("content-type", "application/json")
+                .header("idempotency-key", "key-1")
+                .body(r#"{"name":"Ada"}"#),
+        );
+
+        let second = rig.session.access().unwrap();
+        assert_ne!(second, first);
+        assert_eq!(sent["headers"]["authorization"], format!("Bearer {second}"));
+        assert_eq!(sent["headers"]["idempotency-key"], "key-1");
+        assert_eq!(sent["body"], r#"{"name":"Ada"}"#);
+        let tries = rig.openbot.seen_at(ECHO);
+        assert_eq!(tries.len(), 2, "refused once, then answered");
+        assert_eq!(
+            tries[0].header("authorization"),
+            Some(format!("Bearer {first}").as_str())
+        );
+
+        // Without the key it may not be sent twice: the 401 goes back, and the next is signed in.
+        rig.openbot.expire_access_tokens();
+        let answered = window
+            .request(reqwest::Method::POST, ECHO)
+            .header("content-type", "application/json")
+            .body(r#"{"name":"Ada"}"#)
+            .send()
+            .unwrap();
+        assert_eq!(answered.status(), 401);
+        assert_eq!(rig.openbot.seen_at(ECHO).len(), 3, "sent once");
+        assert!(rig.ended.lock().unwrap().is_empty());
+    }
+
+    /**
+    OpenBot answers a page's request 403 `insufficient_scope`: the token is good, and lacks a scope
+    OpenBot now needs, which a refresh can't add. The sign-in kept the scopes OpenBot granted. The
+    page gets the 403 as it came, and the sign-in ends as one OpenBot refused does: the tokens are
+    revoked, the saved sign-in forgotten, and the shell told once, so the person signs in again.
+    Said in the `WWW-Authenticate` header or only in the JSON body, the same.
+
+    Before: the 403 went back to the page and nothing changed, so every request kept failing.
+    */
+    #[test]
+    fn a_request_refused_for_its_scope_ends_the_sign_in_so_the_person_signs_in_again() {
+        use super::super::fake_openbot::ScopeRefusal;
+        for how in [ScopeRefusal::Header, ScopeRefusal::Body] {
+            let rig = rig();
+            assert_eq!(
+                rig.session.scope().as_deref(),
+                Some(super::super::fake_openbot::GRANTED_SCOPE),
+                "the granted scopes are kept"
+            );
+            let window = rig.window();
+            assert_eq!(window.get(ECHO).send().unwrap().status(), 200);
+
+            rig.openbot.echo_wants_more_scope(Some(how));
+            let answered = window.get(ECHO).send().unwrap();
+            assert_eq!(answered.status(), 403, "{how:?}");
+            let body: serde_json::Value = answered.json().unwrap();
+            assert_eq!(body["error"], "insufficient_scope", "{how:?}");
+
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while rig.ended.lock().unwrap().is_empty() {
+                assert!(
+                    Instant::now() < deadline,
+                    "{how:?}: the shell was never told"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(*rig.ended.lock().unwrap(), [Ended::SessionEnded], "{how:?}");
+            assert_eq!(
+                rig.store.get(&rig.openbot.address()).unwrap(),
+                None,
+                "{how:?}"
+            );
+            assert_eq!(rig.openbot.live_tokens(), 0, "{how:?}: revoked");
+            let problem = rig.session.access().expect_err("ended");
+            assert_eq!(kind_of(&problem), Some(Kind::SessionEnded), "{how:?}");
+        }
+    }
+
+    /// Any other 403 is the person not being allowed something: handed back, and the sign-in kept.
+    #[test]
+    fn another_403_is_handed_back_and_keeps_the_sign_in() {
+        let rig = rig();
+        let window = rig.window();
+        let answered = window
+            .get("/api/v2/organizations/x/people/me/sign-in-requests/not-yours")
+            .send()
+            .unwrap();
+        assert_eq!(answered.status(), 403);
+        assert!(rig.ended.lock().unwrap().is_empty());
+        assert!(rig.store.get(&rig.openbot.address()).unwrap().is_some());
+        assert_eq!(window.get(ECHO).send().unwrap().status(), 200);
+    }
+
     /// Signed out elsewhere, or removed. The refresh is refused: the shell is told once that the
     /// session ended, the saved sign-in is forgotten, and the relay stops answering.
     #[test]
@@ -1288,6 +1695,105 @@ mod tests {
             [Ended::SessionEnded],
             "said once"
         );
+    }
+
+    /// OpenBot over its limit answers 429. That is an answer: the page gets it as it came (status,
+    /// `Retry-After`, the problem), the shell is not told the connection was lost, and the sign-in
+    /// is untouched.
+    #[test]
+    fn a_429_from_openbot_reaches_the_page_as_it_came_and_is_not_a_lost_connection() {
+        let rig = rig();
+        let window = rig.window();
+        rig.openbot.rate_limit(ECHO, 7);
+
+        let answered = window.get(ECHO).send().unwrap();
+        assert_eq!(answered.status(), 429);
+        assert_eq!(answered.headers()["retry-after"], "7");
+        assert_eq!(
+            answered.headers()["content-type"],
+            "application/problem+json"
+        );
+        let problem: serde_json::Value = answered.json().unwrap();
+        assert_eq!(problem["code"], "RATE_LIMITED");
+        assert_eq!(
+            problem["detail"],
+            "Too many call attempts. Try again in a moment."
+        );
+
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(rig.ended.lock().unwrap().is_empty());
+        assert!(rig.store.get(&rig.openbot.address()).unwrap().is_some());
+        rig.openbot.lift_rate_limit(ECHO);
+        window.echo(window.get(ECHO));
+    }
+
+    /*
+     * A refresh answered 429 ended the sign-in: anything but a 5xx from the token endpoint read as
+     * "signed out elsewhere", so the saved sign-in was forgotten and the person had to sign in
+     * again because OpenBot was busy for a few seconds. It is now kept, the page is answered 429
+     * as OpenBot answers one, and the refresh is not asked again before the wait OpenBot gave.
+     */
+    #[test]
+    fn a_refresh_over_the_limit_keeps_the_sign_in_and_the_page_waits_as_openbot_said() {
+        const TOKEN: &str = "/api/auth/oauth2/token";
+        let rig = rig();
+        let window = rig.window();
+        let refreshes = || {
+            rig.openbot
+                .token_requests()
+                .iter()
+                .filter(|request| request["grant_type"] == "refresh_token")
+                .count()
+        };
+        // The sign-in's own code exchange went there before.
+        let asked = || rig.openbot.seen_at(TOKEN).len() - 1;
+        rig.openbot.expire_access_tokens();
+        rig.openbot.rate_limit(TOKEN, 2);
+
+        let answered = window.get(ECHO).send().unwrap();
+        assert_eq!(answered.status(), 429);
+        let wait: u64 = answered.headers()["retry-after"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=2).contains(&wait), "{wait}");
+        assert_eq!(
+            answered.headers()["content-type"],
+            "application/problem+json"
+        );
+        let problem: serde_json::Value = answered.json().unwrap();
+        assert_eq!(problem["code"], "RATE_LIMITED");
+        assert_eq!(problem["status"], 429);
+        assert_eq!(asked(), 1);
+
+        // Asked again at once: answered the same, and the refresh is not asked for again.
+        let again = window.get(ECHO).send().unwrap();
+        assert_eq!(again.status(), 429);
+        assert_eq!(asked(), 1);
+
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            rig.ended.lock().unwrap().is_empty(),
+            "the shell was told {:?}",
+            rig.ended.lock().unwrap()
+        );
+        assert!(
+            rig.store.get(&rig.openbot.address()).unwrap().is_some(),
+            "the saved sign-in was forgotten"
+        );
+
+        // Once the wait is over, the refresh goes through and the page's request with it.
+        rig.openbot.lift_rate_limit(TOKEN);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while rig.session.busy_for().is_some() {
+            assert!(Instant::now() < deadline, "the wait never ended");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        window.echo(window.get(ECHO));
+        assert_eq!(asked(), 2);
+        assert_eq!(refreshes(), 1, "the refresh OpenBot answered");
+        assert!(rig.ended.lock().unwrap().is_empty());
     }
 
     /// A page in the person's own browser, or another program on this computer, can send a
@@ -1419,6 +1925,7 @@ mod tests {
             mode: super::super::choice::Mode::Connected,
             address: Some(rig.openbot.address()),
             organization_id: Some("org_kept".into()),
+            window: None,
         };
         super::super::choice::write(&config, &chosen).unwrap();
         let read = super::super::choice::read(&config);
@@ -1432,11 +1939,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(config);
     }
 
-    /// Signed out while working in another organisation, then signed in again at the same address:
-    /// the new sign-in's relay names that organisation from its first request, because the app is
-    /// what remembers it (a token remembers nothing). At another address it names none.
+    /// Signed out while working in one organisation, then signed in again at the same address,
+    /// picking another as they sign in: the new sign-in's relay names no organisation from its
+    /// first request, so OpenBot answers in the one they picked, which the token keeps. Naming the
+    /// one from before put them back where they were, whatever they picked. Nor at another address.
     #[test]
-    fn a_new_sign_in_at_the_same_address_names_the_organisation_kept_through_sign_out() {
+    fn a_new_sign_in_names_no_organisation_so_it_works_where_the_person_signed_in() {
         use super::super::choice;
         let openbot = FakeOpenBot::start(Shape::Current);
         let store = in_memory();
@@ -1447,22 +1955,26 @@ mod tests {
             mode: choice::Mode::Connected,
             address: Some(openbot.address()),
             organization_id: Some("org_kai".into()),
+            window: None,
         };
         choice::write(&config, &left).unwrap();
-        first.sign_out().unwrap();
+        first.sign_out(no_browser).unwrap();
 
         let again = Arc::new(openbot.sign_in(store.clone()));
-        let next = choice::signed_in_at(&choice::read(&config), &openbot.address());
-        assert_eq!(next.organization_id.as_deref(), Some("org_kai"));
+        let next = choice::signed_in_at(&openbot.address());
+        assert_eq!(next.organization_id, None);
+        // Kept as it is told back to the page: the earlier organisation is gone from the record.
+        choice::write(&config, &next).unwrap();
+        assert_eq!(choice::read(&config).organization_id, None);
         let relay = Relay::start(again.clone(), next.organization_id.as_deref(), |_| {}).unwrap();
         let window = enter(&relay);
         let sent = window.echo(window.get(ECHO));
         assert_eq!(
             sent["headers"].get(ORGANIZATION_HEADER.to_ascii_lowercase()),
-            Some(&serde_json::Value::from("org_kai"))
+            None
         );
 
-        let elsewhere = choice::signed_in_at(&choice::read(&config), "https://another.example.com");
+        let elsewhere = choice::signed_in_at("https://another.example.com");
         assert_eq!(elsewhere.organization_id, None);
         let _ = std::fs::remove_dir_all(config);
     }
@@ -1562,6 +2074,193 @@ mod tests {
         });
         assert_eq!(rig.openbot.closed_unanswered(), 3, "the upgrade, sent once");
         assert_eq!(rig.openbot.seen_at("/api/v2/socket").len(), 0);
+    }
+
+    /**
+    The window as WebKit runs it on the Mac, for the one thing that broke there: cookies and
+    navigation. It keeps the cookies it is given, and sends a `SameSite=Strict` one only on a
+    navigation that began on the same site. A redirect is part of the navigation that led to it,
+    so it keeps where that began; a page that sends the window on (a refresh) begins a new one, on
+    its own site. That is what a real WKWebView did, driven from a page on a custom scheme as the
+    OpenBot window's setup page is: the cookie from the entry's redirect was stored, and not sent.
+    */
+    struct WebKitWindow {
+        jar: Vec<(String, String, bool)>,
+    }
+
+    /// Where a navigation ended: its address, its status, and what the page said.
+    struct Arrived {
+        url: reqwest::Url,
+        status: u16,
+        body: String,
+        headers: reqwest::header::HeaderMap,
+    }
+
+    fn same_site(a: &reqwest::Url, b: &reqwest::Url) -> bool {
+        a.scheme() == b.scheme() && a.host_str() == b.host_str()
+    }
+
+    /// The address a page's `<meta http-equiv="refresh">` sends the window on to, if it has one.
+    fn refreshes_to(body: &str) -> Option<String> {
+        let at = body.find("http-equiv=\"refresh\"")?;
+        let content = &body[at..];
+        let url = content.split("url=").nth(1)?;
+        Some(url.split('"').next()?.to_owned())
+    }
+
+    impl WebKitWindow {
+        fn new() -> Self {
+            Self { jar: Vec::new() }
+        }
+
+        /// The window told to go to `to` while it shows a page at `from`.
+        fn navigate(&mut self, from: &str, to: &str) -> Arrived {
+            let mut began_on = reqwest::Url::parse(from).unwrap();
+            let mut url = reqwest::Url::parse(to).unwrap();
+            for _ in 0..10 {
+                let cookies: Vec<String> = self
+                    .jar
+                    .iter()
+                    .filter(|(_, _, strict)| !strict || same_site(&began_on, &url))
+                    .map(|(name, value, _)| format!("{name}={value}"))
+                    .collect();
+                let mut request = http().get(url.clone());
+                if !cookies.is_empty() {
+                    request = request.header("cookie", cookies.join("; "));
+                }
+                let answered = request.send().unwrap();
+                for set in answered.headers().get_all("set-cookie") {
+                    let set = set.to_str().unwrap();
+                    let (name, value) = set.split(';').next().unwrap().split_once('=').unwrap();
+                    let strict = set.to_ascii_lowercase().contains("samesite=strict");
+                    self.jar.retain(|(kept, _, _)| kept != name);
+                    self.jar.push((name.to_owned(), value.to_owned(), strict));
+                }
+                let status = answered.status().as_u16();
+                let headers = answered.headers().clone();
+                if answered.status().is_redirection() {
+                    let location = headers["location"].to_str().unwrap();
+                    url = url.join(location).unwrap();
+                    continue;
+                }
+                let body = answered.text().unwrap();
+                if let Some(next) = refreshes_to(&body) {
+                    began_on = url.clone();
+                    url = url.join(&next).unwrap();
+                    continue;
+                }
+                return Arrived {
+                    url,
+                    status,
+                    body,
+                    headers,
+                };
+            }
+            panic!("the window went round in circles");
+        }
+    }
+
+    /// The window's setup page, where it is when the shell sends it to the relay.
+    const SETUP_PAGE: &str = "tauri://localhost/";
+
+    /// Connected, on the Mac: the window goes from its setup page to the entry address and must
+    /// end on the app's first page, not on the relay's refusal. A redirect with the cookie ended
+    /// there, because WebKit did not send the cookie on the redirect's next request.
+    #[test]
+    fn the_window_arriving_from_its_setup_page_reaches_the_app() {
+        let rig = rig();
+        let mut window = WebKitWindow::new();
+        let arrived = window.navigate(SETUP_PAGE, &rig.relay.entry());
+        assert_eq!(arrived.body, "<!doctype html><title>OpenBot</title>");
+        assert_eq!(arrived.status, 200);
+        assert_eq!(arrived.url.as_str(), format!("{}/", rig.relay.origin()));
+        let app = rig.openbot.seen_at("/");
+        assert_eq!(app.len(), 1);
+        // OpenBot never sees the run's secret, by cookie or by referrer.
+        assert_eq!(app[0].header("cookie"), None);
+        assert_eq!(app[0].header("referer"), None);
+
+        // From then on the app's own requests carry the cookie.
+        let origin = reqwest::Url::parse(&rig.relay.origin()).unwrap();
+        let again = window.navigate(origin.as_str(), &format!("{}{ECHO}", rig.relay.origin()));
+        assert_eq!(again.status, 200);
+        assert_eq!(rig.echoes(), 1);
+        assert!(again.headers.get("set-cookie").is_none());
+    }
+
+    /// The page that gives the cookie gives nothing else: no script, no secret, no referrer, no
+    /// frame and no copy kept. And the window without the entry is refused as before.
+    #[test]
+    fn the_entry_page_holds_no_secret_and_a_window_without_the_cookie_is_still_refused() {
+        let rig = rig();
+        let secret = rig.relay.entry().split_once("key=").unwrap().1.to_owned();
+
+        // Straight to the app, from the setup page or from the relay's own origin: refused.
+        let mut stranger = WebKitWindow::new();
+        for from in [SETUP_PAGE, rig.relay.origin().as_str()] {
+            let refused = stranger.navigate(from, &format!("{}/", rig.relay.origin()));
+            assert_eq!(refused.status, 403, "from {from}");
+            assert_eq!(refused.body, "This relay is for the OpenBot window.");
+        }
+        assert_eq!(rig.openbot.seen_at("/").len(), 0);
+
+        let entered = http().get(rig.relay.entry()).send().unwrap();
+        assert_eq!(entered.status(), 200);
+        let headers = entered.headers().clone();
+        let cookie = headers["set-cookie"].to_str().unwrap();
+        assert_eq!(
+            cookie,
+            format!("{COOKIE}={secret}; HttpOnly; SameSite=Strict; Path=/")
+        );
+        assert_eq!(headers["content-type"], "text/html; charset=utf-8");
+        assert_eq!(headers["cache-control"], "no-store");
+        assert_eq!(headers["referrer-policy"], "no-referrer");
+        assert_eq!(
+            headers["content-security-policy"],
+            "default-src 'none'; frame-ancestors 'none'"
+        );
+        let page = entered.text().unwrap();
+        assert!(!page.contains(&secret));
+        assert!(!page.contains("<script"));
+        assert_eq!(refreshes_to(&page).as_deref(), Some("/"));
+        assert_eq!(rig.openbot.seen_at(ENTER_PATH).len(), 0);
+    }
+
+    /// After the move to OpenBot Cloud, Reconnect opens the window at Cloud's Connections page:
+    /// the entry sends the window on to that page, and to nothing that isn't plainly one of the
+    /// app's own pages (another host, a scheme, a quote that would leave the refresh).
+    #[test]
+    fn the_entry_can_open_one_of_the_apps_own_pages_and_nothing_else() {
+        let rig = rig();
+        let mut window = WebKitWindow::new();
+        let arrived = window.navigate(SETUP_PAGE, &rig.relay.entry_to("/landing"));
+        assert_eq!(arrived.status, 200);
+        assert_eq!(arrived.body, "<!doctype html><title>OpenBot</title>");
+        assert_eq!(
+            arrived.url.as_str(),
+            format!("{}/landing", rig.relay.origin())
+        );
+        assert_eq!(rig.openbot.seen_at("/landing").len(), 1);
+        for to in [
+            "//evil.example/x",
+            "https://evil.example/",
+            "/a\"><script>",
+            "/a?b=c",
+            "connections",
+            "/A",
+        ] {
+            assert!(!app_page(to), "{to}");
+            assert_eq!(rig.relay.entry_to(to), rig.relay.entry(), "{to}");
+            let page = http()
+                .get(format!("{}&to={to}", rig.relay.entry()))
+                .send()
+                .unwrap()
+                .text()
+                .unwrap();
+            assert_eq!(refreshes_to(&page).as_deref(), Some("/"), "{to}");
+        }
+        assert!(app_page("/connections"));
+        assert!(app_page("/settings/computer"));
     }
 
     /// The entry address holds the run's secret, and the log's redaction covers it.

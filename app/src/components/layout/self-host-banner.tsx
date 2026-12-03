@@ -1,4 +1,4 @@
-import { IconX } from "@tabler/icons-react";
+import { IconX } from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import { Button } from "@/components/ui/button";
@@ -47,7 +47,7 @@ export function SelfHostBanner() {
         <Button
           // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
           className="px-0 text-foreground underline"
-          onClick={openTeamFeatures}
+          onClick={() => openTeamFeatures("self_host_banner")}
           size="sm"
           variant="link"
         >

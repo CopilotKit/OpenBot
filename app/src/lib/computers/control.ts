@@ -8,7 +8,9 @@ import {
   takeComputerControl,
 } from "@/lib/api/generated/computers/computers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { refusedAsSignedOut } from "@/lib/auth/signed-out";
 import { ClientError } from "@/lib/client";
+import type { Failure } from "@/lib/load-failure";
 
 /**
  * Handing control of a Bot's computer to a person, and back.
@@ -57,6 +59,33 @@ export function botsReason(control: ControlState | null): string | undefined {
     : undefined;
 }
 
+/** What a person holding the wheel is told when the page in front of them asks for a passkey. */
+export const PASSKEY_NOTICE =
+  "This page is asking for a passkey. A passkey on your own device can't be used here, so choose Try another way on the page to sign in with a password or a code.";
+
+/**
+ * The page asked for a passkey while this request was open (`request.passkey`): said to whoever holds the wheel, in
+ * place of the reason, which asked for something the page has moved past. Nothing otherwise.
+ */
+export function passkeyNotice(
+  control: ControlState | null,
+): string | undefined {
+  return control?.request?.passkey ? PASSKEY_NOTICE : undefined;
+}
+
+/**
+ * What the person is asked for while the Bot waits for them to take the wheel: the Bot's reason, and when the page has
+ * since asked for a passkey and the reason doesn't already say so, that too.
+ */
+export function waitingReason(
+  control: ControlState | null,
+): string | undefined {
+  const reason = botsReason(control);
+  if (!control?.request?.passkey || control.request.source === "passkey")
+    return reason;
+  return reason ? `${reason} ${PASSKEY_NOTICE}` : PASSKEY_NOTICE;
+}
+
 export function readControl(
   computerId: string,
   requestId?: string,
@@ -75,18 +104,24 @@ export function readControl(
 /** A read of the wheel that answered "not found": the Bot is not one this person can use. */
 export const BOT_GONE = "gone";
 
+/** A read of the wheel that OpenBot refused with its own 401: nobody is signed in. */
+export const SIGNED_OUT = "signed-out";
+
 /**
- * Who is driving, for the poll: as `readControl`, and saying when the Bot itself is not there.
+ * Who is driving, for the poll: as `readControl`, and saying when the Bot itself is not there, or
+ * when nobody is signed in.
  *
  * The API answers the read 404 when the Bot does not exist or is not this person's any more (a Bot
- * shared with a team they were taken out of). That is an answer and not a hiccup: asking again a
- * second later gets it again, for as long as the screen stays open.
+ * shared with a team they were taken out of), and 401 when the person was signed out (elsewhere, by
+ * an admin, or their session ran out). Both are answers and not hiccups: asking again a second later
+ * gets them again, for as long as the screen stays open. Only OpenBot's own 401 is signed out
+ * (`refusedAsSignedOut`): a proxy's, or a hosted sign-in that needs renewing, is no answer.
  */
 export async function readControlOrGone(
   computerId: string,
   signal?: AbortSignal,
-): Promise<ControlState | typeof BOT_GONE | null> {
-  let gone = false;
+): Promise<ControlState | typeof BOT_GONE | typeof SIGNED_OUT | null> {
+  let refusal: typeof BOT_GONE | typeof SIGNED_OUT | undefined;
   const control = await controlFrom(
     getComputerControl(
       organizationId(),
@@ -94,11 +129,13 @@ export async function readControlOrGone(
       undefined,
       signal ? { signal } : {},
     ).catch((error: unknown) => {
-      gone = error instanceof ClientError && error.status === 404;
+      if (error instanceof ClientError && error.status === 404)
+        refusal = BOT_GONE;
+      else if (refusedAsSignedOut(error)) refusal = SIGNED_OUT;
       throw error;
     }),
   );
-  return gone ? BOT_GONE : control;
+  return refusal ?? control;
 }
 
 export async function takeControl(computerId: string, requestId?: string) {
@@ -151,19 +188,20 @@ export function cancelControl(computerId: string, requestId: string) {
 export async function supplySecret(
   computerId: string,
   text: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: Failure }> {
   try {
     await supplyComputerSecret(organizationId(), computerId, { text }, once(), {
       fallback: "Couldn't type that into the page. Try again.",
     });
     return { ok: true };
   } catch (error) {
+    // The server's refusal kept whole, so a hold is drawn calmly (`failureSaid`).
     return {
       ok: false,
       error:
         error instanceof ClientError
-          ? error.message
-          : "Couldn't reach the Bot's computer. Try again.",
+          ? error
+          : { message: "Couldn't reach the Bot's computer. Try again." },
     };
   }
 }

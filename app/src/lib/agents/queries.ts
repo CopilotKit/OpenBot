@@ -13,6 +13,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { type Failure, failureOf, isHeld } from "@/lib/load-failure";
 
 export type AgentVisibility = BotVisibility;
 
@@ -37,6 +38,8 @@ export function isSharedWithYou(agent: AgentProfile): boolean {
 
 export const agentKeys = {
   all: ["agents"] as const,
+  /** Every list of Bots, to refetch them together. A prefix of each `list`. */
+  lists: () => ["agents", "list"] as const,
   /** A person's own list keeps the key it always had; Admin's list of every Bot has its own. */
   list: (hidden = false, scope: ListBotsScope = "caller") =>
     scope === "caller"
@@ -93,8 +96,19 @@ async function everyBot(
 }
 
 /**
+ * How long a list of Bots is taken as current. Every change made here reads it again (each Bot
+ * write invalidates `agentKeys.all`), as does the conversation socket's `bots` hint, which says a
+ * Bot changed somewhere else. Within this, a screen or an avatar that mounts uses the list already
+ * read; past it, the next one to mount reads it again.
+ */
+export const BOT_LIST_FRESH_MS = 5 * 60_000;
+
+/**
  * The Bots a screen lists. `scope` is `caller` everywhere a person sees, picks or talks to a Bot,
  * and `organization` on Admin's screens only (`useBotListScope`, lib/agents/list-scope.tsx).
+ *
+ * NOT READ AGAIN ON EVERY MOUNT. Each avatar, reply and picker that shows a Bot holds this list, and
+ * with no `staleTime` each one that mounted read the whole list again, page by page.
  */
 export function agentListQueryOptions(
   hidden = false,
@@ -103,6 +117,7 @@ export function agentListQueryOptions(
   return queryOptions({
     queryKey: agentKeys.list(hidden, scope),
     queryFn: (): Promise<AgentProfile[]> => everyBot(hidden, scope),
+    staleTime: BOT_LIST_FRESH_MS,
   });
 }
 
@@ -124,12 +139,16 @@ export function agentQueryOptions(agentId: string) {
  * A verdict about this moment, asked when a message to the Bot was refused, so it is not cached and
  * it fails closed: only the API's own 404 says the Bot is gone. A read that could not be made, or a
  * server that broke, says nothing about the Bot, and answers false.
+ *
+ * Except OpenBot holding off (a move, or the organization's database briefly out of reach): that
+ * refusal is thrown as it came, so the caller can say the server's sentence calmly (`failedRunReason`).
  */
 export async function botNoLongerUsable(agentId: string): Promise<boolean> {
   try {
     await getBot(organizationId(), agentId);
     return false;
   } catch (error) {
+    if (isHeld(error)) throw error;
     return error instanceof ClientError && error.status === 404;
   }
 }
@@ -144,10 +163,13 @@ export function agentHandoffQueryOptions(agentId: string) {
   });
 }
 
-/** What the server said when it tried the endpoint. */
+/**
+ * What the server said when it tried the endpoint. A refusal is kept whole, so a hold (OpenBot
+ * moving the organization) is drawn calmly rather than as an unreachable address (lib/load-failure.tsx).
+ */
 export type ConnectionVerdict =
   | { ok: true; events: string[] }
-  | { ok: false; reason: string };
+  | { ok: false; reason: Failure };
 
 /** What a person reads when the test itself could not be run. */
 const UNTESTED = "The connection could not be tested.";
@@ -177,12 +199,12 @@ export async function testAgentConnection(
       { fallback: UNTESTED },
     );
     if (verdict.ok) return { ok: true, events: verdict.events };
-    return { ok: false, reason: verdict.reason ?? UNTESTED };
+    return { ok: false, reason: { message: verdict.reason ?? UNTESTED } };
   } catch (error) {
     // A refusal carries the server's sentence (or UNTESTED); a request that never arrived does not.
     return {
       ok: false,
-      reason: error instanceof ClientError ? error.message : UNTESTED,
+      reason: failureOf(error instanceof ClientError ? error : null, UNTESTED),
     };
   }
 }

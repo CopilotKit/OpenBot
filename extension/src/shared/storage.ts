@@ -17,6 +17,11 @@ export type ConnectionRecord = {
   user: RecorderUser;
   via: RecorderConnectVia;
   connectedAt: number;
+  /** The organization OpenBot made the connection in, as its grant named it: every request of this connection goes
+   * there (`organizationOf`). Absent from a grant of an OpenBot older than organizations, which means `default`. */
+  organizationId?: string;
+  /** What people call that organization, as the grant named it, so the Recorder can say where it records. */
+  organizationName?: string;
   /** Who hears the person, for a connection the Recorder's launcher made (launcher.ts): `external` when the browser has
    * no microphone and OpenBot passes each phrase in. Absent: the Recorder hears the microphone itself, as always. */
   narration?: Narration;
@@ -130,6 +135,9 @@ type SessionState = {
   /** The setup tab the install opened (setup.ts), so the launcher's connection can close it: a browser OpenBot opened
    * has its microphone granted already and is never shown a setup step. */
   setupTabId?: number;
+  /** The live recording's held steps as they are now (recording.ts): what a restarted service worker takes up. The copy
+   * in storage.local, written less often, is for after a browser quit. Absent while nothing is held. */
+  heldSteps?: HeldSteps;
 };
 const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -252,7 +260,10 @@ export async function readSession<K extends keyof SessionState>(
   key: K,
 ): Promise<SessionState[K] | undefined> {
   const items = await chrome.storage.session.get(key);
-  return items[key] as SessionState[K] | undefined;
+  const value = items[key];
+  if (key === "heldSteps" && value !== undefined && !isHeldSteps(value))
+    return undefined;
+  return value as SessionState[K] | undefined;
 }
 export async function writeSession<K extends keyof SessionState>(
   key: K,

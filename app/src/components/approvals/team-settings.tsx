@@ -1,22 +1,17 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconChecklist,
   IconChevronRight,
   IconCreditCard,
-  IconEyeCheck,
   IconKey,
   IconLock,
-  IconNotes,
   IconSend,
   IconShare,
-  IconSparkles,
   IconSpeakerphone,
-  IconTerminal2,
   IconTrash,
-  IconUserCog,
-} from "@tabler/icons-react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -27,7 +22,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -35,12 +29,13 @@ import { Switch } from "@/components/ui/switch";
 import {
   type ActionKind,
   type ActionKindPolicy,
-  approvalInboxOptions,
+  approvalSettingsOptions,
   createTeamApprovalRuleMutationOptions,
   revokeTeamApprovalRuleMutationOptions,
   teamApprovalSettingsMutationOptions,
   updateTeamApprovalRuleMutationOptions,
 } from "@/lib/approvals";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { reviewerGuidanceQueryOptions } from "@/lib/reviewer-guidance/queries";
 import { queryClient } from "@/query-client";
 import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
@@ -86,7 +81,7 @@ const ACTION_KIND_LABELS: Record<ActionKindPolicy, string> = {
  * Settings → Approvals.
  */
 export function TeamApprovalSettings() {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalSettingsOptions());
   const guidance = useQuery(reviewerGuidanceQueryOptions());
   const team = useMutation(teamApprovalSettingsMutationOptions(queryClient));
   const addTeamRule = useMutation(
@@ -108,16 +103,13 @@ export function TeamApprovalSettings() {
     <>
       {error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">
-          {error.message}
+          {failureSaid(error)}
         </p>
       ) : null}
       {settings ? (
         <PageSection title="Organization settings">
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconEyeCheck />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle id="enforce-auto-review-title">
                   Require auto-review for everyone
@@ -136,16 +128,16 @@ export function TeamApprovalSettings() {
             </Item>
             <Separator />
             <Item render={<Link to="/admin/approvals/guidance" />} size="sm">
-              <ItemMedia variant="icon">
-                <IconNotes />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Guidance for auto-review</ItemTitle>
                 <ItemDescription>
                   {guidance.isPending
                     ? null
                     : guidance.error
-                      ? "Couldn't load the guidance."
+                      ? loadFailure(
+                          guidance.error,
+                          "Couldn't load the guidance.",
+                        )
                       : (guidance.data ??
                         "None. Tell the reviewer what your organization needs a person for.")}
                 </ItemDescription>
@@ -156,9 +148,6 @@ export function TeamApprovalSettings() {
             </Item>
             <Separator />
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconUserCog />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle id="custom-rules-title">
                   Let members set personal rules
@@ -177,9 +166,6 @@ export function TeamApprovalSettings() {
             </Item>
             <Separator />
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconTerminal2 />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Commands on members' computers, at most</ItemTitle>
                 <ItemDescription>
@@ -207,13 +193,10 @@ export function TeamApprovalSettings() {
           title="Actions that ask first"
         >
           <PageRows>
-            {ACTION_KIND_ROWS.map(({ kind, title, icon: Icon }, index) => (
+            {ACTION_KIND_ROWS.map(({ kind, title }, index) => (
               <Fragment key={kind}>
                 {index > 0 ? <Separator /> : null}
                 <Item size="sm">
-                  <ItemMedia variant="icon">
-                    <Icon />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{title}</ItemTitle>
                   </ItemContent>
@@ -238,7 +221,8 @@ export function TeamApprovalSettings() {
         description="These apply to every member's Bots. Members can't change them."
         title="Organization rules"
       >
-        {teamRules.length === 0 ? (
+        {/* "None" only once the inbox has said so: a read that failed is said above instead. */}
+        {inbox.data && teamRules.length === 0 ? (
           <PageEmpty icon={IconChecklist} title="No organization rules" />
         ) : null}
         <PageRows>
@@ -257,9 +241,6 @@ export function TeamApprovalSettings() {
             </Fragment>
           ))}
           <Item render={<Link to="/admin/approvals/describe" />} size="sm">
-            <ItemMedia variant="icon">
-              <IconSparkles />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Describe it in words</ItemTitle>
               <ItemDescription>

@@ -1,18 +1,37 @@
+import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
 import {
   type Query,
   type QueryClient,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import {
+  deliverArtifactActivity,
+  parseArtifactActivity,
+  resyncArtifacts,
+} from "@/lib/artifacts/activity";
+import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
+import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
+import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { embedSocketRenewal } from "@/lib/embed/session";
+import {
+  applyEveryHint,
+  applyHint,
+  parseDataChanged,
+  retimeReads,
+} from "@/lib/live/apply-hints";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
   noticeChannelEvent,
 } from "@/lib/notifications/reply-notice";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { type BotTask, taskKeys } from "@/lib/tasks/queries";
-import { type BotLine, botSaidOffTheList } from "./said-off-the-list";
+import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -20,6 +39,7 @@ import {
   type ChannelWork,
   channelKeys,
 } from "./queries";
+import { type BotLine, botSaidOffTheList } from "./said-off-the-list";
 
 /**
  * Keep the roster live.
@@ -62,14 +82,35 @@ export function isChannelSocketMessage(
 }
 
 /**
+ * Whether an activity event is about the organization the person is working in.
+ *
+ * A person can be in several organizations, and the socket is theirs, not one organization's. An event that names
+ * another organization (`organizationId`) is about a conversation this screen does not hold, and patching it in would
+ * put that organization's preview in this one's sidebar, or refetch for a row that will never be here. An event that
+ * names none, from a server older than this, is taken as it always was.
+ */
+function inOrganization(
+  activity: { organizationId?: unknown },
+  organization: string | undefined,
+): boolean {
+  return (
+    typeof activity.organizationId !== "string" ||
+    organization === undefined ||
+    activity.organizationId === organization
+  );
+}
+
+/**
  * Parse one socket frame into something the roster can act on, or `null` to drop it.
  *
  * Pure and exported so the drop rules are provable without a socket: unparseable
- * text, non-object JSON (`null`, numbers, strings, arrays) and activity events with
- * no string channel id are all ignored rather than crashing or refetching the roster.
+ * text, non-object JSON (`null`, numbers, strings, arrays), activity events with
+ * no string channel id, and activity events about another organization than
+ * `organization` are all ignored rather than crashing or refetching the roster.
  */
 export function parseChannelSocketMessage(
   data: unknown,
+  organization: string | undefined = currentOrganizationId(),
 ): ChannelSocketMessage | null {
   if (typeof data !== "string") return null;
   let parsed: unknown;
@@ -81,11 +122,17 @@ export function parseChannelSocketMessage(
   if (!isChannelSocketMessage(parsed)) return null;
   if (isResync(parsed)) return parsed;
   if (typeof parsed.channelId !== "string") return null;
+  if (!inOrganization(parsed, organization)) return null;
   return parsed;
 }
 
 export type ChannelActivityEvent = {
   channelId: string;
+  /**
+   * The organization the conversation is in. Absent from a server older than this, and then the event is taken
+   * whatever organization the person is working in (`inOrganization`).
+   */
+  organizationId?: string;
   lastMessage: string | null;
   lastMessageAt: string | null;
   lastMessageAgentId: string | null;
@@ -375,7 +422,9 @@ function readAgainWhenLanded(queryClient: QueryClient, query: Query): void {
 function readTasksOfConversation(queryClient: QueryClient, channelId: string) {
   const cache = queryClient.getQueryCache();
   for (const query of cache.findAll({ queryKey: taskKeys.ones })) {
-    const card = query.state.data as BotTask | undefined;
+    const card = query.state.data as BotTask | null | undefined;
+    // A task this OpenBot has no such task for (`taskQueryOptions`) is never asked about again.
+    if (card === null) continue;
     // A task with no conversation that asked for it (a check-in's) is read on any change, as before.
     if (
       card?.originChannelId &&
@@ -442,12 +491,18 @@ export function applyToRoster(
   queryClient: QueryClient,
   activity: ChannelActivityEvent,
 ): void {
+  // Held apart from the cache as well, so a read of the roster that says nothing of it keeps it.
+  if (activity.busy !== undefined)
+    noteBusyHeard(activity.channelId, activity.busy);
+  // A run's end said while this tab's own turn goes on leaves its row working (`withOwnTurnHeld`).
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
   let listed = true;
   queryClient.setQueryData(
     channelKeys.list(),
     (data: ChannelCache | undefined) => {
       if (!data) return data;
-      const patched = applyChannelEvent(data, activity);
+      const patched = applyChannelEvent(data, shown);
       if (patched !== "unknown") return patched;
       listed = false;
       return data;
@@ -467,45 +522,319 @@ export function applyToRoster(
   if (line) botSaidOffTheList(activity.channelId, line);
 }
 
+/**
+ * Whether an event is something said in a conversation: the one kind that moves a conversation in a
+ * list ordered by recency, so the one kind that can bring it onto a Bot's first page. A name, an
+ * opening, a pin, busy and work patch a row where it is, and a deletion takes it out.
+ */
+function saidSomething(activity: ChannelActivityEvent): boolean {
+  return (
+    activity.deleted === undefined &&
+    activity.summary === undefined &&
+    activity.opening === undefined &&
+    activity.pinned === undefined &&
+    activity.busy === undefined &&
+    activity.work === undefined
+  );
+}
+
+/** Read a query again: now, or once a read already under way lands. Never cancels that read. */
+function readAgain(queryClient: QueryClient, query: Query): void {
+  if (query.state.fetchStatus === "fetching") {
+    readAgainWhenLanded(queryClient, query);
+    return;
+  }
+  void queryClient.invalidateQueries(
+    { queryKey: query.queryKey, exact: true },
+    { cancelRefetch: false },
+  );
+}
+
+/** The Bots in a conversation, as the roster holds it; undefined when the roster does not. */
+function botsInConversation(
+  queryClient: QueryClient,
+  channelId: string,
+): string[] | undefined {
+  return queryClient
+    .getQueryData<ChannelCache>(channelKeys.list())
+    ?.pages.flatMap((page) => page.channels)
+    .find((channel) => channel.id === channelId)?.agentIds;
+}
+
+/**
+ * Apply one event to every Bot's list the Bots panel has open (`channelKeys.byBot`), as
+ * {@link applyToRoster} does to the roster. A list that holds the conversation is patched in place. A
+ * list that does not is read again only for something said in the conversation, and only when its
+ * Bot is in it. Which Bots are in it is the roster's word (the event was just applied to it). When
+ * the roster does not know the conversation either, it is being read again for it, and once that
+ * read lands it says; a conversation it still does not hold, a task's thread, is on no Bot's list.
+ *
+ * Found in review: every busy, work or naming event on a conversation past a Bot's loaded rows read
+ * that Bot's list again, and a task thread's events read every open Bot's list, each read cancelling
+ * the one before (Show more's among them) and none of them ever bringing the row in.
+ */
+export function applyToBotLists(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+): void {
+  const moves = saidSomething(activity);
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
+  const missing: { botId: string; query: Query }[] = [];
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: channelKeys.byBots() })) {
+    const botId = query.queryKey[2];
+    const data = query.state.data as ChannelCache | undefined;
+    if (typeof botId !== "string" || !data) continue;
+    const patched = applyChannelEvent(data, shown);
+    if (patched !== "unknown") {
+      /*
+       * A patch reorders only the page that holds the row. Past a Bot's first page (after Show
+       * more), a conversation with news could not reach the top that way, so the list is read again.
+       */
+      const holding = patched.pages.findIndex((page) =>
+        page.channels.some((channel) => channel.id === activity.channelId),
+      );
+      if (holding > 0 && moves) readAgain(queryClient, query);
+      else if (patched !== data)
+        queryClient.setQueryData(query.queryKey, patched);
+      continue;
+    }
+    if (moves) missing.push({ botId, query });
+  }
+  if (missing.length === 0) return;
+
+  const readFor = (botIds: readonly string[]) => {
+    for (const { botId, query } of missing)
+      if (botIds.includes(botId)) readAgain(queryClient, query);
+  };
+  const known = botsInConversation(queryClient, activity.channelId);
+  if (known) {
+    readFor(known);
+    return;
+  }
+  const roster = queryClient
+    .getQueryCache()
+    .find({ queryKey: channelKeys.list(), exact: true });
+  if (roster?.state.fetchStatus === "fetching") {
+    const stop = queryClient.getQueryCache().subscribe((event) => {
+      if (event.query !== roster || roster.state.fetchStatus === "fetching")
+        return;
+      stop();
+      readFor(botsInConversation(queryClient, activity.channelId) ?? []);
+    });
+    return;
+  }
+  // No roster read to wait on (nothing shows it): the Bot that spoke is in the conversation.
+  if (activity.lastMessageAgentId) readFor([activity.lastMessageAgentId]);
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
-function socketUrl() {
-  return buildSocketUrl(apiSocketPath("/conversation-events"));
+/**
+ * How long to wait before reconnecting, after `attempt` tries in a row (0 for the first): a random
+ * moment between now and a ceiling that doubles with each try, from half a second to thirty
+ * ("full jitter", AWS Builders' Library, "Timeouts, retries and backoff with jitter").
+ *
+ * AT RANDOM, NOT AFTER A FIXED TIME. A deploy closes every person's socket in the same moment, and a
+ * fixed wait brought every one of them back in the same moment too, each reading the server again on
+ * opening: the server came back up to a crowd. Drawn at random, they come back spread over the wait.
+ */
+export function reconnectDelayMs(
+  attempt: number,
+  random: number = Math.random(),
+): number {
+  const ceiling = Math.min(FIRST_RETRY_MS * 2 ** attempt, MAX_RETRY_MS);
+  return Math.round(ceiling * random);
 }
+
+/**
+ * The longest a socket that came back waits, at random, before it reads the lists again: a
+ * reconnect after a deploy, or the server's word that it may have missed something (`resync`), which
+ * every open tab hears at once. Spread over two seconds, those reads don't all land together.
+ */
+export const RECOVERY_READ_SPREAD_MS = 2_000;
+
+/** A random moment within {@link RECOVERY_READ_SPREAD_MS}. */
+export function recoveryReadDelayMs(random: number = Math.random()): number {
+  return Math.round(RECOVERY_READ_SPREAD_MS * random);
+}
+
+/**
+ * The socket names the newer messages this app understands in its query, as every request does in
+ * its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on a WebSocket.
+ * It names this app too (`client`), as the OpenBot-Client header does, so a socket OpenBot refuses
+ * is logged with the app that asked.
+ */
+function socketUrl() {
+  const query = new URLSearchParams({
+    [CAPABILITIES_QUERY]: CAPABILITIES,
+    client: CLIENT_NAME,
+  });
+  return `${buildSocketUrl(apiSocketPath("/conversation-events"))}?${query}`;
+}
+
+/**
+ * How seldom a socket that goes on being refused before it opens asks again who is signed in, once
+ * OpenBot said somebody is: as seldom as the slowest reconnect.
+ */
+const ASK_AGAIN_MS = MAX_RETRY_MS;
 
 export function useChannelEvents() {
   const queryClient = useQueryClient();
   const router = useRouter();
 
+  /*
+   * Which kinds of change this server sends as hints (`lib/live/hinted.ts`): read here, where the
+   * hints are heard, so it is known on every page that hears them.
+   */
+  const sent = useQuery(deploymentCapabilitiesQueryOptions(), queryClient).data
+    ?.dataChanged;
+  const sentKey = sent?.join(" ");
+  // Known now: the reads already polling for a kind the server sends stop, at once.
+  useEffect(() => {
+    if (sentKey !== undefined) retimeReads(queryClient);
+  }, [sentKey, queryClient]);
+
   useEffect(() => {
     let socket: WebSocket | undefined;
     let retryTimer: number | undefined;
-    let retryDelay = FIRST_RETRY_MS;
+    let readTimer: number | undefined;
+    /** Reconnects tried in a row since the socket was last open. */
+    let attempts = 0;
+    /** Whether this socket has been open before, so an opening is a reconnect. */
+    let wasOpen = false;
     let stopped = false;
+    // Embedded, a socket refused for want of a session renews it once and opens again at once.
+    const renewal = embedSocketRenewal();
+    /** When this socket last asked who is signed in, after being refused before it opened. */
+    let askedAt: number | undefined;
+    /** Waiting for somebody to be signed in again, after OpenBot said nobody is. */
+    let stopWaiting: (() => void) | undefined;
+
+    const retryLater = () => {
+      if (stopped) return;
+      retryTimer = window.setTimeout(connect, reconnectDelayMs(attempts));
+      attempts += 1;
+    };
+
+    /*
+     * Nobody signed in: not reconnected. The app runs its gate again (`SignedOutWatch`), which takes
+     * the tab to signing in, and this screen goes with it. Should the gate keep the tab (OpenBot
+     * Desktop renewed its sign-in), the socket opens again once somebody is signed in.
+     */
+    const waitForSignIn = () => {
+      if (stopped || stopWaiting) return;
+      const stop = queryClient.getQueryCache().subscribe(() => {
+        if (!signedInNow(queryClient)) return;
+        stop();
+        stopWaiting = undefined;
+        attempts = 0;
+        connect();
+      });
+      stopWaiting = stop;
+    };
+
+    /**
+     * Refused before it opened. A browser never shows the page why, so OpenBot is asked who is
+     * signed in (`askWhoIsSignedIn`): on the first refusal since the socket was last open, and then
+     * no more often than {@link ASK_AGAIN_MS}. Nobody: wait for a sign-in; anything else: as before.
+     */
+    const refusedBeforeOpening = () => {
+      const now = Date.now();
+      if (askedAt !== undefined && now - askedAt < ASK_AGAIN_MS) {
+        retryLater();
+        return;
+      }
+      askedAt = now;
+      askWhoIsSignedIn(queryClient).then((answer) => {
+        if (stopped) return;
+        if (answer === "signed-out") waitForSignIn();
+        else retryLater();
+      }, retryLater);
+    };
+
+    /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
+    const readLists = () => {
+      // An artifact open on screen reads its comments and viewers again, as the roster does.
+      resyncArtifacts();
+      void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+      void queryClient.invalidateQueries({ queryKey: channelKeys.byBots() });
+    };
+    /**
+     * After a reconnect or a resync, hints sent meanwhile were never heard either: every hint-fed
+     * read is marked stale too (`lib/live/apply-hints.ts`), and those on screen read again, with
+     * the lists. Not on the first opening, which follows the page's own first reads.
+     */
+    const readAgain = () => {
+      readTimer = undefined;
+      applyEveryHint(queryClient);
+      readLists();
+    };
+    /**
+     * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
+     * after a deploy or a resync, is spread out rather than sent together, hint-fed reads among
+     * them. One wait at a time.
+     */
+    const readAgainSoon = () => {
+      if (readTimer !== undefined) return;
+      readTimer = window.setTimeout(readAgain, recoveryReadDelayMs());
+    };
 
     const connect = () => {
       if (stopped) return;
+      let opened = false;
       socket = new WebSocket(socketUrl());
 
       socket.onopen = () => {
-        retryDelay = FIRST_RETRY_MS;
-        // Recover events missed while the socket was disconnected.
-        void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-        void queryClient.invalidateQueries({ queryKey: channelKeys.details() });
+        opened = true;
+        renewal.opened();
+        attempts = 0;
+        askedAt = undefined;
+        /*
+         * A turn's end said while the socket was down was never heard, so what it said before is
+         * let go of: the read below is the best word there is. This tab's own turns stay held.
+         */
+        forgetHeardBusy();
+        /*
+         * Recover events missed while the socket was disconnected. On the first opening at once, as
+         * the page loads; on a reconnect after a random moment, since a deploy brings every tab back.
+         */
+        if (wasOpen) readAgainSoon();
+        else readLists();
+        wasOpen = true;
       };
 
       socket.onmessage = (message) => {
+        /*
+         * What changed on an artifact this person has open (lib/artifacts/activity.ts): its own
+         * listeners take it, and the roster never sees it. It names no conversation.
+         */
+        const artifact = parseArtifactActivity(message.data);
+        if (artifact) {
+          deliverArtifactActivity(artifact);
+          return;
+        }
+        /*
+         * Something the person sees outside their conversations changed (lib/live/apply-hints.ts):
+         * the reads of that kind are read again. It names no conversation.
+         */
+        const hint = parseDataChanged(message.data, currentOrganizationId());
+        if (hint) {
+          applyHint(queryClient, hint);
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
         // Refetch rather than patch: there is no delta to apply. Checked before anything reads
         // `channelId`, because this message has none.
         if (isResync(parsed)) {
-          void queryClient.invalidateQueries({ queryKey: channelKeys.list() });
-          void queryClient.invalidateQueries({
-            queryKey: channelKeys.details(),
-          });
+          // The server may have missed telling what changed, hints among it.
+          readAgainSoon();
           return;
         }
 
@@ -516,6 +845,7 @@ export function useChannelEvents() {
         });
 
         applyToRoster(queryClient, activity);
+        applyToBotLists(queryClient, activity);
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {
@@ -530,11 +860,12 @@ export function useChannelEvents() {
         /*
          * A turn ended, or a Bot said something: a routine's run or a long task may just have
          * finished, which is a win a nudge may follow. The preferences are read again a moment
-         * later, once the server has written the run's outcome (`lib/notices.ts`). Nothing is read
-         * where no nudge could come of it.
+         * later, once the server has written the run's outcome (`lib/notices.ts`), from a tab the
+         * person can see and at most every few minutes (`heard`). Nothing is read where no nudge
+         * could come of it.
          */
         if (activity.busy === false || isBotReply(activity))
-          nudgeMoment(queryClient, { afterMs: 1500 });
+          nudgeMoment(queryClient, { afterMs: 1500, heard: true });
 
         if (activity.work !== undefined) {
           queryClient.setQueryData(
@@ -584,10 +915,25 @@ export function useChannelEvents() {
       };
 
       // WebSocket needs explicit reconnect handling.
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (stopped) return;
-        retryTimer = window.setTimeout(connect, retryDelay);
-        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
+        /*
+         * The organization began to hold the person out until they sign in through their company: the server ends the
+         * socket so, and would refuse it again. Not reconnected; the app gives way to the held page at once.
+         */
+        if (event.code === SSO_REQUIRED_CLOSE) {
+          holdOut(HELD_OUT_NOW);
+          return;
+        }
+        if (!opened) {
+          renewal.closedBeforeOpening().then((renewed) => {
+            if (stopped) return;
+            if (renewed) connect();
+            else refusedBeforeOpening();
+          }, refusedBeforeOpening);
+          return;
+        }
+        retryLater();
       };
     };
 
@@ -595,7 +941,9 @@ export function useChannelEvents() {
 
     return () => {
       stopped = true;
+      stopWaiting?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      if (readTimer !== undefined) window.clearTimeout(readTimer);
       // Cleared first: the close below must not schedule a reconnect for a screen that is gone.
       if (socket) socket.onclose = null;
       socket?.close();

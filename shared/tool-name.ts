@@ -1,5 +1,26 @@
+import {
+  ARTIFACT_COMMENT_REPLY_TOOL,
+  ARTIFACT_COMMENT_RESOLVE_TOOL,
+  ARTIFACT_COMMENTS_READ_TOOL,
+} from "./artifacts/comment-tools";
+import {
+  ARTIFACT_CREATE_TOOL,
+  ARTIFACT_EDIT_TOOL,
+  ARTIFACT_EXPORT_TOOL,
+  ARTIFACT_LIST_TOOL,
+  ARTIFACT_PATCH_TOOL,
+  ARTIFACT_READ_TOOL,
+  ARTIFACT_RENAME_TOOL,
+  ARTIFACT_RESTORE_TOOL,
+  ARTIFACT_REWRITE_TOOL,
+  ARTIFACT_SHARE_TOOL,
+  ARTIFACT_SHARE_TOOL_REF,
+  ARTIFACT_VERSIONS_TOOL,
+  artifactShareAsk,
+} from "./artifacts/tools";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
+import { GENERATE_IMAGE_TOOL } from "./generate-image";
 import {
   DELEGATE_TOOL,
   FOLLOW_UP_TOOL,
@@ -7,10 +28,13 @@ import {
   REACT_TOOL,
   STOP_TOOL,
 } from "./orchestration";
+import { UPDATE_PLAN_TOOL } from "./plan";
+import { READ_RESULT_PART } from "./read-result-part";
+import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
 import { SUBAGENT_TOOL } from "./subagent";
 import { lowerFirst, nameInWords } from "./tool-name-words";
-import { SEARCH_TOOLS } from "./tool-search";
+import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
 
 /**
  * A tool call, named the way the person watching would name it.
@@ -90,6 +114,14 @@ export function readToolName(given: string, running = false): ToolName {
 const ROUTINES_APP = "routines";
 
 /**
+ * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
+ * "Openbot Settings". Named as the catalogue names them.
+ */
+const OWN_APP_NAMES: Readonly<Record<string, string>> = {
+  "openbot-settings": "OpenBot settings",
+};
+
+/**
  * One app's tool, from its server key and the tool's own name: what `readToolName` reads out of an
  * `mcp__server__tool` name, and what an approval is asked about as `server/tool`.
  */
@@ -163,7 +195,9 @@ export function appToolName(server: string, tool: string): ToolName {
   const serverWords = wordsOf(server).map(singular);
   const named = containsPhrase(wordsActedOn, serverWords);
   const said = nameInWords(label);
-  return named ? { label: said } : { label: said, detail: server };
+  return named
+    ? { label: said }
+    : { label: said, detail: OWN_APP_NAMES[server] ?? server };
 }
 
 /**
@@ -171,6 +205,8 @@ export function appToolName(server: string, tool: string): ToolName {
  * Drive", and a broker's "composio-airtable" or "arcade-Gmail" as the app alone.
  */
 export function connectorName(server: string): string {
+  const own = OWN_APP_NAMES[server];
+  if (own) return own;
   return wordsOf(brokeredApp(server) ?? server)
     .map((word) => word[0]?.toUpperCase() + word.slice(1))
     .join(" ");
@@ -219,7 +255,93 @@ export function approvalPhrase(action: {
   args?: unknown;
 }): string {
   const { action: words, place, joiner } = approvalParts(action);
+  if (joiner === null) return words;
   return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
+}
+
+/** OpenBot's own settings app (`SETTINGS_APP` on the server). */
+const SETTINGS_APP = "openbot-settings";
+
+/**
+ * What a change to OpenBot's settings asks to do, said whole: "change your settings", "change
+ * Scout's settings", "invite someone to your organization". The card's body says what exactly.
+ *
+ * The app's name is never added. Read as any other app's tool, the card said "Update my settings on
+ * OpenBot settings": the tool's own name, written for the model in the Bot's voice, then the app.
+ * Undefined for a tool this doesn't know, which is then named as any app's tool is.
+ */
+function settingsAsk(
+  tool: string,
+  args: unknown,
+  target: unknown,
+): string | undefined {
+  const asked =
+    args && typeof args === "object"
+      ? (args as { action?: unknown }).action
+      : undefined;
+  switch (tool) {
+    case "update_my_settings":
+      return "change your settings";
+    case "update_my_bot": {
+      // The Bot it changes, by the name its preview gives (`change.bot`).
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const name =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return name ? `change ${name}'s settings` : "change a Bot's settings";
+    }
+    case "update_bot_apps": {
+      // The Bot and the app, by the names its preview gives (`change.bot`, `change.app`).
+      const change =
+        target && typeof target === "object"
+          ? (
+              target as {
+                change?: { bot?: { name?: unknown }; app?: { name?: unknown } };
+              }
+            ).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const app =
+        typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      const what = `change what ${bot || "a Bot"} can use`;
+      return app ? `${what} in ${app}` : what;
+    }
+    case "add_custom_mcp": {
+      // The app by the name its preview gives (`change.app`): "add Sandbar as an app".
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { app?: { name?: unknown } } }).change
+          : undefined;
+      const app =
+        typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      return app ? `add ${app} as an app` : "add an MCP server as an app";
+    }
+    case "update_organization_settings":
+      return "change your organization's settings";
+    case "manage_people":
+      return (
+        {
+          invite: "invite someone to your organization",
+          change_role: "change someone's role in your organization",
+          remove: "remove someone from your organization",
+        }[String(asked)] ?? "change people in your organization"
+      );
+    case "manage_teams":
+      return (
+        {
+          create: "create a team",
+          rename: "rename a team",
+          move: "move a team",
+          add_member: "add someone to a team",
+          remove_member: "take someone out of a team",
+        }[String(asked)] ?? "change your organization's teams"
+      );
+    default:
+      return undefined;
+  }
 }
 
 function approvalParts(action: {
@@ -228,7 +350,22 @@ function approvalParts(action: {
   target?: unknown;
   account?: string;
   args?: unknown;
-}): { action: string; place: string; joiner: "on" | "in" | "" } {
+}): {
+  action: string;
+  place: string;
+  /** Null when the action says where on its own, so nothing is added to it. */
+  joiner: "on" | "in" | "" | null;
+} {
+  // A change to OpenBot's own settings, in its own words: "change your settings".
+  if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
+    const ask = settingsAsk(
+      action.toolRef.slice(SETTINGS_APP.length + 1),
+      action.args,
+      action.target,
+    );
+    if (ask)
+      return { action: ask, place: connectorName(SETTINGS_APP), joiner: null };
+  }
   /*
    * Sharing something private with other people, by who it goes to: "share private information with
    * Pipeline Bot". It read "openbot/share private information on handoff:" and a person's id.
@@ -252,6 +389,16 @@ function approvalParts(action: {
       joiner: "",
     };
   }
+  /*
+   * Sharing an artifact, by what it is and who it would reach: "share “Q4 launch plan” with anyone
+   * who has the link". The card's lines say exactly who is added and taken off.
+   */
+  if (action.toolRef === ARTIFACT_SHARE_TOOL_REF)
+    return {
+      action: artifactShareAsk(action.args, action.target),
+      place: "",
+      joiner: null,
+    };
   // Handing work to another Bot, by the Bot it goes to: "ask Pipeline Bot".
   if (action.toolRef === HANDOFF_TOOL_REF)
     return { action: "ask", place: action.scope, joiner: "" };
@@ -380,6 +527,12 @@ export function ruleTitle(rule: { toolRef: string; scope: string }): {
     if (tool === "*")
       return { title: `Any action on ${connectorName(app)}`, place: named };
     if (tool.includes("*")) return { title: rule.toolRef, place: false };
+    // A rule for a settings change is titled as its card was: "Change your settings".
+    const ask =
+      app === SETTINGS_APP
+        ? settingsAsk(tool, undefined, undefined)
+        : undefined;
+    if (ask) return { title: upper(ask), place: named };
     const { action, place } = approvalWords({ toolRef: ref, scope: app });
     return { title: `${upper(action)} on ${place}`, place: named };
   }
@@ -494,6 +647,11 @@ type OwnTool = {
    * step did not happen, so its line says what was tried. Without it the line keeps `done`.
    */
   attempted?: string;
+  /**
+   * What a step that did not work says, where `done` would claim it happened: "Didn't draw an
+   * interface". Without it the line says "<done>, didn't work", as a command that ran and failed does.
+   */
+  failed?: string;
   /** The argument naming what the step acted on, said beside its words: a file's path. */
   subject?: "path";
   /**
@@ -556,6 +714,24 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Looked for a tool",
     answersTheModel: true,
   },
+  // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.
+  [CALL_FOUND_TOOL]: {
+    running: "Using a tool it found",
+    done: "Used a tool it found",
+    attempted: "Use a tool it found",
+    failed: "Couldn't use a tool it found",
+    answersTheModel: true,
+  },
+  [RECALL_EARLIER_RESULTS]: {
+    running: "Rereading an earlier result",
+    done: "Reread an earlier result",
+    answersTheModel: true,
+  },
+  // The next part of an app's long answer: the app's own text, so its step opens like the app's.
+  [READ_RESULT_PART]: {
+    running: "Reading the next part of an answer",
+    done: "Read the next part of an answer",
+  },
   // Claude Code's own search over the tools a Claude Agent SDK Bot holds, the same step as the one
   // above (`TOOL_SEARCH` in agent-claude-sdk/src/adapter.py).
   ToolSearch: {
@@ -582,6 +758,85 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   // A voice conversation handing what was said to the Bot behind it.
   ask_agent: { running: "Asking the Bot", done: "Asked the Bot" },
 
+  // Artifacts: what a Bot makes for the person, changes, finds, exports and shares.
+  [ARTIFACT_CREATE_TOOL]: {
+    running: "Making an artifact",
+    done: "Made an artifact",
+    attempted: "Make an artifact",
+    failed: "Didn't make an artifact",
+  },
+  [ARTIFACT_EDIT_TOOL]: {
+    running: "Editing an artifact",
+    done: "Edited an artifact",
+    attempted: "Edit an artifact",
+    failed: "Didn't edit the artifact",
+  },
+  [ARTIFACT_REWRITE_TOOL]: {
+    running: "Rewriting an artifact",
+    done: "Rewrote an artifact",
+    attempted: "Rewrite an artifact",
+    failed: "Didn't rewrite the artifact",
+  },
+  [ARTIFACT_PATCH_TOOL]: {
+    running: "Updating an artifact",
+    done: "Updated an artifact",
+    attempted: "Update an artifact",
+    failed: "Didn't update the artifact",
+  },
+  [ARTIFACT_RENAME_TOOL]: {
+    running: "Renaming an artifact",
+    done: "Renamed an artifact",
+    attempted: "Rename an artifact",
+    failed: "Didn't rename the artifact",
+  },
+  [ARTIFACT_READ_TOOL]: {
+    running: "Reading an artifact",
+    done: "Read an artifact",
+  },
+  [ARTIFACT_LIST_TOOL]: {
+    running: "Looking through artifacts",
+    done: "Looked through artifacts",
+  },
+  [ARTIFACT_VERSIONS_TOOL]: {
+    running: "Checking an artifact's versions",
+    done: "Checked an artifact's versions",
+  },
+  [ARTIFACT_RESTORE_TOOL]: {
+    running: "Restoring a version",
+    done: "Restored a version",
+    attempted: "Restore a version",
+    failed: "Didn't restore the version",
+  },
+  [ARTIFACT_EXPORT_TOOL]: {
+    running: "Making a file",
+    done: "Made a file",
+    attempted: "Make a file",
+    failed: "Didn't make the file",
+  },
+  [ARTIFACT_SHARE_TOOL]: {
+    running: "Sharing an artifact",
+    done: "Shared an artifact",
+    attempted: "Share an artifact",
+    failed: "Didn't share the artifact",
+  },
+  // The comments people leave on an artifact.
+  [ARTIFACT_COMMENTS_READ_TOOL]: {
+    running: "Reading comments",
+    done: "Read comments",
+  },
+  [ARTIFACT_COMMENT_REPLY_TOOL]: {
+    running: "Replying to a comment",
+    done: "Replied to a comment",
+    attempted: "Reply to a comment",
+    failed: "Didn't reply to the comment",
+  },
+  [ARTIFACT_COMMENT_RESOLVE_TOOL]: {
+    running: "Resolving a comment",
+    done: "Resolved a comment",
+    attempted: "Resolve a comment",
+    failed: "Didn't resolve the comment",
+  },
+
   // Skills: the ones it learned, and the ones a person writes with it.
   copilotkit_load_skill: { running: "Using a skill", done: "Used a skill" },
   copilotkit_read_skill_file: {
@@ -603,7 +858,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
    * Drawing a generated interface in the conversation. The runtime offers it, not an OpenBot
    * registration, so `built-in-tool-labels.test.ts` cannot find it; its words go here by hand.
    */
-  render_ui: { running: "Drawing an interface", done: "Drew an interface" },
+  render_ui: {
+    running: "Drawing an interface",
+    done: "Drew an interface",
+    attempted: "Draw an interface",
+    failed: "Didn't draw an interface",
+  },
 
   // Making a Bot from a conversation.
   list_bots: {
@@ -704,6 +964,24 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Took a screenshot",
   },
 
+  // A person's Windows computer, which they and their Bot take turns on. Its programs are "programs":
+  // an app is a service a Bot uses, like Gmail.
+  desktop_list_windows: { running: "Listing windows", done: "Listed windows" },
+  desktop_snapshot: { running: "Inspecting window", done: "Inspected window" },
+  desktop_screenshot: {
+    running: "Taking a screenshot",
+    done: "Took a screenshot",
+  },
+  desktop_launch_app: { running: "Opening program", done: "Opened program" },
+  desktop_focus_window: {
+    running: "Switching window",
+    done: "Switched window",
+  },
+  desktop_click: { running: "Clicking in window", done: "Clicked in window" },
+  desktop_type: { running: "Filling in field", done: "Filled in field" },
+  desktop_key: { running: "Pressing key", done: "Pressed key" },
+  desktop_scroll: { running: "Scrolling window", done: "Scrolled window" },
+
   // The Bot's computer, and folders on yours. The same action reads the same on either.
   computer_list_files: {
     running: "Listing files",
@@ -727,6 +1005,19 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path",
+  },
+  // A Bot's checklist of a long job. The app draws it as one (plan-tool.tsx); where it does not, a
+  // line. Its answer is a note for the model.
+  [UPDATE_PLAN_TOOL]: {
+    running: "Updating the plan",
+    done: "Updated the plan",
+    answersTheModel: true,
+  },
+  [GENERATE_IMAGE_TOOL]: {
+    running: "Making an image",
+    done: "Made an image",
+    attempted: "Make an image",
+    failed: "Didn't make an image",
   },
   computer_run_command: {
     running: "Running a command",
@@ -794,6 +1085,15 @@ export function ownToolLabel(name: string, running = false): string | null {
 export function ownToolAttempt(name: string): string | null {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
   return own?.attempted ?? null;
+}
+
+/**
+ * What one of OpenBot's own steps says when it did not work and so did not happen ("Didn't draw an
+ * interface"), or null when it has no words of its own for that.
+ */
+export function ownToolFailedLabel(name: string): string | null {
+  const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
+  return own?.failed ?? null;
 }
 
 /**
@@ -882,6 +1182,10 @@ export function humanise(tool: string): string {
 
 /**
  * `google-drive`, `google_drive` and `googleDrive` all split to the same `["google", "drive"]`.
+ * An initialism ends where the next capitalised word starts: `getHTMLContent` is
+ * `["get", "html", "content"]`, not `["get", "htmlcontent"]`. A lone `s` after it is its plural,
+ * not a word: `listAPIs` is `["list", "apis"]` and `listPRsForRepo` is
+ * `["list", "prs", "for", "repo"]`, not `["list", "ap", "is"]`.
  *
  * The same splitting `humanise` does for a tool name, pulled out so a server key can be broken into
  * words too rather than compared as one opaque token.
@@ -890,6 +1194,7 @@ function wordsOf(text: string): string[] {
   return text
     .replace(/[_-]+/g, " ")
     .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)(?![A-Z]s(?![a-z]))([A-Z][a-z])/g, "$1 $2")
     .trim()
     .toLowerCase()
     .split(" ")

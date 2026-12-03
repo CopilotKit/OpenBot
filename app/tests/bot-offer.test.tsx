@@ -18,7 +18,7 @@ import {
 import { computerToolsOffered } from "@/lib/copilot/computer-available";
 import { GENERATIVE_UI_DESIGN_SKILL } from "@/lib/copilot/generative-ui";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
-import { agentPluginsQueryOptions } from "@/lib/plugins/queries";
+import { agentSkillsQueryOptions } from "@/lib/plugins/queries";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { botPath } from "./bots-api";
@@ -140,11 +140,7 @@ test("facts already read are served at once, and fetched again in the background
     { capabilities: {}, enforced: false },
     long,
   );
-  queries.setQueryData(
-    agentPluginsQueryOptions(BOT).queryKey,
-    { skills: [], tools: [] },
-    long,
-  );
+  queries.setQueryData(agentSkillsQueryOptions(BOT).queryKey, [], long);
 
   const bot = await Promise.race([
     factsFor(queries, BOT),

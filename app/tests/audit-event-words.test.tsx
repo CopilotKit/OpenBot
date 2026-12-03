@@ -287,6 +287,24 @@ test("an owner giving their Bot an app, and taking it back, reads as that", asyn
   expect(view.container.textContent).not.toContain("Share");
 });
 
+/*
+ * Only an admin can share a Bot that runs on its own server with everyone. A member's attempt is
+ * refused, and the row reads as what they asked for, drawn as blocked.
+ */
+test("a member's refused share of a Bot on its own server reads in words, as blocked", async () => {
+  const view = await renderAs("team", [
+    row("s1", 42, "bot.share_refused", "agent", {
+      attempt: "publish",
+      host: "agent.example.com",
+    }),
+  ]);
+  expect(whats(view.container).map((line) => line.textContent)).toEqual([
+    "Share a Bot with everyone",
+  ]);
+  const decision = view.container.querySelector("tbody [data-column=decision]");
+  expect(decision?.textContent).toContain("Blocked");
+});
+
 /**
  * A real-product pass read "Started by a person" on every row a person started, with nobody named,
  * and searching the person's email found nothing. The server sends who in `payload.by`.
@@ -334,6 +352,33 @@ test("a row a person started names them, and searching their email finds it", as
       "Save a skill",
     ]),
   );
+});
+
+/**
+ * A person who deleted their account: their rows stay for 180 days with their id, and any address
+ * the row kept, replaced by a pseudonym (`deleted-user:` and a hash). The row says Deleted user,
+ * never the pseudonym and never "a person", wherever the pseudonym is.
+ */
+test("a row a deleted person started says Deleted user", async () => {
+  const GHOST = "deleted-user:8f14e45fceea167a5a36dedd4bea2543";
+  const byGhost = (id: string, minute: number, more: object) => ({
+    ...row(id, minute, "organization.renamed", "organization", {}, "org_2"),
+    ...more,
+  });
+  const view = await renderAs("team", [
+    byGhost("g1", 30, { actorUserId: GHOST, payload: {} }),
+    byGhost("g2", 29, { actorUserId: null, payload: { by: GHOST } }),
+    byGhost("g3", 28, { actorUserId: null, payload: { actor: GHOST } }),
+  ]);
+  const startedBy = [
+    ...view.container.querySelectorAll("tbody [data-column=bot]"),
+  ].map((cell) => cell.lastElementChild?.textContent);
+  expect(startedBy).toEqual([
+    "Started by Deleted user",
+    "Started by Deleted user",
+    "Started by Deleted user",
+  ]);
+  expect(view.container.textContent).not.toContain("deleted-user:");
 });
 
 /**

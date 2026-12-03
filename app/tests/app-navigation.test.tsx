@@ -18,8 +18,10 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { DESKTOP_DOWNLOAD_URL } from "@/components/app-sidebar/desktop-app-item";
 import { TeamFeaturesDialog } from "@/components/edition/team-features-dialog";
 import { CommandMenu } from "@/components/navigation/command-menu";
+import { settingsSidebarItems } from "@/components/settings/settings-sidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
@@ -89,6 +91,8 @@ function renderSidebar(
   edition: "team" | "personal" = "team",
   /** Serve `/api/me` with this body instead of seeding the person, so the real read runs. */
   me?: Record<string, unknown>,
+  /** OpenBot Cloud: people sign in with their OpenBot by CopilotKit account (`hostedSignIn`). */
+  hostedSignIn = false,
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -99,6 +103,7 @@ function renderSidebar(
     selfHostBanner: false,
     localEvaluation: edition === "personal",
     edition,
+    hostedSignIn,
   });
   const person = {
     id: "maya",
@@ -193,23 +198,21 @@ test.each(["user", "admin"] as const)(
   "the sidebar draws exactly the shared list for a %s",
   async (role) => {
     const { view, user } = renderSidebar(role);
-    const footer = await waitFor(() => {
-      const element = view.container.querySelector<HTMLElement>(
-        '[data-sidebar="footer"]',
-      );
-      if (!element) throw new Error("No sidebar footer");
-      return element;
-    });
-    expect(
-      links(footer).map(({ label, to }) => ({
-        label: label.replace(/\d+$/, ""),
-        to,
-      })),
-    ).toEqual(expected(role, "primary"));
-    // What a person makes and comes back to, beside Bots, in the order of the eight.
+    const footer = await view.findByRole("navigation", { name: "Sections" });
+    // Every destination in the shared list's order, after Conversations: a section with a panel
+    // (Bots) as a button that switches the panel, any other as a link to its page.
+    const names = [
+      ...footer.querySelectorAll<HTMLElement>("a[href], button"),
+    ].map(
+      (item) => item.querySelector('[data-slot="strip-label"]')?.textContent,
+    );
+    // The strip's one short name, Chats for Conversations; the rest as listed, Apps included.
+    expect(names).toEqual([
+      "Chats",
+      ...expected(role, "primary").map((item) => item.label),
+    ]);
+    expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
-      "/bots",
-      "/agents",
       "/routines",
       "/memory",
       "/skills",
@@ -219,34 +222,59 @@ test.each(["user", "admin"] as const)(
     const badge = within(footer).getByRole("img", {
       name: "1 thing needs you",
     });
-    expect(badge.closest("a")?.getAttribute("href")).toBe("/bots");
+    expect(badge.closest("button")?.textContent).toContain("Bots");
 
     await user.click(view.getByRole("button", { name: /Maya Chen/ }));
     const menu = await view.findByRole("menu");
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
+    // The account's pages, then Help (which opens Get troubleshooting logs and the version), then
+    // Sign out.
     expect(items).toEqual([
       ...expected(role, "account").map((item) => item.label),
+      "Help",
       "Sign out",
     ]);
     expect(links(menu)).toEqual(expected(role, "account"));
   },
 );
 
-test("the running OpenBot version sits to the right of the person's name, in one row, from /api/me", async () => {
-  const { view } = renderSidebar("user", "team", { version: "v0.3.1" });
-  const version = await view.findByText("v0.3.1");
-  const account = view.getByRole("button", { name: /Maya Chen/ });
-  expect(account.contains(version)).toBe(true);
-  // The name, then the version, side by side in one row: the version as wide as its words, the
-  // name in the rest (account-version-layout.test.tsx measures it in a browser).
-  const name = within(account).getByText("Maya Chen");
-  expect(name.nextElementSibling).toBe(version);
-  const row = name.parentElement;
-  expect(row).toBe(version.parentElement);
-  expect(row?.className).toContain("grid-cols-[minmax(0,1fr)_auto]");
-  expect(version.className).toContain("text-right");
+/** Open the account menu, then Help in it, and return Help's own menu. */
+async function openHelp(
+  view: ReturnType<typeof render>,
+  user: ReturnType<typeof userEvent.setup>,
+) {
+  await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
+  const menu = await view.findByRole("menu");
+  const trigger = within(menu).getByRole("menuitem", { name: "Help" });
+  await user.click(trigger);
+  const menus = await waitFor(() => {
+    const open = view.getAllByRole("menu");
+    if (open.length < 2) throw new Error("Help didn't open");
+    return open;
+  });
+  const help = menus.find((one) => one !== menu);
+  if (!help) throw new Error("Help didn't open");
+  return { menu, help };
+}
+
+test("the account menu starts with the person's name and email, and the running OpenBot version, from /api/me, is under Help", async () => {
+  const { view, user } = renderSidebar("user", "team", { version: "v0.3.1" });
+  await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
+  const account = await view.findByRole("menu");
+  const row = account.querySelector('[data-slot="account-row"]');
+  expect(row?.textContent).toContain("Maya Chen");
+  expect(row?.textContent).toContain("maya@example.com");
+  expect(row?.textContent).not.toContain("v0.3.1");
+  await user.keyboard("{Escape}");
+  cleanup();
+
+  const again = renderSidebar("user", "team", { version: "v0.3.1" });
+  const { help } = await openHelp(again.view, again.user);
+  expect(help.querySelector('[data-slot="help-version"]')?.textContent).toBe(
+    "OpenBotv0.3.1",
+  );
 });
 
 test.each([
@@ -269,51 +297,52 @@ test("Admin is in the list for admins only", () => {
   expect(ids(undefined)).not.toContain("admin");
   expect(ids("user")).toEqual([
     "bots",
-    "agents",
     "routines",
     "memory",
     "skills",
     "connections",
-    "teams",
     "settings",
   ]);
 });
 
-test("Teams is in the menu under the person's name for everybody in a team edition, admin or not, and never in the personal edition", async () => {
-  const teams = (role: string | undefined, edition?: "team" | "personal") =>
-    navigationFor(role, edition).find((item) => item.id === "teams");
-  for (const role of ["user", "member", "admin", "owner"])
-    expect(teams(role)).toMatchObject({
-      label: "Teams",
-      to: "/teams",
-      section: "account",
-    });
-  expect(teams("user", "personal")).toBeUndefined();
-  expect(teams("admin", "personal")).toBeUndefined();
+/*
+ * A person has Bots, and nothing called an agent: there is no Agents page, and its old address goes
+ * to the Bots (agents-addresses.test.ts).
+ */
+test("there is no Agents entry in the menu, in any edition, for any role", () => {
+  for (const edition of ["team", "personal"] as const)
+    for (const role of ["user", "admin", undefined])
+      expect(navigationFor(role, edition).map((item) => item.id)).not.toContain(
+        "agents",
+      );
+});
 
-  // As the sidebar draws it: before Admin for a member who has none, and absent for one person.
+test("Teams is not in the account menu, in any edition, for any role: it is in Settings, next to Organization", async () => {
+  for (const edition of ["team", "personal"] as const)
+    for (const role of ["user", "member", "admin", "owner", undefined])
+      expect(
+        navigationFor(role, edition).map((item) => item.id as string),
+      ).not.toContain("teams");
+  expect(settingsSidebarItems("team").map((item) => item.title)).toContain(
+    "Teams",
+  );
+  const titles = settingsSidebarItems("team").map((item) => item.title);
+  expect(titles.indexOf("Teams")).toBe(titles.indexOf("Organization") + 1);
+  expect(
+    settingsSidebarItems("team").find((item) => item.title === "Teams")
+      ?.linkOptions,
+  ).toEqual({ to: "/settings/teams" });
+  expect(
+    settingsSidebarItems("personal").map((item) => item.title),
+  ).not.toContain("Teams");
+
   const member = renderSidebar("user");
   await member.user.click(
     await member.view.findByRole("button", { name: /Maya Chen/ }),
   );
   const menu = await member.view.findByRole("menu");
-  expect(
-    within(menu).getByRole("menuitem", { name: "Teams" }).getAttribute("href"),
-  ).toBe("/teams");
+  expect(within(menu).queryByRole("menuitem", { name: "Teams" })).toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: "Admin" })).toBeNull();
-  cleanup();
-
-  const alone = renderSidebar("admin", "personal");
-  await alone.user.click(
-    await alone.view.findByRole("button", { name: /Maya Chen/ }),
-  );
-  const personal = await alone.view.findByRole("menu");
-  expect(
-    within(personal).getByRole("menuitem", { name: "Admin" }),
-  ).toBeTruthy();
-  expect(
-    within(personal).queryByRole("menuitem", { name: "Teams" }),
-  ).toBeNull();
 });
 
 test("the owner of an organization is offered Admin and let into it, as an admin is", async () => {
@@ -365,7 +394,6 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   // Routines and Skills are in the main menu, as in the team edition. Memory isn't offered.
   expect(personal.map((item) => item.id)).toEqual([
     "bots",
-    "agents",
     "routines",
     "skills",
     "connections",
@@ -376,7 +404,6 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   // Admin is still for an admin only, in this edition as in the other.
   expect(navigationFor("user", "personal").map((item) => item.id)).toEqual([
     "bots",
-    "agents",
     "routines",
     "skills",
     "connections",
@@ -409,6 +436,127 @@ test("in the personal edition the menu opens Admin, and OpenBot for Business bes
       name: "OpenBot for Business",
     }),
   ).toBeTruthy();
+});
+
+/*
+ * OpenBot Cloud is the team edition, run by OpenBot by CopilotKit, so its people have no self-host
+ * bar and no Admin of a company's own. OpenBot for Business sits in their account menu where the
+ * personal edition has it, before Settings. An OpenBot a company runs itself already is Business,
+ * so it never offers it.
+ */
+test.each(["user", "admin"] as const)(
+  "on OpenBot Cloud the account menu offers OpenBot for Business before Settings, for a %s, and opens its dialog",
+  async (role) => {
+    const ids: string[] = navigationFor(role, "team", true).map(
+      (item) => item.id,
+    );
+    expect(ids.slice(-2)).toEqual(["team-features", "settings"]);
+    // Nothing else changes: the team edition's own entries, in their order.
+    expect(ids.filter((id) => id !== "team-features")).toEqual(
+      navigationFor(role, "team").map((item) => item.id),
+    );
+
+    const { view, user } = renderSidebar(role, "team", undefined, true);
+    await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
+    const menu = await view.findByRole("menu");
+    const entry = within(menu).getByRole("menuitem", {
+      name: "OpenBot for Business",
+    });
+    // Right before Settings, as in the personal edition.
+    expect(entry.nextElementSibling).toBe(
+      within(menu).getByRole("menuitem", { name: "Settings" }),
+    );
+    expect(entry.querySelector("svg image")).toBeTruthy();
+    await user.click(entry);
+    const dialog = await view.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", {
+        level: 2,
+        name: "OpenBot for Business",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole("heading", { level: 3, name: "Book a demo" }),
+    ).toBeTruthy();
+  },
+);
+
+test.each(["user", "admin"] as const)(
+  "an OpenBot a company runs itself never offers OpenBot for Business, for a %s",
+  async (role) => {
+    expect(
+      navigationFor(role, "team", false).map((item) => item.id),
+    ).not.toContain("team-features");
+    const { view, user } = renderSidebar(role, "team");
+    await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
+    const menu = await view.findByRole("menu");
+    expect(
+      within(menu).queryByRole("menuitem", { name: "OpenBot for Business" }),
+    ).toBeNull();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Settings" }),
+    ).toBeTruthy();
+  },
+);
+
+/*
+ * Reported from OpenBot Cloud: the web app had no way to get OpenBot Desktop. On OpenBot Cloud the
+ * account menu offers it, opening the download page in a new tab. An OpenBot a company runs itself
+ * doesn't offer it, and neither does OpenBot Desktop's own window, which already is the app.
+ */
+test.each(["user", "admin"] as const)(
+  "on OpenBot Cloud the account menu offers the desktop app, for a %s, in a new tab",
+  async (role) => {
+    const { view, user } = renderSidebar(role, "team", undefined, true);
+    const { help: menu } = await openHelp(view, user);
+    const entry = within(menu).getByRole("menuitem", {
+      name: "Get the desktop app",
+    });
+    expect(entry.getAttribute("href")).toBe(DESKTOP_DOWNLOAD_URL);
+    expect(DESKTOP_DOWNLOAD_URL).toBe("https://open.bot/");
+    expect(entry.getAttribute("target")).toBe("_blank");
+    expect(entry.getAttribute("rel")).toBe("noopener noreferrer");
+    // First under Help, before Get troubleshooting logs.
+    expect(entry.nextElementSibling).toBe(
+      within(menu).getByRole("menuitem", { name: "Get troubleshooting logs" }),
+    );
+  },
+);
+
+test("an OpenBot a company runs itself doesn't offer the desktop app", async () => {
+  const { view, user } = renderSidebar("admin", "team");
+  const { menu, help } = await openHelp(view, user);
+  expect(within(menu).getByRole("menuitem", { name: "Settings" })).toBeTruthy();
+  expect(
+    within(help).queryByRole("menuitem", { name: "Get the desktop app" }),
+  ).toBeNull();
+});
+
+test("OpenBot Desktop signed in to OpenBot Cloud doesn't offer the desktop app", async () => {
+  const shell = window as { __TAURI_INTERNALS__?: unknown };
+  shell.__TAURI_INTERNALS__ = {
+    invoke: async () => undefined,
+    transformCallback: () => 0,
+  };
+  try {
+    const { view, user } = renderSidebar("user", "team", undefined, true);
+    const { menu, help } = await openHelp(view, user);
+    expect(
+      within(menu).getByRole("menuitem", { name: "OpenBot for Business" }),
+    ).toBeTruthy();
+    expect(
+      within(help).queryByRole("menuitem", { name: "Get the desktop app" }),
+    ).toBeNull();
+  } finally {
+    delete shell.__TAURI_INTERNALS__;
+  }
+});
+
+test("the personal edition's menu is the same whatever the sign-in", () => {
+  for (const role of ["user", "admin"])
+    expect(navigationFor(role, "personal", true)).toEqual(
+      navigationFor(role, "personal"),
+    );
 });
 
 test("a single-person install has no Sign out, because nobody signed in", async () => {

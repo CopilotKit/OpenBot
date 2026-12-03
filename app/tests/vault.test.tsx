@@ -32,7 +32,19 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function draw(edition: "team" | "personal") {
+const LOGIN = {
+  id: "l1",
+  origin: "https://example.com",
+  username: "me@example.com",
+  createdAt: "2026-11-01T00:00:00Z",
+  updatedAt: "2026-11-01T00:00:00Z",
+  lastUsedAt: null,
+};
+
+function draw(
+  edition: "team" | "personal",
+  logins: (typeof LOGIN)[] = [LOGIN],
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -44,16 +56,7 @@ function draw(edition: "team" | "personal") {
   });
   client.setQueryData(passwordKeys.logins(), {
     passwordManager: true,
-    logins: [
-      {
-        id: "l1",
-        origin: "https://example.com",
-        username: "me@example.com",
-        createdAt: "2026-11-01T00:00:00Z",
-        updatedAt: "2026-11-01T00:00:00Z",
-        lastUsedAt: null,
-      },
-    ],
+    logins,
   });
   client.setQueryData(credentialKeys.list(), [
     {
@@ -85,7 +88,9 @@ describe("the Vault", () => {
   test("holds saved logins and keys in the personal edition", async () => {
     const view = draw("personal");
     expect(await view.findByRole("heading", { name: "Vault" })).toBeTruthy();
-    expect(view.getByRole("heading", { name: "Logins" })).toBeTruthy();
+    expect(
+      view.getByRole("heading", { name: "Saved logins (1)" }),
+    ).toBeTruthy();
     expect(view.getByText("https://example.com")).toBeTruthy();
     expect(view.getByRole("heading", { name: "Keys" })).toBeTruthy();
     expect(view.getByText("openai")).toBeTruthy();
@@ -107,39 +112,44 @@ describe("the Vault", () => {
     await view.findByText("https://example.com");
     expect(
       view.getByText(
-        "Your saved website logins are kept here. Bots never see them, and you approve each use.",
+        "Bots never see your saved website logins, and you approve each use.",
       ),
     ).toBeTruthy();
     expect(view.queryByText(/logins and keys/)).toBeNull();
     // One section: the page title already names it.
-    expect(view.queryByRole("heading", { name: "Logins" })).toBeNull();
     expect(view.getAllByRole("heading").map((h) => h.textContent)).toEqual([
       "Vault",
     ]);
   });
 
-  test("in the personal edition says it keeps logins and keys", async () => {
-    const view = draw("personal");
+  test("in the personal edition, the logins heading counts every saved login", async () => {
+    const view = draw("personal", [
+      LOGIN,
+      { ...LOGIN, id: "l2", origin: "https://github.com" },
+      { ...LOGIN, id: "l3", origin: "https://acme.test" },
+    ]);
     expect(
-      await view.findByText(
-        "Your saved logins and keys are kept here. Bots never see them.",
-      ),
+      await view.findByRole("heading", { name: "Saved logins (3)" }),
     ).toBeTruthy();
   });
 
-  test("a key's row has an icon tile, as a login's row above it does", async () => {
+  test("in the personal edition says it keeps logins and keys", async () => {
+    const view = draw("personal");
+    expect(
+      await view.findByText("Bots never see your saved logins and keys."),
+    ).toBeTruthy();
+  });
+
+  test("a key's row has no icon tile, as a login's row above it has none", async () => {
     const view = draw("personal");
     for (const name of ["https://example.com", "openai"]) {
       const row = (await view.findByText(name)).closest(
         "[data-slot=item]",
       ) as HTMLElement;
-      const media = row.querySelector(
-        "[data-slot=item-media][data-variant=icon]",
-      );
-      expect({ name, icon: media?.querySelector(".tabler-icon-key") }).toEqual({
+      expect({
         name,
-        icon: expect.anything(),
-      });
+        tile: row.querySelector("[data-slot=item-media][data-variant=icon]"),
+      }).toEqual({ name, tile: null });
     }
   });
 });

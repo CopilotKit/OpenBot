@@ -27,17 +27,24 @@ import type {
   InvalidRoutineResponse,
   ListRoutineRunsParams,
   ListRoutinesParams,
+  ModelFailedResponse,
+  ModelNotConfiguredResponse,
   OrganizationNotFoundResponse,
   PauseRoutineHeaders,
+  PlanRequiredResponse,
+  ReadRoutineSentenceHeaders,
   ResumeRoutineHeaders,
   RoutineNotFoundResponse,
   RoutinePage,
+  RoutineReading,
   RoutineResponse,
   RoutineRunAccepted,
   RoutineRunPage,
+  RoutineSentence,
   RoutineSwitch,
   RunRoutineHeaders,
   ServerErrorResponse,
+  TooManyRequestsResponse,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
   UpdateRoutineHeaders,
@@ -90,7 +97,7 @@ export const getListRoutinesUrl = (
 };
 
 /**
- * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's own routines, newest first. A routine that runs a goal names it in goalId. With botId, only that Bot's. A server from before botId answers every routine, so a client keeps its own check on each routine's botId. A missing cursor starts at the first page and nextCursor null ends the list. One routine by its id is getRoutine.
  * @summary List routines
  */
 export const listRoutines = async (
@@ -121,6 +128,7 @@ export const getListRoutinesQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -162,6 +170,7 @@ export type ListRoutinesQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | OrganizationNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -172,6 +181,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -202,6 +212,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -232,6 +243,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -258,6 +270,7 @@ export function useListRoutines<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -343,6 +356,7 @@ export const getCreateRoutineMutationOptions = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -391,6 +405,7 @@ export type CreateRoutineMutationError =
   | ForbiddenResponse
   | OrganizationNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type CreateRoutineMutationVariables = {
@@ -409,6 +424,7 @@ export const useCreateRoutine = <
     | ForbiddenResponse
     | OrganizationNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -431,6 +447,377 @@ export const useCreateRoutine = <
 > => {
   return useMutation(getCreateRoutineMutationOptions(options), queryClient);
 };
+export const getReadRoutineSentenceUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/routines/read`;
+};
+
+/**
+ * Read a sentence in English as New routine's answers: what the Bot does, when it starts, the schedule and what ends it. It writes nothing. createRoutine, createGoal or createCheckIn makes what it read. A repeated request with the same Idempotency-Key and body returns the first reading without asking the model again.
+ * @summary Read a sentence as a routine's answers
+ */
+export const readRoutineSentence = async (
+  organizationId: string,
+  routineSentence: RoutineSentence,
+  headers: ReadRoutineSentenceHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RoutineReading> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<RoutineReading>(getReadRoutineSentenceUrl(organizationId), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(routineSentence),
+  });
+};
+
+export const getReadRoutineSentenceMutationKey = () =>
+  ["readRoutineSentence"] as const;
+
+export const getReadRoutineSentenceMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ModelFailedResponse
+    | ModelNotConfiguredResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof readRoutineSentence>>,
+    TError,
+    ReadRoutineSentenceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof readRoutineSentence>>,
+  TError,
+  ReadRoutineSentenceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getReadRoutineSentenceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof readRoutineSentence>>,
+    ReadRoutineSentenceMutationVariables
+  > = (props) => {
+    const { organizationId, data, headers } = props ?? {};
+
+    return readRoutineSentence(organizationId, data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReadRoutineSentenceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof readRoutineSentence>>
+>;
+export type ReadRoutineSentenceMutationBody = RoutineSentence;
+export type ReadRoutineSentenceMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | OrganizationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ModelFailedResponse
+  | ModelNotConfiguredResponse
+  | UnexpectedErrorResponse;
+export type ReadRoutineSentenceMutationVariables = {
+  organizationId: string;
+  data: RoutineSentence;
+  headers: ReadRoutineSentenceHeaders;
+};
+
+/**
+ * @summary Read a sentence as a routine's answers
+ */
+export const useReadRoutineSentence = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ModelFailedResponse
+    | ModelNotConfiguredResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof readRoutineSentence>>,
+      TError,
+      ReadRoutineSentenceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof readRoutineSentence>>,
+  TError,
+  ReadRoutineSentenceMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getReadRoutineSentenceMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetRoutineUrl = (organizationId: string, routineId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/routines/${encodeURIComponent(String(routineId))}`;
+};
+
+/**
+ * Return one of the caller's routines as it stands now, with its newest run in lastRun. lastRun with a null status is a run still going, so a screen that follows its runs reads them while one is and stops when none is. One that does not exist, or is somebody else's, is not found.
+ * @summary Get a routine
+ */
+export const getRoutine = async (
+  organizationId: string,
+  routineId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<RoutineResponse> => {
+  return apiRequest<RoutineResponse>(
+    getGetRoutineUrl(organizationId, routineId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetRoutineQueryKey = (
+  organizationId: string,
+  routineId: string,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/routines/${routineId}`,
+  ] as const;
+};
+
+export const getGetRoutineQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRoutine>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  routineId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getRoutine>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetRoutineQueryKey(organizationId, routineId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getRoutine>>> = ({
+    signal,
+  }) => getRoutine(organizationId, routineId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      routineId !== null &&
+      routineId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRoutine>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type GetRoutineQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRoutine>>
+>;
+export type GetRoutineQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | RoutineNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useGetRoutine<
+  TData = Awaited<ReturnType<typeof getRoutine>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  routineId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getRoutine>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRoutine>>,
+          TError,
+          Awaited<ReturnType<typeof getRoutine>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetRoutine<
+  TData = Awaited<ReturnType<typeof getRoutine>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  routineId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getRoutine>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRoutine>>,
+          TError,
+          Awaited<ReturnType<typeof getRoutine>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useGetRoutine<
+  TData = Awaited<ReturnType<typeof getRoutine>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  routineId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getRoutine>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary Get a routine
+ */
+
+export function useGetRoutine<
+  TData = Awaited<ReturnType<typeof getRoutine>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | RoutineNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  routineId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getRoutine>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getGetRoutineQueryOptions(
+    organizationId,
+    routineId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getUpdateRoutineUrl = (
   organizationId: string,
   routineId: string,
@@ -494,6 +881,7 @@ export const getUpdateRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -548,6 +936,7 @@ export type UpdateRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type UpdateRoutineMutationVariables = {
@@ -567,6 +956,7 @@ export const useUpdateRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -643,6 +1033,7 @@ export const getDeleteRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -691,6 +1082,7 @@ export type DeleteRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type DeleteRoutineMutationVariables = {
@@ -709,6 +1101,7 @@ export const useDeleteRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -788,6 +1181,7 @@ export const getPauseRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -836,6 +1230,7 @@ export type PauseRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type PauseRoutineMutationVariables = {
@@ -854,6 +1249,7 @@ export const usePauseRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -933,6 +1329,7 @@ export const getResumeRoutineMutationOptions = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -981,6 +1378,7 @@ export type ResumeRoutineMutationError =
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type ResumeRoutineMutationVariables = {
@@ -999,6 +1397,7 @@ export const useResumeRoutine = <
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1072,9 +1471,11 @@ export const getRunRoutineMutationOptions = <
   TError =
     | InvalidRoutineResponse
     | UnauthenticatedResponse
+    | PlanRequiredResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1120,9 +1521,11 @@ export type RunRoutineMutationResult = NonNullable<
 export type RunRoutineMutationError =
   | InvalidRoutineResponse
   | UnauthenticatedResponse
+  | PlanRequiredResponse
   | ForbiddenResponse
   | RoutineNotFoundResponse
   | IdempotencyConflictResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 export type RunRoutineMutationVariables = {
@@ -1138,9 +1541,11 @@ export const useRunRoutine = <
   TError =
     | InvalidRoutineResponse
     | UnauthenticatedResponse
+    | PlanRequiredResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
     | IdempotencyConflictResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
   TContext = unknown,
@@ -1220,6 +1625,7 @@ export const getListRoutineRunsQueryOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1275,6 +1681,7 @@ export type ListRoutineRunsQueryError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | RoutineNotFoundResponse
+  | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
@@ -1285,6 +1692,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1320,6 +1728,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1355,6 +1764,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(
@@ -1386,6 +1796,7 @@ export function useListRoutineRuns<
     | UnauthenticatedResponse
     | ForbiddenResponse
     | RoutineNotFoundResponse
+    | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
 >(

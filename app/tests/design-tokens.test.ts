@@ -79,13 +79,14 @@ describe("default look tokens", () => {
     },
   );
 
-  // A stock shadcn theme drops in: no token beyond shadcn's own, the success color and the
+  // A stock shadcn theme drops in: no token beyond shadcn's own, the success and warning colors and the
   // empty-state pattern's.
   test.each(THEMES)("%s: declares only shadcn's tokens", (_, tokens) => {
     const extra = [...tokens.keys()].filter(
       (token) =>
         !SHADCN_TOKEN.test(token) &&
         token !== "--success" &&
+        token !== "--warning" &&
         !token.startsWith("--empty-pattern"),
     );
     expect(extra).toEqual([]);
@@ -111,9 +112,9 @@ describe("default look tokens", () => {
 describe("fonts", () => {
   const styles = read("../src/styles.css");
 
-  // OpenDuet is set in Inter.
-  test("Inter still loads", () => {
-    expect(styles).toContain('@import "@fontsource-variable/inter"');
+  // The app and OpenDuet are set in Figtree.
+  test("Figtree loads", () => {
+    expect(styles).toContain('@import "@fontsource-variable/figtree"');
   });
 });
 

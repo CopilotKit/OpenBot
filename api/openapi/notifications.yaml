@@ -15,7 +15,8 @@ paths:
       summary: List a person's devices
       description: >-
         Return one page of the phones a person registered for push
-        notifications, the first registered first. Never a device's push
+        notifications in this organization, the first registered first.
+        Never a device's push
         token. Only the person themselves may list them; there is no
         administrator view. A missing cursor starts at the first page and
         nextCursor null ends the list.
@@ -32,6 +33,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -47,6 +50,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -62,14 +67,18 @@ paths:
       summary: Register a device for push notifications
       description: >-
         Register one of the person's phones for push notifications under the
-        id the app made for it, or replace what that id holds. The app sends
+        id the app made for it, or replace what that id holds. A device is
+        registered in one organization, the one the address names, and gets
+        push notifications only from the person's Bots there. A person in
+        several organizations registers the phone in each one they want
+        notifications from, under the same id. The app sends
         its current push token every time it starts, so a token that changed
         replaces the old one and the device is never registered twice.
         Answers 200 whether the id was new or held a registration already.
         A token another account holds moves only once that
         account signed out on the phone. Only the person themselves may
         register their devices, and only where this deployment sends push
-        notifications (listNotificationTransports).
+        notifications to phones (its OpenBot phone app's project is set up).
       security:
         - webSession: []
         - appOAuth: [devices:write]
@@ -94,6 +103,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -111,6 +122,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: '#/components/responses/DeviceConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -120,8 +133,10 @@ paths:
       operationId: deleteDevice
       summary: Stop push notifications to a device
       description: >-
-        Stop sending push notifications to one of the person's phones. The
-        app does this when the person signs out on it, so another account
+        Stop sending push notifications to one of the person's phones from
+        this organization. Its registrations in the person's other
+        organizations stay. The app does this in each organization when the
+        person signs out on it, so another account
         can register the phone after them. Only the person themselves may
         remove their devices. A device already removed is not found, which a
         client can read as done.
@@ -134,6 +149,9 @@ paths:
       responses:
         '204':
           description: The device gets no more push notifications.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -144,6 +162,8 @@ paths:
           $ref: '#/components/responses/DeviceNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -180,6 +200,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -195,6 +217,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -240,6 +264,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -257,6 +283,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -300,6 +328,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -317,6 +347,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -360,6 +392,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -377,6 +411,8 @@ paths:
           $ref: '#/components/responses/TransportUnavailable'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         '503':
@@ -406,6 +442,9 @@ paths:
       responses:
         '204':
           description: The destination was disconnected.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -416,6 +455,8 @@ paths:
           $ref: '#/components/responses/DestinationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -448,6 +489,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -463,6 +506,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -478,9 +523,11 @@ paths:
       description: >-
         Return which ways of reaching the person each kind of update may use,
         for every one of their Bots at once: progress, decisions, questions,
-        and what their Bots' check-ins found. A kind the person never chose
-        for goes every way they can be reached. Only the person themselves
-        may read them.
+        and what their Bots' check-ins found. For an admin, also where they
+        hear that someone asked for access to an app, and the ways this
+        deployment can tell them. A kind the person never chose for goes
+        every way they can be reached. Only the person themselves may read
+        them.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -492,6 +539,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -507,6 +556,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -536,12 +587,18 @@ paths:
                 value:
                   routing:
                     question: [push, slack]
+              appAccessRequestsByEmail:
+                value:
+                  routing:
+                    appAccessRequest: [email]
       responses:
         '200':
           description: The person's notification settings, as saved.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -559,6 +616,8 @@ paths:
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -588,6 +647,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -603,6 +664,8 @@ paths:
           $ref: './common.yaml#/components/responses/OwnOnly'
         '404':
           $ref: './bots.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -637,6 +700,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -654,6 +719,8 @@ paths:
           $ref: './bots.yaml#/components/responses/BotNotFound'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -667,8 +734,10 @@ paths:
       summary: List the ways OpenBot can reach people here
       description: >-
         Return the ways this deployment can reach a person outside OpenBot.
-        One appears only once it is set up where OpenBot runs: push needs the
-        OpenBot phone app's project, Slack and Microsoft Teams need the
+        One appears only once it is set up where OpenBot runs: push is always
+        there for browsers (web push, saveWebPushSubscription) and reaches
+        phones once the OpenBot phone app's project is set up, Slack and
+        Microsoft Teams need the
         OpenTag pairing, and text messages need Twilio. A person's settings
         keep their choice for one that is not, for when it is. A missing
         cursor starts at the first page and nextCursor null ends the list.
@@ -685,6 +754,8 @@ paths:
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
           content:
             application/json:
               schema:
@@ -700,6 +771,8 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
           $ref: './common.yaml#/components/responses/ServerError'
         default:
@@ -736,7 +809,8 @@ components:
       type: object
       description: >-
         A phone that gets push notifications for the person, from every one
-        of their Bots. Never its push token.
+        of their Bots in the organization it is registered in. Never its
+        push token.
       required: [id, platform, createdAt]
       properties:
         id:
@@ -937,7 +1011,7 @@ components:
       enum: [push, slack, teams, sms]
       description: >-
         A way OpenBot reaches a person outside it: push notifications to their
-        phones, Slack, Microsoft Teams, or text messages.
+        phones and browsers, Slack, Microsoft Teams, or text messages.
     DeliveryKind:
       type: string
       enum: [reply, question, approval, attention]
@@ -1010,7 +1084,7 @@ components:
     UpdateRouting:
       type: object
       description: Where each kind of update may go.
-      required: [progress, decision, question, attention]
+      required: [progress, decision, question, attention, appAccessRequest]
       properties:
         progress:
           $ref: '#/components/schemas/UpdateRoute'
@@ -1020,6 +1094,47 @@ components:
           $ref: '#/components/schemas/UpdateRoute'
         attention:
           $ref: '#/components/schemas/UpdateRoute'
+        appAccessRequest:
+          $ref: '#/components/schemas/AppAccessRequestRoute'
+    AppAccessRequestChannel:
+      type: string
+      enum: [push, email, slack, teams, sms]
+      description: >-
+        A way OpenBot tells an admin that someone asked for access to an app:
+        push notifications to their phones and browsers (and OpenBot's own
+        notice while it is open), email, Slack, Microsoft Teams, or text
+        messages.
+    AppAccessRequestChannelAnswer:
+      type: string
+      x-extensible-enum: [push, email, slack, teams, sms]
+      description: >-
+        AppAccessRequestChannel, as an answer reads it. A client that meets a
+        value it doesn't know shows its title and keeps it.
+    AppAccessRequestRoute:
+      description: >-
+        Where an admin hears that someone asked for access to an app, or that
+        a request moved to a different step. all: every way they can be
+        reached, now and any set up later, until they choose. A list: only
+        those ways; an empty list keeps requests in OpenBot (Admin, Apps,
+        Requests). Only admins are told; anyone else's choice is kept and
+        unused.
+      oneOf:
+        - type: string
+          enum: [all]
+        - type: array
+          maxItems: 5
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannel'
+    AppAccessRequestChannelOption:
+      type: object
+      required: [id, title]
+      properties:
+        id:
+          $ref: '#/components/schemas/AppAccessRequestChannelAnswer'
+        title:
+          type: string
+          description: Its name, as a person reads it.
     NotificationSettings:
       type: object
       description: >-
@@ -1027,11 +1142,24 @@ components:
         progress: replies and results from work they weren't watching.
         decision: approvals a Bot needs before it acts. question: what a Bot
         asked and waits on. attention: what their Bots' check-ins found, at
-        most once an hour, every Bot in one message.
-      required: [routing]
+        most once an hour, every Bot in one message. appAccessRequest, for an
+        admin: someone in the organization asked for access to an app.
+      required: [routing, appAccessRequestChannels]
       properties:
         routing:
           $ref: '#/components/schemas/UpdateRouting'
+        appAccessRequestChannels:
+          type: array
+          maxItems: 5
+          description: >-
+            The ways this deployment can tell an admin about a request for
+            access to an app, each only once it is set up where OpenBot runs:
+            push, email (a mail server), and Slack, Microsoft Teams and text
+            messages as for every update. Slack, Teams and text messages reach
+            an admin who has connected one. In the order push, email, Slack,
+            Microsoft Teams, text messages.
+          items:
+            $ref: '#/components/schemas/AppAccessRequestChannelOption'
     UpdateNotificationSettingsRequest:
       type: object
       additionalProperties: false
@@ -1051,6 +1179,8 @@ components:
               $ref: '#/components/schemas/UpdateRoute'
             attention:
               $ref: '#/components/schemas/UpdateRoute'
+            appAccessRequest:
+              $ref: '#/components/schemas/AppAccessRequestRoute'
     BotNotifyLevel:
       type: string
       enum: [all, needs_input, none]
@@ -1104,6 +1234,9 @@ components:
         This deployment hasn't set up that way of reaching people: push
         notifications, the Slack and Teams pairing, or text messages. Or the
         organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1124,6 +1257,9 @@ components:
       description: >-
         Another account has the phone registered and hasn't signed out on it.
         Or the Idempotency-Key was used for a different request.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1155,6 +1291,9 @@ components:
       description: >-
         The person has no such device: it was removed already, or never
         registered. Or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1175,6 +1314,9 @@ components:
       description: >-
         The person has no such destination: it was disconnected already, or
         never connected. Or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1198,6 +1340,9 @@ components:
         used already or its code was wrong, the phone is connected to
         another person, or the Slack account, Teams account or phone is
         connected in another organization.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1240,6 +1385,9 @@ components:
       description: >-
         The text message provider didn't answer, so no code was sent or
         checked. Trying again can work.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1260,6 +1408,9 @@ components:
       description: >-
         The caller asked to link somebody else's account, or an administrator
         hasn't let them add Bots to Slack and Teams.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
       content:
         application/problem+json:
           schema:
@@ -1368,13 +1519,21 @@ components:
             createdAt: '2026-11-13T17:22:51.000Z'
         nextCursor: null
     NotificationSettingsExample:
-      summary: Questions by push and Slack, everything else every way.
+      summary: Questions by push and Slack, app requests by email, everything else every way.
       value:
         routing:
           progress: all
           decision: all
           question: [push, slack]
           attention: all
+          appAccessRequest: [email]
+        appAccessRequestChannels:
+          - id: push
+            title: Push
+          - id: email
+            title: Email
+          - id: slack
+            title: Slack
     BotNotificationSettingsExample:
       summary: Only what needs the person.
       value:

@@ -7,10 +7,13 @@
 // a time, always with the newest state, and OpenBot not answering, or answering anything but signed out, is let go
 // (OpenBot treats a report older than 90 s as stale, so one that never arrives ends the red dot rather than freezing
 // it). A signed-out answer goes the way any other signed-out answer goes.
+//
+// It is also how a running recording learns that its connection was revoked or signed out: the report passes the same
+// Recorder guard as recorder/me, with the recording's own token, every 30 s. There is no separate identity check.
 import type { RecorderActivity } from "@openbot/shared/recorder-api";
 import type { RecorderState } from "../protocol/messages";
 import { reportRecorderActivity } from "../shared/generated/recorder";
-import { OpenBotError, ORGANIZATION_ID } from "../shared/openbot-client";
+import { OpenBotError, organizationOf } from "../shared/openbot-client";
 
 /** How often a running recording reports, well inside the 90 s after which OpenBot treats a report as stale. */
 export const ACTIVITY_REPORT_MS = 30_000;
@@ -24,6 +27,8 @@ export type ActivityTarget = {
   openbotUrl: string;
   token: string;
   userId: string;
+  /** The organization the connection was made in (`organizationOf`). */
+  organizationId?: string;
 };
 
 type Timers = {
@@ -70,10 +75,14 @@ export function createActivityReport(deps: ActivityDeps): ActivityReport {
     const target = await deps.target();
     if (!target) return;
     try {
-      await reportRecorderActivity(ORGANIZATION_ID, activityOf(deps.state()), {
-        target,
-        signal: AbortSignal.timeout(REPORT_WAIT_MS),
-      });
+      await reportRecorderActivity(
+        organizationOf(target),
+        activityOf(deps.state()),
+        {
+          target,
+          signal: AbortSignal.timeout(REPORT_WAIT_MS),
+        },
+      );
     } catch (error) {
       if (error instanceof OpenBotError && error.signedOut)
         await deps.signedOut(error.body?.reason ?? "revoked", target);

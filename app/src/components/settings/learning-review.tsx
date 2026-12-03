@@ -1,14 +1,13 @@
 import type { LearningProposal } from "@openbot/shared/learning";
-import { IconChevronRight, IconSparkles } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import {
-  PageEmpty,
-  PageRows,
-  PageSection,
-} from "@/components/layout/page-shell";
+  IconChevronRight,
+  IconMessageCircle,
+  IconVideo,
+} from "@/components/icons";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -32,6 +31,13 @@ import {
   personalProposalQueryOptions,
   personalReviewQueryOptions,
 } from "@/lib/learning/queries";
+import {
+  type Failure,
+  failureOf,
+  failureSaid,
+  isHeld,
+  tooManyRequests,
+} from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /** What a proposal would do to the Skills, in the person's words. */
@@ -72,7 +78,8 @@ export function latestRunLine(
 type StartState = {
   pending: boolean;
   started: { from: string | null } | null;
-  error: string | null;
+  /** Kept whole, so a hold is said calmly (lib/load-failure.tsx). */
+  error: Failure | null;
 };
 
 /** Whether a run is going for one group: one it started and has not seen finish, or one the review shows running. */
@@ -105,7 +112,7 @@ function GroupError({ state }: { state: StartState | undefined }) {
   if (!state || state.pending || !state.error) return null;
   return (
     <p className="mt-4 text-destructive text-sm" role="alert">
-      {state.error}
+      {failureSaid(state.error)}
     </p>
   );
 }
@@ -114,7 +121,15 @@ function GroupError({ state }: { state: StartState | undefined }) {
  * Settings, Learning: the skills Learning proposed from the person's own recordings. Where people approve their own,
  * a row opens a dialog with Approve and Reject; where admins do, the same dialog is read-only.
  */
-export function LearningReview() {
+export function LearningReview({
+  heldAbove = false,
+}: {
+  /**
+   * The page above has already said OpenBot is holding off (a move, or the database out of reach):
+   * a hold here too is not said a second time.
+   */
+  heldAbove?: boolean;
+} = {}) {
   const review = useQuery(personalReviewQueryOptions());
   const decide = useMutation(
     reviewPersonalProposalMutationOptions(queryClient),
@@ -130,16 +145,7 @@ export function LearningReview() {
   );
   // One Learn now covers a whole group: every source is tried, and the button waits for all of them.
   // Each group keeps its own state, keyed by label. `from` is the group's latest run when it started.
-  const [starting, setStarting] = useState<
-    Record<
-      string,
-      {
-        pending: boolean;
-        started: { from: string | null } | null;
-        error: string | null;
-      }
-    >
-  >({});
+  const [starting, setStarting] = useState<Record<string, StartState>>({});
   // When a refetch finds fewer proposals waiting, some were approved on their own: Your skills shows them now.
   const waitingCount = review.data?.spaces.reduce(
     (count, source) =>
@@ -188,13 +194,22 @@ export function LearningReview() {
   if (review.isPending) return null;
   // A read that failed after one that answered leaves what that one said on screen, with why it may be out of date.
   if (!review.data) {
+    if (heldAbove && isHeld(review.error)) return null;
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">
-        {review.error?.message}
+        {failureSaid(review.error)}
       </p>
     );
   }
-  const stale = review.error ? staleSentence(review.error) : null;
+  /*
+   * A 429 is retried quietly while the last review stays on screen (query-client.ts), so it is the
+   * retry's reason, not an error, that says the review may be out of date meanwhile.
+   */
+  const stale = review.error
+    ? staleSentence(review.error)
+    : tooManyRequests(review.failureReason)
+      ? staleSentence(review.failureReason)
+      : null;
   const { canReview, spaces: sources, autoApprove } = review.data;
   // Shown at once while the save is on its way, as a switch is.
   const autoApproveOn =
@@ -206,6 +221,7 @@ export function LearningReview() {
   const unavailable = sources.some((source) => source.unavailable);
   // Sources that share a label are one group: the same words to the person, one Learn now.
   const groups: {
+    kind: "recordings" | "conversations";
     label: string;
     containers: string[];
     latestRun: LearningRunSummary | null;
@@ -215,6 +231,7 @@ export function LearningReview() {
     let group = groups.find((candidate) => candidate.label === source.label);
     if (!group) {
       group = {
+        kind: source.kind,
         label: source.label,
         containers: [],
         latestRun: null,
@@ -233,22 +250,9 @@ export function LearningReview() {
       if (proposal.status === "pending_review")
         group.waiting.push({ container: source.containerId, proposal });
   }
-  const anyWaiting = groups.some((group) => group.waiting.length > 0);
-  // With automatic approval on, an empty list says nothing the switch doesn't.
-  const showList = autoApproveOn !== true || anyWaiting;
-  // The heading says something waits only when a skill does: not while Learning runs, and not with nothing left to approve.
-  const heading = !anyWaiting
-    ? { title: "New skills", description: undefined }
-    : canReview
-      ? {
-          title: "Waiting for your review",
-          description: "Approve a skill to publish it to your Bots.",
-        }
-      : {
-          title: "Waiting for an admin",
-          description:
-            "An admin reviews these. You can read what Learning proposes here.",
-        };
+  const description = canReview
+    ? "Approve a skill to publish it to your Bots."
+    : "An admin reviews these. You can read what Learning proposes here.";
   const learnNowFor = async (group: {
     label: string;
     containers: string[];
@@ -261,13 +265,13 @@ export function LearningReview() {
       [group.label]: { pending: true, started: null, error: null },
     }));
     let started = false;
-    let error: string | null = null;
+    let error: Failure | null = null;
     for (const container of group.containers) {
       try {
         await learnNow.mutateAsync(container);
         started = true;
       } catch (failure) {
-        error = failure instanceof Error ? failure.message : String(failure);
+        error = failureOf(failure, String(failure));
       }
     }
     setStarting((all) => ({
@@ -280,13 +284,101 @@ export function LearningReview() {
     }));
   };
 
+  const waiting = groups.flatMap((group) => group.waiting);
   return (
-    <PageSection title={heading.title} description={heading.description}>
-      {stale ? (
-        <p className="mt-4 text-muted-foreground text-sm" role="status">
-          {stale}
-        </p>
-      ) : null}
+    <>
+      {canReview && groups.length > 0 && (
+        <PageRows>
+          {groups.map((group, index) => {
+            const title =
+              group.kind === "recordings"
+                ? "Learn from saved recordings"
+                : "Learn from finished conversations";
+            const busy = learningInProgress(group, starting[group.label]);
+            const needsLabel = groups.some(
+              (other) =>
+                other.kind === group.kind && other.label !== group.label,
+            );
+            return (
+              <Fragment key={group.label}>
+                {index > 0 && <Separator />}
+                <Item
+                  className="cursor-pointer text-left hover:bg-muted focus-visible:bg-muted"
+                  size="sm"
+                  render={
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => learnNowFor(group)}
+                    />
+                  }
+                >
+                  <ItemMedia variant="icon">
+                    {group.kind === "recordings" ? (
+                      <IconVideo />
+                    ) : (
+                      <IconMessageCircle />
+                    )}
+                  </ItemMedia>
+                  <ItemContent>
+                    <ItemTitle>
+                      {title}
+                      {needsLabel && ` · ${group.label}`}
+                    </ItemTitle>
+                    <ItemDescription>
+                      {group.kind === "recordings"
+                        ? "Check tasks you’ve already recorded for reusable skills."
+                        : "Check completed chats for reusable skills."}
+                      {busy && (
+                        <span className="block">Learning in progress…</span>
+                      )}
+                      {group.latestRun && (
+                        <span className="block">
+                          {latestRunLine(group.latestRun)}
+                        </span>
+                      )}
+                    </ItemDescription>
+                  </ItemContent>
+                </Item>
+                <GroupError state={starting[group.label]} />
+              </Fragment>
+            );
+          })}
+        </PageRows>
+      )}
+      {waiting.length > 0 && (
+        <PageSection title="Proposed skills" description={description}>
+          <PageRows>
+            {waiting.map(({ container, proposal }, index) => (
+              <Fragment key={`${container}:${proposal.id}`}>
+                {index > 0 && <Separator />}
+                <Item
+                  render={
+                    <button
+                      onClick={() => setOpen({ container, id: proposal.id })}
+                      type="button"
+                    />
+                  }
+                  size="sm"
+                >
+                  <ItemContent>
+                    <ItemTitle>
+                      {skillTitle(proposal.title, proposal.description)}
+                    </ItemTitle>
+                    <ItemDescription>{proposal.description}</ItemDescription>
+                  </ItemContent>
+                  <ItemActions>
+                    <span className="text-muted-foreground text-sm">
+                      {operationLabel(proposal)}
+                    </span>
+                    <IconChevronRight className="size-4 text-muted-foreground" />
+                  </ItemActions>
+                </Item>
+              </Fragment>
+            ))}
+          </PageRows>
+        </PageSection>
+      )}
       {autoApproveOn !== null && (
         <PageRows>
           <Item size="sm">
@@ -307,85 +399,14 @@ export function LearningReview() {
           </Item>
         </PageRows>
       )}
-      {groups
-        .filter((group) => canReview || group.waiting.length > 0)
-        .map((group) => (
-          <Fragment key={group.label}>
-            <PageRows>
-              <Item size="sm">
-                <ItemContent>
-                  <ItemTitle>{group.label}</ItemTitle>
-                  {canReview && (
-                    <ItemDescription>
-                      {group.latestRun
-                        ? latestRunLine(group.latestRun)
-                        : "No run yet."}
-                    </ItemDescription>
-                  )}
-                </ItemContent>
-                {canReview && (
-                  <ItemActions>
-                    <Button
-                      disabled={learningInProgress(
-                        group,
-                        starting[group.label],
-                      )}
-                      onClick={() => learnNowFor(group)}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                    >
-                      {learningInProgress(group, starting[group.label])
-                        ? "Learning in progress…"
-                        : "Learn now"}
-                    </Button>
-                  </ItemActions>
-                )}
-              </Item>
-              {group.waiting.map(({ container, proposal }) => (
-                <Fragment key={`${container}:${proposal.id}`}>
-                  <Separator />
-                  <Item
-                    render={
-                      <button
-                        onClick={() => setOpen({ container, id: proposal.id })}
-                        type="button"
-                      />
-                    }
-                    size="sm"
-                  >
-                    <ItemMedia variant="icon">
-                      <IconSparkles />
-                    </ItemMedia>
-                    <ItemContent>
-                      <ItemTitle>
-                        {skillTitle(proposal.title, proposal.description)}
-                      </ItemTitle>
-                      <ItemDescription>{proposal.description}</ItemDescription>
-                    </ItemContent>
-                    <ItemActions>
-                      <span className="text-muted-foreground text-sm">
-                        {operationLabel(proposal)}
-                      </span>
-                      <IconChevronRight className="size-4 text-muted-foreground" />
-                    </ItemActions>
-                  </Item>
-                </Fragment>
-              ))}
-            </PageRows>
-            {canReview && <GroupError state={starting[group.label]} />}
-          </Fragment>
-        ))}
-      {showList && !anyWaiting && !unreadable && !unavailable && (
-        <PageEmpty icon={IconSparkles} title="Nothing to review">
-          {autoApprove !== null
-            ? "New proposals show up here after Learning analyses your recordings and conversations."
-            : "New proposals show up here after Learning analyses your recordings."}
-        </PageEmpty>
-      )}
+      {stale ? (
+        <p className="mt-4 text-muted-foreground text-sm" role="status">
+          {stale}
+        </p>
+      ) : null}
       {saveAutoApprove.error && (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {saveAutoApprove.error.message}
+          {failureSaid(saveAutoApprove.error)}
         </p>
       )}
       {unavailable && (
@@ -433,6 +454,6 @@ export function LearningReview() {
           publishedNote="Published. Your Bots use it from their next conversation."
         />
       )}
-    </PageSection>
+    </>
   );
 }

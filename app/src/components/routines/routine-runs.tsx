@@ -1,6 +1,9 @@
 import { Link } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import type { RoutineRecord, RoutineRunRecord } from "@/lib/routines/queries";
+import { runSourceLabel } from "@/lib/routines/run-source";
 import { cn } from "@/lib/utils";
 import { useRoutineRuns } from "./use-routine-runs";
 
@@ -33,7 +36,7 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   }
   if (lastRun.status === null) {
     return {
-      text: "Running…",
+      text: "Running now",
       className: "text-muted-foreground",
       dot: "animate-pulse bg-muted-foreground",
     };
@@ -49,15 +52,15 @@ function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   if (lastRun.status === "skipped") {
     return {
       text: `Skipped ${when}`,
-      className: "text-amber-600 dark:text-amber-500",
-      dot: "bg-amber-500",
+      className: "text-warning",
+      dot: "bg-warning",
     };
   }
   if (lastRun.status === "succeeded") {
     return {
       text: `Ran ${when}`,
       className: "text-muted-foreground",
-      dot: "bg-emerald-500",
+      dot: "bg-success",
     };
   }
   // An outcome this DTO doesn't recognise degrades to a neutral label rather than an invented
@@ -113,11 +116,11 @@ const RUN_STATUS: Record<
   { text: string; dot: string; className: string }
 > = {
   running: {
-    text: "Running",
+    text: "Running now",
     dot: "animate-pulse bg-muted-foreground",
     className: "",
   },
-  succeeded: { text: "Succeeded", dot: "bg-emerald-500", className: "" },
+  succeeded: { text: "Succeeded", dot: "bg-success", className: "" },
   failed: {
     text: "Failed",
     dot: "bg-destructive",
@@ -125,8 +128,8 @@ const RUN_STATUS: Record<
   },
   skipped: {
     text: "Skipped",
-    dot: "bg-amber-500",
-    className: "text-amber-600 dark:text-amber-500",
+    dot: "bg-warning",
+    className: "text-warning",
   },
   waiting: { text: "Waiting for you", dot: "bg-sky-500", className: "" },
 };
@@ -146,7 +149,7 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
   if (runs.error)
     return (
       <p className="text-destructive text-xs" role="alert">
-        {runs.error.message}
+        {failureSaid(runs.error)}
       </p>
     );
   if (!runs.data?.length)
@@ -172,12 +175,7 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
               </span>
             ) : null}
             <span className="text-muted-foreground">
-              {run.source === "run_now"
-                ? "Run now"
-                : run.source === "trigger"
-                  ? "Triggered"
-                  : "Scheduled"}{" "}
-              · {relativeTime(run.startedAt)}
+              {runSourceLabel(run.source)} · {relativeTime(run.startedAt)}
             </span>
             {routine.conversation.gone ? null : (
               <Link
@@ -196,6 +194,45 @@ export function RoutineRuns({ routine }: { routine: RoutineRecord }) {
           </li>
         );
       })}
+      {runs.hasNextPage ? (
+        <li>
+          <MoreRuns runs={runs} />
+        </li>
+      ) : null}
     </ul>
+  );
+}
+
+/**
+ * Show more, under a run history that has older runs than it shows: the next page, read when asked
+ * for. A history only grows, so it is never read to its end by itself. Nothing when every run is
+ * shown.
+ */
+export function MoreRuns({
+  runs,
+}: {
+  runs: Pick<
+    ReturnType<typeof useRoutineRuns>,
+    "hasNextPage" | "isFetchingNextPage" | "isFetchNextPageError" | "error"
+  > & { fetchNextPage: () => unknown };
+}) {
+  if (!runs.hasNextPage) return null;
+  return (
+    <div className="mt-3 flex flex-col items-start gap-2">
+      {runs.isFetchNextPageError ? (
+        <p className="text-destructive text-sm" role="alert">
+          {loadFailure(runs.error, "Couldn't load more runs. Try again.")}
+        </p>
+      ) : null}
+      <Button
+        disabled={runs.isFetchingNextPage}
+        onClick={() => void runs.fetchNextPage()}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
+        Show more
+      </Button>
+    </div>
   );
 }

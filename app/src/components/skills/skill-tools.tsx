@@ -1,7 +1,7 @@
 import { RESEARCH_ROLES } from "@openbot/shared/research";
-import { IconChevronRight, IconPlugOff, IconWorld } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
+import { IconChevronRight, IconPlugOff, IconWorld } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,12 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { appsQueryOptions } from "@/lib/apps/queries";
+import { useAppsOpen } from "@/lib/enterprise/apps-open";
+import { loadFailure } from "@/lib/load-failure";
 import { undeclaredElsewhere } from "@/lib/skills/form";
 
 /**
@@ -68,7 +69,7 @@ type ToolGroup = {
 };
 
 /** `create_routine` → "Create routine". The raw name stays on the row's tooltip. */
-function toolTitle(name: string): string {
+export function toolTitle(name: string): string {
   const words = name.replace(/[_-]+/g, " ").trim();
   return words ? words[0]?.toUpperCase() + words.slice(1) : name;
 }
@@ -98,6 +99,8 @@ export function SkillTools({
   onChange: (refs: string[]) => void;
 }) {
   const plugins = useQuery(appsQueryOptions());
+  // Apps open: anybody adds an app, so an app not added yet is not an admin's to add.
+  const appsOpen = useAppsOpen() === true;
   const [open, setOpen] = useState<string | null>(null);
   const held = new Set(selected);
 
@@ -117,7 +120,10 @@ export function SkillTools({
   if (!plugins.data) {
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
-        Couldn't load the tools. Try again in a moment.
+        {loadFailure(
+          plugins.error,
+          "Couldn't load the tools. Try again in a moment.",
+        )}
       </p>
     );
   }
@@ -191,7 +197,6 @@ export function SkillTools({
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">{group.media}</ItemMedia>
                 <ItemContent>
                   <ItemTitle>{group.title}</ItemTitle>
                   <ItemDescription>
@@ -232,7 +237,9 @@ export function SkillTools({
               <DialogTitle>{current.title}</DialogTitle>
               <DialogDescription>
                 {current.unavailable
-                  ? "These do nothing until an admin adds the app. Untick one to remove it from the skill."
+                  ? appsOpen
+                    ? "These do nothing until the app is added. Untick one to remove it from the skill."
+                    : "These do nothing until an admin adds the app. Untick one to remove it from the skill."
                   : "Using this skill loads the tools you tick for that reply."}
               </DialogDescription>
             </DialogHeader>
@@ -255,7 +262,7 @@ export function SkillTools({
                        * worth seeing before ticking it.
                        */}
                       {tool.writes ? (
-                        <span className="text-amber-600 text-xs dark:text-amber-500">
+                        <span className="text-warning text-xs">
                           changes things
                         </span>
                       ) : null}

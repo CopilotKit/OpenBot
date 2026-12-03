@@ -1,12 +1,14 @@
 import {
   IconArrowLeft,
   IconBell,
+  IconBrain,
   IconBuilding,
   IconKey,
   IconLayoutGrid,
   IconListCheck,
   IconSettings,
-} from "@tabler/icons-react";
+  IconUsersGroup,
+} from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
@@ -22,6 +24,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
+import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { managePaths } from "@/lib/manage-paths";
@@ -63,9 +66,10 @@ type SettingsSidebarItem = {
 /**
  * Settings, for every Bot at once (`docs/how-openbot-works.md`), in three groups:
  *
- * - You: your account, where updates reach you, your Vault, the organization you work in, and
- *   your API keys.
- * - Every Bot: what is set once for all of them, in the fixed order of `lib/primitives.ts`.
+ * - You: your account, where updates reach you, your Vault, the organization you work in and its
+ *   teams, and your API keys.
+ * - Every Bot: the AI they run on (AI providers), then what is set once for all of them, in the fixed
+ *   order of `lib/primitives.ts`.
  *   Conversations is not here: it is where work happens, not something to set. Routines, Memory,
  *   Skills and Apps (Connections) are things you make and come back to, so they are in the main
  *   menu (`lib/navigation.ts`).
@@ -106,11 +110,33 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     linkOptions: { to: "/settings/organization" },
   },
   {
+    /*
+     * The organization's teams, for everybody in it, right after the organization they are part of.
+     * Not inside Admin only: a team's members and maintainers are mostly not admins. Admin draws the
+     * same pages in its own frame at /admin/teams.
+     */
+    group: "you",
+    title: "Teams",
+    icon: IconUsersGroup,
+    organization: true,
+    linkOptions: { to: "/settings/teams" },
+  },
+  {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
     group: "you",
     title: "API keys",
     icon: IconKey,
     linkOptions: { to: "/settings/api-keys" },
+  },
+  {
+    /*
+     * The AI every Bot runs on: each provider connected, with a page of its own. The same mark as
+     * Admin → AI providers, which shows the organization's from the admin's side.
+     */
+    group: "every-bot",
+    title: AI_PROVIDERS_TITLE,
+    icon: IconBrain,
+    linkOptions: { to: "/settings/providers" },
   },
   {
     /* The computer Bots work on, folders, what OpenBot runs here, and your Recorder browsers. */
@@ -220,6 +246,7 @@ export function SettingsSidebar({
                 {entries.map((option) => (
                   <SidebarMenuItem key={option.title}>
                     <SidebarMenuButton
+                      size="page"
                       render={(props) => (
                         <Link
                           {...option.linkOptions}
@@ -228,7 +255,10 @@ export function SettingsSidebar({
                           {...props}
                         >
                           <option.icon className="mr-2 h-4 w-4" />
-                          {option.title}
+                          {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
+                          <span className="min-w-0 truncate">
+                            {option.title}
+                          </span>
                           {option.setup && toFix > 0 ? (
                             <span className="sr-only">
                               , {toFix} {toFix === 1 ? "needs" : "need"} setup

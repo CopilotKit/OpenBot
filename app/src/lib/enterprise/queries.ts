@@ -5,6 +5,8 @@ import {
 } from "@/lib/api/generated/capabilities/capabilities";
 import { getCheckInUsage } from "@/lib/api/generated/check-ins/check-ins";
 import type {
+  AppsSetting,
+  WindowsAllowlist,
   NetworkPolicy as ApiNetworkPolicy,
   BotCheckInUsage,
   Capability,
@@ -20,6 +22,8 @@ import {
   replayNetworkPolicy,
 } from "@/lib/api/generated/network-policies/network-policies";
 import {
+  getAppsSetting,
+  getWindowsAllowlist,
   getModelUsage,
   getOrganizationSettings,
   listComputerActions,
@@ -171,7 +175,42 @@ export const enterpriseKeys = {
   networkReplay: (candidate: NetworkCandidate) =>
     ["enterprise", "network-replay", candidate] as const,
   computerMode: () => ["enterprise", "computer-mode"] as const,
+  appsSetting: () => ["enterprise", "apps-setting"] as const,
+  windowsAllowlist: () => ["enterprise", "windows-allowlist"] as const,
 };
+
+/**
+ * The programs Bots may use on Windows computers, and whether this OpenBot has Windows computers
+ * (`available`). Its own resource, apart from the organization's other settings, whose answer the
+ * apps already released hold closed to new fields. Only an admin reads it.
+ */
+export function windowsAllowlistQueryOptions() {
+  return queryOptions({
+    queryKey: enterpriseKeys.windowsAllowlist(),
+    queryFn: ({ signal }): Promise<WindowsAllowlist> =>
+      getWindowsAllowlist(organizationId(), {
+        signal,
+        fallback:
+          "Couldn't load the programs Bots may use on Windows computers.",
+      }),
+  });
+}
+
+/**
+ * Whether the organization's apps are open (the default) or locked down. Its own resource, which
+ * every member may read: locked down, an admin approves each request, one press gives an app's
+ * read-only actions, and an app is open to Bot owners only once an admin opens it.
+ */
+export function appsSettingQueryOptions() {
+  return queryOptions({
+    queryKey: enterpriseKeys.appsSetting(),
+    queryFn: ({ signal }): Promise<AppsSetting> =>
+      getAppsSetting(organizationId(), {
+        signal,
+        fallback: "Couldn't load how apps are given.",
+      }),
+  });
+}
 
 /**
  * How Bots get computers here: the settings' read-only `computerMode`. Null from a server that

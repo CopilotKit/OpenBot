@@ -1,12 +1,7 @@
-import {
-  IconClock,
-  IconPlayerPlay,
-  IconRadar,
-  IconRepeat,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type LinkProps, useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
+import { IconRadar } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -33,7 +28,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -45,7 +39,9 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import {
   changeProactiveSettingMutationKey,
   changeProactiveSettingMutationOptions,
@@ -91,6 +87,19 @@ export function CheckInRoutePage({
   );
   const back = routinesOf(agentId);
   const setting = settings.data?.find((row) => row.id === checkInId);
+  const listed = [...(bots.data ?? []), ...(hidden.data ?? [])].find(
+    (bot) => bot.id === setting?.botId,
+  )?.name;
+  // A Bot neither list has is read on its own, so the page still says its real name.
+  const alone = useQuery({
+    ...agentQueryOptions(setting?.botId ?? ""),
+    enabled:
+      setting !== undefined &&
+      bots.isSuccess &&
+      hidden.isSuccess &&
+      listed === undefined,
+    retry: false,
+  });
   if (!setting)
     return (
       <RoutineDetailMissing
@@ -101,10 +110,7 @@ export function CheckInRoutePage({
         read={settings}
       />
     );
-  const botName =
-    [...(bots.data ?? []), ...(hidden.data ?? [])].find(
-      (bot) => bot.id === setting.botId,
-    )?.name ?? "A Bot";
+  const botName = listed ?? alone.data?.name ?? "A Bot";
   return (
     <CheckInPage
       back={back}
@@ -118,8 +124,7 @@ export function CheckInRoutePage({
 
 /**
  * Everything about one check-in: whether it is on, running it now, how often it looks, and removing
- * it. Each takes effect at once, as it did in the dialog; Remove, the last row, asks first, then
- * returns to the list.
+ * it. Each takes effect at once; Remove, the last row, asks first, then returns to the list.
  */
 export function CheckInPage({
   setting,
@@ -166,9 +171,6 @@ export function CheckInPage({
       <PageSection>
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconClock />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{checkInStatus(setting, blocked)}</ItemTitle>
               {onItsWay ? (
@@ -189,15 +191,12 @@ export function CheckInPage({
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconRadar />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>On</ItemTitle>
               <ItemDescription>
                 {setting.enabled
                   ? "It looks on its own, and tells you when something needs you."
-                  : "Off. It won't look until you turn it on."}
+                  : "Paused. It won't look until you turn it on."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
@@ -218,17 +217,16 @@ export function CheckInPage({
             render={
               <button
                 disabled={!setting.enabled || !!blocked || change.isPending}
-                onClick={() =>
-                  change.mutate({ setting, change: { kind: "run" } })
-                }
+                onClick={() => {
+                  // Bots can't run until a card is added: the dialog says why, in place of a run.
+                  if (stopIfNeedsCard()) return;
+                  change.mutate({ setting, change: { kind: "run" } });
+                }}
                 type="button"
               />
             }
             size="sm"
           >
-            <ItemMedia variant="icon">
-              <IconPlayerPlay />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {change.isPending && change.variables.change.kind === "run"
@@ -238,15 +236,12 @@ export function CheckInPage({
               <ItemDescription>
                 {setting.enabled
                   ? "Looks now, instead of waiting for the next time. It only reads."
-                  : "It's off. Turn it on first."}
+                  : "It's paused. Turn it on first."}
               </ItemDescription>
             </ItemContent>
           </Item>
           <Separator />
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconRepeat />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 <label htmlFor={`${id}-interval`}>How often</label>
@@ -291,7 +286,7 @@ export function CheckInPage({
         </PageRows>
         {change.error && !confirming ? (
           <p className="mt-3 text-destructive text-sm" role="alert">
-            {change.error.message}
+            {failureSaid(change.error)}
           </p>
         ) : null}
       </PageSection>
@@ -307,7 +302,7 @@ export function CheckInPage({
           {change.error ? (
             <DialogBody className="mt-4">
               <p className="text-destructive text-sm" role="alert">
-                {change.error.message}
+                {failureSaid(change.error)}
               </p>
             </DialogBody>
           ) : null}

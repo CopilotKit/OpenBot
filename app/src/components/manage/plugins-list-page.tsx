@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import * as React from "react";
 import {
   IconApps,
   IconBrandGoogleDrive,
@@ -5,11 +8,9 @@ import {
   IconChevronRight,
   IconCircleCheck,
   IconPlug,
-} from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import * as React from "react";
+} from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -34,6 +35,10 @@ import {
   appsQueryOptions,
   catalogueQueryOptions,
 } from "@/lib/apps/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { mayAddApps } from "@/lib/auth/roles";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import {
   directoryProvider,
@@ -65,7 +70,7 @@ import { toolsListError } from "@/lib/plugins/tools-error";
  */
 
 /**
- * A vendor's own mark where Tabler ships one. Everything else draws the server's logo, or its
+ * A vendor's own mark where the icon set ships one. Everything else draws the server's logo, or its
  * initial: a server an administrator added by URL has no catalogue entry and so no mark of its own,
  * and a column of identical plugs would tell one vendor from another no better than no icon at all.
  */
@@ -126,10 +131,17 @@ function summaryFor(
  */
 export function PluginsListPage({
   children,
+  request,
 }: {
   children?: React.ReactNode;
+  /** The request a notice about it opened: Admin, Apps' `?request=`. */
+  request?: string;
 } = {}) {
   const paths = useManagePaths();
+  const edition = useQuery(deploymentCapabilitiesQueryOptions()).data?.edition;
+  const role = useQuery(currentUserQueryOptions()).data?.role;
+  // Offered to exactly the people Connections offers its Add custom MCP to.
+  const mayAddServer = mayAddApps(edition === "personal", role);
   const plugins = useQuery(appsQueryOptions());
   const catalogue = useQuery(catalogueQueryOptions());
   const setup = useQuery(appSetupQueryOptions());
@@ -144,6 +156,8 @@ export function PluginsListPage({
   const moreApps = moreAppsRow(
     provider,
     setup.data?.directoryAvailable ?? false,
+    undefined,
+    paths.hosted,
   );
 
   /*
@@ -167,6 +181,17 @@ export function PluginsListPage({
 
   return (
     <PageShell
+      /*
+       * The page's one verb, as on Connections: an MCP server OpenBot doesn't list, added by its
+       * address. The same form, opened from here, so an admin finds it where apps are set up.
+       */
+      action={
+        mayAddServer ? (
+          <PageAddButton link={{ to: "/admin/plugins/new" }}>
+            Add custom MCP
+          </PageAddButton>
+        ) : undefined
+      }
       description="Connect services for your company, then choose which Bots can use each service’s tools."
       title="Apps"
     >
@@ -174,7 +199,10 @@ export function PluginsListPage({
       {plugins.isPending || catalogue.isPending ? null : plugins.error ||
         catalogue.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
-          Couldn't load apps. Try again in a moment.
+          {loadFailure(
+            [plugins.error, catalogue.error],
+            "Couldn't load apps. Try again in a moment.",
+          )}
         </p>
       ) : (
         <>
@@ -182,7 +210,7 @@ export function PluginsListPage({
            * First, because each one is somebody waiting. All of them, not only those about an app
            * that is connected: an app nobody has switched on has no page of its own to list them on.
            */}
-          <AccessRequestsSection />
+          <AccessRequestsSection focus={request} />
 
           <PageSection
             description="Added for everybody. Open one to set it up and choose which Bots get its tools."
@@ -195,6 +223,10 @@ export function PluginsListPage({
             ) : (
               <PageRows>
                 {plugins.data?.map((server, index) => {
+                  const note = toolsListError(server.lastError, {
+                    title: server.title,
+                    personal: edition === "personal",
+                  });
                   return (
                     <React.Fragment key={server.id}>
                       {/*
@@ -219,17 +251,15 @@ export function PluginsListPage({
                           {/*
                            * The vendor's last failure takes the description's place when there is
                            * one. A server with no tools and no explanation reads as a server that
-                           * offers nothing, which sends somebody looking in the wrong place.
+                           * offers nothing, which sends somebody looking in the wrong place. Red
+                           * only for a failure: an app waiting for somebody to connect is not one.
                            */}
                           <ItemDescription
                             className={
-                              server.lastError ? "text-destructive" : undefined
+                              note?.error ? "text-destructive" : undefined
                             }
                           >
-                            {toolsListError(server.lastError, {
-                              title: server.title,
-                              personal: false,
-                            }) ?? server.summary}
+                            {note?.text ?? server.summary}
                           </ItemDescription>
                         </ItemContent>
                         <ItemActions>
@@ -257,7 +287,7 @@ export function PluginsListPage({
           </PageSection>
 
           <PageSection
-            description="Reviewed, first-party servers. Open one to add it."
+            description="Reviewed, first-party servers. Open one to connect it."
             title="Explore apps"
           >
             {explore.length === 0 ? (
@@ -286,7 +316,7 @@ export function PluginsListPage({
                             count={requestCounts?.byApp[entry.key] ?? 0}
                           />
                           <span className="text-muted-foreground text-xs">
-                            Not added
+                            Not connected
                           </span>
                           <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
                         </ItemActions>

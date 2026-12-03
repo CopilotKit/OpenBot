@@ -74,6 +74,12 @@ export const ListGoalsResponse = zod.object({
             .string()
             .nullable()
             .describe("What its newest run said, or null."),
+          running: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+            ),
           subscriptions: zod.array(
             zod
               .object({
@@ -262,6 +268,12 @@ export const CreateGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -320,7 +332,7 @@ export const CreateGoalResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -446,6 +458,12 @@ export const UpdateGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -504,7 +522,7 @@ export const UpdateGoalResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -606,6 +624,12 @@ export const PauseGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -664,7 +688,7 @@ export const PauseGoalResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -727,6 +751,12 @@ export const ResumeGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -785,7 +815,7 @@ export const ResumeGoalResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -848,6 +878,12 @@ export const CompleteGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -906,7 +942,7 @@ export const CompleteGoalResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -2885,7 +2921,7 @@ export const CreateGoalTriggerResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -4021,7 +4057,7 @@ export const UpdateGoalTriggerResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -4733,7 +4769,7 @@ export const EnableGoalTriggerResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -5400,7 +5436,7 @@ export const DisableGoalTriggerResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 
@@ -6140,7 +6176,7 @@ export const ReplaceGoalTriggerSecretResponse = zod.object({
     })
     .optional()
     .describe(
-      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve.",
+      "What making a Bot public means for the shared app accounts it uses. An administrator's change approves them; anybody else's lists the ones an administrator still has to approve. While the organization's apps are open (getAppsSetting), nothing needs approving and needsApproval is empty.",
     ),
 });
 

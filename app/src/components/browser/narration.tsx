@@ -1,16 +1,15 @@
 import type { LauncherState } from "@openbot/shared/openbot-browser";
+import { useId } from "react";
 import {
   IconInfoCircle,
   IconMicrophone,
   IconMicrophoneOff,
-} from "@tabler/icons-react";
-import { useId } from "react";
+} from "@/components/icons";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -85,9 +84,6 @@ export function NativeNarrationRow({
     const known = choice.narration !== undefined;
     return (
       <Item size="sm">
-        <ItemMedia variant="icon">
-          {on ? <IconMicrophone /> : <IconMicrophoneOff />}
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Narration</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -109,12 +105,8 @@ export function NativeNarrationRow({
       </Item>
     );
   }
-  const hearing = voice !== "muted" && voice !== "unavailable";
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {hearing ? <IconMicrophone /> : <IconMicrophoneOff />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>Narration</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -123,7 +115,7 @@ export function NativeNarrationRow({
               {/* Decorative: the word beside it says it is live. */}
               <span
                 aria-hidden="true"
-                className="size-1.5 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse"
+                className="size-1.5 shrink-0 rounded-full bg-success motion-safe:animate-pulse"
               />
               {nativeNarrationSentence(voice)}
             </span>
@@ -170,13 +162,13 @@ export function NarrationSwitch({
     >
       {listening ? (
         <span
-          className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400"
+          className="inline-flex items-center gap-1.5 text-success"
           role="status"
         >
           {/* Decorative: the word beside it says it is live. */}
           <span
             aria-hidden="true"
-            className="size-1.5 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse"
+            className="size-1.5 shrink-0 rounded-full bg-success motion-safe:animate-pulse"
           />
           Listening
         </span>
@@ -305,13 +297,6 @@ export function NarrationRow({
     (narration.supported && narration.on ? NARRATION_ON : NARRATION_OFF);
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {narration.supported && narration.on ? (
-          <IconMicrophone />
-        ) : (
-          <IconMicrophoneOff />
-        )}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle id={labelId}>Narration</ItemTitle>
         <ItemDescription className="line-clamp-none" role="status">
@@ -320,7 +305,7 @@ export function NarrationRow({
               {/* Decorative: the word beside it says it is live. */}
               <span
                 aria-hidden="true"
-                className="size-1.5 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse"
+                className="size-1.5 shrink-0 rounded-full bg-success motion-safe:animate-pulse"
               />
               {sentence}
             </span>

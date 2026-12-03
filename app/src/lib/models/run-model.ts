@@ -1,11 +1,21 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
+import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import { takesNoModelChoice } from "@/lib/bot-agents/queries";
+import { failureToastType } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
-import { type ModelPick, requestFor, shownPick } from "./effort";
+import { canChoose, everyModel } from "./connections";
+import {
+  type ModelPick,
+  offeredBotDefault,
+  requestFor,
+  shownPick,
+} from "./effort";
 import { setConversationModelMutationOptions } from "./mutations";
 import {
   type ConversationModel,
+  type ConversationModelInput,
   conversationModelQueryOptions,
   type ModelCatalogue,
   type ModelExposure,
@@ -48,8 +58,8 @@ export function unverifiedModelNotice(picked: string, now: string): string {
  *
  * A PICK THAT STOPS BEING OFFERED IS SAID, NEVER SWAPPED SILENTLY. An admin can take the picked
  * model off the allowlist while the conversation is open. The server then runs the next message on
- * the default and keeps the pick for when the model is offered again. So each send first asks the
- * server again what the conversation runs on, which also brings the picker in line, and when the
+ * the default and keeps the pick for when the model is offered again. So each send asks the server
+ * again, beside the message, what the conversation runs on, which also brings the picker in line, and when the
  * person's own pick has turned into the default without them choosing it, and the model is no
  * longer offered, `notice` says so in the composer. It goes when the person picks a model, or when
  * the model is offered again.
@@ -58,11 +68,12 @@ export function useConversationModel(
   channelId: string,
   catalogue: ModelCatalogue | undefined,
 ) {
-  const choosable = catalogue?.choosable === true;
+  const choosable = canChoose(catalogue);
   const saved = useQuery({
     ...conversationModelQueryOptions(channelId),
     enabled: choosable,
   });
+  const botDefault = offeredBotDefault(saved.data?.defaultModel, catalogue);
   const save = useMutation(setConversationModelMutationOptions(queryClient));
   const pendingSave = useRef<Promise<ConversationModel> | null>(null);
   const picked = save.isPending ? save.variables.pick : saved.data;
@@ -78,10 +89,8 @@ export function useConversationModel(
   );
   /** Every model's label seen here, so one dropped from the list is still named by its label. */
   const labels = useRef(new Map<string, string>());
-  for (const option of catalogue?.models ?? [])
+  for (const option of everyModel(catalogue))
     labels.current.set(option.id, option.label);
-  /** The check of a pick that turned into the default, while one is under way. */
-  const checking = useRef<Promise<void> | null>(null);
 
   /**
    * Hear what the server says the conversation runs on now. A pick that became the default is only
@@ -95,7 +104,7 @@ export function useConversationModel(
     if (data.model !== null) {
       setWithdrawn(null);
       // Offered again since the list here was read: read it again, so the picker shows it.
-      if (catalogue && !catalogue.models.some((m) => m.id === data.model))
+      if (catalogue && !everyModel(catalogue).some((m) => m.id === data.model))
         return queryClient
           .invalidateQueries({
             queryKey: modelCatalogueQueryOptions().queryKey,
@@ -104,27 +113,29 @@ export function useConversationModel(
       return Promise.resolve();
     }
     if (!before) return Promise.resolve();
-    const check = queryClient
-      .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
-      .then((fresh) => {
-        if (fresh.models.some((option) => option.id === before)) return;
-        const now =
-          fresh.models.find((option) => option.id === fresh.default)?.label ??
-          fresh.default;
-        setWithdrawn({
-          channelId,
-          model: before,
-          notice: withdrawnModelNotice(
-            labels.current.get(before) ?? before,
-            now,
-            fresh.exposure,
-          ),
-        });
-      })
-      // The server decides what a run uses either way; a check that failed only goes unsaid.
-      .catch(() => undefined);
-    checking.current = check;
-    return check;
+    return (
+      queryClient
+        .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
+        .then((fresh) => {
+          if (everyModel(fresh).some((option) => option.id === before)) return;
+          const defaultModel =
+            offeredBotDefault(data.defaultModel, fresh)?.model ?? fresh.default;
+          const now =
+            fresh.models.find((option) => option.id === defaultModel)?.label ??
+            defaultModel;
+          setWithdrawn({
+            channelId,
+            model: before,
+            notice: withdrawnModelNotice(
+              labels.current.get(before) ?? before,
+              now,
+              fresh.exposure,
+            ),
+          });
+        })
+        // The server decides what a run uses either way; a check that failed only goes unsaid.
+        .catch(() => undefined)
+    );
   };
   const hearRef = useRef(hear);
   hearRef.current = hear;
@@ -136,12 +147,18 @@ export function useConversationModel(
   }, [choosable, saved.data, save.isPending]);
 
   return {
+    defaultModel: botDefault?.model,
     /** What the picker shows. Undefined until both the catalogue and the pick have loaded. */
     value:
       choosable && saved.data === undefined
         ? undefined
-        : shownPick(picked, catalogue),
+        : shownPick(picked, catalogue, botDefault),
     saving: save.isPending,
+    /**
+     * The AI connection the next run would use, when it is connected but can't run now, and why
+     * (the choice's `stopped`). Null when it can run, or from an OpenBot older than several.
+     */
+    stopped: saved.data?.stopped ?? null,
     /**
      * What the composer says about the pick: the chosen model doesn't work with this Bot yet, or
      * it stopped being offered.
@@ -150,28 +167,39 @@ export function useConversationModel(
       (!save.isPending && saved.data?.unverified && catalogue
         ? unverifiedModelNotice(
             saved.data.unverified.label,
-            catalogue.models.find((option) => option.id === catalogue.default)
-              ?.label ?? catalogue.default,
+            catalogue.models.find(
+              (option) =>
+                option.id === (botDefault?.model ?? catalogue.default),
+            )?.label ??
+              botDefault?.model ??
+              catalogue.default,
           )
         : null) ??
       (withdrawn?.channelId === channelId ? withdrawn.notice : null),
-    // Read the ref at submission time, including a choice made before React renders again.
+    /*
+     * Waits only for a pick still being saved: the run reads the saved pick, so it must be there.
+     * Read the ref at submission time, including a choice made before React renders again.
+     *
+     * NOT FOR THE SERVER'S ANSWER. The server reads the pick when the run starts, so the message
+     * goes at once on the pick this screen holds, and what the conversation runs on is asked again
+     * beside it, which brings the picker in line and says a withdrawn pick in the composer. Every
+     * send used to wait on that read first (and on reading the model list again after it), for an
+     * answer that changes what the screen says, never what the run uses.
+     */
     beforeSend: async () => {
       await pendingSave.current;
       if (!choosable) return;
-      try {
-        const now = await queryClient.fetchQuery({
+      void queryClient
+        .fetchQuery({
           ...conversationModelQueryOptions(channelId),
           staleTime: 0,
-        });
-        await hear(now);
-      } catch {
+        })
+        .then((now) => hear(now))
         // The server reads the pick when the run starts; a failed look here holds nothing back.
-      }
-      await checking.current;
+        .catch(() => undefined);
     },
     choose: (pick: ModelPick) => {
-      const requested = requestFor(pick, catalogue);
+      const requested = requestFor(pick, catalogue, botDefault);
       // The person's own choice: whatever it turns into on the server is theirs, not withdrawn.
       known.current = { channelId, model: requested.model };
       setWithdrawn(null);
@@ -184,7 +212,8 @@ export function useConversationModel(
             toast.add({
               id: SAVE_FAILED_TOAST,
               title: error.message,
-              type: "error",
+              // OpenBot holding off for now is news, not a failure (lib/load-failure.tsx).
+              type: failureToastType(error),
             });
           },
         },
@@ -208,20 +237,72 @@ export function useConversationModel(
  * The pick for a conversation that does not exist yet. Held here until the first message creates
  * the conversation, which saves it before that message runs (`lib/channels/start.ts`).
  */
-export function useDraftModel(catalogue: ModelCatalogue | undefined) {
-  const [picked, setPicked] = useState<ConversationModel>({
+export function useDraftModel(
+  catalogue: ModelCatalogue | undefined,
+  botModel?: AgentProfile["defaultModel"],
+) {
+  const botDefault = offeredBotDefault(botModel, catalogue);
+  const [picked, setPicked] = useState<ConversationModelInput>({
     model: null,
     effort: null,
   });
-  const value = shownPick(picked, catalogue);
-  const requested = value ? requestFor(value, catalogue) : null;
+  const value = shownPick(picked, catalogue, botDefault);
+  const requested = value ? requestFor(value, catalogue, botDefault) : null;
   return {
+    defaultModel: botDefault?.model,
     value,
     /** What to save with the new conversation: nothing, when both are the defaults. */
     requested:
       requested && (requested.model !== null || requested.effort !== null)
         ? requested
         : null,
-    choose: (pick: ModelPick) => setPicked(requestFor(pick, catalogue)),
+    choose: (pick: ModelPick) =>
+      setPicked(requestFor(pick, catalogue, botDefault)),
   };
+}
+
+/**
+ * Said when the Bot a message went to takes no model pick, so the pick was not saved. The person
+ * picked before OpenBot picked the Bot, and a pick that silently does nothing is a surprise. Whatever
+ * the reason (a Bot connected from outside OpenBot, or one set to hand work out), the person reads
+ * the same thing: the Bot picks its own model.
+ */
+function sayModelNotUsed(bot: AgentProfile) {
+  toast.add({
+    id: "home-model-not-used",
+    type: "info",
+    title: `${bot.name} picks its own model, so it doesn't use the one you picked.`,
+  });
+}
+
+/**
+ * The pick for a first message whose Bot is not known yet: OpenBot picks it when the message is
+ * sent, or the person names one with `@`. Home and a new conversation with nobody in To: both
+ * offer it, and both save it the same way.
+ *
+ * It starts on the catalogue's default. `pickFor` is what `startPicked` (and a start with an `@`)
+ * asks once the Bot is known: the pick to save with that Bot's conversation, before the first
+ * message runs, and the line to say once it has started when that Bot takes no pick
+ * (`takesNoModelChoice`). Nothing to save, and nothing to say, while the pick is the default. A Bot
+ * that could not be read takes the pick, as `useBotTakesModelChoice` reads it.
+ */
+export function usePickedBotModel(
+  catalogue: ModelCatalogue | undefined,
+  roster: readonly AgentProfile[] | undefined,
+) {
+  const draft = useDraftModel(catalogue);
+  const pickFor = async (
+    agentId: string,
+  ): Promise<{ pick: ConversationModelInput | null; notUsed?: () => void }> => {
+    const pick = draft.requested;
+    if (!pick) return { pick: null };
+    const bot =
+      roster?.find((agent) => agent.id === agentId) ??
+      (await queryClient
+        .fetchQuery(agentQueryOptions(agentId))
+        .catch(() => undefined));
+    if (!bot || !(await takesNoModelChoice(queryClient, bot))) return { pick };
+    return { pick: null, notUsed: () => sayModelNotUsed(bot) };
+  };
+  return { ...draft, pickFor };
 }

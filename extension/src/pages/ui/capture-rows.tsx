@@ -4,7 +4,7 @@ import {
   IconMicrophoneOff,
   IconNetwork,
   IconSchool,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { PageRows } from "@/components/layout/page-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -242,7 +242,7 @@ export function VoiceRow({
               {/* Decorative: the word beside it says it is live. */}
               <span
                 aria-hidden="true"
-                className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
+                className="size-1.5 shrink-0 animate-pulse rounded-full bg-success"
               />
               {voiceLine(voice)}
             </span>

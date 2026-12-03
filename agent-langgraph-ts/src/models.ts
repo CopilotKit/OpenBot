@@ -7,12 +7,19 @@
  *
  * WHICH CREDENTIAL, BY SIGN-IN:
  *  - An API key (Anthropic, OpenAI, Google, any OpenAI-compatible endpoint): the provider directly.
- *  - A Gemini sign-in: `BOT_PROVIDER=openai`, `OPENAI_BASE_URL` = the server's provider OAuth proxy
+ *  - An xAI sign-in: `BOT_PROVIDER=openai`, `OPENAI_BASE_URL` = the server's provider OAuth proxy
  *    (`/api/model-provider/v1`) and `OPENAI_API_KEY` = its local bearer. Ordinary Chat Completions,
- *    which the server turns into Google's API with the person's token, exactly as for the Python
- *    harness. Nothing here knows it is Google.
+ *    which the server sends to xAI with the person's token, exactly as for the Python harness.
+ *    Nothing here knows it is xAI. Gemini takes an API key only.
  *  - A ChatGPT plan: `CHATGPT_PLAN_HARNESS_URL` names agent-langgraph-agui, which holds the Codex
  *    transport, and every model call goes there (`plan-model.ts`). Selected by its presence.
+ *
+ * THE LIVE AI CONNECTION, PER RUN. Where the deployment names its model gateway
+ * (`OPENBOT_MODEL_GATEWAY_URL`), the server says how each run's model is reached
+ * (`forwardedProps.openbotModelRoute`), and that is all that decides it: `openai` or `anthropic`
+ * through the gateway with the run's own token (the gateway adds the connection's key), or
+ * `chatgpt-plan` / `claude-plan` to that plan's engine. This engine holds no provider key, so the
+ * person changing the connection changes the next run, with nothing restarted. See `routedModel`.
  */
 import { readFileSync } from "node:fs";
 import { ChatAnthropic } from "@langchain/anthropic";
@@ -23,7 +30,12 @@ import { ChatOpenAI } from "@langchain/openai";
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
 import { requiresResponsesApi } from "../../shared/model-providers.ts";
+import { withContextEditing } from "./context-room.ts";
+import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
+import { withProgressUpdates } from "./progress-updates.ts";
+import { withPromptCache } from "./prompt-cache.ts";
+import { ChatCompletionsWithSignatures } from "./thought-signatures.ts";
 
 export type Env = Record<string, string | undefined>;
 
@@ -60,7 +72,44 @@ export type RunModel = {
   sendOnce: boolean;
   /** The Bot the run is for, sent on to a plan's harness. */
   botId?: string;
+  /** How the server said this run's model is reached, when it said. */
+  route?: ModelRoute;
+  /** The run's thread, which a Claude plan's query is kept under. */
+  threadId?: string;
+  /** The run's organization, when the server names one, which joins that query's name. */
+  organization?: string;
+  /** The run's own stop, which cancels a Claude plan's query. */
+  signal?: AbortSignal;
 };
+
+export const ROUTES = new Set([
+  "openai",
+  "anthropic",
+  "chatgpt-plan",
+  "claude-plan",
+] as const);
+export type ModelRoute = {
+  via: "openai" | "anthropic" | "chatgpt-plan" | "claude-plan";
+  /** The run's gateway token, for `openai` and `anthropic`. */
+  token?: string;
+};
+
+/** `forwardedProps.openbotModelRoute`, as the server sends it. Anything else is no route. */
+export function runRoute(
+  props: Record<string, unknown>,
+): ModelRoute | undefined {
+  const route = props.openbotModelRoute;
+  if (!route || typeof route !== "object") return undefined;
+  const { via, token } = route as { via?: unknown; token?: unknown };
+  if (typeof via !== "string" || !ROUTES.has(via as ModelRoute["via"]))
+    return undefined;
+  return {
+    via: via as ModelRoute["via"],
+    ...(typeof token === "string" && token.trim()
+      ? { token: token.trim() }
+      : {}),
+  };
+}
 
 /** The `(model, effort)` the server chose for this run, from `forwardedProps.openbotModel`. */
 export function runModel(props: Record<string, unknown>): {
@@ -186,13 +235,6 @@ function retries(run: RunModel): number {
   return run.sendOnce ? 0 : 2;
 }
 
-/** Chat Completions only, whatever LangChain prefers for the model name. */
-class ChatOpenAICompletionsOnly extends ChatOpenAI {
-  override _useResponsesApi(): boolean {
-    return false;
-  }
-}
-
 function openAIModel(model: string, run: RunModel, env: Env): BaseChatModel {
   const baseURL = env.OPENAI_BASE_URL?.trim() || undefined;
   // An endpoint that needs no key still needs a string for the SDK (Ollama, vLLM, LM Studio).
@@ -217,23 +259,54 @@ function openAIModel(model: string, run: RunModel, env: Env): BaseChatModel {
   // `reasoning_effort` as it is, for any model, as agent-langgraph-agui sends it: LangChain's own
   // `reasoning` is dropped for a model it does not know as OpenAI's (Gemini or Grok behind a
   // compatible endpoint, the Gemini sign-in's proxy), and those endpoints read the field too.
-  return new ChatOpenAICompletionsOnly({
+  //
+  // LangChain's own Chat Completions client, whatever it prefers for the model name. Not ChatOpenAI
+  // told never to use Responses: binding tools rebuilds a ChatOpenAI as a plain one
+  // (`ChatOpenAI.withConfig`), and that sent a model LangChain prefers on Responses there. It sends
+  // Gemini's thought signatures back too (thought-signatures.ts), which LangChain's own drops.
+  return new ChatCompletionsWithSignatures({
     ...fields,
     ...(run.effort ? { modelKwargs: { reasoning_effort: run.effort } } : {}),
   });
 }
 
+/**
+ * Whether a Claude model thinks adaptively when a request leaves `thinking` out: every Claude of
+ * the fifth generation on (Opus, Sonnet, Haiku, Fable, Mythos), as Anthropic documents them.
+ * Earlier ones (Opus 4.7 and 4.8 included) run without thinking when it is left out.
+ */
+function thinksByDefault(model: string): boolean {
+  const generation = /^claude-[a-z]+-(\d+)/.exec(model.trim().toLowerCase());
+  return !!generation && Number(generation[1]) >= 5;
+}
+
 function anthropicModel(model: string, run: RunModel, env: Env): BaseChatModel {
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim() || undefined;
-  return new ChatAnthropic({
-    model,
-    apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-    maxRetries: retries(run),
-    ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-    ...(ANTHROPIC_EFFORTS.has(run.effort)
-      ? { outputConfig: { effort: run.effort as never } }
-      : {}),
-  });
+  // Anthropic clears old tool results on its side, so a long run stays inside the window
+  // (context-room.ts), a model that writes progress updates between tool calls is asked for
+  // their text, so a long job shows its lines (progress-updates.ts), and each step reads the
+  // prefix the step before it wrote from Anthropic's prompt cache (prompt-cache.ts); each unless a
+  // proxy at this address has already refused it.
+  return withPromptCache(
+    withContextEditing(
+      withProgressUpdates(
+        new ChatAnthropic({
+          model,
+          apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+          maxRetries: retries(run),
+          ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+          ...(ANTHROPIC_EFFORTS.has(run.effort)
+            ? { outputConfig: { effort: run.effort as never } }
+            : {}),
+          // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
+          // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
+          // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
+          // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
+          ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
+        }),
+      ),
+    ),
+  );
 }
 
 /** `GOOGLE_GENERATIVE_AI_BASE_URL` may end in its API version, as the AI SDK takes it. */
@@ -274,6 +347,8 @@ export function chatModel(
   run: RunModel,
   env: Env = process.env,
 ): BaseChatModel {
+  const routed = routedModel(run, env);
+  if (routed) return routed;
   const planUrl = env.CHATGPT_PLAN_HARNESS_URL?.trim();
   if (planUrl) {
     const token =
@@ -303,4 +378,81 @@ export function chatModel(
       `This Bot cannot run on the provider "${settings.provider}".`,
     );
   return make(model, run, env);
+}
+
+/** The model gateway's root (`OPENBOT_MODEL_GATEWAY_URL`), or undefined where there is none. */
+export function gatewayUrl(env: Env): string | undefined {
+  return env.OPENBOT_MODEL_GATEWAY_URL?.trim().replace(/\/+$/, "") || undefined;
+}
+
+/** A `provider:model` name, as the server may send it, is the model it names. */
+function bareModel(model: string): string {
+  const separator = model.indexOf(":");
+  return separator > 0 && PROVIDER_ALIASES[model.slice(0, separator)]
+    ? model.slice(separator + 1)
+    : model;
+}
+
+/**
+ * The model the server's route names for this run, or undefined where there is no route (or no
+ * gateway, as on a deployment from before the live connection), which is today's environment.
+ *
+ *  - `openai`: ChatOpenAI at `${gateway}/v1` with the run token as its key; Responses or Chat
+ *    Completions by the model, as for a key.
+ *  - `anthropic`: ChatAnthropic at `${gateway}/anthropic` with the run token as its key.
+ *  - `chatgpt-plan`: the ChatGPT plan's engine, as `CHATGPT_PLAN_HARNESS_URL` reaches it today.
+ *  - `claude-plan`: the Claude engine's `/model` (`CLAUDE_PLAN_HARNESS_URL`), the deployment's
+ *    token, one Claude query per Bot and thread, cancelled when the run is stopped.
+ */
+function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
+  const gateway = gatewayUrl(env);
+  const route = run.route;
+  if (!gateway || !route) return undefined;
+  if (route.via === "chatgpt-plan" || route.via === "claude-plan") {
+    const claude = route.via === "claude-plan";
+    const url = (
+      claude ? env.CLAUDE_PLAN_HARNESS_URL : env.CHATGPT_PLAN_HARNESS_URL
+    )?.trim();
+    if (!url)
+      throw new HarnessRunError(
+        `OpenBot can't reach ${claude ? "Claude" : "ChatGPT"} on the plan: its engine isn't set up here.`,
+        MODEL_UNREACHABLE,
+      );
+    const token =
+      (claude ? undefined : env.CHATGPT_PLAN_HARNESS_TOKEN?.trim()) ||
+      env.MANAGED_AGENT_TOKEN?.trim() ||
+      "";
+    return new PlanHarnessChatModel({
+      plan: claude ? "claude" : "chatgpt",
+      url: claude ? `${url.replace(/\/+$/, "")}/model` : url,
+      token,
+      model: run.model,
+      effort: run.effort,
+      botId: run.botId,
+      ...(claude
+        ? {
+            threadId: run.threadId ?? "",
+            ...(run.organization ? { organization: run.organization } : {}),
+            signal: run.signal,
+          }
+        : {}),
+    });
+  }
+  if (!route.token)
+    throw new HarnessRunError(
+      "This run came without its pass for OpenBot's model gateway. Try again.",
+    );
+  const model =
+    bareModel(run.model) || spec(env).providers[route.via]?.default_model || "";
+  if (route.via === "anthropic")
+    return anthropicModel(model, run, {
+      ...env,
+      ANTHROPIC_BASE_URL: `${gateway}/anthropic`,
+      ANTHROPIC_API_KEY: route.token,
+    });
+  return openAIModel(model, run, {
+    ...env,
+    OPENAI_BASE_URL: `${gateway}/v1`,
+    OPENAI_API_KEY: route.token,
+  });
 }

@@ -1,9 +1,11 @@
 // Included by main.rs: the app connected to an OpenBot that runs elsewhere, through the shell's own
 // registered commands, its window rules and its Stop and Quit. The sign-in and the relay themselves
-// are tested in the library (`connected`), against an OpenBot stand-in these tests do not have.
+// are tested in the library (`connected`), against a full OpenBot stand-in; here only a `/health`
+// stand-in is used.
 mod connected_ipc {
     use super::*;
     use openbot_desktop_lib::connected::{choice, credentials};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     const SETUP: &str = if cfg!(any(windows, target_os = "android")) {
@@ -27,13 +29,46 @@ mod connected_ipc {
         /// ACL that guards the real commands guards these, and a configuration folder and
         /// credential store of the test's own.
         fn new() -> Self {
-            let stand_in =
+            Self::with_page_plugin(
                 tauri::plugin::Builder::<tauri::test::MockRuntime>::new(desktop_page::PLUGIN)
                     .invoke_handler(|invoke| {
                         invoke.resolver.resolve(());
                         true
                     })
-                    .build();
+                    .build(),
+            )
+        }
+
+        /// The same, with the page plugin's real `record_problem` and `save_logs` in place of the
+        /// stand-in, under the same ACL: what OpenBot's page reaches when it records a problem.
+        /// Under an identifier of its own (`identifier`), so its log folder is the test's and never
+        /// the log folder of whoever runs the tests.
+        fn recording_problems(identifier: &str) -> Self {
+            Self::with_page_plugin_as(
+                tauri::plugin::Builder::<tauri::test::MockRuntime>::new(desktop_page::PLUGIN)
+                    .invoke_handler(tauri::generate_handler![
+                        desktop_page::record_problem,
+                        desktop_page::save_logs
+                    ])
+                    .build(),
+                Some(identifier),
+            )
+        }
+
+        fn with_page_plugin(
+            stand_in: tauri::plugin::TauriPlugin<tauri::test::MockRuntime>,
+        ) -> Self {
+            Self::with_page_plugin_as(stand_in, None)
+        }
+
+        fn with_page_plugin_as(
+            stand_in: tauri::plugin::TauriPlugin<tauri::test::MockRuntime>,
+            identifier: Option<&str>,
+        ) -> Self {
+            let mut context = side_by_side(tauri::generate_context!(test = true));
+            if let Some(identifier) = identifier {
+                context.config_mut().identifier = identifier.to_owned();
+            }
             let app = tauri::test::mock_builder()
                 .plugin(stand_in)
                 .plugin(tauri_plugin_notification::init())
@@ -49,7 +84,7 @@ mod connected_ipc {
                     desktop_connected::use_this_computer,
                     desktop_connected::take_connection_notice,
                 ])
-                .build(side_by_side(tauri::generate_context!(test = true)))
+                .build(context)
                 .unwrap();
             know_app_page_grants(app.handle());
             let window = app.get_webview_window("main").unwrap_or_else(|| {
@@ -81,12 +116,22 @@ mod connected_ipc {
                     mode,
                     address: Some(address.into()),
                     organization_id: organization.map(str::to_owned),
+                    window: None,
                 },
             )
             .unwrap();
         }
 
         fn ask(&self, from: &str, cmd: &str) -> Result<serde_json::Value, serde_json::Value> {
+            self.ask_with(from, cmd, serde_json::json!({}))
+        }
+
+        fn ask_with(
+            &self,
+            from: &str,
+            cmd: &str,
+            args: serde_json::Value,
+        ) -> Result<serde_json::Value, serde_json::Value> {
             tauri::test::get_ipc_response(
                 &self.window,
                 tauri::webview::InvokeRequest {
@@ -94,7 +139,7 @@ mod connected_ipc {
                     callback: tauri::ipc::CallbackFn(0),
                     error: tauri::ipc::CallbackFn(1),
                     url: from.parse().unwrap(),
-                    body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+                    body: tauri::ipc::InvokeBody::Json(args),
                     headers: Default::default(),
                     invoke_key: tauri::test::INVOKE_KEY.into(),
                 },
@@ -206,6 +251,43 @@ mod connected_ipc {
         }
     }
 
+    /// The first screen hands Connect the screen it was pressed on and how long it has waited
+    /// (`useConnectToOpenBot` sends `screen` and `waitedMs`), and a connection that works is
+    /// counted `completed` from them. Under any other name they would be dropped and nothing
+    /// counted, so these are the names read: a screen that is not one of the two, or a time that
+    /// is not a number, is refused before anything is tried.
+    #[test]
+    fn connect_reads_the_screen_and_the_wait_by_the_names_the_window_sends() {
+        let shell = Connected::new();
+        let connect = |args| shell.ask_with(SETUP, "connect_to_openbot", args);
+        // Taken: the blank address is what is refused, as the sentence the window shows.
+        for screen in ["cloud", "connect_openbot"] {
+            let answered = connect(serde_json::json!({
+                "address": "",
+                "screen": screen,
+                "waitedMs": 400
+            }));
+            assert!(
+                answered
+                    .as_ref()
+                    .is_err_and(|problem| problem.get("said").is_some()),
+                "{screen}: {answered:?}"
+            );
+        }
+        // The window's own names are read: anything but a closed screen and a number in them is
+        // refused as it arrives.
+        for args in [
+            serde_json::json!({ "address": "", "screen": "account_menu", "waitedMs": 400 }),
+            serde_json::json!({ "address": "", "screen": "cloud", "waitedMs": "400 ms" }),
+        ] {
+            let answered = connect(args.clone());
+            assert!(
+                answered.as_ref().is_err_and(serde_json::Value::is_string),
+                "{args}: {answered:?}"
+            );
+        }
+    }
+
     /// OpenBot's page, served through the relay, may ask where it runs, sign out, change the
     /// connection and name the organisation. A page on another loopback port may not.
     #[test]
@@ -237,10 +319,82 @@ mod connected_ipc {
         // And each is one of the plugin's own commands, built with a permission of its own.
         let build = include_str!("../build.rs");
         let page_source = include_str!("desktop_page.rs");
-        for command in ["connection", "sign_out", "change_connection", "set_organization"] {
+        for command in [
+            "connection",
+            "sign_out",
+            "change_connection",
+            "set_organization",
+            "sign_in_with_browser",
+            "window_sign_in_failed",
+            "open_in_browser",
+        ] {
             assert!(build.contains(&format!("\"{command}\",")), "{command}");
             assert!(
-                page_source.contains(&format!("async fn {command}(")),
+                page_source.contains(&format!("async fn {command}("))
+                    || page_source.contains(&format!("async fn {command}<")),
+                "{command}"
+            );
+            assert!(
+                page_source.contains(&format!("            {command},\n")),
+                "{command} is not in the plugin's handler"
+            );
+            assert!(desktop_page::PERMISSIONS.contains(
+                &format!("openbot-desktop:allow-{}", command.replace('_', "-")).as_str()
+            ));
+        }
+    }
+
+    /// OpenBot's page, served through the relay, may ask the desktop to fill a sign-in from
+    /// 1Password: the two commands are the plugin's own, each with a permission of its own, granted
+    /// to the relay's exact origin. A page on another loopback port, at `localhost` or `[::1]`, or at
+    /// the typed address itself may not, and nothing at the relay's address may before it is trusted.
+    #[test]
+    fn the_relays_page_may_ask_the_1password_commands_and_no_other_page_may() {
+        let shell = Connected::new();
+        // Typed and on record, as a connected launch finds it.
+        shell.choose(choice::Mode::Connected, ADDRESS, None);
+        let calls = [
+            (
+                "plugin:openbot-desktop|onepassword_available",
+                serde_json::json!({}),
+            ),
+            (
+                "plugin:openbot-desktop|onepassword_fill",
+                serde_json::json!({ "signInRequestId": "r1" }),
+            ),
+        ];
+        // Tauri's ACL refusing the call before anything ran, not a command's own refusal.
+        let refused = |answered: &Result<serde_json::Value, serde_json::Value>| {
+            matches!(answered, Err(serde_json::Value::String(said)) if said.contains(" not allowed"))
+        };
+        let page = "http://127.0.0.1:49200/settings/computer";
+        for (call, args) in &calls {
+            let answered = shell.ask_with(page, call, args.clone());
+            assert!(refused(&answered), "{call}: {answered:?}");
+        }
+        desktop_connected::showing_for_test(shell.handle(), RELAY);
+        for (call, args) in &calls {
+            assert_eq!(
+                shell.ask_with(page, call, args.clone()),
+                Ok(serde_json::Value::Null),
+                "{call}"
+            );
+            for other in [
+                "http://127.0.0.1:49201/",
+                "http://localhost:49200/",
+                "http://[::1]:49200/",
+                &format!("{ADDRESS}/"),
+            ] {
+                let answered = shell.ask_with(other, call, args.clone());
+                assert!(refused(&answered), "{other} reached {call}: {answered:?}");
+            }
+        }
+        let build = include_str!("../build.rs");
+        let page_source = include_str!("desktop_page.rs");
+        for command in ["onepassword_available", "onepassword_fill"] {
+            assert!(build.contains(&format!("\"{command}\",")), "{command}");
+            assert!(
+                page_source.contains(&format!("async fn {command}<")),
                 "{command}"
             );
             assert!(desktop_page::PERMISSIONS.contains(
@@ -381,7 +535,7 @@ mod connected_ipc {
         let local = Connected::new();
         let local_root = base.join("OpenBot on this computer");
         remember_selected_root(&local.app.state::<Shell>(), &local_root);
-        let status = tauri::async_runtime::block_on(desktop_status(local.handle().clone(), None))
+        let status = tauri::async_runtime::block_on(desktop_status_for(local.handle().clone(), None, false))
             .unwrap();
         assert_eq!(
             serde_json::to_value(&status).unwrap()["root"],
@@ -397,7 +551,7 @@ mod connected_ipc {
         assert!(desktop_connected::is_connected(shell.handle()));
 
         // The page's status: the app's own facts, and nothing of an OpenBot here.
-        let status = tauri::async_runtime::block_on(desktop_status(shell.handle().clone(), None))
+        let status = tauri::async_runtime::block_on(desktop_status_for(shell.handle().clone(), None, false))
             .unwrap();
         let status = serde_json::to_value(&status).unwrap();
         assert_eq!(status["openbotRunning"], false);
@@ -440,7 +594,8 @@ mod connected_ipc {
             serde_json::json!({
                 "mode": "connected",
                 "address": ADDRESS,
-                "organizationId": "org_1"
+                "organizationId": "org_1",
+                "moveToCloud": false
             })
         );
         desktop_connected::showing_for_test(shell.handle(), RELAY);
@@ -455,6 +610,20 @@ mod connected_ipc {
         assert_eq!(quit_status(shell.handle().clone()), None);
         assert_eq!(shell.window.url().unwrap(), showing);
 
+        // The Cloud sign-in uses the same direct-quit path, with no local stack or progress page.
+        let cloud = Connected::new();
+        cloud.choose(choice::Mode::Connected, "https://api.open.bot", None);
+        remember_selected_root(&cloud.app.state::<Shell>(), &root);
+        let showing = cloud.window.url().unwrap();
+        assert_eq!(quit_cleanup_shown(cloud.handle()), Vec::<String>::new());
+        assert_eq!(quit_status(cloud.handle().clone()), None);
+        assert_eq!(cloud.window.url().unwrap(), showing);
+        assert!(
+            desktop_connected::is_connected(cloud.handle()),
+            "Quit does not sign out"
+        );
+        drop(cloud);
+
         assert!(!asked_the_engine(), "{:?}", std::fs::read_to_string(&record));
         assert!(!root.exists(), "the installation's folder was made");
         assert_eq!(shell.config_files(), ["connection.json"]);
@@ -463,11 +632,11 @@ mod connected_ipc {
         let _ = std::fs::remove_dir_all(path.bin());
     }
 
-    /// The organisation picked in the app is kept beside the address, told back to the page, and
-    /// kept through a sign-out, so the next sign-in at that address works where the person left
-    /// off: a token remembers nothing, so the app is what remembers. Sign-out forgets the saved
-    /// sign-in and keeps the address; back on this computer the choice is local, with the address
-    /// still remembered for another time and the organisation gone.
+    /// The organisation picked in the app's switcher is kept beside the address and told back to
+    /// the page. A new sign-in names none, at that address or another: the person picks one as
+    /// they sign in and the token keeps it. Sign-out forgets the saved sign-in and keeps the
+    /// address; back on this computer the choice is local, with the address still remembered for
+    /// another time and the organisation gone.
     #[test]
     fn the_organisation_is_kept_through_sign_out_and_cleared_back_on_this_computer() {
         let _ports = crate::test_support::hold_ports();
@@ -519,17 +688,11 @@ mod connected_ipc {
                 "signedIn": false
             })
         );
-        // Signing in again at the same address carries it into the new sign-in, which the relay
-        // then names; at another address it is gone.
-        let kept = choice::read(&shell.config);
+        // Signing in again names none, at the same address or another: the new sign-in works
+        // where the person picked as they signed in.
+        assert_eq!(choice::signed_in_at(&address).organization_id, None);
         assert_eq!(
-            choice::signed_in_at(&kept, &address)
-                .organization_id
-                .as_deref(),
-            Some("org_A1-b")
-        );
-        assert_eq!(
-            choice::signed_in_at(&kept, "https://another.example.com").organization_id,
+            choice::signed_in_at("https://another.example.com").organization_id,
             None
         );
 
@@ -557,7 +720,12 @@ mod connected_ipc {
         // OpenBot's page on this computer is told local, and no address.
         assert_eq!(
             serde_json::to_value(desktop_connected::connection_now(shell.handle(), false)).unwrap(),
-            serde_json::json!({ "mode": "local", "address": null, "organizationId": null })
+            serde_json::json!({
+                "mode": "local",
+                "address": null,
+                "organizationId": null,
+                "moveToCloud": false
+            })
         );
         // Nothing token-shaped was ever written beside the choice.
         assert_eq!(shell.config_files(), ["connection.json"]);
@@ -638,7 +806,7 @@ mod connected_ipc {
         assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
         let said = serde_json::json!({
             "kind": "session-ended",
-            "message": "Your sign-in to openbot.example.com has ended. Sign in again to keep going."
+            "message": "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going."
         });
         let event: serde_json::Value =
             serde_json::from_str(&events.recv_timeout(Duration::from_secs(5)).unwrap()).unwrap();
@@ -650,6 +818,262 @@ mod connected_ipc {
         );
         // Still the choice: setup shows the connect screen with the address filled in.
         assert_eq!(choice::read(&shell.config).connected_to(), Some(ADDRESS));
+    }
+
+    /// What the stand-in below answers: the token endpoint, and `/api/copilotkit/info`.
+    #[derive(Clone)]
+    enum TokenAnswer {
+        /// A grant, with a new refresh token each time.
+        Grant,
+        /// 400 `invalid_grant`: OpenBot calling the sign-in dead.
+        InvalidGrant,
+        /// This status and an HTML page, as a gateway, a proxy or a Wi-Fi network's sign-in
+        /// page answers.
+        Page(u16),
+    }
+
+    struct Stand {
+        token: TokenAnswer,
+        info: u16,
+        issued: usize,
+    }
+
+    /// An OpenBot stand-in on 127.0.0.1 for the sign-in's own requests: the token endpoint and
+    /// `GET /api/copilotkit/info`, answering as `stand` says when each request arrives. Anything
+    /// else is a 200 page, as a Wi-Fi network's sign-in page answers every address.
+    fn token_stand_in(stand: Arc<Mutex<Stand>>) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Read, Write};
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                if reader.read_line(&mut first).is_err() {
+                    continue;
+                }
+                let mut length = 0;
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let path = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let (status, kind, body) = {
+                    let mut stand = stand.lock().unwrap();
+                    if path == "/api/auth/oauth2/token" {
+                        match stand.token.clone() {
+                            TokenAnswer::Grant => {
+                                stand.issued += 1;
+                                let n = stand.issued;
+                                (
+                                    200,
+                                    "application/json",
+                                    format!(
+                                        r#"{{"access_token":"oba_{n}{}","refresh_token":"obr_{n}{}","expires_in":3600}}"#,
+                                        "a".repeat(32),
+                                        "r".repeat(32)
+                                    ),
+                                )
+                            }
+                            TokenAnswer::InvalidGrant => (
+                                400,
+                                "application/json",
+                                r#"{"error":"invalid_grant"}"#.to_owned(),
+                            ),
+                            TokenAnswer::Page(status) => (
+                                status,
+                                "text/html",
+                                "<html><body>Sign in to the Wi-Fi</body></html>".to_owned(),
+                            ),
+                        }
+                    } else if path == "/api/copilotkit/info" {
+                        (stand.info, "application/json", r#"{"id":"person-1"}"#.to_owned())
+                    } else {
+                        (
+                            200,
+                            "text/html",
+                            "<html><body>Sign in to the Wi-Fi</body></html>".to_owned(),
+                        )
+                    }
+                };
+                // Over its limit for a second, the shortest wait the app keeps to.
+                let wait = if status == 429 { "retry-after: 1\r\n" } else { "" };
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\n\
+                         {wait}connection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        address
+    }
+
+    /// A sign-in to the stand-in at `address`, saved in `store` and made current, as a launch
+    /// makes it.
+    fn signed_in_at(
+        address: &str,
+        store: &credentials::Store,
+    ) -> Arc<openbot_desktop_lib::connected::sign_in::Session> {
+        store.set(address, &format!("obr_saved{}", "s".repeat(32))).unwrap();
+        let metadata = openbot_desktop_lib::connected::address::Metadata {
+            authorization_endpoint: format!("{address}/api/auth/oauth2/authorize"),
+            token_endpoint: format!("{address}/api/auth/oauth2/token"),
+            revocation_endpoint: None,
+            end_session_endpoint: None,
+            scopes: vec!["openid".into(), "offline_access".into()],
+            window: None,
+        };
+        Arc::new(
+            openbot_desktop_lib::connected::sign_in::resume(address, &metadata, store.clone())
+                .unwrap(),
+        )
+    }
+
+    /**
+    OpenBot's page was refused as not signed in, and asks the desktop (`sign_in_refused`) rather
+    than signing it out. The desktop asks OpenBot. Only OpenBot refusing the sign-in ends it, an
+    `invalid_grant` to the refresh or a 401 to the token it has just issued: then the page is
+    answered, the stored sign-in is forgotten, the relay stops, and the setup window says why. A
+    5xx, a 429, a Wi-Fi network's sign-in page (a 200 or a 302) and a refused connection keep it,
+    and the page is told `unreachable`; OpenBot taking the new token keeps it, and the page is told
+    `signed-in`.
+    */
+    #[test]
+    fn a_page_refused_as_signed_out_asks_the_desktop_which_ends_it_only_when_openbot_refuses_it() {
+        let stand = Arc::new(Mutex::new(Stand {
+            token: TokenAnswer::Grant,
+            info: 200,
+            issued: 0,
+        }));
+        let address = token_stand_in(stand.clone());
+        let shell = Connected::with_page_plugin(
+            tauri::plugin::Builder::<tauri::test::MockRuntime>::new(desktop_page::PLUGIN)
+                .invoke_handler(tauri::generate_handler![desktop_page::sign_in_refused])
+                .build(),
+        );
+        shell.choose(choice::Mode::Connected, &address, None);
+        let page = Mutex::new(desktop_connected::show_for_test(
+            shell.handle(),
+            signed_in_at(&address, &shell.store),
+        ));
+        let ask = || {
+            let page = format!("{}/settings", page.lock().unwrap());
+            shell.ask(&page, "plugin:openbot-desktop|sign_in_refused")
+        };
+        let stored = || shell.store.get(&address).unwrap();
+        let kept = |answered: Result<serde_json::Value, serde_json::Value>, marker: &str| {
+            let said = answered.expect_err("kept, so refused").to_string();
+            eprintln!("kept: {said}");
+            assert!(said.contains(marker), "{marker}: {said}");
+            assert!(stored().is_some(), "the sign-in was forgotten");
+            assert_eq!(
+                desktop_connected::connected_address(shell.handle()).as_deref(),
+                Some(address.as_str()),
+                "the relay stopped"
+            );
+            assert_eq!(
+                shell.ask(SETUP, "take_connection_notice"),
+                Ok(serde_json::Value::Null)
+            );
+        };
+
+        // OpenBot takes the new token.
+        kept(ask(), "signed-in");
+        // The refresh answered by something other than OpenBot's refusal.
+        // A 429 is waited out as OpenBot asked (a second here) before the next refresh.
+        let over_the_limit = |status: u16| {
+            if status == 429 {
+                std::thread::sleep(Duration::from_millis(1200));
+            }
+        };
+        for status in [500, 502, 503, 504, 429, 200, 302] {
+            stand.lock().unwrap().token = TokenAnswer::Page(status);
+            kept(ask(), "unreachable");
+            over_the_limit(status);
+        }
+        // The check of the new token, the same.
+        stand.lock().unwrap().token = TokenAnswer::Grant;
+        for status in [500, 503, 429] {
+            stand.lock().unwrap().info = status;
+            kept(ask(), "unreachable");
+            over_the_limit(status);
+        }
+
+        // A 401 to the token OpenBot has just issued: ended, and said why.
+        stand.lock().unwrap().info = 401;
+        assert_eq!(ask(), Ok(serde_json::Value::Null));
+        assert_eq!(stored(), None);
+        assert_eq!(desktop_connected::connected_address(shell.handle()), None);
+        assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
+        let host = openbot_desktop_lib::connected::host_of(&address);
+        assert_eq!(
+            shell.ask(SETUP, "take_connection_notice"),
+            Ok(serde_json::json!({
+                "kind": "session-ended",
+                "message": format!(
+                    "The OpenBot at {host} ended your sign-in. You may have signed out somewhere \
+                     else, or an admin changed your access. Sign in again to keep going."
+                )
+            }))
+        );
+
+        // And `invalid_grant` to the refresh, on a sign-in made again.
+        stand.lock().unwrap().info = 200;
+        *page.lock().unwrap() =
+            desktop_connected::show_for_test(shell.handle(), signed_in_at(&address, &shell.store));
+        stand.lock().unwrap().token = TokenAnswer::InvalidGrant;
+        assert_eq!(ask(), Ok(serde_json::Value::Null));
+        assert_eq!(stored(), None);
+        assert_eq!(
+            shell
+                .ask(SETUP, "take_connection_notice")
+                .unwrap()["kind"],
+            "session-ended"
+        );
+
+        // The relay's page is no longer trusted once it stopped, so it can't ask at all; and the
+        // desktop, asked with nothing showing, keeps what is saved.
+        assert!(ask().is_err());
+        shell.store.set(&address, "obr_kept").unwrap();
+        let said = desktop_connected::sign_in_refused_now(shell.handle()).expect_err("kept");
+        assert!(said.starts_with("unreachable"), "{said}");
+        assert_eq!(stored().as_deref(), Some("obr_kept"));
+    }
+
+    /**
+    At a launch with a saved sign-in, a Wi-Fi network's sign-in page answers in place of OpenBot.
+    The address was an OpenBot when the person signed in, so it is said as out of reach, never as
+    no OpenBot there, and the sign-in is kept for when the network lets OpenBot through.
+    */
+    #[test]
+    fn a_launch_behind_a_wifi_sign_in_page_is_out_of_reach_and_keeps_the_sign_in() {
+        let stand = Arc::new(Mutex::new(Stand {
+            token: TokenAnswer::Page(200),
+            info: 200,
+            issued: 0,
+        }));
+        let address = token_stand_in(stand);
+        let shell = Connected::new();
+        shell.choose(choice::Mode::Connected, &address, None);
+        shell.store.set(&address, "obr_saved").unwrap();
+        let problem = shell
+            .ask(SETUP, "show_connected")
+            .expect_err("the Wi-Fi's page is not OpenBot");
+        eprintln!("show_connected behind a Wi-Fi sign-in page: {problem}");
+        assert_eq!(problem["kind"], "unreachable", "{problem}");
+        assert_eq!(
+            shell.store.get(&address).unwrap().as_deref(),
+            Some("obr_saved")
+        );
     }
 
     /// Settings' Change, while connected: signed out, still connected to the address, and setup
@@ -714,7 +1138,24 @@ mod connected_ipc {
         .unwrap();
 
         desktop_connected::change_connection_now(shell.handle()).unwrap();
-        let (mut stopping, _) = compose.accept().unwrap();
+        // Waited for with a limit: a compose down that never reaches the barrier fails the test,
+        // and does not hang it.
+        compose.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut stopping = loop {
+            match compose.accept() {
+                Ok((stopping, _)) => break stopping,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    assert!(
+                        Instant::now() < deadline,
+                        "compose down never reached its barrier"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => panic!("waiting for compose down: {error}"),
+            }
+        };
+        stopping.set_nonblocking(false).unwrap();
         // Not asked to choose until OpenBot has stopped.
         assert_eq!(
             shell.ask(SETUP, "take_connection_notice"),
@@ -746,7 +1187,8 @@ mod connected_ipc {
 
     /// The menus of a connected app carry Show Window, the app's log folder, Sign Out and Quit, and
     /// nothing that starts, stops or reports on an OpenBot on this computer. Read as text, as the
-    /// other menu tests are: AppKit's menus cannot be built here.
+    /// other menu tests are: AppKit's menus cannot be built here. Get Troubleshooting Logs… is
+    /// there too: `a_connected_apps_menus_offer_the_troubleshooting_logs`.
     #[test]
     fn a_connected_apps_menus_offer_sign_out_and_the_log_folder_and_no_status() {
         let main = include_str!("main.rs");
@@ -766,7 +1208,7 @@ mod connected_ipc {
             ] {
                 assert!(connected.contains(carried), "{entries} lacks {carried}");
             }
-            for absent in ["\"status\"", "\"logs\"", "\"state\"", "\"stop\""] {
+            for absent in ["\"status\"", "\"state\"", "\"stop\""] {
                 assert!(!connected.contains(absent), "{entries} carries {absent}");
             }
         }
@@ -777,7 +1219,421 @@ mod connected_ipc {
         assert!(chosen.contains(
             "CONNECTED_SIGN_OUT_MENU_ID => desktop_connected::sign_out_from_menu(app.clone()),"
         ));
-        assert!(chosen
-            .contains("\"stop\" | \"status\" | \"logs\" if desktop_connected::is_connected(app) => {}"));
+        assert!(chosen.contains("\"stop\" | \"status\" if desktop_connected::is_connected(app) => {}"));
     }
+
+    /**
+    FOUND IN DOGFOODING, OpenBot Desktop 1.2.0-rc.4 signed in to OpenBot Cloud: "Logs are not
+    generating when I use the product. The previous version had a Menu item to generate the logs...
+    That menu item is gone." Connected, both menus carried Open Log Folder in place of Get
+    Troubleshooting Logs…, and a stale menu or a shortcut asking for `logs` did nothing.
+
+    Now both menus carry it beside Open Log Folder, under the same label and the same id as on this
+    computer, and choosing it gathers and saves the file however the app runs OpenBot. Read as text,
+    as the other menu tests are: AppKit's menus cannot be built here.
+    */
+    #[test]
+    fn a_connected_apps_menus_offer_the_troubleshooting_logs() {
+        let main = include_str!("main.rs");
+        let at = |pieces: &[&str]| main.find(&pieces.concat()).unwrap();
+        let menus = &main[at(&["\nfn install", "_menus"])..];
+        let menus = &menus[..menus.find("app.set_menu(").unwrap()];
+        for entries in ["let tray_entries = ", "let window_entries = "] {
+            let built = &menus[menus.find(entries).unwrap()..];
+            let connected = &built[..built.find("return Ok(entries);").unwrap()];
+            let folder = connected
+                .find("CONNECTED_LOG_FOLDER_MENU_ID")
+                .unwrap_or_else(|| panic!("{entries} lacks Open Log Folder"));
+            let logs = connected
+                .find("\"logs\",\n")
+                .unwrap_or_else(|| panic!("{entries} lacks Get Troubleshooting Logs…"));
+            assert!(folder < logs, "{entries}: the logs come after Open Log Folder");
+            assert!(
+                connected[logs..].starts_with("\"logs\",\n")
+                    && connected[logs..].contains("logs_label,")
+                    && connected[logs..].contains("logs_enabled,"),
+                "{entries}: the same item as on this computer, Gathering Logs… included"
+            );
+        }
+        assert_eq!(troubleshooting_menu_item(false), ("Get Troubleshooting Logs…", true));
+        let chosen = &main[at(&["\nfn cho", "se(app"])..];
+        let chosen = &chosen[..chosen.find("\n}\n").unwrap()];
+        let guard = chosen
+            .lines()
+            .find(|line| line.contains("if desktop_connected::is_connected(app) => {}"))
+            .expect("a connected app still refuses Stop and Status");
+        assert!(!guard.contains("\"logs\""), "a connected app swallows the logs: {guard}");
+        assert!(chosen.contains("\"logs\" => save_troubleshooting_logs_from_menu(app.clone()),"));
+    }
+
+    /// While 1Password fills are paused, both menus carry Allow 1Password Fills Again, connected or
+    /// not: the tray in each of its two branches, the window menu once before its branches split.
+    /// Choosing it lifts the pause and rebuilds the menus. Read as text, as the other menu tests
+    /// are: AppKit's menus cannot be built here.
+    #[test]
+    fn both_menus_offer_allow_onepassword_fills_again_while_paused() {
+        let main = include_str!("main.rs");
+        let at = |pieces: &[&str]| main.find(&pieces.concat()).unwrap();
+        let menus = &main[at(&["\nfn install", "_menus"])..];
+        let menus = &menus[..menus.find("app.set_menu(").unwrap()];
+        for entries in ["let tray_entries = ", "let window_entries = "] {
+            let built = &menus[menus.find(entries).unwrap()..];
+            let branches = built.find("if connected {").unwrap();
+            let entry = built
+                .find("resume_menu_entry(")
+                .unwrap_or_else(|| panic!("{entries} lacks Allow 1Password Fills Again"));
+            assert!(entry < branches, "{entries}: read before the branches split");
+            // Offered only while paused and turned on: `resume_menu_entry` asks the gate and the switch.
+            assert!(
+                built[entry..]
+                    .starts_with("resume_menu_entry(app)"),
+                "{entries}: offered only while paused: {}",
+                &built[entry..entry + 80]
+            );
+        }
+        let tray = &menus[menus.find("let tray_entries = ").unwrap()..];
+        let tray = &tray[..tray.find("let window_entries = ").unwrap()];
+        let returned = tray.find("return Ok(entries);").unwrap();
+        let connected = &tray[tray.find("if connected {").unwrap()..returned];
+        let carried = "entries.extend(resume.map(resume_fills).transpose()?);";
+        assert_eq!(
+            connected.matches(carried).count(),
+            1,
+            "the connected tray lacks it"
+        );
+        assert_eq!(
+            tray[returned..].matches(carried).count(),
+            1,
+            "the local tray lacks it"
+        );
+
+        let chosen = &main[at(&["\nfn cho", "se(app"])..];
+        let chosen = &chosen[..chosen.find("\n}\n").unwrap()];
+        // The arm is the one call `allow_fills_again_lifts_the_pause_the_page_was_told_of` runs:
+        // `chose` takes the app's own runtime, so a test cannot call `chose` itself.
+        assert_eq!(
+            chosen
+                .matches("desktop_onepassword::RESUME_FILLS => resume_onepassword_fills(app),\n")
+                .count(),
+            1,
+            "choosing it does something"
+        );
+        let resumes = &main[at(&["\nfn resume_onepassword_fil", "ls<R"]) + 1..];
+        let resumes = &resumes[..resumes.find("\n}\n").unwrap()];
+        let statements: Vec<&str> = resumes.lines().skip(1).map(str::trim).collect();
+        assert_eq!(
+            statements,
+            [
+                "// Nothing of 1Password is offered while fills are turned off, so a stale menu lifts nothing.",
+                "if !desktop_onepassword::enabled(app) {",
+                "return;",
+                "}",
+                "desktop_onepassword::gate(app).resume();",
+                "desktop_onepassword::menu_refresh(app).now();"
+            ],
+            "{resumes}"
+        );
+    }
+
+    /// Only the person, from the desktop's own menu, lifts a pause: `chose`'s Allow 1Password
+    /// Fills Again is the one caller of `resume_onepassword_fills`, which holds the one `.resume()`
+    /// in main.rs, and no other source file calls it, the shell's and the 1Password library's
+    /// alike, in every subfolder. Only the gate's own file, where it is defined and tested, and the
+    /// test files, which name it, are left out.
+    #[test]
+    fn only_the_menu_resumes_onepassword_fills() {
+        let resume = [".resu", "me()"].concat();
+        let main = include_str!("main.rs");
+        assert_eq!(main.matches(&resume).count(), 1);
+        let resumes = ["resume_onepassword_fil", "ls"].concat();
+        let defined = &main[main.find(&["\nfn ", &resumes, "<R"].concat()).unwrap()..];
+        assert!(defined[..defined.find("\n}\n").unwrap()].contains(&resume));
+        // Named twice: its definition, and the one call, in `chose`'s Allow 1Password Fills Again
+        // arm.
+        assert_eq!(main.matches(&resumes).count(), 2);
+        let chosen = &main[main.find(&["\nfn cho", "se(app"].concat()).unwrap()..];
+        let chosen = &chosen[..chosen.find("\n}\n").unwrap()];
+        let arm = ["desktop_onepassword::RESUME_FILLS => ", &resumes, "(app),"].concat();
+        assert!(chosen.contains(&arm));
+        let src = super::onepassword_ipc::sources();
+        let mut read = 0;
+        for (file, text) in super::onepassword_ipc::rust_files(&src) {
+            let name = file.to_string_lossy().replace('\\', "/");
+            if name == "main.rs" || name == "onepassword/gate.rs" || name.ends_with("_tests.rs") {
+                continue;
+            }
+            read += 1;
+            assert!(!text.contains(&resume), "{name} resumes fills");
+        }
+        // A floor, so a scan that read nothing cannot pass.
+        assert!(read >= 20, "read only {read} files");
+    }
+
+    /// An OpenBot stand-in on 127.0.0.1 that answers every request with what a real OpenBot's
+    /// `GET /health` answers, with a request id, for as many requests as it gets until the test
+    /// ends.
+    fn health_answering() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
+            for stream in listener.incoming() {
+                // One failed accept does not end the stand-in: say so, and go on.
+                let mut stream = match stream {
+                    Ok(stream) => stream,
+                    Err(error) => {
+                        eprintln!("the /health stand-in could not accept: {error}");
+                        continue;
+                    }
+                };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
+                    line.clear();
+                }
+                let body = r#"{"status":"ok"}"#;
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-request-id: \
+                         req_health\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        address
+    }
+
+    /**
+    The whole path, connected: OpenBot's page, through the relay's origin, records a request the
+    server refused with its request id and an error the page threw; then the menu's Get
+    Troubleshooting Logs… saves a file that holds them, with the connected OpenBot's address and
+    what it answered, the relay's recent lines and the end of this app's log, and none of the
+    query's token, the key or the email address the page's words and the log carried. A page on any
+    other origin is refused, and what it sent is nowhere.
+
+    In a process of its own: it points the home folder, and with it this app's log folder, at a
+    folder of the test's own.
+    */
+    #[test]
+    fn a_connected_app_saves_what_its_page_recorded_from_the_menu() {
+        if crate::test_support::isolated_process(
+            "tests::connected_ipc::a_connected_app_saves_what_its_page_recorded_from_the_menu",
+        ) {
+            return;
+        }
+        // Windows finds the local data folder through the system, never the environment, so there
+        // the app's own identifier is what keeps its log folder the test's.
+        let home = temp_root("openbot-connected-logs-home");
+        if !cfg!(windows) {
+            std::env::set_var("HOME", &home);
+            std::env::set_var("XDG_DATA_HOME", home.join(".local/share"));
+        }
+        let identifier = format!(
+            "ai.copilotkit.openbot.desktop.test-{}",
+            std::process::id()
+        );
+        let shell = Connected::recording_problems(&identifier);
+        let address = health_answering();
+        // As Better Auth makes an organization's id: 32 letters and digits, both cases.
+        let organization = "Kd8fJ2pQKd8fJ2pQKd8fJ2pQKd8fJ2pQ";
+        shell.choose(choice::Mode::Connected, &address, Some(organization));
+        desktop_connected::showing_for_test(shell.handle(), RELAY);
+        let folder = logging::folder(shell.handle()).unwrap();
+        assert!(
+            folder.components().any(|part| part.as_os_str() == identifier.as_str()),
+            "{} is not the test's",
+            folder.display()
+        );
+        std::fs::create_dir_all(&folder).unwrap();
+        // This app's log as it reads after a reply broke: the relay's lines among the others.
+        std::fs::write(
+            folder.join("openbot-desktop.log"),
+            "2026-11-24T09:59:58.000Z INFO  [connect] showing the OpenBot at 127.0.0.1\n\
+             2026-11-24T09:59:59.000Z WARN  [relay] the connection to OpenBot closed before it \
+             answered GET /api/v2/organizations/default/control; sending it once more\n\
+             2026-11-24T10:00:00.000Z INFO  [account] signed in as dana.rivera@acme-robotics.io\n",
+        )
+        .unwrap();
+
+        let key = format!("sk-ant-api03-{}", "Ab9_".repeat(12));
+        let recorded = shell.ask_with(
+            RELAY,
+            "plugin:openbot-desktop|record_problem",
+            serde_json::json!({ "problem": {
+                "kind": "request",
+                "method": "POST",
+                "path": format!("/api/v2/organizations/{organization}/conversations?token=Zq3Kp8x7Zq3Kp8x7Zq3Kp8x7&email=dana@acme-robotics.io"),
+                "outcome": "failed",
+                "status": 500,
+                "requestId": "req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10",
+                "appVersion": "1.2.0-rc.4",
+            }}),
+        );
+        assert_eq!(recorded, Ok(serde_json::Value::Null));
+        assert_eq!(
+            shell.ask_with(
+                RELAY,
+                "plugin:openbot-desktop|record_problem",
+                serde_json::json!({ "problem": {
+                    "kind": "page-error",
+                    "message": format!("TypeError: Couldn't read {key} for dana.rivera@acme-robotics.io"),
+                    "source": format!("{RELAY}/assets/index-abc.js:12:345"),
+                    "appVersion": "1.2.0-rc.4",
+                }}),
+            ),
+            Ok(serde_json::Value::Null)
+        );
+        // A page anywhere else, which a link in a reply can open in this window, is refused.
+        assert!(shell
+            .ask_with(
+                "http://127.0.0.1:3011/",
+                "plugin:openbot-desktop|record_problem",
+                serde_json::json!({ "problem": {
+                    "kind": "page-error",
+                    "message": "Error: planted by another page",
+                }}),
+            )
+            .is_err());
+
+        // Get Troubleshooting Logs…, as both menus ask for it.
+        save_troubleshooting_logs_from_menu(shell.handle().clone());
+        let mut saved = None;
+        wait_until("the troubleshooting logs were saved", || {
+            saved = std::fs::read_dir(&folder)
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .find(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with("openbot-troubleshooting-"))
+                });
+            saved.is_some()
+        });
+        // Written whole before it is shown: wait until the gathering says it is done.
+        wait_until("the gathering finished", || {
+            !GATHERING_LOGS.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        let text = std::fs::read_to_string(saved.as_ref().unwrap()).unwrap();
+
+        for expected in [
+            "connected to 127.0.0.1".to_owned(),
+            format!("Address: {address}"),
+            "Health (GET /health): answered 200".to_owned(),
+            format!("Organization id: {organization}"),
+            "Front end: 1.2.0-rc.4".to_owned(),
+            format!(
+                "request POST /api/v2/organizations/{organization}/conversations: answered 500, \
+                 request id req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10"
+            ),
+            "page error: TypeError: Couldn't read [redacted] for [email] (at \
+             http://127.0.0.1:49200/assets/index-abc.js:12:345)"
+                .to_owned(),
+            "## Relay (recent lines)".to_owned(),
+            "[relay] the connection to OpenBot closed before it answered GET \
+             /api/v2/organizations/default/control; sending it once more"
+                .to_owned(),
+            "## OpenBot Desktop log (end)".to_owned(),
+            "[account] signed in as [email]".to_owned(),
+        ] {
+            assert!(text.contains(&expected), "{expected:?} not in\n{text}");
+        }
+        for absent in [
+            "Zq3Kp8x7Zq3Kp8x7Zq3Kp8x7",
+            "acme-robotics.io",
+            key.as_str(),
+            "planted by another page",
+            "No container engine",
+        ] {
+            assert!(!text.contains(absent), "{absent:?} in\n{text}");
+        }
+
+        // The web app's own Get troubleshooting logs, inside this app, saves the same file. Another
+        // page may not ask for it.
+        let saved_by_menu = saved.unwrap();
+        std::fs::remove_file(&saved_by_menu).unwrap();
+        assert!(shell
+            .ask(
+                "http://127.0.0.1:3011/",
+                "plugin:openbot-desktop|save_logs"
+            )
+            .is_err());
+        assert!(!saved_by_menu.exists());
+        assert_eq!(
+            shell.ask(RELAY, "plugin:openbot-desktop|save_logs"),
+            Ok(serde_json::Value::Null)
+        );
+        let from_page = std::fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name().is_some_and(|name| {
+                    name.to_string_lossy()
+                        .starts_with("openbot-troubleshooting-")
+                })
+            })
+            .expect("the page's ask saved the file");
+        let text = std::fs::read_to_string(from_page).unwrap();
+        assert!(
+            text.contains("request id req_5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10"),
+            "{text}"
+        );
+        assert!(!text.contains(key.as_str()));
+        drop(shell);
+        // The app's own folder under its test identifier, wherever the system put it.
+        if let Some(own) = folder
+            .ancestors()
+            .find(|dir| dir.file_name().is_some_and(|name| name == identifier.as_str()))
+        {
+            let _ = std::fs::remove_dir_all(own);
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Sign-out sends the browser the sign-in went through to end its session at the OpenBot, when
+    /// the OpenBot publishes where (the library's tests drive that against an OpenBot stand-in).
+    /// Here, the wiring: the sign-in and both of `sign_out_now`'s sign-outs, which the menu, the
+    /// page's and the setup window's Sign Out, Change and Use This Computer all go through, hand
+    /// the library the same opener. Only a sign-in the app could not use leaves the browser alone.
+    /// Read as text: a test opens no browser.
+    #[test]
+    fn every_sign_out_opens_the_browser_the_sign_in_used() {
+        let source = include_str!("desktop_connected.rs");
+        let body = |name: &str| {
+            let start = source.find(&format!("fn {name}")).unwrap();
+            let rest = &source[start..];
+            &rest[..rest.find("\n}\n").unwrap()]
+        };
+        let connect = body("connect_now");
+        assert!(connect.contains("open_in_browser(authorize)"));
+        assert_eq!(connect.matches(".sign_out(keep_browser)").count(), 2);
+        let sign_out = body("sign_out_with");
+        // Opened on a thread of its own: a sign-out never waits on the browser.
+        assert!(sign_out.contains(".sign_out(sign_in::without_waiting(open_in_browser))"));
+        let saved = &sign_out[sign_out.find("sign_in::sign_out_saved(").unwrap()..];
+        assert!(saved[..saved.find(") {").unwrap()]
+            .contains("sign_in::without_waiting(open_in_browser)"));
+        assert_eq!(source.matches("tauri_plugin_opener::open_url(").count(), 1);
+        assert!(body("open_in_browser").contains("if cfg!(test) {"));
+        for caller in [
+            "sign_out_of_openbot",
+            "use_this_computer",
+            "change_connection_now",
+            "sign_out_from_menu",
+        ] {
+            assert!(body(caller).contains("sign_out_now("), "{caller}");
+        }
+        // The page's Sign out goes the same way through the relay; with the window signed in at
+        // OpenBot's own origin, the page has signed out there itself (`sign_out_after_page`).
+        let page = include_str!("desktop_page.rs");
+        let page = &page[page.find("async fn sign_out<").unwrap()..];
+        assert!(page[..page.find("\n}\n").unwrap()].contains("sign_out_after_page(&app)"));
+        let after_page = body("sign_out_after_page");
+        assert!(after_page.contains("sign_out_with(app, false)"));
+        assert!(body("sign_out_now").contains("sign_out_with(app, true)"));
+    }
+
+    include!("window_ipc_tests.rs");
 }

@@ -4,6 +4,8 @@ import { BotsNavBadge } from "@/components/bot-profile/attention";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
+import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
+import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { cn } from "@/lib/utils";
 import { PageHeader, TabHeader } from "./header";
@@ -69,6 +71,8 @@ export function OpenDuetFrame({ children }: { children: ReactNode }) {
         <BotsNavBadge />
       </div>
       <ConnectionBanner />
+      <MovedAppsBanner />
+      <MovedBotKeysBanner />
       <UpdateBanner />
       <SelfHostBanner />
       <div

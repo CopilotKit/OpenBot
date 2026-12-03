@@ -9,7 +9,7 @@ import {
   IconHandStop,
   IconPlayerStop,
   IconProgress,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import {
   QueryClientContext,
   useMutation,
@@ -20,6 +20,7 @@ import { type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { elapsed, useNow } from "@/lib/elapsed";
+import { type Failure, failureSaid } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { stopTaskMutationOptions } from "@/lib/tasks/mutations";
 import {
@@ -76,20 +77,20 @@ const STATE: Record<
   working: {
     label: "Working",
     icon: IconProgress,
-    dot: "animate-pulse bg-emerald-500",
+    dot: "animate-pulse bg-success",
     text: "text-muted-foreground",
   },
   needs: {
     label: "Needs you",
     icon: IconHandStop,
-    dot: "bg-amber-500",
-    text: "text-amber-700 dark:text-amber-400",
+    dot: "bg-warning",
+    text: "text-warning",
   },
   done: {
     label: TASK_DONE_LABEL,
     icon: IconCircleCheck,
-    dot: "bg-emerald-500",
-    text: "text-emerald-700 dark:text-emerald-400",
+    dot: "bg-success",
+    text: "text-success",
   },
   failed: {
     label: TASK_FAILED_LABEL,
@@ -234,12 +235,13 @@ function StopTask({
   onError,
 }: {
   taskId: string;
-  onError: (message: string | null) => void;
+  /** The failure kept whole, so a hold is drawn calmly (lib/load-failure.tsx). */
+  onError: (failure: Failure | null) => void;
 }) {
   const stop = useMutation({
     ...stopTaskMutationOptions(queryClient),
     onMutate: () => onError(null),
-    onError: (error) => onError(error.message),
+    onError: (error) => onError(error),
   });
   return (
     <Button
@@ -313,14 +315,16 @@ export function TaskCard({
     ...taskQueryOptions(taskId ?? ""),
     enabled: Boolean(taskId),
   });
-  const state = cardState(taskId ? task.data : undefined);
-  const [stopError, setStopError] = useState<string | null>(null);
+  const state = cardState(taskId ? (task.data ?? undefined) : undefined);
+  const [stopError, setStopError] = useState<Failure | null>(null);
   // The card's clock, once there is a task to time: every second while it works, and every half
   // minute otherwise.
-  const now = useNow(
-    state === "working" ? 1_000 : 30_000,
-    task.data !== undefined,
-  );
+  const now = useNow(state === "working" ? 1_000 : 30_000, Boolean(task.data));
+  /*
+   * A task this OpenBot has no such task for (a conversation moved from another OpenBot names the
+   * tasks that stayed there): no card, rather than one that says Working for ever.
+   */
+  if (taskId && task.data === null) return null;
   if (refusal)
     return (
       <TaskFrame state="failed" title={title}>
@@ -348,7 +352,9 @@ export function TaskCard({
         ) : null
       }
       waiting={
-        tryingAgainAt(task.data, state, now) !== undefined ? "retry" : undefined
+        tryingAgainAt(task.data ?? undefined, state, now) !== undefined
+          ? "retry"
+          : undefined
       }
       action={
         channelId ? (
@@ -385,7 +391,7 @@ export function TaskCard({
       ) : null}
       {stopError ? (
         <p className="text-destructive text-xs" role="alert">
-          {stopError}
+          {failureSaid(stopError)}
         </p>
       ) : null}
     </TaskFrame>
@@ -475,7 +481,12 @@ export function TaskReport({
   const task = useQuery(taskQueryOptions(taskId));
   const title = task.data?.title;
   const channelId = task.data?.channelId;
-  const live = cardState(task.data);
+  const live = cardState(task.data ?? undefined);
+  /*
+   * A task this OpenBot has no such task for: the Bot's words stay, as it said them, with no task
+   * framed around them, no state that can never change, and no way into a thread that isn't here.
+   */
+  if (task.data === null) return <div className="w-full">{children}</div>;
   if (kind === "result") {
     /*
      * A result that left the task waiting on the person (an app's Request access card drawn under
@@ -536,7 +547,7 @@ export function TaskReport({
                     ? STATE.failed.text
                     : stoppedSince
                       ? STATE.stopped.text
-                      : "text-emerald-600 dark:text-emerald-400",
+                      : "text-success",
               )}
             />
             <span className="truncate">{title ?? "Task"}</span>
@@ -583,7 +594,7 @@ export function TaskReport({
       className={cn(
         "w-full max-w-md rounded-xl border p-3",
         kind === "needs"
-          ? "border-amber-500/30 bg-amber-500/5"
+          ? "border-warning/30 bg-warning/5"
           : stopped
             ? "border-border bg-card dark:border-transparent"
             : "border-destructive/30 bg-destructive/5",
@@ -664,6 +675,8 @@ export function ThreadLinks({ threads }: { threads: LinkedThread[] }) {
 
 function ThreadLink({ thread }: { thread: LinkedThread }) {
   const task = useQuery(taskQueryOptions(thread.taskId));
+  // A task this OpenBot has no such task for has no thread here to lead into.
+  if (task.data === null) return null;
   const state = cardState(task.data ?? { status: thread.status as TaskStatus });
   return (
     <li data-state={state}>

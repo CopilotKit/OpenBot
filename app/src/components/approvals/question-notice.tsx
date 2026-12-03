@@ -1,8 +1,8 @@
 import type { Message } from "@ag-ui/core";
-import { IconX } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Questionnaire,
@@ -19,13 +19,25 @@ import {
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import {
-  type ApprovalInboxData,
-  approvalInboxOptions,
+  type ApprovalQueueData,
+  approvalQueueOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { type Failure, failureSaid } from "@/lib/load-failure";
+import { ANSWER_PREFIX } from "@/lib/question-answer";
 import { queryClient } from "@/query-client";
 
-export type WaitingQuestion = ApprovalInboxData["questions"][number];
+export type WaitingQuestion = ApprovalQueueData["questions"][number];
+
+/**
+ * What the message box says while a question waits above it, and what a screen reader calls it:
+ * what the person sends next is their answer. Without it the box said "Ask anything" under the
+ * question, and a person reading the card looked for somewhere else to answer it.
+ */
+export const ANSWER_PROMPT = {
+  placeholder: "Type your answer…",
+  label: "Type your answer",
+} as const;
 
 /**
  * The question this conversation's Bot is waiting on, if one is: the newest open question asked in
@@ -35,13 +47,13 @@ export function useConversationQuestion(
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   return conversationQuestion(inbox.data, channelId, threadId);
 }
 
 /** The newest open question asked in this conversation, from an inbox read. */
 export function conversationQuestion(
-  inbox: ApprovalInboxData | undefined,
+  inbox: ApprovalQueueData | undefined,
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {
@@ -71,11 +83,9 @@ export function askedSinceLastMessage(messages: readonly Message[]): boolean {
 }
 
 /**
- * The id the server stores an answer under, and the message it is stored as: see
- * `person-response-sweep.ts` and `questionResponseMessage` in server/src/approvals/questions.ts.
+ * The message an answer is stored as, under the id the server stores it under (`ANSWER_PREFIX`).
  * Drawn here under the same id, so the stored copy read back later replaces this one.
  */
-const ANSWER_PREFIX = "person-response:";
 const ANSWER_LEAD = "In response to your question: ";
 
 export function answerMessage(
@@ -139,12 +149,14 @@ export function partsAnswer(parts: readonly QuestionPart[], form: FormData) {
 function QuestionParts({
   parts,
   onAnswered,
+  disabled,
 }: {
   parts: readonly QuestionPart[];
   onAnswered: (answer: string) => Promise<void>;
+  disabled: boolean;
 }) {
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const several = parts.length > 1;
   return (
     <Questionnaire
@@ -156,10 +168,11 @@ function QuestionParts({
       }))}
       onSubmit={(event) => {
         event.preventDefault();
+        if (disabled) return;
         setSending(true);
         setError(null);
         onAnswered(partsAnswer(parts, new FormData(event.currentTarget)))
-          .catch((failure: Error) => setError(failure.message))
+          .catch((failure: Error) => setError(failure))
           .finally(() => setSending(false));
       }}
       shortcuts="numbers"
@@ -205,13 +218,13 @@ function QuestionParts({
           <QuestionnaireProgress className="col-start-2 row-start-1 justify-self-end" />
         ) : null}
         <QuestionnaireNext size="sm">Next</QuestionnaireNext>
-        <QuestionnaireSubmit disabled={sending} size="sm">
+        <QuestionnaireSubmit disabled={sending || disabled} size="sm">
           {sending ? "Sending…" : several ? "Send answers" : "Send answer"}
         </QuestionnaireSubmit>
       </QuestionnaireActions>
       {error ? (
         <p className="text-destructive text-sm" role="alert">
-          {error}
+          {failureSaid(error)}
         </p>
       ) : null}
     </Questionnaire>
@@ -232,11 +245,14 @@ export function QuestionNotice({
   botName,
   avatarSeed,
   onAnswered,
+  disabled = false,
 }: {
   question: WaitingQuestion;
   botName: string;
   avatarSeed: string;
   onAnswered: (answer: string) => Promise<void>;
+  /** Drawn, but not yet answerable or dismissable here: the conversation is still being joined. */
+  disabled?: boolean;
 }) {
   const dismiss = useMutation(
     dismissPersonQuestionMutationOptions(queryClient),
@@ -261,17 +277,27 @@ export function QuestionNotice({
             {question.why}
           </p>
         ) : null}
-        {parts ? <QuestionParts onAnswered={onAnswered} parts={parts} /> : null}
+        {parts ? (
+          <QuestionParts
+            disabled={disabled}
+            onAnswered={onAnswered}
+            parts={parts}
+          />
+        ) : null}
         {dismiss.error ? (
           <p className="text-destructive text-sm" role="alert">
-            {dismiss.error.message}
+            {failureSaid(dismiss.error)}
           </p>
         ) : null}
       </div>
+      {/*
+       * Not while `disabled` either: dismissing moves on whatever waits on the question, and its
+       * re-read of every query lands mid-join, under the stored copy drawn while the join replays.
+       */}
       <Button
         aria-label="Dismiss question"
         className="-mt-1 -mr-1"
-        disabled={dismiss.isPending}
+        disabled={dismiss.isPending || disabled}
         onClick={() => dismiss.mutate({ id: question.id })}
         size="icon-sm"
         title="Dismiss without answering"

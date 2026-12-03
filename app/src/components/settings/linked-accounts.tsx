@@ -1,4 +1,9 @@
-import { IconBrandGithub, IconBrandSlack, IconLink } from "@tabler/icons-react";
+import {
+  IconBrandGithub,
+  IconBrandSlack,
+  IconCheck,
+  IconLink,
+} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
@@ -37,6 +42,7 @@ import {
   type LinkedAccount,
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
+import { failureSaid, isHeld, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 export function linkedAccountDescription(account: LinkedAccount): string {
@@ -248,23 +254,30 @@ export function LinkedAccountSection({
       ) : null}
       {state.error ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
-          Couldn't load your account: {state.error}
+          {loadFailure(
+            links.error,
+            `Couldn't load your account: ${state.error}`,
+          )}
         </p>
       ) : null}
-      {state.providersError ? (
+      {/* OpenBot holding off both reads is said once, by the line above. */}
+      {state.providersError &&
+      !(state.error && isHeld(links.error) && isHeld(providers.error)) ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
-          Couldn't check whether you can link this account:{" "}
-          {state.providersError}
+          {loadFailure(
+            providers.error,
+            `Couldn't check whether you can link this account: ${state.providersError}`,
+          )}
         </p>
       ) : null}
       {issueCode.error ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
-          Couldn't create a Slack code: {issueCode.error.message}
+          Couldn't create a Slack code: {failureSaid(issueCode.error)}
         </p>
       ) : null}
       {connectGithub.error ? (
         <p className="mt-2 text-destructive text-sm" role="alert">
-          Couldn't connect GitHub: {connectGithub.error.message}
+          Couldn't connect GitHub: {failureSaid(connectGithub.error)}
         </p>
       ) : null}
       <Dialog
@@ -373,8 +386,25 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
           <Icon />
         </ItemMedia>
         <ItemContent>
-          <ItemTitle>{account.title}</ItemTitle>
-          <ItemDescription>{linkedAccountDescription(account)}</ItemDescription>
+          {/* Connected says so in words, with the check the Apps tile shows beside it. */}
+          {account.status === "needs_reconnect" ? (
+            <>
+              <ItemTitle>{account.title}</ItemTitle>
+              <ItemDescription>
+                {linkedAccountDescription(account)}
+              </ItemDescription>
+            </>
+          ) : (
+            <>
+              <ItemTitle>
+                <IconCheck aria-hidden="true" className="size-4 text-success" />
+                {account.title} account connected
+              </ItemTitle>
+              {account.handle ? (
+                <ItemDescription>@{account.handle}</ItemDescription>
+              ) : null}
+            </>
+          )}
         </ItemContent>
         <ItemActions>
           <Button
@@ -390,7 +420,7 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
       </Item>
       {unlink.error ? (
         <p className="px-3 pb-2 text-destructive text-sm" role="alert">
-          Couldn't disconnect {account.title}: {unlink.error.message}
+          Couldn't disconnect {account.title}: {failureSaid(unlink.error)}
         </p>
       ) : null}
     </>

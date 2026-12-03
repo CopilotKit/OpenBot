@@ -1,38 +1,26 @@
-import { OPENBOT_HARNESS_NAME } from "@openbot/shared/harnesses";
-import {
-  IconChevronRight,
-  IconCpu,
-  IconDeviceDesktop,
-  IconEye,
-  IconId,
-  IconNotes,
-  IconPlugConnected,
-  IconShieldCheck,
-  IconTag,
-  IconTextCaption,
-} from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import type { ZodType } from "zod";
 import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
-import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
-import { PageRows, PageSection } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
+import { DefaultModelSection } from "@/components/bot-profile/default-model";
+import { keySummary } from "@/components/bot-profile/key-page";
 import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+  AGENT_URL_FIELD,
+  hasConnection,
+  IdentityForm,
+  identityFieldsOf,
+  type SetupField,
+  setupFieldLink,
+  shownValue,
+} from "@/components/bot-profile/setup-fields";
+import { BusinessComputerLink } from "@/components/edition/team-features-dialog";
+import { IconChevronRight } from "@/components/icons";
+import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -44,139 +32,75 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  type AgentFormValues,
-  agentFormSchema,
-  profileUpdateInput,
-} from "@/lib/agents/form";
+import { type AgentFormValues, profileUpdateInput } from "@/lib/agents/form";
 import {
   ISOLATED_MAKING_PUBLIC,
   ISOLATED_PUBLIC_SHARES_LOGINS,
-  ISOLATION_GONE,
   ISOLATION_NOT_ALLOWED,
-  ISOLATION_UNAVAILABLE,
   ISOLATION_WITHDRAWN,
   isolatedExplained,
+  isolationGone,
+  isolationUnavailable,
 } from "@/lib/agents/isolation";
+import { botKeyLink } from "@/lib/agents/key-link";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
+import { publicVisibilityWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { shownSubtitle } from "@/lib/agents/subtitle";
-import { isComposing } from "@/lib/composing";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { useOrganizationAudience } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
-type TextField = "name" | "title" | "roleDescription" | "instructions";
-
-const TEXT_FIELDS: {
-  field: TextField;
-  label: string;
-  icon: typeof IconId;
-  multiline?: boolean;
-}[] = [
-  { field: "name", label: "Name", icon: IconId },
-  { field: "title", label: "Title", icon: IconTag },
-  {
-    field: "roleDescription",
-    // Not "Role": beside "Title" it read as a second job title, when it is the standing
-    // instruction the Bot carries into every channel. The create dialog says the same.
-    // The starter Bot is the exception: this is what it does, for the person, and what it is
-    // told is the row below.
-    label: "What it does",
-    icon: IconTextCaption,
-    multiline: true,
-  },
-  {
-    // Only the starter Bot has this row. See `AgentProfile.instructions`.
-    field: "instructions",
-    label: "Instructions",
-    icon: IconNotes,
-    multiline: true,
-  },
-];
-
-const TEXT_SCHEMAS: Record<TextField, ZodType<string>> = {
-  name: agentFormSchema.shape.name,
-  title: agentFormSchema.shape.title,
-  roleDescription: agentFormSchema.shape.roleDescription,
-  instructions: agentFormSchema.shape.instructions.unwrap(),
-};
-
-/** Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else. */
+/**
+ * Who a Bot is and where it runs. Editable by whoever may manage it; read-only for everyone else.
+ *
+ * Name, Title, What it does and Instructions are fields edited in place, with one Save
+ * (`IdentityForm`), for whoever manages the Bot; anybody else reads them as rows. The Agent URL and
+ * the key are a summary and a chevron, and a link to a screen of their own (`setup-fields.tsx`,
+ * `key-page.tsx`). Visibility and Isolated write when picked or switched, so they stay in the row.
+ */
 export function SetupSections({ agent }: { agent: AgentProfile }) {
   // One person and one shared computer: nobody to see a Bot, and no computer of its own to give it.
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const update = useMutation(updateAgentMutationOptions(queryClient));
-  const [editing, setEditing] = useState<TextField | null>(null);
   const save = (patch: Partial<AgentFormValues>) =>
     update.mutateAsync({
       agentId: agent.id,
       input: profileUpdateInput(agent, patch),
     });
-  const open = TEXT_FIELDS.find((entry) => entry.field === editing);
-  /*
-   * The subtitle as a person reads it everywhere else (lib/agents/subtitle.ts). Saved back unchanged,
-   * it stays as stored: the Bot is told the stored subtitle, and a save of the shown wording would
-   * change that.
-   */
-  const shown = (field: TextField) =>
-    field === "title" ? shownSubtitle(agent.title) : agent[field];
-  const saveText = (field: TextField, value: string) =>
-    save({
-      [field]:
-        field === "title" && value === shownSubtitle(agent.title)
-          ? agent.title
-          : value,
-    });
-  const fields = TEXT_FIELDS.filter(
-    ({ field }) =>
-      field !== "instructions" || typeof agent.instructions === "string",
-  );
 
   return (
     <>
       <PageSection title="Identity">
+        {agent.canManage ? (
+          <IdentityForm agent={agent} />
+        ) : (
+          <PageRows>
+            {identityFieldsOf(agent).map((entry, index) => (
+              <Fragment key={entry.slug}>
+                {index > 0 ? <Separator /> : null}
+                <FieldRow agent={agent} entry={entry} />
+              </Fragment>
+            ))}
+          </PageRows>
+        )}
+      </PageSection>
+      {/*
+       * Who can find it and where it runs: switches and picks that write at once, so a section of
+       * their own under the fields, not a second card stacked in Identity.
+       */}
+      <PageSection title={personal ? "Computer" : "Sharing and computer"}>
         <PageRows>
-          {fields.map(({ field, label, icon: Icon }, index) => (
-            <Fragment key={field}>
-              {index > 0 ? <Separator /> : null}
-              <Item
-                render={
-                  agent.canManage ? (
-                    <button onClick={() => setEditing(field)} type="button" />
-                  ) : undefined
-                }
-                size="sm"
-              >
-                <ItemMedia variant="icon">
-                  <Icon />
-                </ItemMedia>
-                <ItemContent>
-                  <ItemTitle>{label}</ItemTitle>
-                  <ItemDescription>{shown(field)}</ItemDescription>
-                </ItemContent>
-                {agent.canManage ? (
-                  <ItemActions>
-                    <IconChevronRight className="size-4 text-muted-foreground" />
-                  </ItemActions>
-                ) : null}
-              </Item>
-            </Fragment>
-          ))}
           {personal ? (
-            <>
-              <Separator />
-              <Item size="sm">
-                <ItemContent>
-                  <BusinessComputerLink />
-                </ItemContent>
-              </Item>
-            </>
+            <Item size="sm">
+              <ItemContent>
+                <BusinessComputerLink />
+              </ItemContent>
+            </Item>
           ) : (
             <>
-              <Separator />
               <VisibilityRow
                 agent={agent}
                 onSave={(visibility) => save({ visibility })}
@@ -192,9 +116,6 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
             <>
               <Separator />
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconShieldCheck />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>System owned</ItemTitle>
                   <ItemDescription>
@@ -207,17 +128,57 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
         </PageRows>
       </PageSection>
       <ConnectionSection agent={agent} />
-      {open ? (
-        <EditTextDialog
-          label={open.label}
-          multiline={open.multiline ?? false}
-          onClose={() => setEditing(null)}
-          onSave={(value) => saveText(open.field, value)}
-          schema={TEXT_SCHEMAS[open.field]}
-          value={shown(open.field) ?? ""}
+      {agent.defaultModel !== undefined ? (
+        <DefaultModelSection
+          agent={agent}
+          onSave={(defaultModel) =>
+            update.mutateAsync({
+              agentId: agent.id,
+              input: { ...profileUpdateInput(agent, {}), defaultModel },
+            })
+          }
+          saving={update.isPending}
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * A row that edits text: what it holds, and for whoever manages the Bot a chevron and a link to the
+ * field's own screen. Anybody else reads it.
+ */
+function FieldRow({
+  agent,
+  entry,
+  className,
+}: {
+  agent: AgentProfile;
+  entry: SetupField;
+  /** For the description, where the row's text is the point (an address in full). */
+  className?: string;
+}) {
+  return (
+    <Item
+      render={
+        agent.canManage ? (
+          <Link {...setupFieldLink(agent.id, entry.slug)} />
+        ) : undefined
+      }
+      size="sm"
+    >
+      <ItemContent>
+        <ItemTitle>{entry.label}</ItemTitle>
+        <ItemDescription className={className}>
+          {shownValue(agent, entry)}
+        </ItemDescription>
+      </ItemContent>
+      {agent.canManage ? (
+        <ItemActions>
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        </ItemActions>
+      ) : null}
+    </Item>
   );
 }
 
@@ -230,23 +191,22 @@ function VisibilityRow({
   onSave: (visibility: AgentProfile["visibility"]) => Promise<unknown>;
 }) {
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
+  // Public is everyone in this organization, by name where the app knows it.
+  const everyone = publicVisibilityWords(useOrganizationAudience());
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconEye />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>Visibility</ItemTitle>
         <ItemDescription>
-          {error ??
+          {failureSaid(error) ??
             (agent.visibility === "private"
               ? agent.isolationActive
                 ? `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`
                 : "Only you can see it and start conversations with it."
               : agent.isolationActive
-                ? `Everyone on OpenBot can find and use it. ${ISOLATED_PUBLIC_SHARES_LOGINS}`
-                : "Everyone on OpenBot can find and use it.")}
+                ? `${everyone} ${ISOLATED_PUBLIC_SHARES_LOGINS}`
+                : everyone)}
         </ItemDescription>
       </ItemContent>
       <ItemActions>
@@ -262,11 +222,7 @@ function VisibilityRow({
               try {
                 await onSave(next as AgentProfile["visibility"]);
               } catch (failure) {
-                setError(
-                  failure instanceof Error
-                    ? failure.message
-                    : "Couldn't save. Try again.",
-                );
+                setError(failureOf(failure, "Couldn't save. Try again."));
               } finally {
                 setSaving(false);
               }
@@ -313,8 +269,10 @@ function IsolatedRow({
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const { data: mine } = useQuery(myCapabilitiesQueryOptions());
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const available = capabilities?.isolatedBots ?? false;
+  // OpenBot Cloud gives each person one computer; the row says so and where a Bot can have its own.
+  const cloud = capabilities?.hostedSignIn === true;
   const allowed = mine?.capabilities.isolatedComputers !== false;
   const isPublic = agent.visibility === "public";
   // A Bot that comes with OpenBot belongs to nobody, and the switch is a person's.
@@ -323,6 +281,10 @@ function IsolatedRow({
     !agent.systemOwned &&
     (agent.isolated || (available && allowed));
 
+  // Whether the row says this OpenBot can't give a Bot a computer of its own.
+  const deploymentCant = agent.isolated
+    ? !agent.isolationActive && agent.isolationOffReason === "deployment"
+    : !available;
   const summary = agent.systemOwned
     ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
     : agent.isolated
@@ -331,24 +293,24 @@ function IsolatedRow({
         : agent.isolationOffReason === "admin"
           ? ISOLATION_WITHDRAWN
           : agent.isolationOffReason === "deployment"
-            ? ISOLATION_GONE
+            ? isolationGone(cloud)
             : sharedSummary(isPublic)
       : !available
-        ? ISOLATION_UNAVAILABLE
+        ? isolationUnavailable(cloud)
         : !allowed && agent.canManage
           ? ISOLATION_NOT_ALLOWED
           : sharedSummary(isPublic);
 
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconDeviceDesktop />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle id={`isolated-${agent.id}`}>Isolated</ItemTitle>
         <ItemDescription className="line-clamp-none">
-          {error ?? summary}
+          {failureSaid(error) ?? summary}
         </ItemDescription>
+        {cloud && deploymentCant && !agent.systemOwned && !error ? (
+          <BusinessComputerLink className="text-xs" />
+        ) : null}
       </ItemContent>
       <ItemActions>
         {agent.canManage && !agent.systemOwned ? (
@@ -362,11 +324,7 @@ function IsolatedRow({
               try {
                 await onSave(next);
               } catch (failure) {
-                setError(
-                  failure instanceof Error
-                    ? failure.message
-                    : "Couldn't save. Try again.",
-                );
+                setError(failureOf(failure, "Couldn't save. Try again."));
               } finally {
                 setSaving(false);
               }
@@ -390,151 +348,45 @@ function sharedSummary(isPublic: boolean): string {
 }
 
 /**
- * One text field in a dialog, validated against the same limits the server enforces. Enter saves a
- * single-line field — but not the Enter that confirms a composed character, which would save the
- * value before the person finished typing it.
- */
-function EditTextDialog({
-  label,
-  value,
-  multiline,
-  schema,
-  onSave,
-  onClose,
-}: {
-  label: string;
-  value: string;
-  multiline: boolean;
-  schema: ZodType<string>;
-  onSave: (value: string) => Promise<unknown>;
-  onClose: () => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
-    const parsed = schema.safeParse(draft);
-    if (!parsed.success) {
-      setError(
-        parsed.error.issues[0]?.message ?? "Check this field and try again.",
-      );
-      return;
-    }
-    setSaving(true);
-    try {
-      await onSave(parsed.data);
-      onClose();
-    } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Couldn't save. Try again.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <Dialog onOpenChange={(next) => !next && onClose()} open>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{label}</DialogTitle>
-        </DialogHeader>
-        <DialogBody className="mt-4 grid gap-2">
-          {multiline ? (
-            <Textarea
-              aria-label={label}
-              autoFocus
-              onChange={(event) => setDraft(event.target.value)}
-              rows={5}
-              value={draft}
-            />
-          ) : (
-            <Input
-              aria-label={label}
-              autoFocus
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !isComposing(event)) {
-                  event.preventDefault();
-                  void submit();
-                }
-              }}
-              value={draft}
-            />
-          )}
-          {error ? (
-            <p className="text-destructive text-sm" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </DialogBody>
-        <DialogFooter className="mt-4">
-          <Button
-            disabled={saving}
-            onClick={onClose}
-            size="sm"
-            variant="outline"
-          >
-            Cancel
-          </Button>
-          <Button disabled={saving} onClick={() => void submit()} size="sm">
-            {saving ? "Saving…" : "Save"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
- * Where it runs. A built-in Bot runs on the deployment's own Bot, whose process already holds the
- * deployment's tool credential, so there is nothing to connect. When it runs on an engine other
- * than OpenBot's own agent (a Bot made from New Bot runs on LangGraph (TypeScript)), the Bot API
- * names it as the Bot's framework, and a row under Built in says so.
+ * The address a Bot connected from outside OpenBot answers at, for the developer who connected it.
+ * A Bot that runs inside OpenBot has no such section: what runs it is not the person's concern, and
+ * there is nothing to connect.
+ *
+ * Under the address, the key it sits behind, for any Bot at an address of its own, whatever runs it.
+ * Write-only: the row says only whether one is set (`hasAuth`, `keySummary`), since the server never
+ * sends a key back. Whoever manages the Bot opens its own screen to add, replace or remove it;
+ * anybody else reads the row. Before this row a Bot's key could be set only as the Bot was made, so
+ * a Bot whose key stopped working, or didn't come across in a move, had no way to be given one again.
  */
 function ConnectionSection({ agent }: { agent: AgentProfile }) {
-  const builtIn = !agent.endpoint || agent.builtIn;
-  const engine =
-    builtIn && agent.framework && agent.framework !== OPENBOT_HARNESS_NAME
-      ? agent.framework
-      : undefined;
+  if (!hasConnection(agent)) return null;
+  const editable = agent.canManage;
   return (
     <PageSection title="Connection">
       <PageRows>
-        <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconPlugConnected />
-          </ItemMedia>
+        <FieldRow
+          agent={agent}
+          className="line-clamp-none break-all font-mono"
+          entry={AGENT_URL_FIELD}
+        />
+        <Separator />
+        <Item
+          data-bot-key=""
+          render={editable ? <Link {...botKeyLink(agent.id)} /> : undefined}
+          size="sm"
+        >
           <ItemContent>
-            <ItemTitle>{builtIn ? "Built in" : "Agent URL"}</ItemTitle>
-            <ItemDescription
-              className={
-                builtIn ? undefined : "line-clamp-none break-all font-mono"
-              }
-            >
-              {builtIn
-                ? "Runs inside OpenBot. There's nothing to connect."
-                : agent.endpoint}
-            </ItemDescription>
+            <ItemTitle>Key</ItemTitle>
+            <ItemDescription>{keySummary(agent)}</ItemDescription>
           </ItemContent>
+          {editable ? (
+            <ItemActions>
+              <IconChevronRight className="size-4 text-muted-foreground" />
+            </ItemActions>
+          ) : null}
         </Item>
-        {engine ? (
-          <>
-            <Separator />
-            <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconCpu />
-              </ItemMedia>
-              <ItemContent>
-                <ItemTitle>Runs on</ItemTitle>
-                <ItemDescription>{engine}</ItemDescription>
-              </ItemContent>
-            </Item>
-          </>
-        ) : null}
       </PageRows>
-      {!builtIn && agent.canManage ? (
+      {agent.canManage ? (
         <CallbackTokenPanel
           agentId={agent.id}
           hasToken={agent.hasCallbackToken}

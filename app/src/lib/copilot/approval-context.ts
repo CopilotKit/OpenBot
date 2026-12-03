@@ -59,16 +59,20 @@ export function observeApprovalAgent(agent: Agent): () => void {
 /** What a computer tool's handler answers the SDK with while the gate holds the step for a person. */
 export const WAITING_FOR_PERSON = { waiting: true } as const;
 
+/** Whether a tool's answer, parsed, is `WAITING_FOR_PERSON`: the call has no answer yet. */
+export function isWaitingForPerson(answer: unknown): boolean {
+  return (
+    !!answer &&
+    typeof answer === "object" &&
+    (answer as { waiting?: unknown }).waiting === true
+  );
+}
+
 function isWaitingPlaceholder(message: { role: string; content?: unknown }) {
   if (message.role !== "tool" || typeof message.content !== "string")
     return false;
   try {
-    const parsed: unknown = JSON.parse(message.content);
-    return (
-      !!parsed &&
-      typeof parsed === "object" &&
-      (parsed as { waiting?: unknown }).waiting === true
-    );
+    return isWaitingForPerson(JSON.parse(message.content));
   } catch {
     return false;
   }
@@ -109,13 +113,50 @@ export async function whileObserved<T>(
   }
 }
 
-export function frontendApprovalSnapshot(context: HandlerContext) {
+/** The observed run a frontend tool's call came from, or a throw when there is none to name. */
+function observedRun(context: HandlerContext) {
   const agent = context.agent;
   const input = agent ? inputs.get(agent) : undefined;
   if (!agent || !input || input.threadId !== agent.threadId)
     throw new Error(
       "This action needs an active conversation before it can be approved.",
     );
+  return { agent, input };
+}
+
+/**
+ * The step sent by reference: the run and the call, and the answers this page gave the run's other
+ * calls since it ended, never the conversation.
+ *
+ * WHY. The whole conversation used to go with every step, and again every 2 s while the computer
+ * started or the server ran the step, so a long browsing turn in a long conversation sent its whole
+ * history dozens of times. The server keeps the conversation each run ends on with a computer call in
+ * it (its messages, state, context and forwardedProps, as the run ended), so the run's id finds it.
+ * What it can't have is what this page did after the run ended: the steps before this one in the same
+ * breath, answered here. Those go as `answers`: the tool messages this page holds that the run's own
+ * input did not, so their size is one breath's, whatever the length of the conversation.
+ *
+ * Only where the server says it takes a step this way (`computerStepsByReference`); anywhere else the
+ * step goes with {@link frontendApprovalSnapshot}, as it always did.
+ */
+export function frontendStepReference(context: HandlerContext) {
+  const { agent, input } = observedRun(context);
+  const sent = new Set(input.messages.map((message) => message.id));
+  const answers = withoutWaitingPlaceholders(agent.messages).filter(
+    (message) => message.role === "tool" && !sent.has(message.id),
+  );
+  return {
+    runId: input.runId,
+    threadId: agent.threadId,
+    toolCallId: context.toolCall.id,
+    toolName: context.toolCall.function.name,
+    args: JSON.parse(context.toolCall.function.arguments),
+    ...(answers.length > 0 ? { answers } : {}),
+  };
+}
+
+export function frontendApprovalSnapshot(context: HandlerContext) {
+  const { agent, input } = observedRun(context);
   return {
     runId: input.runId,
     threadId: agent.threadId,

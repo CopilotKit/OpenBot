@@ -21,13 +21,21 @@ export type ApiRequestOptions = RequestInit & {
    * trail an export holds.
    */
   onResponse?: (response: Response) => void;
+  /**
+   * The answer the caller already holds, with the ETag it came with: sent as If-None-Match, and a 304
+   * (the page unchanged) is answered with it, so an unchanged page costs no body. See
+   * `revalidated` in lib/api/revalidated.ts.
+   */
+  kept?: { etag: string; body: unknown };
 };
 
 /**
- * The answers the spec declares that are not JSON, read as text: the audit trail's CSV export. Any
+ * The answers the spec declares that are not JSON, read as text: the audit trail's CSV export, and a
+ * page artifact's model answer, streamed as server-sent events (askArtifactPageModel), which its
+ * caller reads as it arrives through `onResponse` (lib/artifacts/page-permissions/page-model.ts). Any
  * other success that is not JSON is still a failed request.
  */
-const TEXT_ANSWERS = ["text/csv"];
+const TEXT_ANSWERS = ["text/csv", "text/event-stream"];
 
 /**
  * The organization a request is addressed to: the one the person is working in
@@ -61,9 +69,15 @@ export async function apiRequest<T>(
   url: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { fallback, onResponse, ...init } = options;
+  const { fallback, onResponse, kept, ...init } = options;
+  if (kept) {
+    const headers = new Headers(init.headers);
+    headers.set("If-None-Match", kept.etag);
+    init.headers = headers;
+  }
   const response = await clientRequest(url, init, fallback);
   onResponse?.(response);
+  if (response.status === 304 && kept) return kept.body as T;
   if (response.status === 204) return undefined as T;
   const type = response.headers.get("content-type") ?? "";
   if (TEXT_ANSWERS.some((answer) => type.startsWith(answer))) {

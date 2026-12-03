@@ -1,4 +1,4 @@
-import { IconX } from "@tabler/icons-react";
+import { IconX } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Trademark } from "@/components/edition/brand-name";
@@ -41,7 +41,11 @@ export function BusinessLink() {
 
   return (
     <span className="flex items-center gap-1">
-      <Button onClick={openTeamFeatures} size="sm" variant="outline">
+      <Button
+        onClick={() => openTeamFeatures("home")}
+        size="sm"
+        variant="outline"
+      >
         <OpenBotLogo />
         <span>
           Meet OpenBot for Business

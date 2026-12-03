@@ -1,13 +1,13 @@
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useId, useState } from "react";
 import {
   IconBulb,
   IconChevronDown,
   IconChevronRight,
   IconPlus,
   IconRadar,
-} from "@tabler/icons-react";
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -30,7 +30,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -44,6 +43,7 @@ import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { conversationLabel } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { failureSaid } from "@/lib/load-failure";
 import {
   createProactiveSettingMutationOptions,
   type LastCheckIn,
@@ -98,7 +98,7 @@ export function SuggestionsInbox({
     <PageSection title="Suggested next steps">
       {suggestions.isPending ? null : suggestions.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
-          {suggestions.error.message}
+          {failureSaid(suggestions.error)}
         </p>
       ) : shown.length ? (
         <PageRows>
@@ -198,8 +198,11 @@ export function ProactiveResearchSettings({
           {blocked === "Off for all your Bots" ? (
             <>
               You turned off check-ins for all your Bots in{" "}
-              <Link className="underline underline-offset-4" to="/routines">
-                Routines
+              <Link
+                className="underline underline-offset-4"
+                to="/settings/notifications"
+              >
+                Notifications
               </Link>
               .
             </>
@@ -210,7 +213,7 @@ export function ProactiveResearchSettings({
       ) : null}
       {settings.isPending ? null : settings.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
-          {settings.error.message}
+          {failureSaid(settings.error)}
         </p>
       ) : shown.length === 0 ? (
         <PageEmpty
@@ -402,7 +405,7 @@ export function TurnOnResearchDialog({
           </form>
           {add.error && (
             <p role="alert" className="text-destructive text-sm">
-              {add.error.message}
+              {failureSaid(add.error)}
             </p>
           )}
         </DialogBody>
@@ -510,9 +513,6 @@ export function SettingRow({
       }
       size="sm"
     >
-      <ItemMedia variant="icon">
-        <IconRadar />
-      </ItemMedia>
       <ItemContent>
         {/* What it watches leads, where it watches one thing; the Bot is who watches it. */}
         <ItemTitle>

@@ -1,13 +1,17 @@
+import { outcomeForPerson } from "@openbot/shared/approval-outcomes";
 import {
   IconArrowUpRight,
   IconCheck,
   IconChevronDown,
   IconChevronUp,
   IconTerminal2,
-} from "@tabler/icons-react";
+} from "@/components/icons";
 import { type ReactNode, useState } from "react";
+import { ToolLine } from "@/components/channels/tool-line";
 import { Badge, type Tone } from "@/components/gallery/frame";
 import { Button } from "@/components/ui/button";
+import { outputOf, readOutcome } from "@/lib/computers/activity";
+import type { ToolOutcome } from "@/lib/computers/call";
 import { showComputerView } from "@/lib/computers/panel-view";
 import { cn } from "@/lib/utils";
 import { TERMINAL_BACKGROUND, TERMINAL_TEXT } from "./terminal-theme";
@@ -29,6 +33,8 @@ const SHOWN_LINES = 4;
 export type TerminalBlockStatus =
   | { state: "running" }
   | { state: "starting" }
+  /** Under way when its turn was stopped: nobody knows how far it got. See `commandCall`. */
+  | { state: "stopped" }
   | { state: "exited"; exitCode: number; timedOut?: boolean }
   | { state: "blocked" | "declined" | "by-you" | "failed"; reason?: string };
 
@@ -44,23 +50,26 @@ function StatusBadge({ status }: { status: TerminalBlockStatus }) {
       ? ["neutral", "Running", null]
       : status.state === "starting"
         ? ["caution", "Computer starting", null]
-        : status.state === "exited"
-          ? status.timedOut
-            ? ["caution", "Stopped: too long", null]
-            : status.exitCode === 0
-              ? [
-                  "positive",
-                  "Exit 0",
-                  <IconCheck aria-hidden className="size-3" key="ok" />,
-                ]
-              : ["negative", `Exit ${status.exitCode}`, null]
-          : status.state === "blocked"
-            ? ["negative", "Blocked", null]
-            : status.state === "declined"
-              ? ["neutral", "Declined", null]
-              : status.state === "by-you"
-                ? ["neutral", "Done by you", null]
-                : ["negative", "Didn't run", null];
+        : // What a Claude Code command left by a stopped turn says (`OutcomeStatus`).
+          status.state === "stopped"
+          ? ["neutral", "Not completed", null]
+          : status.state === "exited"
+            ? status.timedOut
+              ? ["caution", "Stopped: too long", null]
+              : status.exitCode === 0
+                ? [
+                    "positive",
+                    "Exit 0",
+                    <IconCheck aria-hidden className="size-3" key="ok" />,
+                  ]
+                : ["negative", `Exit ${status.exitCode}`, null]
+            : status.state === "blocked"
+              ? ["negative", "Blocked", null]
+              : status.state === "declined"
+                ? ["neutral", "Declined", null]
+                : status.state === "by-you"
+                  ? ["neutral", "Done by you", null]
+                  : ["negative", "Didn't run", null];
   return (
     <span
       className={cn(
@@ -221,9 +230,209 @@ export function TerminalBlock({
   );
 }
 
+/**
+ * A command in the conversation: one line saying what ran and how it ended, which opens to its
+ * terminal block.
+ *
+ * FOLDED, AS EVERY STEP OF A BOT'S WORK IS. The block drew in full in the reply, so a Bot asked for
+ * the day's top five articles showed a terminal's worth of `curl` and Python output between the
+ * question and the answer, and the answer was the part nobody could find. The line is the same line
+ * a search or a page read draws (`ToolLine`), and opening it shows the block exactly as it was:
+ * the command, the end of what it printed, how it exited, and the way into the live terminal.
+ */
+export function TerminalStep(props: Parameters<typeof TerminalBlock>[0]) {
+  const { command, output, status } = props;
+  const { saysWhy, ...words } = terminalStepWords(status);
+  /*
+   * A command that ran is named by the command, on one line. One that did not run is named by why,
+   * in full, as every step that did not happen is: the block's output is that reason, in the
+   * person's words.
+   */
+  const reason = output.trim().split("\n")[0];
+  const detail = saysWhy ? reason || command : command;
+  return (
+    <ToolLine
+      bare
+      detailOnOneLine={!saysWhy}
+      icon={<IconTerminal2 aria-hidden className="size-4" />}
+      {...words}
+      {...(detail ? { detail } : {})}
+    >
+      <TerminalBlock {...props} />
+    </ToolLine>
+  );
+}
+
+/** What a command's line says, in the words every other step's line uses. */
+function terminalStepWords(status: TerminalBlockStatus): {
+  label: string;
+  attempted?: string;
+  failedLabel?: string;
+  running?: boolean;
+  refused?: boolean;
+  failed?: boolean;
+  notYet?: boolean;
+  interrupted?: boolean;
+  byYou?: boolean;
+  /** It did not run, so the line says why rather than what. */
+  saysWhy?: boolean;
+} {
+  switch (status.state) {
+    case "running":
+      return { label: "Running a command", running: true };
+    case "starting":
+      return { label: "Run a command", notYet: true, saysWhy: true };
+    // "Run a command, interrupted", as a Claude Code command left by a stopped turn reads.
+    case "stopped":
+      return {
+        label: "Ran a command",
+        attempted: "Run a command",
+        interrupted: true,
+      };
+    case "exited":
+      return status.timedOut
+        ? {
+            label: "Ran a command",
+            failed: true,
+            failedLabel: "Ran a command, stopped: too long",
+          }
+        : status.exitCode === 0
+          ? { label: "Ran a command" }
+          : {
+              label: "Ran a command",
+              failed: true,
+              failedLabel: `Ran a command, exit ${status.exitCode}`,
+            };
+    // "Blocked: Run a command  You declined it.", as a declined file step reads.
+    case "blocked":
+    case "declined":
+      return {
+        label: "Ran a command",
+        attempted: "Run a command",
+        refused: true,
+        saysWhy: true,
+      };
+    case "by-you":
+      return { label: "Ran a command", byYou: true };
+    case "failed":
+      return {
+        label: "Ran a command",
+        failed: true,
+        failedLabel: "Didn't run a command",
+        saysWhy: true,
+      };
+  }
+}
+
+/** What a step says about a call that waited on a computer still starting. */
+export const STILL_STARTING_DETAIL = "The computer is still starting.";
+
+/**
+ * A `computer_run_command` call as its terminal block draws it, read from what the Bot asked to run
+ * and what came back. One reader for the command's own line and for its row in a folded run of the
+ * Bot's work, so the two always say the same thing.
+ *
+ * `live`: the call's turn is still going, so a call with no answer yet is running. Once the turn is
+ * over, one with no answer was stopped under way.
+ *
+ * STOPPED, NOT STILL RUNNING. Found on 2026-11-30: Stop pressed while a Bot ran a command, and 30
+ * seconds later, the Stop button long gone, its line still said "Running a command". The server
+ * runs the command in the Bot's run, and its answer reaches the page in that run's stream, which
+ * the Stop closed; the line read "running" from the call having no answer, and only from that. The
+ * runtime closes the stopped step in the thread with an answer of its own (`stopped` in
+ * `readOutcome`), so the conversation opened again read it as a command that didn't run. Both now
+ * read as a command whose turn was stopped under way.
+ */
+export function commandCall(
+  command: unknown,
+  result: string | undefined,
+  live: boolean,
+): {
+  command: string;
+  output: string;
+  status: TerminalBlockStatus;
+  truncated: boolean;
+} {
+  const answered = readOutcome(result);
+  const outcome = (answered ?? {}) as Partial<ToolOutcome>;
+  const refused = outcome.refused === true;
+  const starting = outcome.ok === false && outcome.starting === true;
+  const stopped =
+    answered === null
+      ? !live
+      : outcome.ok === false &&
+        (outcome.stopped === true || outcome.runStopped === true);
+  return {
+    command: typeof command === "string" ? command : "",
+    output: stopped
+      ? ""
+      : refused
+        ? outcomeForPerson(String(outcome.reason ?? ""))
+        : starting
+          ? STILL_STARTING_DETAIL
+          : outputOf(outcome as ToolOutcome),
+    status: commandStatus({
+      running: answered === null && live,
+      stopped,
+      starting,
+      refused,
+      declined: outcome.declined === true,
+      byYou: outcome.doneByPerson === true,
+      ...(typeof outcome.exitCode === "number"
+        ? { exitCode: outcome.exitCode }
+        : {}),
+      timedOut: outcome.timedOut === true,
+      failed: outcome.ok === false && !refused && !starting,
+    }),
+    truncated: outcome.truncated === true,
+  };
+}
+
+/**
+ * What a command says as one row of a run of steps, which puts "Blocked" or "Didn't work" beside it
+ * itself. A command that did not run is named by what was tried: "Run a command", never "Ran".
+ */
+export function commandStepWords(status: TerminalBlockStatus): {
+  label: string;
+  failed: boolean;
+  refused: boolean;
+} {
+  switch (status.state) {
+    case "running":
+      return { label: "Running a command", failed: false, refused: false };
+    case "starting":
+      return {
+        label: "Run a command, not done yet",
+        failed: false,
+        refused: false,
+      };
+    // The row puts "Not completed" beside it (`StepStatus`).
+    case "stopped":
+      return { label: "Run a command", failed: false, refused: false };
+    case "exited":
+      return {
+        label: "Ran a command",
+        failed: status.timedOut === true || status.exitCode !== 0,
+        refused: false,
+      };
+    case "blocked":
+    case "declined":
+      return { label: "Run a command", failed: false, refused: true };
+    case "by-you":
+      return {
+        label: "Ran a command, done by you",
+        failed: false,
+        refused: false,
+      };
+    case "failed":
+      return { label: "Run a command", failed: true, refused: false };
+  }
+}
+
 /** What a command's result says about how it ended, for the block's badge. */
 export function commandStatus(input: {
   running: boolean;
+  stopped?: boolean;
   starting?: boolean;
   refused?: boolean;
   declined?: boolean;
@@ -233,6 +442,7 @@ export function commandStatus(input: {
   failed?: boolean;
 }): TerminalBlockStatus {
   if (input.running) return { state: "running" };
+  if (input.stopped) return { state: "stopped" };
   if (input.starting) return { state: "starting" };
   if (input.declined) return { state: "declined" };
   if (input.refused) return { state: "blocked" };

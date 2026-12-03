@@ -54,6 +54,16 @@ export interface App {
    * @nullable
    */
   entraScope: string | null;
+  /**
+   * The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.
+   * @nullable
+   */
+  hostTokenEndpoint: string | null;
+  /**
+   * The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.
+   * @nullable
+   */
+  hostTokenScope: string | null;
   /** Whose account an app from the directory acts in: each person's own, or one account OpenBot holds for everybody in the organization. Null for an app with no account at all, and for any other app. */
   accountMode: AppAccountMode | null;
   /** Whether a shared app's one account is connected. False for any other app. */
@@ -61,8 +71,10 @@ export interface App {
   /** Whether the app can only hold one shared account and never a person's own, because it connects with this OpenBot's own client. */
   sharedOnly: boolean;
   ownerGrants: AppOwnerGrants;
-  /** What an administrator chose for ownerGrants, or null where the default for the app's account applies. */
+  /** What an administrator chose for ownerGrants, or null where the default applies. */
   ownerGrantsChosen: AppOwnerGrants | null;
+  /** Whether an administrator gave the app to every Bot in the organization, Bots made later included. Every Bot can use all of its actions, with the same approvals as any other Bot's actions. Where each person connects their own account, a Bot uses the account of whoever is asking, never its owner's. */
+  everyBot: boolean;
   /**
    * The email address of whoever added the app, where OpenBot knows it.
    * @nullable

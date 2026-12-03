@@ -1,18 +1,3 @@
-import {
-  IconBuilding,
-  IconChecklist,
-  IconCircleDashed,
-  IconDeviceDesktop,
-  IconFolder,
-  IconKey,
-  IconMessage,
-  IconPlug,
-  IconRobot,
-  IconTrash,
-  IconUser,
-  IconUserShield,
-  IconUsersGroup,
-} from "@tabler/icons-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Fragment } from "react";
 import type { AuditEvent } from "@/components/audit/audit-cells";
@@ -20,6 +5,16 @@ import {
   type ReplayRow,
   ReplayRows,
 } from "@/components/boundaries/dry-run-changes";
+import {
+  IconChecklist,
+  IconDeviceDesktop,
+  IconFolder,
+  IconKey,
+  IconMessage,
+  IconPlug,
+  IconRobot,
+  IconTrash,
+} from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -28,7 +23,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -43,6 +37,7 @@ import type {
   CapabilityChange,
   CapabilityChangeProblem,
 } from "@/lib/capability-changes/translate";
+import { failureSaid } from "@/lib/load-failure";
 import { MISSING_TEAM, teamName } from "@/lib/teams/names";
 import type { TeamSummary } from "@/lib/teams/queries";
 import { cn } from "@/lib/utils";
@@ -64,13 +59,6 @@ function scopeWords(change: CapabilityChange, teams: Teams): string {
   return change.scopeId;
 }
 
-const SCOPE_ICONS: Partial<Record<string, typeof IconBuilding>> = {
-  organization: IconBuilding,
-  role: IconUserShield,
-  team: IconUsersGroup,
-  group: IconUsersGroup,
-};
-
 /** What a switch is set to, in the overrides dialog's words: a team grants, the rest turn on or off. */
 function settingWords(change: CapabilityChange): {
   text: string;
@@ -84,7 +72,7 @@ function settingWords(change: CapabilityChange): {
       change.scopeKind === "team" || change.scopeKind === "group"
         ? "Grant"
         : "On",
-    className: "text-emerald-600 dark:text-emerald-400",
+    className: "text-success",
   };
 }
 
@@ -115,7 +103,6 @@ export function ChangeRows({
       <PageRows>
         {changes.map((change, index) => {
           const row = index + 1;
-          const Icon = SCOPE_ICONS[change.scopeKind] ?? IconCircleDashed;
           const setting = settingWords(change);
           const title = titles[change.capability] ?? change.capability;
           const wrong = problems.filter((problem) => problem.change === row);
@@ -124,15 +111,12 @@ export function ChangeRows({
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             <Fragment key={index}>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <Icon />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{title}</ItemTitle>
                   <ItemDescription>{scopeWords(change, teams)}</ItemDescription>
                   {wrong.map((problem) => (
                     <p className="text-destructive text-sm" key={problem.field}>
-                      {problem.message}
+                      {failureSaid(problem)}
                     </p>
                   ))}
                 </ItemContent>
@@ -195,7 +179,7 @@ function verdictOf(person: PreviewPerson): { text: string; className: string } {
   if (person.capabilities.some(gains))
     return {
       text: "Gains access",
-      className: "text-emerald-600 dark:text-emerald-400",
+      className: "text-success",
     };
   return { text: "Keeps access", className: "text-muted-foreground" };
 }
@@ -274,7 +258,7 @@ export function PermissionsPreview({
       <Field>
         <FieldLabel>Who it changes</FieldLabel>
         <p className="text-destructive text-sm" role="alert">
-          {preview.error.message}
+          {failureSaid(preview.error)}
         </p>
       </Field>
     );
@@ -325,9 +309,7 @@ export function PermissionsPreview({
           </FieldDescription>
         </div>
         {data.warning ? (
-          <p className="text-amber-600 text-sm dark:text-amber-500">
-            {data.warning}
-          </p>
+          <p className="text-warning text-sm">{data.warning}</p>
         ) : null}
         {data.people.length > 0 ? (
           <PageRows>
@@ -336,12 +318,6 @@ export function PermissionsPreview({
               return (
                 <Fragment key={person.id}>
                   <Item size="sm">
-                    <ItemMedia
-                      className="translate-y-0.5 self-start"
-                      variant="icon"
-                    >
-                      <IconUser />
-                    </ItemMedia>
                     <ItemContent className="min-w-0">
                       <ItemTitle>{nameOf(person)}</ItemTitle>
                       <ItemDescription className="line-clamp-none">

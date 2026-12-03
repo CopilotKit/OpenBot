@@ -1,6 +1,6 @@
-import { IconChevronRight, IconUserCircle } from "@tabler/icons-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,11 +16,11 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 
 /**
@@ -75,7 +75,7 @@ export function ProfileNameForm({
       />
       {save.error && (
         <p role="alert" className="text-sm text-destructive">
-          {save.error.message}
+          {failureSaid(save.error)}
         </p>
       )}
       {save.isSuccess && (
@@ -108,9 +108,6 @@ export function NameRow() {
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconUserCircle />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
           <ItemDescription>{name || "Not set yet."}</ItemDescription>
