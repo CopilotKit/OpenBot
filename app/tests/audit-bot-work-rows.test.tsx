@@ -76,10 +76,16 @@ function drawn(container: HTMLElement) {
   }));
 }
 
-test("a file never sent is a refusal or a failure, and a subtask that never finished did not happen", () => {
-  expect(outcomeOf("file.send_refused")).toBe("refused");
-  expect(REFUSED_EVENT_TYPES as readonly string[]).toContain(
+test("a file never sent is a refusal or a failure, a refused task action is a refusal, and a subtask that never finished did not happen", () => {
+  const refusals = [
     "file.send_refused",
+    "task.delegate_refused",
+    "task.follow_up_refused",
+    "task.stop_refused",
+  ];
+  for (const type of refusals) expect(outcomeOf(type)).toBe("refused");
+  expect(REFUSED_EVENT_TYPES as readonly string[]).toEqual(
+    expect.arrayContaining(refusals),
   );
   expect(outcomeOf("file.send_failed")).toBe("did-not-happen");
   expect(outcomeOf("agent.subagent_failed")).toBe("did-not-happen");
@@ -91,6 +97,14 @@ test("a file never sent is a refusal or a failure, and a subtask that never fini
 test("Activity draws a Bot's task actions, a file it couldn't send, a subtask, and a hop with where its chain began", async () => {
   const view = await renderAdmin();
   expect(drawn(view.container)).toEqual([
+    {
+      what: "Stop a task",
+      bot: "Notes",
+      decision: [
+        "Refused",
+        'No task matches that. This conversation\'s tasks are: "Check the venue". Call again with the taskId of the one the person means, or ask them which.',
+      ],
+    },
     { what: "Stop a task", bot: "Notes", decision: ["Task stopped"] },
     { what: "Tell a task more", bot: "Notes", decision: ["Sent to the task"] },
     { what: "Start a task", bot: "Notes", decision: ["Task started"] },
@@ -129,7 +143,12 @@ test("Activity draws a Bot's task actions, a file it couldn't send, a subtask, a
     "Handed on by Notes, started by a routine",
   );
   // Which task, by its card's title, and which subtask, by the work it was given.
-  expect(view.container.textContent?.match(/Check the venue/g)?.length).toBe(3);
+  // Three under What, and once in the refused stop's reason.
+  expect(view.container.textContent?.match(/Check the venue/g)?.length).toBe(4);
+  // A refused action with no task found names what the Bot called it.
+  expect(view.container.textContent).toContain(
+    "the moon landing (said: the moon one)",
+  );
   expect(
     view.container.textContent?.match(/Read the broken ledger/g)?.length,
   ).toBe(2);

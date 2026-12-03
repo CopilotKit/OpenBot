@@ -67,6 +67,13 @@ export const REFUSED_EVENT_TYPES = [
    * OpenBot doesn't take. The download before it reads "Allowed", so this row says it never arrived.
    */
   "file.send_refused",
+  /**
+   * A Bot's task action refused before anything happened: one answer's cap on new tasks, a task
+   * nobody could find, the person's words fitting another task, or a task already over.
+   */
+  "task.delegate_refused",
+  "task.follow_up_refused",
+  "task.stop_refused",
 ] as const;
 
 /**

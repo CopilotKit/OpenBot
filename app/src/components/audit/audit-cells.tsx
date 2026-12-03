@@ -357,9 +357,12 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
   // Which team, by the name it had then: every team event keeps it, so a deleted team is still named.
   if (event.eventType.startsWith("team.") && typeof payload.team === "string")
     return payload.team;
-  // Which task, by the title its card shows; which subtask, by the work it was given.
-  if (event.eventType.startsWith("task.") && typeof payload.title === "string")
-    return payload.title;
+  // Which task, by the title its card shows, or by what the Bot called one nobody could find; which
+  // subtask, by the work it was given.
+  if (event.eventType.startsWith("task.")) {
+    if (typeof payload.title === "string") return payload.title;
+    if (typeof payload.asked === "string") return payload.asked;
+  }
   if (
     event.eventType.startsWith("agent.subagent_") &&
     typeof payload.task === "string"
@@ -915,10 +918,14 @@ export function decisionDetails(
     lines.push(payload.reason);
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
     lines.push(`${payload.reason}, reported by the Bot itself`);
-  // Why a file never reached the person, in the words they were told, and why a subtask ended.
+  // Why a file never reached the person, in the words they were told, why a task action was
+  // refused, in the words the Bot was told, and why a subtask ended.
   if (
     (event.eventType === "file.send_refused" ||
-      event.eventType === "file.send_failed") &&
+      event.eventType === "file.send_failed" ||
+      event.eventType === "task.delegate_refused" ||
+      event.eventType === "task.follow_up_refused" ||
+      event.eventType === "task.stop_refused") &&
     typeof payload.reason === "string"
   )
     lines.push(payload.reason);
@@ -1452,6 +1459,9 @@ const DECISIONS: Record<string, string> = {
   "task.delegated": "Task started",
   "task.followed_up": "Sent to the task",
   "task.stopped": "Task stopped",
+  "task.delegate_refused": "Refused",
+  "task.follow_up_refused": "Refused",
+  "task.stop_refused": "Refused",
   // A subtask from its start to how it ended.
   "agent.subagent_started": "Started",
   "agent.subagent_finished": "Finished",
