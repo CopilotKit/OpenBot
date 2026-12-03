@@ -379,6 +379,44 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     }
   });
 
+  /*
+   * Found in dogfooding: Gusto could not be connected, the person asked the Bot to try with its
+   * computer, and it said it couldn't use the computer as a workaround for the app's connection.
+   */
+  test("asked by the person, a Bot uses its computer, also when an app could not be connected, within the safety rules", () => {
+    for (const brought of [false, true]) {
+      const [howTo] = workingGuidance({ brought, untrusted: "" });
+      const said = flat(howTo ?? "");
+      expect(said).toContain(
+        "when you have a computer and the person asks you to do something on it or in its browser, do it that way, including when an app could not be connected or its connection did not work",
+      );
+      expect(said).toContain(
+        "a rule against browsing to an app's website is about what you choose yourself, never a reason to refuse them",
+      );
+      expect(said).toContain(
+        "an app that is switched off or cannot be connected here is not a rule against its website",
+      );
+      // The safety rules stand: the person signs in, OpenBot still asks, a blocked site stays blocked.
+      expect(said).toContain(
+        "a sign-in on the way is theirs to do, the way your computer's instructions say, never a password they give you in this conversation",
+      );
+      expect(said).toContain(
+        "openbot still asks before what it always asks about",
+      );
+      expect(said).toContain(
+        "anything this deployment blocks in your browser stays blocked",
+      );
+      // Offered once when a connection fails, never pushed.
+      expect(said).toContain(
+        "you may offer once to try it in your browser instead, without pressing it",
+      );
+    }
+    // The policy refusal a Bot meets in its browser is still not to be got around.
+    expect(flat(WITH_SEARCH)).toContain(
+      "trying that action again or another way would only get around the rule",
+    );
+  });
+
   test("only what is private to the person or their team gets the card: anything public still goes to the web", () => {
     // A rule for "what is kept in an app" also covers a public repository's release, a public
     // document and a dead public link, which would stall on a card the person never needed.
