@@ -97,6 +97,11 @@ const GLOBEX: AccountDeletionBlocker = {
   organizationName: "Globex",
   reason: "owner_must_leave",
 };
+const WINDOWS: AccountDeletionBlocker = {
+  organizationId: "org_acme",
+  organizationName: "Acme",
+  reason: "windows_computer",
+};
 const ORGANIZATIONS = [
   { id: "org_dana", slug: "dana", name: "Dana's organization", personal: true },
   { id: "org_acme", slug: "acme", name: "Acme", personal: false },
@@ -111,7 +116,14 @@ let server: {
   /** The account is gone. */
   deleted: boolean;
   /** What the next deletion request is refused with, when it is. */
-  refuse: "reauthenticate" | "blocked" | "incomplete" | "underWay" | null;
+  refuse:
+    | "reauthenticate"
+    | "blocked"
+    | "windowsComputer"
+    | "windowsComputerOlderServer"
+    | "incomplete"
+    | "underWay"
+    | null;
   /** The operation isn't served: an OpenBot older than it. */
   older: boolean;
   /** Which product the deployment says it is; the personal edition doesn't serve the operation. */
@@ -216,6 +228,22 @@ async function answer(
         { blockers: [ACME] },
       );
     }
+    if (refusal === "windowsComputer") {
+      server.blockers = [WINDOWS];
+      return problem(
+        409,
+        "WINDOWS_COMPUTER_STILL_THERE",
+        "Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.",
+        { blockers: [WINDOWS] },
+      );
+    }
+    // A server from before the blockers listed a Windows computer: the sentence alone.
+    if (refusal === "windowsComputerOlderServer")
+      return problem(
+        409,
+        "WINDOWS_COMPUTER_STILL_THERE",
+        "Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.",
+      );
     if (refusal === "underWay")
       return problem(
         409,
@@ -526,6 +554,28 @@ describe("deleting your account", () => {
     );
   });
 
+  test("a Windows computer OpenBot made is listed with who settles it, and offers no Leave, which wouldn't", async () => {
+    server.blockers = [WINDOWS];
+    const app = await open();
+    const acme = (await app.view.findByText("Acme")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    expect(acme.textContent).toContain(
+      "OpenBot made a Windows computer here. An admin removes or forgets it under Computers first.",
+    );
+    expect(
+      within(acme).queryByRole("button", { name: "Leave organization" }),
+    ).toBeNull();
+    expect(
+      within(acme).queryByRole("button", { name: "Open its settings" }),
+    ).toBeNull();
+    expect(
+      app.view
+        .getByRole("button", { name: "Delete account" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+  });
+
   test("the dialog's Delete account waits for both the email address and the phrase, GitHub style", async () => {
     const app = await open();
     /** Whether Delete account can be pressed with this typed, in a dialog opened afresh. */
@@ -791,6 +841,35 @@ describe("deleting your account", () => {
     expect(await app.view.findByText("Acme")).toBeTruthy();
     expect(server.deleted).toBe(false);
     expect(opened).toEqual([]);
+  });
+
+  test("a Windows computer that blocks it on the way closes the dialog, and the section lists it", async () => {
+    server.refuse = "windowsComputer";
+    const app = await open();
+    const { remove } = await confirmIn(app);
+    await app.person.click(remove);
+    await waitFor(() => expect(app.view.queryByRole("dialog")).toBeNull());
+    const acme = (await app.view.findByText("Acme")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    expect(acme.textContent).toContain(
+      "An admin removes or forgets it under Computers first.",
+    );
+    expect(server.deleted).toBe(false);
+  });
+
+  test("a server that doesn't list the Windows computer keeps the dialog open on its sentence", async () => {
+    server.refuse = "windowsComputerOlderServer";
+    const app = await open();
+    const { dialog, remove } = await confirmIn(app);
+    await app.person.click(remove);
+    expect(
+      await within(dialog).findByText(
+        "Your Windows computer in Acme is still there. An admin has to remove or forget it before your account can be deleted.",
+      ),
+    ).toBeTruthy();
+    expect(app.view.queryByRole("dialog")).not.toBeNull();
+    expect(server.deleted).toBe(false);
   });
 
   test("an account being deleted is refused everywhere: the router's page says so, with Finish deleting and Sign out, and nothing to cancel", async () => {

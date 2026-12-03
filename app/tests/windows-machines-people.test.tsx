@@ -105,6 +105,27 @@ beforeEach(() => {
         );
       return Response.json({ machines, nextCursor: null, creation });
     }
+    if (path === `${PEOPLE_PATH}/sam/revoke-access` && method === "POST") {
+      posts.push(path);
+      // While OpenBot has made Sam a Windows computer, removing Sam is refused.
+      return Response.json(
+        {
+          type: "https://open.bot/errors/windows-computer-still-there",
+          title: "The Windows computer is still there.",
+          status: 409,
+          detail:
+            "OpenBot made Sam Ortiz a Windows computer here. Remove or forget it under Computers first.",
+          code: "WINDOWS_COMPUTER_STILL_THERE",
+          category: "conflict",
+          retryable: false,
+          requestId: "req_test",
+        },
+        {
+          status: 409,
+          headers: { "content-type": "application/problem+json" },
+        },
+      );
+    }
     if (path === SAMS_PATH && method === "POST") {
       posts.push(path);
       if (refusal)
@@ -285,4 +306,19 @@ test("a failed Windows computer says it the way Computers does", async () => {
       /Windows computer: Couldn't create it\. Quota exceeded/,
     ),
   ).toBeTruthy();
+});
+
+test("removing a person OpenBot made a Windows computer for says, in the dialog, to remove it first", async () => {
+  machines = [machineFor("sam", "ready")];
+  const view = await draw();
+  await listed(view);
+  fireEvent.click(view.getByRole("button", { name: "Remove Sam Ortiz" }));
+  const dialog = await view.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+  const alert = await within(dialog).findByRole("alert");
+  expect(alert.textContent).toContain(
+    "OpenBot made Sam Ortiz a Windows computer here. Remove or forget it under Computers first.",
+  );
+  expect(posts).toContain(`${PEOPLE_PATH}/sam/revoke-access`);
+  expect(view.queryByRole("dialog")).not.toBeNull();
 });

@@ -55,7 +55,9 @@ import {
   reauthenticationRequired,
   sameEmail,
   samePhrase,
+  settledByLeaving,
   settledInItsSettings,
+  WINDOWS_COMPUTER_STILL_THERE,
 } from "@/lib/account-deletion/queries";
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
@@ -182,7 +184,7 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
       <ItemActions className="max-sm:basis-full">
         {settledInItsSettings(blocker) ? (
           <OpenOrganizationSettings organizationId={blocker.organizationId} />
-        ) : (
+        ) : settledByLeaving(blocker) ? (
           <>
             <Button
               onClick={() => setLeaving(true)}
@@ -203,7 +205,7 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
               returnTo="/settings"
             />
           </>
-        )}
+        ) : null}
       </ItemActions>
     </Item>
   );
@@ -329,10 +331,15 @@ export function DeleteAccountDialog({
           if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
         },
         onError: (error) => {
-          // An organization stops it: the section behind lists it now, with what to do.
+          // An organization, or a Windows computer in one, stops it: the section behind lists it
+          // now, with what to do. A server from before it listed Windows computers sends no
+          // blockers with that refusal, so the dialog stays open on its sentence instead.
           if (
             error instanceof ClientError &&
-            error.code === ACCOUNT_DELETION_BLOCKED
+            (error.code === ACCOUNT_DELETION_BLOCKED ||
+              (error.code === WINDOWS_COMPUTER_STILL_THERE &&
+                Array.isArray(error.body?.blockers) &&
+                error.body.blockers.length > 0))
           )
             onOpenChange(false);
           // The sign-in ended with the request, as it does once the account is gone: to sign-in.
