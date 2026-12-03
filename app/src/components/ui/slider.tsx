@@ -52,6 +52,11 @@ const MOST_STOPS = 12;
  * name given to the root never reached it: `aria-label` is handed on to the thumbs, and
  * `getAriaValueText` says a value in words ("Large" for 2) where a number means nothing alone.
  *
+ * A tap on a touch screen needs Base UI 1.9.0 or later. Before it, a finger's `touchstart`, which the
+ * browser sends after its `pointerdown`, started the press over again and forgot the value the tap
+ * had set, so `onValueCommitted` never came (Base UI #5779): on a phone the thumb moved and nothing
+ * was picked. tests/model-picker-touch.test.tsx taps it with a finger.
+ *
  * `variant="steps"` is for a choice of a few stops rather than a range, as ChatGPT draws its thinking
  * slider: a thick pill of a track, a dot at each stop, and a larger thumb that sits on the track. It
  * has no filled range, since the stops are choices, not an amount. Horizontal only.

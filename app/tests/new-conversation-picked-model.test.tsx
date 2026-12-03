@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type {
+  Browser,
+  BrowserContextOptions,
+  BrowserType,
+  Page,
+} from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
@@ -387,6 +392,7 @@ async function stylesheet(): Promise<string> {
 }
 
 const browsers = new Map<string, Browser>();
+const phones = new Map<string, BrowserContextOptions>();
 let script: string;
 let css: string;
 
@@ -427,6 +433,10 @@ beforeAll(async () => {
   [script, css] = await Promise.all([bundle(), stylesheet()]);
   const playwright = await import("playwright-core");
   for (const engine of engines) {
+    // A phone's screen, touch and pointer: an iPhone's in WebKit, an Android phone's in Chromium.
+    const { defaultBrowserType: _, ...phone } =
+      playwright.devices[engine === "webkit" ? "iPhone 15" : "Pixel 7"];
+    phones.set(engine, { ...phone, viewport: { width: 390, height: 844 } });
     const type: BrowserType = playwright[engine];
     // The CI job installs full Chromium without the headless shell.
     browsers.set(
@@ -447,7 +457,19 @@ type Theme = "light" | "dark";
 async function open(
   engine: string,
   path: string,
-  { theme = "light", width = 1440 }: { theme?: Theme; width?: number } = {},
+  {
+    theme = "light",
+    width = 1440,
+    phone = false,
+    mode = "all",
+  }: {
+    theme?: Theme;
+    width?: number;
+    /** A phone in the engine's own kind: its touch screen, at 390px. */
+    phone?: boolean;
+    /** How the picker offers models (lib/models/picker-mode.ts). */
+    mode?: "all" | "simplified";
+  } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -457,15 +479,17 @@ async function open(
   trails.set(id, trail);
   routeTo = TERRA;
   const page = await browser.newPage({
-    viewport: { width, height: width < 768 ? 844 : 900 },
+    ...(phone
+      ? phones.get(engine)
+      : { viewport: { width, height: width < 768 ? 844 : 900 } }),
     colorScheme: theme,
     extraHTTPHeaders: { [PAGE_HEADER]: id },
   });
   page.on("pageerror", (error) => console.error(error));
-  // These cases pick from the full list of models and efforts: All models (lib/models/picker-mode.ts).
+  // Most cases pick from the full list of models and efforts: All models.
   await page.addInitScript(
     ([key, mode]) => window.localStorage.setItem(key, mode),
-    [PICKER_MODE_STORAGE_KEY, "all"],
+    [PICKER_MODE_STORAGE_KEY, mode],
   );
   const [pathname, search = ""] = path.split("?");
   const query = new URLSearchParams(search);
@@ -523,6 +547,79 @@ describe.skipIf(!asked)(
             pick: { model: "gpt-6.1-terra", effort: "xhigh" },
           });
           // Saved after the conversation was made and before its first message ran.
+          expect(trail.slice(0, 4)).toEqual([
+            "route",
+            "create",
+            "save gpt-6.1-terra xhigh",
+            "run",
+          ]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      /*
+       * Reported from an iPhone: in Simplified, a size tapped on the slider showed in the popup,
+       * but a tap outside to close it lost it, and the conversation ran on the size before. Base
+       * UI's slider never committed a tap from a finger (tests/model-picker-touch.test.tsx).
+       */
+      test(`on a phone, a size tapped on the slider is saved and run, after a tap outside closes it (${engine})`, async () => {
+        const page = await open(engine, "/channel/new", {
+          phone: true,
+          mode: "simplified",
+        });
+        try {
+          await still(page);
+          const trigger = page.locator("[data-slot=composer-model]");
+          // The catalogue's default, a model no size runs, named by its name.
+          expect(await trigger.getAttribute("aria-label")).toBe(
+            "Model: GPT-5.5 · Medium",
+          );
+          await trigger.tap();
+          const popup = page.locator("[data-slot=model-picker-simple]");
+          const stops = popup.locator("[data-slot=slider-stop]");
+          await stops.first().waitFor();
+          await still(page);
+          const last = await stops.last().boundingBox();
+          if (!last) throw new Error("no last stop");
+          await page.touchscreen.tap(
+            last.x + last.width / 2,
+            last.y + last.height / 2,
+          );
+          // The popup says the size at once; it always did.
+          await popup
+            .getByRole("heading", { name: "Extra large" })
+            .waitFor({ timeout: 5_000 });
+          await shoot(
+            page,
+            `new-conversation-picked-model-phone-tapped-${engine}`,
+          );
+          // A tap outside, on the page above the composer, closes it, and the size stays picked.
+          await page.touchscreen.tap(195, 200);
+          await popup.waitFor({ state: "hidden" });
+          await page
+            .locator(
+              '[data-slot=composer-model][aria-label="Model: Extra large, GPT-6.1 Terra · Extra high"]',
+            )
+            .waitFor({ timeout: 5_000 });
+          await shoot(
+            page,
+            `new-conversation-picked-model-phone-closed-${engine}`,
+          );
+          await page.getByRole("textbox", { name: "Message" }).tap();
+          await page.keyboard.type(QUESTION);
+          await page.getByRole("button", { name: /^Send/ }).tap();
+          await page.waitForURL(/\/channel\/conversation-\d+$/);
+          const id = new URL(page.url()).pathname.split("/").pop() ?? "";
+          await page
+            .getByRole("log")
+            .filter({ hasText: ANSWER })
+            .waitFor({ timeout: 15_000 });
+          // Saved with the conversation, before its first message ran on it.
+          expect(conversations.get(id)).toMatchObject({
+            botId: TERRA.id,
+            pick: { model: "gpt-6.1-terra", effort: "xhigh" },
+          });
           expect(trail.slice(0, 4)).toEqual([
             "route",
             "create",
