@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   IconAlertTriangle,
   IconChevronDown,
@@ -39,6 +39,7 @@ import {
   AUTO_SAYS,
   AutoRow,
   ConnectionMark,
+  composerAlign,
   ManualModeChoice,
   MODE_NAMES,
   ModelMark,
@@ -154,6 +155,14 @@ export function SimplePicker({
   /** The stop the slider is on while it is dragged, before it settles. */
   const [moving, setMoving] = useState<number | null>(null);
   const popup = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  /** Which end of the trigger the popup lines up with, measured as it opens (`composerAlign`). */
+  const [align, setAlign] = useState<"start" | "end">(
+    showValue ? "start" : "end",
+  );
+  useLayoutEffect(() => {
+    if (open) setAlign(showValue ? "start" : composerAlign(trigger.current));
+  }, [open, showValue]);
 
   const grouped = connections.length > 0;
   const connection = grouped
@@ -245,6 +254,7 @@ export function SimplePicker({
               )}
               data-slot="composer-model"
               disabled={disabled}
+              ref={trigger}
               render={
                 <Button
                   size={showValue ? "default" : "sm"}
@@ -278,8 +288,10 @@ export function SimplePicker({
         <TooltipContent side="top">{tooltip}</TooltipContent>
       </Tooltip>
       <PopoverContent
-        align={showValue ? "start" : "end"}
+        align={align}
         className="w-80 gap-4 p-3"
+        // The page's 16px gutter on a phone, as the list's popup keeps it, not Base UI's 5px.
+        collisionPadding={16}
         data-slot="model-picker-simple"
         // Into the slider, the control this popup is for; Auto, with none, keeps the default.
         initialFocus={() =>

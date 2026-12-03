@@ -17,6 +17,8 @@ import type { ModelCatalogue } from "@/lib/models/queries";
  * column, as a team limited to models that don't think sees it.
  */
 const thinks = new URLSearchParams(location.search).get("thinking") !== "none";
+/** `?at=start`: the picker on the left of the row, after the plus, rather than at its right end. */
+const atStart = new URLSearchParams(location.search).get("at") === "start";
 
 const catalogue: ModelCatalogue = {
   provider: "openai",
@@ -56,16 +58,41 @@ function Composer() {
         data-slot="composer"
       >
         <div className="h-16 text-muted-foreground text-sm">Ask anything</div>
-        <div className="flex items-center justify-end gap-2">
-          <ModelPicker catalogue={catalogue} onChange={setPick} value={pick} />
-        </div>
+        {atStart ? (
+          // As the composer of home and a new conversation draws it: after the plus, on the left.
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="size-9 shrink-0" />
+              <ModelPicker
+                catalogue={catalogue}
+                onChange={setPick}
+                value={pick}
+              />
+            </div>
+            <span className="size-9 shrink-0" />
+          </div>
+        ) : (
+          <div className="flex items-center justify-end gap-2">
+            <ModelPicker
+              catalogue={catalogue}
+              onChange={setPick}
+              value={pick}
+            />
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-// The phone layout of the full list of models and efforts: All models (lib/models/picker-mode.ts).
-window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all");
+/*
+ * The way the picker offers models (lib/models/picker-mode.ts): All models, the full list of models
+ * and efforts, unless `?mode=` names Simplified or Auto.
+ */
+window.localStorage.setItem(
+  PICKER_MODE_STORAGE_KEY,
+  new URLSearchParams(location.search).get("mode") ?? "all",
+);
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(

@@ -32,6 +32,21 @@ export function messageBox(inside: HTMLElement | null): HTMLElement | null {
 }
 
 /**
+ * Which end of the trigger a popup opened from the composer lines up with: the end of the row the
+ * trigger sits nearer. The compact composer has the picker on the left, after the plus, and home's
+ * on the right, beside send, so the popup grows across the message box either way and never hangs
+ * past its side. Lined up with the trigger's far end, a trigger that names its model pushed the
+ * popup out past the box's left side on a wide window.
+ */
+export function composerAlign(trigger: HTMLElement | null): "start" | "end" {
+  const composer = trigger?.closest('[data-slot="composer"]');
+  if (!trigger || !composer) return "end";
+  const row = composer.getBoundingClientRect();
+  const at = trigger.getBoundingClientRect();
+  return at.left + at.width / 2 < row.left + row.width / 2 ? "start" : "end";
+}
+
+/**
  * A model's mark, or a plain model icon where its maker has none vendored (a gateway's own alias,
  * such as `fast`), so no row starts with an empty gap. The icon is the app's, never a stand-in
  * drawn for somebody's brand; see `shared/marks/README.md`.

@@ -1,5 +1,5 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import {
   IconAlertTriangle,
@@ -54,6 +54,7 @@ import { cn } from "@/lib/utils";
 import {
   AutoRow,
   ConnectionMark,
+  composerAlign,
   ManualModeChoice,
   ModelMark,
   messageBox,
@@ -476,6 +477,13 @@ function Picker({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(defaultOpen);
   const trigger = useRef<HTMLButtonElement>(null);
+  /** Which end of the trigger the popup lines up with, measured as it opens (`composerAlign`). */
+  const [align, setAlign] = useState<"start" | "end">(
+    showValue ? "start" : "end",
+  );
+  useLayoutEffect(() => {
+    if (open) setAlign(showValue ? "start" : composerAlign(trigger.current));
+  }, [open, showValue]);
   /** A choice was just picked: the close it asks for puts focus in the message box. */
   const picked = useRef(false);
   /*
@@ -711,7 +719,7 @@ function Picker({
          * the composer, where the trigger sits at the box's right end, its right. Started from the
          * composer's trigger, the popup hung about 150px past the message box.
          */
-        align={showValue ? "start" : "end"}
+        align={align}
         className={cn(
           // A grid: the rail, the search over the models, and the efforts down the right.
           "grid grid-rows-[auto_auto_minmax(0,1fr)] *:data-[slot=input-group]:m-2 *:data-[slot=input-group]:mb-1",
