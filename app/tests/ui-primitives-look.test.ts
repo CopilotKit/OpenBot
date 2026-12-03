@@ -171,11 +171,11 @@ describe("the primitives keep the look", () => {
   });
 
   /*
-   * The switch, a chat bubble that is a link or a button, and a questionnaire's choice and field take
-   * the button's solid focus ring; an invalid switch or field keeps its `destructive` edge with no
-   * halo laid over the ring.
+   * The switch, a chat bubble that is a link or a button, a questionnaire's choice and field, and a
+   * toast take the button's solid focus ring; an invalid switch or field keeps its `destructive`
+   * edge with no halo laid over the ring.
    */
-  test.each(["switch.tsx", "bubble.tsx", "questionnaire.tsx"])(
+  test.each(["switch.tsx", "bubble.tsx", "questionnaire.tsx", "toast.tsx"])(
     "%s draws the solid focus ring, never the faded one or a halo",
     (file) => {
       const all = classes(source(file));
@@ -187,6 +187,19 @@ describe("the primitives keep the look", () => {
       ).toEqual([]);
     },
   );
+
+  /*
+   * A toast is the design's notification: a popover card with its status on the icon's tile, as an
+   * alert's (components/ui/toast.tsx), and its one action the main button.
+   */
+  test("a toast carries its status on the icon's tile, and its action is the main button", () => {
+    const text = source("toast.tsx");
+    const all = classes(text);
+    for (const tone of ["success", "warning", "destructive"])
+      expect(all).toContain(`bg-${tone}/10`);
+    expect(all).toContain("size-8");
+    expect(text).not.toContain('variant="outline"');
+  });
 
   test("a sidebar row keeps shadcn's sizes, and a page's menu has its own beside them", () => {
     const sizes = /size:\s*\{([^}]*)\}/.exec(source("sidebar.tsx"))?.[1] ?? "";
