@@ -51,8 +51,8 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 | Beside | `popover` | What opens beside what opened it: menus, selects, popovers. | A border and `shadow-lg` |
 | Over | `popover` | What sits over the app: dialogs, sheets, the command menu. | A border and `shadow-2xl` |
 
-On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a badge or a tile,
-`accent` for the highlighted row of a menu. Each surface and fill has a `-foreground` for the text
+On a surface, a fill marks a part of it: `secondary` and `muted` for a button, a badge, a tile or a
+table's header, `accent` for the highlighted row of a menu. Each surface and fill has a `-foreground` for the text
 on it. Every line is `border`, the text color at one strength (10% in light, 12% in dark), so no
 line is fainter than another.
 

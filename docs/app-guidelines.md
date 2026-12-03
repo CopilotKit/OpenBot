@@ -358,9 +358,9 @@ changes, for every screen at once, in a change agreed first.
 1. **Colors.** Only the scheme's tokens, as above.
 2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
    14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
-   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name
-   (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
-   apart. No text size written by hand (`text-[13px]`).
+   `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. The
+   line under a row's name (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's
+   weight and color set it apart. No text size written by hand (`text-[13px]`).
 3. **Corners.** From `--radius`, 10px, the design's radius base, except a row of tabs'. Controls
    are `rounded-md` (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the
    message box `rounded-xl` (14px), round things `rounded-full`. Tabs and their list are pills

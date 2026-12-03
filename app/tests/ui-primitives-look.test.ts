@@ -22,9 +22,6 @@ const ALLOWED: Partial<Record<string, Partial<Record<Rule, string[]>>>> = {
   "checkbox.tsx": { cornerStep: ["rounded-sm"] },
   // The same 16px box, drawn for a questionnaire's choices.
   "questionnaire.tsx": { cornerStep: ["rounded-sm"] },
-  // A line, not depth: the pinned header's rule. A collapsed table border belongs to the rows
-  // and scrolls away with them, so the line is drawn inside the header instead.
-  "table.tsx": { shadow: ["shadow-[inset_0_-1px_0_var(--color-border)]"] },
 };
 
 describe("the primitives keep the look", () => {
@@ -124,6 +121,36 @@ describe("the primitives keep the look", () => {
     expect(all.some((name) => name.includes("hover:not-data-active:bg-"))).toBe(
       true,
     );
+    expect(all).toContain("focus-visible:ring-ring");
+    expect(all.filter((name) => /(^|:)ring-ring\/\d+$/.test(name))).toEqual([]);
+  });
+
+  /*
+   * A table's header is a strip of `muted` with no line under it, its headings labels: `text-xs`,
+   * regular, `muted-foreground` (components/ui/table.tsx). A heading that sorts is its words and an
+   * arrow, with no fill: under the pointer they turn `foreground`. Focus is the button's solid ring.
+   */
+  test("a table's header is a muted strip, its headings regular xs labels", () => {
+    const all = classes(source("table.tsx"));
+    expect(all).toContain("bg-muted");
+    expect(all.filter((name) => /(^|:)shadow-/.test(name))).toEqual([]);
+    expect(all).toContain("[&_tr]:hover:bg-transparent");
+    expect(all).toContain("text-xs");
+    expect(all).toContain("font-normal");
+    expect(all).not.toContain("font-medium");
+    expect(all).toContain("text-muted-foreground");
+  });
+
+  test("a table's sorting heading has no fill, and the solid focus ring", () => {
+    const sort =
+      /function TableSortButton[\s\S]*?className=\{cn\(\s*"([^"]*)"/.exec(
+        source("table.tsx"),
+      )?.[1] ?? "";
+    const all = sort.split(/\s+/);
+    expect(all).toContain("hover:text-foreground");
+    expect(all.filter((name) => /(^|:)bg-/.test(name))).toEqual([]);
+    expect(all).toContain("focus-visible:border-ring");
+    expect(all).toContain("focus-visible:ring-3");
     expect(all).toContain("focus-visible:ring-ring");
     expect(all.filter((name) => /(^|:)ring-ring\/\d+$/.test(name))).toEqual([]);
   });

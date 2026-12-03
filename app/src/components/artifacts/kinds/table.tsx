@@ -10,6 +10,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableSortButton,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { ALIGN_CLASS, alignOf, CellText } from "./cells";
@@ -112,51 +113,39 @@ export function ArtifactTable({
         className={size === "large" ? "text-lg" : undefined}
         containerClassName="min-h-0 flex-1"
       >
-        <TableHeader className="bg-muted">
-          <TableRow className="hover:bg-transparent">
+        <TableHeader>
+          <TableRow>
             {columns.map((column, index) => {
               const align = alignOf(column);
-              const active = sort?.column === index;
+              const order =
+                sort?.column === index
+                  ? sort.ascending
+                    ? "ascending"
+                    : "descending"
+                  : undefined;
               return (
                 <TableHead
-                  aria-sort={
-                    active
-                      ? sort.ascending
-                        ? "ascending"
-                        : "descending"
-                      : undefined
-                  }
+                  aria-sort={order}
                   className={cn(
-                    "p-0",
-                    size === "large" ? "h-12 text-base" : "h-9 text-xs",
+                    size === "large" ? "h-12 text-base" : "h-9",
+                    align === "right" && "text-right",
+                    align === "center" && "text-center",
                   )}
                   key={column.key}
                   style={column.width ? { minWidth: column.width } : undefined}
                 >
                   {onPaper ? (
                     // Paper can't be sorted: the heading alone.
-                    <span
-                      className={cn(
-                        "flex h-full w-full items-center px-3",
-                        align === "right" && "justify-end text-right",
-                        align === "center" && "justify-center",
-                      )}
-                    >
-                      <span className="truncate">{column.label}</span>
-                    </span>
+                    column.label
                   ) : (
-                    <button
-                      className={cn(
-                        "flex h-full w-full items-center gap-1.5 px-3 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                        align === "right" && "flex-row-reverse text-right",
-                        align === "center" && "justify-center",
-                      )}
+                    <TableSortButton
+                      // A right-aligned column's words end at its edge, the arrow before them.
+                      className={cn(align === "right" && "flex-row-reverse")}
                       onClick={() => setSort(nextSort(sort, index))}
-                      type="button"
+                      sort={order ?? false}
                     >
-                      <span className="truncate">{column.label}</span>
-                      <SortIcon active={active} ascending={sort?.ascending} />
-                    </button>
+                      {column.label}
+                    </TableSortButton>
                   )}
                 </TableHead>
               );

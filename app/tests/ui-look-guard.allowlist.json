@@ -31,7 +31,7 @@
   },
   "components/audit/audit-table.tsx": {
     "corner": 1,
-    "cornerStep": 2
+    "cornerStep": 1
   },
   "components/auth/cloud-sign-in.tsx": {
     "darkColor": 3
