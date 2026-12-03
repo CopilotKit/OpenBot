@@ -178,8 +178,13 @@ export function TabStrip({
    */
   return (
     <div className="flex min-w-0 items-end gap-1 border-border border-b bg-sidebar px-2 pt-1.5">
+      {/*
+       * What sits beside the tabs (`start`, + and `end`) shares the tab's band on the row's floor, `-mb-px` as the tabs
+       * have it, so each is centred on the tab's label. Centred on the whole row and lifted by a padding under it, they
+       * sat 3 to 5px above it.
+       */}
       {start ? (
-        <div className="flex shrink-0 items-center self-center pb-1.5">
+        <div className="-mb-px flex h-8 shrink-0 items-center self-end">
           {start}
         </div>
       ) : null}
@@ -249,7 +254,8 @@ export function TabStrip({
       </div>
       <Button
         aria-label="New tab"
-        className="mb-1 self-center"
+        // Its 28px in the tab's 32px band, as `start` and `end` are: 1px off the row's floor, the band's `-mb-px` taken back.
+        className="mb-px self-end"
         disabled={disabled}
         onClick={onNew}
         size="icon-sm"
@@ -258,7 +264,7 @@ export function TabStrip({
         <IconPlus />
       </Button>
       {end ? (
-        <div className="ml-auto flex shrink-0 items-center gap-1 self-center pb-1.5 pl-2">
+        <div className="-mb-px ml-auto flex h-8 shrink-0 items-center gap-1 self-end pl-2">
           {end}
         </div>
       ) : null}

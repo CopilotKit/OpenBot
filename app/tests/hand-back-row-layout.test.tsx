@@ -269,6 +269,53 @@ async function measured(page: Page, said: string) {
   }, said);
 }
 
+/**
+ * The window's top row, the Bot's name, its tab, + and Close, against the rows under it. Each is a vertical centre, or
+ * the edge a row starts or ends at.
+ */
+async function topRow(page: Page, said: string) {
+  return page.evaluate((text) => {
+    const view = document.querySelector(
+      '[aria-label="The Bot\'s screen"]',
+    ) as HTMLElement;
+    const tab = view.querySelector('[role="tab"]');
+    const tabs = view.querySelector('[role="tablist"]');
+    // Whose browser it is, drawn before the tabs: the Bot's avatar, then its name.
+    const start = tabs?.previousElementSibling;
+    const name = [...(start?.querySelectorAll("span") ?? [])].find(
+      (span) =>
+        span.children.length === 0 &&
+        span.textContent?.trim() === "Fernhill Guide",
+    );
+    const avatar = name?.previousElementSibling;
+    const add = view.querySelector('[aria-label="New tab"]');
+    const close = view.querySelector('[aria-label="Close the Bot\'s screen"]');
+    const handBack = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Hand back",
+    );
+    const line = [...view.querySelectorAll("span")].find(
+      (span) => span.textContent?.trim() === text,
+    );
+    if (!tab || !avatar || !name || !add || !close || !handBack || !line)
+      return null;
+    const middle = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    const rect = (element: Element) => element.getBoundingClientRect();
+    return {
+      tab: middle(tab),
+      name: middle(name),
+      add: middle(add),
+      close: middle(close),
+      avatarLeft: rect(avatar).left,
+      lineLeft: rect(line).left,
+      closeRight: rect(close).right,
+      handBackRight: rect(handBack).right,
+    };
+  }, said);
+}
+
 async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -312,6 +359,31 @@ describe.skipIf(!asked)("the row with Hand back", () => {
           expect(at.handBack.right).toBeLessThanOrEqual(at.frame.right);
           expect(at.handBack.bottom).toBeLessThanOrEqual(at.line.top);
           expect(at.line.bottom).toBeLessThanOrEqual(at.screen.top);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      /*
+       * Found on the window's first look: the Bot's name, + and Close sat 3 to 5px above the tab's label, each centred
+       * on the row and then lifted by a padding under it, while the tab sits on the row's floor. The avatar started 4px
+       * left of the sentence under the toolbar, and Close ended 4px right of Hand back.
+       */
+      test(`in a wide window lines its top row up with the tab and with the rows under it, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, { width: 1440, height: 900 });
+        try {
+          const at = await topRow(page, SAID);
+          expect(at).not.toBeNull();
+          if (!at) return;
+          // One centre line: the tab's label, whose browser it is, + and Close.
+          expect(Math.abs(at.name - at.tab)).toBeLessThanOrEqual(1);
+          expect(Math.abs(at.add - at.tab)).toBeLessThanOrEqual(1);
+          expect(Math.abs(at.close - at.tab)).toBeLessThanOrEqual(1);
+          // The avatar starts where the sentence under the toolbar does; Close ends where Hand back does.
+          expect(Math.abs(at.avatarLeft - at.lineLeft)).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(at.closeRight - at.handBackRight),
+          ).toBeLessThanOrEqual(1);
         } finally {
           await page.close();
         }

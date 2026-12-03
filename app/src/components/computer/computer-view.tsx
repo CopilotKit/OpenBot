@@ -1493,13 +1493,19 @@ export function ComputerView({
                 onNavigated={() => screen.current?.focus()}
                 start={
                   name ? (
-                    <span className="flex max-w-48 shrink-0 items-center gap-1.5 pr-1 font-medium text-sm">
+                    // `px-1` on the strip's 8px: the avatar starts 12px in, where the line under the toolbar does.
+                    <span className="flex max-w-48 shrink-0 items-center gap-1.5 px-1 font-medium text-sm">
                       <ChannelAvatar participantIds={[computerId]} size={18} />
                       <span className="truncate">{name}</span>
                     </span>
                   ) : null
                 }
-                end={<span className={ABOVE_THE_OFFER}>{closeControl}</span>}
+                // `mr-1` on the strip's 8px: Close ends 12px in, where Take control and Hand back do under it.
+                end={
+                  <span className={`${ABOVE_THE_OFFER} mr-1`}>
+                    {closeControl}
+                  </span>
+                }
                 // A computer refused a start has no screen to take, and so nothing to record either.
                 actions={
                   startBlocked ? null : (
