@@ -51,6 +51,7 @@ const FILTERS = [
   "changeOutcome",
   "actorUserId",
   "initiatorKind",
+  "credentialKind",
   "targetType",
   "targetId",
   "bot",

@@ -111,12 +111,14 @@ Each row therefore also names what caused it:
 
 | `initiator_kind` | `initiator_id`         | What it means                                          |
 | ---------------- | ---------------------- | ------------------------------------------------------ |
-| `person`         | none                   | Somebody was in the room. The default.                  |
+| `person`         | none                   | Somebody was in the room: the writer said so, or a person signed in the request the row was written in. |
 | `deployment`     | none                   | The deployment itself, at start-up or refusing a caller it could not identify. |
 | `routine`        | the routine's id       | A schedule fired it, as its owner, with nobody there.   |
 | `responsibility` | the goal's id          | One of a Bot's goals was triggered, as its owner, with nobody there. The value keeps the goal's code name. |
 | `memory`         | the memory source's id | Memory read a connected app to import facts, as the source's owner. |
 | `handoff`        | the Bot that handed on | Another Bot asked for this, on the person's behalf.     |
+| `directory`      | `scim`                 | A company's directory added, changed or removed a person. |
+| `unknown`        | none                   | Nothing said what started it: the writer named nothing and no person signed in the request. Never read as a person. |
 
 The Activity page filters on it, and **Nobody watching** is `routine`, `handoff`, `responsibility` and
 `memory` together, which is
@@ -127,6 +129,21 @@ outside that filter: a boundary held at start-up is not work done on anybody's b
 and the two places that have no person at all, the start-up rows and the two unauthenticated boundary
 refusals, say so rather than borrowing the default. A deployment that has never run a routine or a hop
 sees `A person` on every row a person made, which is what it was before this existed.
+
+`unknown` exists for the same reason. A row whose writer names no initiator is a person's only when a
+person signed in the request it was written in. Anywhere else (a sweep, a timer, work resumed with
+nobody there) the row says `unknown` and Activity says "Not recorded". It used to say `person`, which
+is the one answer the column exists to keep honest.
+
+### How the call was made
+
+A person's authority can reach OpenBot three ways: their own sign-in in a browser, an API key a
+script holds, or the token one of OpenBot's apps (Desktop, the CLI, the phone app) holds for them.
+Every row records which (`credential_kind`: `session`, `api-key` or `app-token`) and which one
+(`credential_id`: the key's id or the app's client id, never a secret). Whatever signs a request in
+says so once, for the whole request, and every row written in it reads the same answer. A row written
+outside any request (a routine, a sweep, a Bot's signed callback) has none. Activity shows "with an
+API key" or "in OpenBot Desktop" after who started the row, and the export carries both columns.
 
 The value travels inside the signed run assertion, beside `depth`, for the reason `depth` does: a hop
 is one run on one pod handing to another run on another, and the process that knows a routine began
