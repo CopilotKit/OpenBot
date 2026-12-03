@@ -280,6 +280,26 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
   });
 
+  test("a result that was cut or comes in parts is read to its end before a summary, or what was not read is said first", () => {
+    /*
+     * Found on OpenBot Desktop: a Bot read part 1 of a 34-minute meeting's transcript, which came in
+     * three parts, summarized the meeting from it, and said only halfway down its reply that it had
+     * not read the rest. Asked why, it said it had no good reason.
+     */
+    for (const brought of [false, true]) {
+      const said = flat(
+        workingGuidance({ brought, untrusted: "Untrusted." }).join(" "),
+      );
+      expect(said).toContain(
+        "when a result says it was cut, or that it is one part of several, read every part before you summarize it or answer from it",
+      );
+      expect(said).toContain(
+        "if you cannot read it all, say what you did not read at the start of your reply",
+      );
+      expect(said).toContain("do not present your answer as complete");
+    }
+  });
+
   test("what is private in an app the Bot holds nothing for starts with that app's card, and so does a not-found that could be private", () => {
     // Found on the Desktop: a Bot made to follow a company's repositories held no GitHub tools,
     // searched the web, met a private repository as GitHub's 404 and told the person it was
