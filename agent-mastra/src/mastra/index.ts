@@ -147,7 +147,7 @@ function isContextEntry(entry: unknown): entry is ContextEntry {
 }
 
 /**
- * What the model is told: the base line, OpenBot's three model-visible entries in a fixed order,
+ * What the model is told: the base line, OpenBot's four model-visible entries in a fixed order,
  * then whatever the calling surface sent, as `description: value`.
  * Role and tool guidance come from this request only. Blank or duplicate entries add no guidance.
  *
@@ -182,6 +182,10 @@ export function buildOpenBotInstructions({
   const learnedSkills = nonBlankContext
     .filter((entry) => entry.description === "OpenBot learned skills")
     .map((entry) => entry.value.trim());
+  // Who the person is, which every Bot is told so it calls them "you" (`PERSON_CONTEXT`).
+  const person = nonBlankContext
+    .filter((entry) => entry.description === "OpenBot person")
+    .map((entry) => entry.value.trim());
   const callerInstructions = nonBlankContext
     .filter((entry) => !entry.description.startsWith("OpenBot "))
     .map((entry) =>
@@ -190,7 +194,12 @@ export function buildOpenBotInstructions({
         : entry.value.trim(),
     );
 
-  const instructions = [...guidance, ...learnedSkills, ...callerInstructions];
+  const instructions = [
+    ...guidance,
+    ...learnedSkills,
+    ...person,
+    ...callerInstructions,
+  ];
   if (instructions.length === 0) return openbotBaseInstructions;
   return [openbotBaseInstructions, ...instructions].join("\n\n");
 }
