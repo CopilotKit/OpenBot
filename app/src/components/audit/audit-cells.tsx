@@ -852,7 +852,10 @@ export function decisionDetails(
   )
     lines.push(outcomeForPerson(gate.reason));
   if (
-    event.eventType === "approval.withdrawn" &&
+    (event.eventType === "approval.withdrawn" ||
+      // Why it asked, and why an allowed action was then not done, as a withdrawal says why.
+      event.eventType === "approval.requested" ||
+      event.eventType === "approval.not_carried_out") &&
     typeof payload.reason === "string"
   )
     lines.push(outcomeForPerson(payload.reason));
