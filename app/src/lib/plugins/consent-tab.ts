@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { appSetupQueryOptions } from "@/lib/apps/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedConfig } from "@/lib/embed/config";
@@ -54,6 +54,20 @@ const browserWindow: ConsentTabWindow = {
  * sign-in. One press is on its way at a time, so this is that press's.
  */
 const held = new Set<Window>();
+
+/**
+ * Hold a tab another opener claimed on a press for a sign-in (`useConnectInNewTab`, which a chat
+ * card, Browse apps and an app's access row use), so the press asks for the page that closes it.
+ * Released once the tab is sent to the sign-in, or closed.
+ */
+export function holdConsentTab(tab: Window | null): void {
+  if (tab && embedConfig() !== undefined) held.add(tab);
+}
+
+/** Let go of a tab {@link holdConsentTab} held. */
+export function releaseConsentTab(tab: Window | null): void {
+  if (tab) held.delete(tab);
+}
 
 /** Whether a tab claimed on a press is open and waiting for the sign-in. */
 function holdsConsentTab(): boolean {
@@ -125,9 +139,11 @@ export function createConsentTab(
   };
 }
 
-/** One consent tab per screen, for the screen's presses. */
+/** One consent tab per screen, for the screen's presses; a screen that goes lets go of its tab. */
 export function useConsentTab(): ConsentTab {
-  return useMemo(() => createConsentTab(), []);
+  const consent = useMemo(() => createConsentTab(), []);
+  useEffect(() => () => consent.drop(), [consent]);
+  return consent;
 }
 
 /**

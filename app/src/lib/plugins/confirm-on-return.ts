@@ -107,7 +107,13 @@ async function confirmPending(): Promise<void> {
     const now = Date.now();
     confirms.forEach(([serverId, entry], index) => {
       const answer = answers[index];
-      if (answer && !connected(answer) && entry.until > now)
+      // A press for the same app made meanwhile is the newer one, and stays.
+      if (
+        answer &&
+        !connected(answer) &&
+        entry.until > now &&
+        !pending.has(serverId)
+      )
         pending.set(serverId, entry);
     });
     if (pending.size > 0) {

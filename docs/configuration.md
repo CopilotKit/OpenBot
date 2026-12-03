@@ -834,7 +834,8 @@ person's session and their Recorders end.
 where it is. When the person is done, the app sends them back to a page on OpenBot's public address
 that needs no sign-in and closes the tab (`returnTo: window`), and the embedded app reads the
 connection again once the person is back. The host page must let the browser open that tab: a
-`sandbox` on a frame around it needs `allow-popups`. Through Composio, the step OpenBot shows before
+`sandbox` on a frame around it needs `allow-popups` and `allow-popups-to-escape-sandbox`, or the
+vendor's sign-in page opens sandboxed too and breaks. Through Composio, the step OpenBot shows before
 the sign-in is left out when embedded, because no page of OpenBot's runs on the host's origin to show
 it.
 

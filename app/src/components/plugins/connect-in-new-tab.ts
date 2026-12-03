@@ -4,6 +4,7 @@ import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
 import { desktopShell } from "@/lib/desktop/shell";
 import { embedConfig } from "@/lib/embed/config";
 import { failureOf } from "@/lib/load-failure";
+import { holdConsentTab, releaseConsentTab } from "@/lib/plugins/consent-tab";
 import { markConnectReturn } from "@/lib/plugins/connect-return";
 import {
   brokeredConsentFor,
@@ -156,6 +157,8 @@ export function useConnectInNewTab(
   const claimTab = (): Window | null => {
     const tab = window.open("", "_blank");
     if (tab) tab.opener = null;
+    // Embedded, the press then asks for the page that closes this tab (lib/plugins/consent-tab.ts).
+    holdConsentTab(tab);
     return tab;
   };
 
@@ -199,6 +202,7 @@ export function useConnectInNewTab(
     const from = here();
     const unused = () => {
       tab?.close();
+      releaseConsentTab(tab);
       handle.current = null;
     };
     return during(
@@ -225,6 +229,7 @@ export function useConnectInNewTab(
       start = await connect.mutateAsync(serverId);
     } catch {
       tab?.close();
+      releaseConsentTab(tab);
       handle.current = null;
       return;
     }
@@ -237,6 +242,7 @@ export function useConnectInNewTab(
      */
     if (start !== null && "connected" in start) {
       tab?.close();
+      releaseConsentTab(tab);
       handle.current = null;
       void invalidateAppConnection(queryClient);
       return;
@@ -248,6 +254,7 @@ export function useConnectInNewTab(
      */
     if (start === null) {
       tab?.close();
+      releaseConsentTab(tab);
       handle.current = null;
       setNeedsKey(true);
       return;
@@ -288,6 +295,7 @@ export function useConnectInNewTab(
 
   /** Send the claimed tab to `destination`, and watch for the person to come back from it. */
   const leaveFor = (tab: Window | null, destination: string) => {
+    releaseConsentTab(tab);
     setWaiting(true);
     if (tab) tab.location.replace(destination);
     // The tab was blocked. The url is still good, so offer it as something to click.
@@ -304,6 +312,7 @@ export function useConnectInNewTab(
   const cancelHandoff = () => {
     setHandoff(null);
     held.current?.close();
+    releaseConsentTab(held.current);
     held.current = null;
     handle.current = null;
   };
