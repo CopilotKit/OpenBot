@@ -1,16 +1,13 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import {
   IconAlertTriangle,
   IconCheck,
   IconChevronDown,
-  IconCloud,
   IconCpu,
-  IconCube,
   IconPlus,
 } from "@/components/icons";
-import { useMemo, useRef, useState } from "react";
-import { HarnessMark } from "@/components/agents/harness-mark";
-import { reconnectPath } from "@/components/channels/stopped-connection-notice";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Combobox,
@@ -30,8 +27,7 @@ import {
 import { useCanConnectProviders } from "@/lib/ai-connection/can-connect";
 import { connectionName } from "@/lib/ai-connection/describe";
 import { PROVIDERS_ADDRESS } from "@/lib/ai-connection/paths";
-import { providerById, providerRetired } from "@/lib/ai-connection/providers";
-import { markFor } from "@/lib/marks";
+import { providerRetired } from "@/lib/ai-connection/providers";
 import {
   canChoose,
   connectionOf,
@@ -44,26 +40,29 @@ import {
   switchModel,
   thinks,
 } from "@/lib/models/effort";
+import {
+  lastManualMode,
+  type ManualMode,
+  usePickerMode,
+} from "@/lib/models/picker-mode";
 import type {
   CatalogueConnection,
   ModelCatalogue,
   ModelOption,
 } from "@/lib/models/queries";
 import { cn } from "@/lib/utils";
+import {
+  AutoRow,
+  ConnectionMark,
+  composerAlign,
+  ManualModeChoice,
+  ModelMark,
+  messageBox,
+} from "./model-picker-parts";
+import { SimplePicker } from "./model-picker-simple";
 
 /** The plus beside the search, and its tooltip. */
 const CONNECT_MORE = "Connect more providers";
-
-/** The composer's message box around `inside`, if it is in one. */
-function messageBox(inside: HTMLElement | null): HTMLElement | null {
-  return (
-    inside
-      ?.closest('[data-slot="composer"]')
-      ?.querySelector<HTMLElement>(
-        '[data-slot="composer-input"] [role="textbox"]',
-      ) ?? null
-  );
-}
 
 /**
  * One row of the popup: a model (on a connection, where several are connected), a thinking effort
@@ -104,41 +103,17 @@ function DefaultTag() {
 }
 
 /**
- * A model's mark, or a plain model icon where its maker has none vendored (a gateway's own alias,
- * such as `fast`), so no row starts with an empty gap. The icon is the app's, never a stand-in
- * drawn for somebody's brand; see `shared/marks/README.md`.
- */
-function ModelMark({ model }: { model: ModelOption }) {
-  return markFor(model.vendor) ? (
-    <HarnessMark
-      className="size-3.5"
-      id={model.vendor ?? null}
-      name={model.label}
-    />
-  ) : (
-    <IconCube aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-  );
-}
-
-/**
- * A connection's mark in the providers rail: its provider's, or a cloud for a server of your own.
- */
-function ConnectionMark({ connection }: { connection: CatalogueConnection }) {
-  const provider = providerById(connection.provider);
-  return provider?.mark && markFor(provider.mark) ? (
-    <HarnessMark className="size-4" id={provider.mark} name={provider.name} />
-  ) : (
-    <IconCloud aria-hidden className="size-4 text-muted-foreground" />
-  );
-}
-
-/**
  * The model a conversation's Bot answers on, and how hard it thinks, picked in the composer.
  *
- * A quiet icon button in the controls row, a CPU and a chevron, rather than the model's mark and
- * name: the row has the send and dictation controls to fit, and a name of any length crowded them.
- * The tooltip and the button's accessible name say the model and its effort ("GPT-6.1 Terra ·
- * High"). The popup is searchable, because a provider's own list runs to dozens,
+ * AUTO, OR TWO WAYS TO CHOOSE, remembered by this browser (lib/models/picker-mode.ts). An Auto
+ * switch tops either popup. On, OpenBot picks: the conversation follows the default model, the popup
+ * is the switch alone, and the trigger says "Auto". Off, the choice of All models or Simplified
+ * unfolds under it. Simplified is a slider of five sizes on one provider (model-picker-simple.tsx,
+ * with Auto), and its trigger says the maker's mark and the size ("Large"). All models, below, is
+ * every model and its efforts, and its trigger says the model and effort ("GPT-6.1 Terra · High"),
+ * cut short in the composer so the send and dictation controls keep their room.
+ *
+ * In All models the popup is searchable, because a provider's own list runs to dozens,
  * newest first as the server sends it, with OpenBot's own model marked.
  *
  * PICKING A MODEL THAT TAKES NO EFFORT CLOSES IT, as a menu closes, and puts the person back in
@@ -173,6 +148,8 @@ export function ModelPicker({
   onChange,
   allowSingle,
   defaultModel,
+  defaultPick,
+  offerAuto = true,
   showValue = false,
   disabled,
   saving,
@@ -188,6 +165,17 @@ export function ModelPicker({
    */
   connectMore?: boolean;
   defaultModel?: string;
+  /**
+   * The default a conversation follows when nothing is picked, whole: a Bot's own default, with its
+   * effort and its connection. Auto picks exactly this, so the pick is saved as no pick and keeps
+   * following it. Without it, Auto follows `defaultModel` at its own effort on the default connection.
+   */
+  defaultPick?: ModelPick;
+  /**
+   * Whether the Auto switch is offered. Off where the picker chooses a Bot's own default: there
+   * "Use OpenBot's default" is the way to follow the default, and Auto would save a fixed model.
+   */
+  offerAuto?: boolean;
   /** The settings field displays the value on its trigger. */
   showValue?: boolean;
   value: ModelPick | undefined;
@@ -202,10 +190,138 @@ export function ModelPicker({
   stopped?: boolean;
   className?: string;
 }) {
+  const [mode, setMode] = usePickerMode();
+  /** The mode was just chosen inside a popup: that mode's popup opens in its place. */
+  const [reopen, setReopen] = useState(false);
   if (!catalogue || (!canChoose(catalogue) && !allowSingle)) return null;
   const groups = pickerGroups(catalogue);
   const fallback = connectionOf(catalogue, null);
-  if (groups.length > 0) {
+  const grouped = groups.length > 0;
+
+  /*
+   * What Auto runs: the default model at its own effort, on the default connection. None where there
+   * is no default to follow (several connections, none the default, or a default that can't run).
+   */
+  // A Bot's own default is followed whole, on its own connection and at its own effort.
+  const autoConnection = grouped
+    ? connectionOf(catalogue, defaultPick?.connection ?? null)
+    : undefined;
+  const autoModels = grouped
+    ? autoConnection?.ready
+      ? autoConnection.models
+      : []
+    : catalogue.models;
+  const autoId =
+    defaultPick?.model ??
+    defaultModel ??
+    fallback?.default ??
+    catalogue.default;
+  const autoEffort = defaultPick?.effort ?? null;
+  const autoModel = offerAuto
+    ? autoModels.find((model) => model.id === autoId)
+    : undefined;
+  const autoPick = autoModel
+    ? {
+        model: autoModel,
+        pick: {
+          model: autoModel.id,
+          effort: autoEffort,
+          ...(grouped && autoConnection
+            ? { connection: autoConnection.id }
+            : {}),
+        },
+      }
+    : undefined;
+  const isAuto =
+    autoModel !== undefined &&
+    value?.model === autoModel.id &&
+    (!grouped || (value.connection ?? fallback?.id) === autoConnection?.id) &&
+    shownEffort(autoModel, value.effort) === shownEffort(autoModel, autoEffort);
+
+  /*
+   * What shows: Auto while it is on and the pick is the default it follows. A conversation already on
+   * another model shows that, in the way last used, with Auto off.
+   */
+  const shown: "auto" | ManualMode =
+    mode === "auto" ? (isAuto ? "auto" : lastManualMode()) : mode;
+  const onModeChange = (next: ManualMode) => {
+    setReopen(true);
+    setMode(next);
+  };
+  const onAuto = (on: boolean) => {
+    setReopen(true);
+    if (!on) {
+      setMode(lastManualMode());
+      return;
+    }
+    setMode("auto");
+    // Auto is the default model: turning it on picks that, unless it is the pick already.
+    if (autoPick && !isAuto) onChange(autoPick.pick);
+  };
+  const opening = {
+    defaultOpen: reopen,
+    onOpenChange: (open: boolean) => {
+      if (!open) setReopen(false);
+    },
+  };
+
+  const draw = ({
+    connections,
+    selected,
+    selectedConnection,
+    effort,
+    shownDefault,
+  }: {
+    connections: CatalogueConnection[];
+    selected: ModelOption | undefined;
+    selectedConnection?: string;
+    effort: string | null;
+    shownDefault: string;
+  }) =>
+    shown === "all" ? (
+      <Picker
+        {...opening}
+        catalogue={catalogue}
+        className={className}
+        connectMore={connectMore}
+        connections={connections}
+        defaultConnection={grouped ? fallback?.id : undefined}
+        defaultModel={shownDefault}
+        disabled={disabled || saving}
+        effort={effort}
+        onChange={onChange}
+        onAuto={onAuto}
+        onModeChange={onModeChange}
+        selected={selected}
+        selectedConnection={selectedConnection}
+        showValue={showValue}
+        stopped={stopped}
+        autoOffered={autoPick !== undefined}
+        withAuto={offerAuto}
+      />
+    ) : (
+      <SimplePicker
+        {...opening}
+        autoOffered={autoPick !== undefined}
+        withAuto={offerAuto}
+        catalogue={catalogue}
+        className={className}
+        connections={connections}
+        defaultConnection={grouped ? fallback?.id : undefined}
+        disabled={disabled || saving}
+        effort={effort}
+        mode={shown}
+        onAuto={onAuto}
+        onChange={onChange}
+        onModeChange={onModeChange}
+        selected={selected}
+        selectedConnection={selectedConnection}
+        showValue={showValue}
+        stopped={stopped}
+      />
+    );
+
+  if (grouped) {
     // A provider OpenBot no longer offers is never offered: nothing on it runs, or fixes it here.
     const selectable = groups.filter((group) => !providerRetired(group));
     if (selectable.length === 0) return null;
@@ -217,44 +333,25 @@ export function ModelPicker({
       (on && !on.ready && value?.model
         ? { id: value.model, label: value.model }
         : undefined);
-    return (
-      <Picker
-        catalogue={catalogue}
-        className={className}
-        connections={selectable}
-        defaultConnection={fallback?.id}
-        defaultModel={defaultModel ?? fallback?.default ?? catalogue.default}
-        disabled={disabled || saving}
-        effort={selected ? (value?.effort ?? null) : null}
-        onChange={onChange}
-        selected={selected}
-        selectedConnection={selected ? on?.id : undefined}
-        connectMore={connectMore}
-        showValue={showValue}
-        stopped={stopped}
-      />
-    );
+    return draw({
+      connections: selectable,
+      selected,
+      selectedConnection: selected ? on?.id : undefined,
+      effort: selected ? (value?.effort ?? null) : null,
+      shownDefault: defaultModel ?? fallback?.default ?? catalogue.default,
+    });
   }
   if (!value) return null;
   const selected =
     catalogue.models.find((model) => model.id === value.model) ??
     catalogue.models.find((model) => model.id === catalogue.default);
   if (!selected) return null;
-  return (
-    <Picker
-      catalogue={catalogue}
-      className={className}
-      connections={[]}
-      defaultModel={defaultModel ?? catalogue.default}
-      disabled={disabled || saving}
-      effort={value.model === selected.id ? value.effort : null}
-      onChange={onChange}
-      selected={selected}
-      connectMore={connectMore}
-      showValue={showValue}
-      stopped={stopped}
-    />
-  );
+  return draw({
+    connections: [],
+    selected,
+    effort: value.model === selected.id ? value.effort : null,
+    shownDefault: defaultModel ?? catalogue.default,
+  });
 }
 
 /**
@@ -283,7 +380,7 @@ function SearchRow({
             ? // Out of the popup's flow, so it takes no row: as `sr-only` it still held one, a
               // blank band under the last effort.
               "pointer-events-none absolute! m-0! h-0! w-0! overflow-hidden border-0! opacity-0"
-            : cn(modelsColumn, "row-start-1", plus && "mr-11!")
+            : cn(modelsColumn, "row-start-2", plus && "mr-11!")
         }
         placeholder="Search models"
         showTrigger={false}
@@ -304,7 +401,7 @@ function SearchRow({
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "icon" }),
                   modelsColumn,
-                  "row-start-1 mt-2 mr-2 justify-self-end text-muted-foreground",
+                  "row-start-2 mt-2 mr-2 justify-self-end text-muted-foreground",
                 )}
                 href={PROVIDERS_ADDRESS}
                 onMouseDown={(event) => event.preventDefault()}
@@ -340,6 +437,12 @@ function Picker({
   stopped,
   connectMore,
   className,
+  defaultOpen,
+  onOpenChange,
+  onModeChange,
+  onAuto,
+  autoOffered,
+  withAuto,
 }: {
   catalogue: ModelCatalogue;
   connectMore: boolean;
@@ -357,14 +460,30 @@ function Picker({
   disabled?: boolean;
   stopped: boolean;
   className?: string;
+  /** Opened at once: the person just switched to this mode from the other's popup. */
+  defaultOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onModeChange: (mode: ManualMode) => void;
+  onAuto: (on: boolean) => void;
+  /** Whether Auto has a default to follow. */
+  autoOffered: boolean;
+  /** Whether the Auto switch is drawn at all (`offerAuto`). */
+  withAuto: boolean;
 }) {
   const grouped = connections.length > 0;
   const selectedTab = connections.find(({ id }) => id === selectedConnection);
   const { contains } = ComboboxPrimitive.useFilter();
   /** What is typed in the search, to say when no model matches: the efforts always do. */
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const trigger = useRef<HTMLButtonElement>(null);
+  /** Which end of the trigger the popup lines up with, measured as it opens (`composerAlign`). */
+  const [align, setAlign] = useState<"start" | "end">(
+    showValue ? "start" : "end",
+  );
+  useLayoutEffect(() => {
+    if (open) setAlign(showValue ? "start" : composerAlign(trigger.current));
+  }, [open, showValue]);
   /** A choice was just picked: the close it asks for puts focus in the message box. */
   const picked = useRef(false);
   /*
@@ -374,7 +493,14 @@ function Picker({
   const stayOpen = useRef(false);
   const [effortStep, setEffortStep] = useState(false);
   /** The connection the rail shows the models of: the one in use, each time the popup opens. */
-  const [tab, setTab] = useState<string | null>(null);
+  const openingTab = () =>
+    selectedTab?.id ??
+    connections.find(({ id }) => id === defaultConnection)?.id ??
+    connections[0]?.id ??
+    null;
+  const [tab, setTab] = useState<string | null>(() =>
+    defaultOpen ? openingTab() : null,
+  );
   const searching = query.trim() !== "";
   /** Shown in the list: every connection while searching, otherwise the rail's. */
   const listed =
@@ -499,14 +625,9 @@ function Picker({
         // Opened or closed: both columns, the next time it shows.
         setEffortStep(false);
         // Opened: on the connection in use, the default's while nothing is picked.
-        if (next)
-          setTab(
-            selectedTab?.id ??
-              connections.find(({ id }) => id === defaultConnection)?.id ??
-              connections[0]?.id ??
-              null,
-          );
+        if (next) setTab(openingTab());
         setOpen(next);
+        onOpenChange(next);
       }}
       onValueChange={(choice) => {
         if (!choice || choice.kind === "heading") return;
@@ -571,14 +692,21 @@ function Picker({
                   aria-hidden
                   className="size-4 shrink-0 text-destructive"
                 />
+              ) : selected ? (
+                <ModelMark className="size-4" model={selected} />
               ) : (
                 <IconCpu aria-hidden className="size-4 shrink-0" />
               )}
-              {showValue ? (
-                <span className="min-w-0 flex-1 truncate text-left">
-                  {shown}
-                </span>
-              ) : null}
+              <span
+                className={cn(
+                  "min-w-0 truncate text-left",
+                  // In the composer the row also holds send and dictation: a name past 12rem is cut,
+                  // and the tooltip says it whole.
+                  showValue ? "flex-1" : "max-w-48",
+                )}
+              >
+                {shown}
+              </span>
               <IconChevronDown aria-hidden className="size-3.5 shrink-0" />
             </ComboboxPrimitive.Trigger>
           }
@@ -591,10 +719,10 @@ function Picker({
          * the composer, where the trigger sits at the box's right end, its right. Started from the
          * composer's trigger, the popup hung about 150px past the message box.
          */
-        align={showValue ? "start" : "end"}
+        align={align}
         className={cn(
           // A grid: the rail, the search over the models, and the efforts down the right.
-          "grid grid-rows-[auto_minmax(0,1fr)] *:data-[slot=input-group]:m-2 *:data-[slot=input-group]:mb-1",
+          "grid grid-rows-[auto_auto_minmax(0,1fr)] *:data-[slot=input-group]:m-2 *:data-[slot=input-group]:mb-1",
           effortsOnly
             ? "w-44 grid-cols-1"
             : rail
@@ -619,8 +747,21 @@ function Picker({
          */
         collisionPadding={16}
       >
+        {effortsOnly ? null : (
+          // Across every column, over the search and the lists: Auto, and the ways to choose.
+          <div className="col-span-full row-start-1 flex flex-col gap-3 border-b px-3 pt-3 pb-1">
+            {withAuto ? (
+              <AutoRow offered={autoOffered} on={false} onAuto={onAuto} />
+            ) : null}
+            <ManualModeChoice
+              className={withAuto ? "border-t pt-3" : undefined}
+              mode="all"
+              onModeChange={onModeChange}
+            />
+          </div>
+        )}
         {rail ? (
-          <fieldset className="col-start-1 row-span-2 row-start-1 m-0 flex min-h-0 min-w-0 flex-col items-center gap-1 overflow-y-auto border-y-0 border-r border-l-0 p-1.5">
+          <fieldset className="col-start-1 row-span-2 row-start-2 m-0 flex min-h-0 min-w-0 flex-col items-center gap-1 overflow-y-auto border-y-0 border-r border-l-0 p-1.5">
             <legend className="sr-only">AI providers</legend>
             {connections.map((connection) => {
               const shown = !searching && tab === connection.id;
@@ -671,7 +812,7 @@ function Picker({
           <p
             className={cn(
               modelsColumn,
-              "row-start-2 px-3 py-6 text-center text-muted-foreground text-sm",
+              "row-start-3 px-3 py-6 text-center text-muted-foreground text-sm",
             )}
           >
             No models match.
@@ -684,7 +825,7 @@ function Picker({
                 aria-label="Models"
                 className={cn(
                   modelsColumn,
-                  "no-scrollbar row-start-2 max-h-[min(20rem,calc(var(--available-height)-4rem))] min-h-0 scroll-py-1 overflow-y-auto overscroll-contain p-1.5 pt-0.5",
+                  "no-scrollbar row-start-3 max-h-[min(20rem,calc(var(--available-height)-4rem))] min-h-0 scroll-py-1 overflow-y-auto overscroll-contain p-1.5 pt-0.5",
                 )}
                 items={group.items}
                 key="models"
@@ -761,10 +902,10 @@ function Picker({
                 className={cn(
                   "min-h-0 overflow-y-auto p-1.5",
                   effortsOnly
-                    ? "col-start-1 row-span-2 row-start-1"
+                    ? "col-start-1 row-span-3 row-start-1"
                     : cn(
                         rail ? "col-start-3" : "col-start-2",
-                        "row-span-2 row-start-1 border-l",
+                        "row-span-2 row-start-2 border-l",
                       ),
                 )}
                 items={group.items}

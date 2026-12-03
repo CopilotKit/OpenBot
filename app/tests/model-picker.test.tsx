@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -11,6 +19,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import {
   type ConversationModel,
   type ModelCatalogue,
@@ -79,6 +88,8 @@ const catalogue: ModelCatalogue = {
 
 const originalFetch = globalThis.fetch;
 let pendingWrite: Promise<void> | undefined;
+/** Holds back the server's answer to a read of a conversation's pick, while it is set. */
+let pendingRead: Promise<void> | undefined;
 let saved: Record<string, ConversationModel> = {};
 let writes: ({ channelId: string } & ConversationModel)[] = [];
 /** What the server offers now: an admin narrowing the allowlist changes it under an open tab. */
@@ -130,7 +141,7 @@ beforeAll(() => {
           );
         await pendingWrite;
         saved[channelId] = { ...saved[channelId], model, effort };
-      }
+      } else await pendingRead;
       // As the server answers a pick: one no longer offered reads as the default, and is kept.
       const pick = saved[channelId] ?? { model: null, effort: null };
       return Response.json(
@@ -142,12 +153,15 @@ beforeAll(() => {
     { preconnect: originalFetch.preconnect },
   );
 });
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(() => {
   cleanup();
   queryClient.clear();
   saved = {};
   writes = [];
   pendingWrite = undefined;
+  pendingRead = undefined;
   offered = catalogue;
   mayConnect = false;
   connectionReads = [];
@@ -189,7 +203,7 @@ function thinking(popup: HTMLElement) {
   return within(popup).queryByRole("group", { name: "Thinking" });
 }
 
-test("the trigger is a CPU icon, and names a model that takes no effort on its own", () => {
+test("the trigger shows the maker's mark and the model, and names a model that takes no effort on its own", () => {
   const { getByRole } = render(
     <ModelPicker
       catalogue={catalogue}
@@ -198,10 +212,9 @@ test("the trigger is a CPU icon, and names a model that takes no effort on its o
     />,
   );
   const trigger = getByRole("combobox", { name: "Model: GPT-4o" });
-  // No name and no maker's mark in the row: the CPU icon and a chevron, named for screen readers.
-  expect(trigger.textContent).toBe("");
-  expect(trigger.querySelector("img")).toBeNull();
-  expect(trigger.firstElementChild?.classList.contains("icon-cpu")).toBe(true);
+  // All models says the model on its trigger, after the maker's mark, and no effort beside it.
+  expect(trigger.textContent).toBe("GPT-4o");
+  expect(trigger.firstElementChild?.classList.contains("icon-cpu")).toBe(false);
 });
 
 /** The open popup of a picker drawn on its own. */
@@ -680,7 +693,8 @@ test("a picked model an admin stops allowing is said in the composer when the ne
     models: catalogue.models.filter((model) => model.id !== "gpt-6-sol"),
   };
   await act(() => beforeSend());
-  expect(view.getByRole("status").textContent).toBe(
+  // Said beside the message, once the server has answered what the conversation runs on now.
+  expect((await view.findByRole("status")).textContent).toBe(
     "GPT-6 Sol isn't allowed any more, so this conversation now uses GPT-5.5. Pick another model to change it.",
   );
   expect(
@@ -695,7 +709,47 @@ test("a picked model an admin stops allowing is said in the composer when the ne
   offered = catalogue;
   await act(() => beforeSend());
   await view.findByRole("combobox", { name: "Model: GPT-6 Sol" });
-  expect(view.queryByRole("status")).toBeNull();
+  await waitFor(() => expect(view.queryByRole("status")).toBeNull());
+});
+
+/*
+ * A MESSAGE GOES AT ONCE. The server reads the conversation's pick when the run starts, so what this
+ * screen asks it about the pick changes only what the screen says. Every send used to wait for that
+ * answer first, and on a slow connection the message sat in the composer for as long as it took.
+ */
+test("a message goes at once on the pick on screen, without waiting for the server's read of it", async () => {
+  saved["conversation-a"] = { model: "gpt-6-sol", effort: null };
+  let beforeSend: () => Promise<void> = async () => {};
+  const view = render(
+    <ConversationWithNotice onReady={(send) => (beforeSend = send)} />,
+    { wrapper },
+  );
+  await view.findByRole("combobox", { name: "Model: GPT-6 Sol" });
+
+  // The server is slow to answer what the conversation runs on, and Sol was withdrawn meanwhile.
+  const read = Promise.withResolvers<void>();
+  pendingRead = read.promise;
+  offered = {
+    ...catalogue,
+    exposure: "allowed",
+    models: catalogue.models.filter((model) => model.id !== "gpt-6-sol"),
+  };
+  let sent = false;
+  await act(async () => {
+    await Promise.race([
+      beforeSend().then(() => {
+        sent = true;
+      }),
+      new Promise((resolve) => setTimeout(resolve, 500)),
+    ]);
+  });
+  expect(sent).toBe(true);
+
+  // Once it answers, the composer says so, as it did when the send waited for it.
+  await act(async () => read.resolve());
+  expect((await view.findByRole("status")).textContent).toBe(
+    "GPT-6 Sol isn't allowed any more, so this conversation now uses GPT-5.5. Pick another model to change it.",
+  );
 });
 
 test("a pick changed to the default somewhere else, with the model still offered, says nothing", async () => {

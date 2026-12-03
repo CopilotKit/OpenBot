@@ -1,31 +1,98 @@
+import "../global.css";
+import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
+import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
+import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
+import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { useFonts } from "expo-font";
 import * as Notifications from "expo-notifications";
 import { router, Stack } from "expo-router";
+import { HeroUINativeProvider } from "heroui-native/provider";
 import { useEffect, useRef } from "react";
-import { View } from "react-native";
+import { Platform, StatusBar, useColorScheme, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
+import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { withSecurityFloor } from "../src/floor-gate";
+import { announceGallery } from "../src/gallery/announce";
+import { NO_HEADER_LEFT, useHeaderOptions } from "../src/header";
+import {
+  LaunchProvider,
+  useLaunchExpectsOrb,
+  useLaunchSettled,
+} from "../src/launch";
 import { notificationDestination } from "../src/links";
+import { startLiveUpdates } from "../src/live-updates";
+import { keepPushRegistered } from "../src/notifications";
+import { aboutShownConversation } from "../src/on-screen";
+import { OrbFlightProvider } from "../src/orb-flight";
+import { forgetEverything, queryClient } from "../src/query-client";
 import { onSessionRefused } from "../src/session-refused";
+import { SetupGate, useSetupGate } from "../src/setup-gate";
 import { useVersionVerdict, VersionGate } from "../src/version-gate";
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  // One about the conversation on screen shows nothing: the screen has it, and refreshes to show it.
+  handleNotification: async (notification) => {
+    const show = !aboutShownConversation(notification.request.content.data);
+    return {
+      shouldShowBanner: show,
+      shouldShowList: show,
+      shouldPlaySound: show,
+      shouldSetBadge: false,
+    };
+  },
 });
+
+/**
+ * How a sheet opens. iOS: the system's page sheet, with its grabber and swipe to put it away (iOS's
+ * form sheet leaves its content unlaid-out on this React Native Screens). Android: Material's bottom
+ * sheet, with its corners, its handle and title drawn by the screen (`SheetTitle`).
+ */
+/** As tall as a sheet goes: on Android it stops short of the status bar, which it would otherwise run under. */
+const SHEET_FULL = Platform.OS === "android" ? 0.94 : 1;
+
+const SHEET =
+  Platform.OS === "ios"
+    ? ({
+        presentation: "modal",
+        ...NO_HEADER_LEFT,
+        // iOS's own title, centered over the sheet, never a page's moved in for a big screen (useHeaderOptions).
+        headerTitle: undefined,
+      } as const)
+    : ({
+        presentation: "formSheet",
+        ...NO_HEADER_LEFT,
+        sheetGrabberVisible: true,
+        sheetCornerRadius: 28,
+      } as const);
+
 function Layout() {
   const { data: session, isPending, refetch } = authClient.useSession();
+  const person = session?.user.id;
   // Who is signed in, said before anything below asks for their organization: each person's pick is their own.
-  setSignedInPerson(session?.user.id);
+  setSignedInPerson(person);
+  /*
+   * Nothing the phone holds is the next person's: dropped as the last one leaves, before anything below reads, so no
+   * screen shows the last person's answers and no read of theirs is left behind.
+   */
+  const heldFor = useRef(person);
+  if (heldFor.current !== person) {
+    if (heldFor.current !== undefined) forgetEverything();
+    heldFor.current = person;
+  }
+  // Kept up to date as things change, while somebody is signed in (src/live-updates.ts): no screen reads on a timer.
+  useEffect(() => (person ? startLiveUpdates() : undefined), [person]);
   // A signed-in request refused as signed out: the session is read again, and one that is gone shows the sign-in.
   useEffect(() => onSessionRefused(() => void refetch()), [refetch]);
   // Asked before sign-in: whether this app and its OpenBot can work together. When they can't, one sentence covers
   // the app, so no screen behind it is seen failing.
   const { verdict, check } = useVersionVerdict(Boolean(session), isPending);
+  // A phone that gets notifications stays registered: at sign-in and each start, in each organization the person moves
+  // to, and with each new push token.
+  useEffect(() => (person ? keepPushRegistered() : undefined), [person]);
   const pending = useRef<unknown>(null);
   const handled = useRef<string | null>(null);
   useEffect(() => {
@@ -46,28 +113,233 @@ function Layout() {
       Notifications.addNotificationResponseReceivedListener(open);
     return () => subscription.remove();
   }, [session]);
+  const signedIn = Boolean(session);
+  // Whether a signed-in person has setting up to finish (the terms, onboarding, their AI): src/setup-gate.tsx.
+  const setup = useSetupGate(signedIn, session?.user.id);
+  // Whether the person's account is being deleted: then only that page is shown (src/deletion-gate.tsx).
+  const deletion = useDeletionGate(signedIn);
+  // Once set up, the cards this app draws are announced, as the web app does on load: src/gallery/announce.ts.
+  const setUp = signedIn && setup.facts !== null && setup.step === null;
+  useEffect(() => {
+    if (setUp) void announceGallery();
+  }, [setUp]);
+  /*
+   * The screens wait for the first answer about the session. Drawn while it is still pending, the signed-in
+   * screens are guarded out, the app opens on a screen outside the guards (the gallery, in a development build),
+   * and stays there once the session arrives; an address the app was opened at is lost the same way. Only the
+   * first answer is waited for: a sign-in pending later keeps the screens where they are.
+   */
+  const answered = useRef(false);
+  if (!isPending) answered.current = true;
+  // The launch cover (src/launch.tsx) stays over the app until this answer, and the version check's, are in.
+  useLaunchSettled("session", answered.current);
+  useLaunchSettled("setup", answered.current && setup.settled);
+  useLaunchExpectsOrb(answered.current ? !signedIn : undefined);
+  useLaunchSettled(
+    "version",
+    verdict !== "checking",
+    verdict !== "checking" && verdict.kind !== "ok",
+  );
+  const header = useHeaderOptions();
+  // The status bar's clock and icons in the text color: dark on the light scheme, light on the dark. Android draws
+  // them light on its own, which on OpenBot's light background could hardly be read.
+  const scheme = useColorScheme();
+  const statusBar = (
+    <StatusBar
+      barStyle={scheme === "dark" ? "light-content" : "dark-content"}
+    />
+  );
+  if (!answered.current)
+    return <View className="flex-1 bg-background">{statusBar}</View>;
   return (
-    <View style={{ flex: 1 }}>
-      <Stack screenOptions={{ headerBackTitle: "Back" }}>
-        <Stack.Screen name="index" options={{ title: "OpenBot" }} />
-        <Stack.Screen name="conversation" options={{ title: "Conversation" }} />
-        <Stack.Screen name="approvals" options={{ title: "Approval inbox" }} />
-        <Stack.Screen name="needs-you" options={{ title: "Needs you" }} />
-        <Stack.Screen name="bots" options={{ title: "Bots" }} />
-        <Stack.Screen name="bot" options={{ title: "Bot" }} />
-        <Stack.Screen name="computer" options={{ title: "Computer" }} />
-        <Stack.Screen name="routine" options={{ title: "Routine" }} />
-        <Stack.Screen name="memory" options={{ title: "Memory" }} />
-        <Stack.Screen name="rules" options={{ title: "Custom rules" }} />
-        <Stack.Screen name="plugins" options={{ title: "Plugins" }} />
-        {/* Only the way back to Home after linking the company account: never seen, so no header flashes. */}
-        <Stack.Screen
-          name="company-sign-in/linked"
-          options={{ headerShown: false, animation: "none" }}
-        />
-      </Stack>
+    <View className="flex-1 bg-background">
+      {statusBar}
+      {/* A Bot's orb flies over the screens and their headers (src/orb-flight.tsx). */}
+      <OrbFlightProvider>
+        <Stack screenOptions={header}>
+          {/*
+           * Each guard says where it sends a person. Without one, expo-router picks the first screen no guard
+           * covers by file name, which is the gallery: a signed-out start opened there rather than on Welcome.
+           */}
+          <Stack.Protected guard={signedIn} redirectTo="/sign-in">
+            {/* The tabs, in the platform's tab bar: everything below opens over them. */}
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="conversation" options={{ title: "" }} />
+            <Stack.Screen name="bot" options={{ title: "" }} />
+            <Stack.Screen
+              name="new-conversation"
+              options={{
+                title: "New chat",
+                ...SHEET,
+                sheetAllowedDetents: [0.6, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="routine-form"
+              options={{
+                title: "Routine",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="conversation-info"
+              options={{ title: "Chat" }}
+            />
+            <Stack.Screen
+              name="new-bot"
+              options={{
+                title: "New Bot",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="approvals"
+              options={{ title: "Notifications" }}
+            />
+            <Stack.Screen name="computer" options={{ title: "Computer" }} />
+            <Stack.Screen name="routines" options={{ title: "Routines" }} />
+            <Stack.Screen name="memory" options={{ title: "Memory" }} />
+            <Stack.Screen name="skills" options={{ title: "Skills" }} />
+            <Stack.Screen name="skill" options={{ title: "" }} />
+            <Stack.Screen
+              name="skill-form"
+              options={{
+                title: "Skill",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="browse-apps"
+              options={{ title: "Browse apps" }}
+            />
+            <Stack.Screen name="vault" options={{ title: "Vault" }} />
+            <Stack.Screen
+              name="add-server"
+              options={{
+                title: "Add custom MCP",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="connections"
+              options={{ title: "Connections" }}
+            />
+            <Stack.Screen
+              name="delete-account"
+              options={{
+                title: "Delete account",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
+              name="delete-organization"
+              options={{
+                title: "Delete organization",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
+            <Stack.Screen name="connection" options={{ title: "" }} />
+            {/* Only the way back to an app's screen after its sign-in page: never seen, so no header flashes. */}
+            <Stack.Screen
+              name="connections/returned"
+              options={{ headerShown: false, animation: "none" }}
+            />
+            <Stack.Screen name="routine" options={{ title: "Routine" }} />
+            <Stack.Screen name="rules" options={{ title: "Custom rules" }} />
+            <Stack.Screen name="general" options={{ title: "General" }} />
+            <Stack.Screen
+              name="notification-settings"
+              options={{ title: "Notifications" }}
+            />
+            <Stack.Screen
+              name="organizations"
+              options={{ title: "Organizations" }}
+            />
+            <Stack.Screen name="plugins" options={{ title: "Apps" }} />
+            <Stack.Screen name="bot-setup" options={{ title: "Setup" }} />
+            <Stack.Screen name="bot-sharing" options={{ title: "Sharing" }} />
+            <Stack.Screen name="bot-activity" options={{ title: "Activity" }} />
+            <Stack.Screen name="bot-publish" options={{ title: "Publish" }} />
+            <Stack.Screen
+              name="bot-reach"
+              options={{ title: "Reaching you" }}
+            />
+            <Stack.Screen
+              name="setup/ai"
+              options={{ title: "Connect your AI" }}
+            />
+            {/* Only the way back to Home after linking the company account: never seen, so no header flashes. */}
+            <Stack.Screen
+              name="company-sign-in/linked"
+              options={{ headerShown: false, animation: "none" }}
+            />
+          </Stack.Protected>
+          {/* Only the way back to Home after signing in, for a code that arrived outside the browser's session. */}
+          <Stack.Screen
+            name="oauth/callback"
+            options={{ headerShown: false, animation: "none" }}
+          />
+          {/* The component gallery, in development builds only (app/gallery.tsx). */}
+          <Stack.Screen name="gallery" options={{ title: "Components" }} />
+          <Stack.Protected guard={!signedIn} redirectTo="/">
+            <Stack.Screen name="sign-in" options={{ headerShown: false }} />
+          </Stack.Protected>
+        </Stack>
+      </OrbFlightProvider>
+      {/*
+       * Finishing setting up, over the app until it is done; Update OpenBot over that. Not while the account is being
+       * deleted: OpenBot refuses setting up's questions then, and on Android this would cover the Delete account sheet
+       * that the being-deleted page opens. The web app also checks the deletion before the terms.
+       */}
+      {deletion.deleting ? null : <SetupGate gate={setup} />}
+      {/* An account being deleted: only the page that says so, over everything but an update. */}
+      <DeletionGate gate={deletion} />
       <VersionGate verdict={verdict} onRetry={() => void check()} />
     </View>
   );
 }
-export default withSecurityFloor(Layout);
+
+const SecuredLayout = withSecurityFloor(Layout);
+
+/**
+ * The tabs are always under whatever else is open. A screen a link opens with nothing under it (a notification, an
+ * app's sign-in coming back, any openbotmobile:// address on a cold start) would otherwise be the only screen in the
+ * stack, with no way back: Expo Router puts the tabs under it first, so the header's back goes to them.
+ */
+export const unstable_settings = { anchor: "(tabs)" };
+
+export default function RootLayout() {
+  // Inter, the web app's face, at the four weights the type scale uses (global.css names them).
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+  // A font that fails to load draws in the system face rather than leaving the app blank.
+  const fontsReady = fontsLoaded || Boolean(fontError);
+  // The launch cover is drawn from the first frame, the fonts or not, so the phone's splash has it to hand over to.
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <QueryClientProvider client={queryClient}>
+        <LaunchProvider fontsReady={fontsReady}>
+          {fontsReady && (
+            <KeyboardProvider>
+              <HeroUINativeProvider
+                config={{ devInfo: { stylingPrinciples: false } }}
+              >
+                <SecuredLayout />
+              </HeroUINativeProvider>
+            </KeyboardProvider>
+          )}
+        </LaunchProvider>
+      </QueryClientProvider>
+    </GestureHandlerRootView>
+  );
+}

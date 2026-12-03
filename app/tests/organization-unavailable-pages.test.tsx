@@ -63,7 +63,7 @@ describe.skipIf(!asked)(
 
             for (const [path, name] of [
               ["/memory", "memory"],
-              ["/teams", "teams"],
+              ["/settings/teams", "teams"],
             ] as const) {
               await go(page, path);
               await page

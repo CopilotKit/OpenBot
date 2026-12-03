@@ -125,6 +125,18 @@ export const ListAppsResponse = zod.object({
             .describe(
               "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
             ),
+          hostTokenEndpoint: zod
+            .string()
+            .nullable()
+            .describe(
+              "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+            ),
+          hostTokenScope: zod
+            .string()
+            .nullable()
+            .describe(
+              "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+            ),
           accountMode: zod
             .union([
               zod
@@ -468,6 +480,18 @@ export const CreateAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -693,6 +717,18 @@ export const GetAppResponse = zod
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
       ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
+      ),
     accountMode: zod
       .union([
         zod
@@ -817,7 +853,7 @@ export const GetAppResponse = zod
   );
 
 /**
- * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
+ * Add a server by its address at an id an administrator chooses, or replace the server at that id. It is for pointing OpenBot at a server of the organization's own, such as one reached as the signed-in person through Microsoft Entra ID (entraScope), or one reached as the signed-in person through the host app that signs them in (hostToken). Unlike createApp, it doesn't ask the server how it is reached and doesn't check the MCP allowlist. The id is 2 to 40 lower-case letters, numbers and hyphens, and can't be a catalogue entry's, a screen's, or one kept for apps from the directory. credentialId names a vault credential (createCredential) the server is reached with. An absent entraScope or hostToken keeps the one the server has, and null takes it away. Recorded on the audit trail. Answers the server, whether it was added or replaced. Only an administrator may.
  * @summary Add or replace a server at a chosen id
  */
 
@@ -866,6 +902,16 @@ export const replaceAppBodyCredentialIdRegExp = new RegExp("\\S");
 export const replaceAppBodyEntraScopeMax = 256;
 
 export const replaceAppBodyEntraScopeRegExp = new RegExp("^\\S+$");
+export const replaceAppBodyHostTokenOneTokenEndpointMax = 2048;
+
+export const replaceAppBodyHostTokenOneTokenEndpointRegExp = new RegExp(
+  "^\\S+$",
+);
+export const replaceAppBodyHostTokenOneScopeMax = 1024;
+
+export const replaceAppBodyHostTokenOneScopeRegExp = new RegExp(
+  "^[!#-\\[\\]-~]+( [!#-\\[\\]-~]+)*$",
+);
 export const replaceAppBodyTokenHeaderMax = 100;
 
 export const replaceAppBodyTokenHeaderRegExp = new RegExp(
@@ -904,6 +950,37 @@ export const ReplaceAppBody = zod.object({
     .nullish()
     .describe(
       "One Microsoft Entra ID scope, such as api://hr-api/.default, to reach the server with as the signed-in person. It needs Microsoft sign-in set up, and takes no credentialId. Null reaches the server with its credential again; absent keeps what the server has.",
+    ),
+  hostToken: zod
+    .union([
+      zod
+        .object({
+          tokenEndpoint: zod
+            .string()
+            .min(1)
+            .max(replaceAppBodyHostTokenOneTokenEndpointMax)
+            .regex(replaceAppBodyHostTokenOneTokenEndpointRegExp)
+            .describe(
+              "The host app's token endpoint: on the same origin as the deployment's embedded sign-in issuer, or one the deployment lists in OPENBOT_EMBED_HOST_TOKEN_ENDPOINTS. HTTPS; plain HTTP only on 127.0.0.1 or [::1] (never localhost), where the deployment allows loopback servers. Kept and answered in its normalized spelling, which is also the assertion's audience. No user, password, fragment, backslash or space, spaces around it included: an endpoint with a space or newline before or after it is refused, not trimmed. Written in ASCII: an endpoint with any other character in it (a zero-width space, a soft hyphen, fullwidth letters, 。, an accented letter in the path) is refused, not rewritten; write an internationalized host in its xn-- form and percent-encode anything else. So is one whose host a URL parser would read as another host (percent-encoded, or a short IPv4 form like 127.1).",
+            ),
+          scope: zod
+            .string()
+            .min(1)
+            .max(replaceAppBodyHostTokenOneScopeMax)
+            .regex(replaceAppBodyHostTokenOneScopeRegExp)
+            .nullish()
+            .describe(
+              "The scope to ask the token endpoint for, sent as scope: words of printable ASCII, with no quotes, backslashes or spaces in them, separated by single spaces (RFC 6749 §3.3). Null or absent asks for none.",
+            ),
+        })
+        .describe(
+          "Where OpenBot swaps an assertion about the signed-in person for an access token to the server, with the JWT bearer grant (RFC 7523).",
+        ),
+      zod.null(),
+    ])
+    .optional()
+    .describe(
+      "Reach the server as the signed-in person through the host app that signs them in (embedded sign-in). For each person, OpenBot signs a short assertion about them and swaps it at the host app's token endpoint for an access token, which it sends to the server as Authorization: Bearer. It needs embedded sign-in set up, and takes no credentialId, entraScope or tokenHeader, and no sign-in of the server's own. An organization that requires single sign-on refuses it, as it refuses entraScope. Null takes it away; absent keeps what the server has. Needs OPENBOT_EMBED_HOST_TOKEN_KEY set on the deployment. Where the deployment no longer has embedded sign-in or OPENBOT_EMBED_HOST_TOKEN_KEY, a server already marked can still be replaced by sending hostToken as null.",
     ),
   tokenHeader: zod
     .string()
@@ -991,6 +1068,18 @@ export const ReplaceAppResponse = zod
       .nullable()
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
+      ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
       ),
     accountMode: zod
       .union([
@@ -1252,6 +1341,18 @@ export const UpdateAppResponse = zod
       .nullable()
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
+      ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
       ),
     accountMode: zod
       .union([
@@ -1529,6 +1630,18 @@ export const RefreshAppResponse = zod
       .nullable()
       .describe(
         "The Microsoft Entra ID scope a server is reached with as the signed-in person, or null when it is reached with its own key.",
+      ),
+    hostTokenEndpoint: zod
+      .string()
+      .nullable()
+      .describe(
+        "The token endpoint of the host app that signs people in, where a server is reached as the signed-in person: OpenBot swaps an assertion about the person for an access token there (hostToken on replaceApp). Null when the server isn't reached this way.",
+      ),
+    hostTokenScope: zod
+      .string()
+      .nullable()
+      .describe(
+        "The scope OpenBot asks hostTokenEndpoint for, or null when it asks for none or the server isn't reached through a host app.",
       ),
     accountMode: zod
       .union([

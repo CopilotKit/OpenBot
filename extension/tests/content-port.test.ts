@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { IDLE_FRAME } from "../src/background/content-scripts";
 import { createContentPort } from "../src/content/port";
 import type {
   BackgroundToContent,
@@ -396,6 +397,48 @@ describe("createContentPort", () => {
     }
   });
 
+  /*
+   * After Stop every frame of every recorded tab kept its port. Chrome stops a service worker idle for 30 s; the port
+   * disconnected, the script reconnected 0.5 s later, and the connect started the worker again: about twice a minute
+   * for as long as the tabs stayed open (measured in Chromium 151: a start every 30.6 s, 4 frames).
+   */
+  test("a parked line closes its port and does not reconnect when the worker goes away, then opens again with a hello", () => {
+    const { content, ports, pending } = harness();
+    content.park();
+    expect(ports[0].disconnected).toBe(true);
+    // Chrome stops the worker: nothing reconnects, however long the page stays open.
+    ports[0].disconnect();
+    expect(pending()).toEqual([]);
+    expect(ports).toHaveLength(1);
+
+    content.resume();
+    expect(ports).toHaveLength(2);
+    expect(ports[1].sent[0]).toMatchObject({ type: "content.hello" });
+    // Open again, it reconnects as before when the worker restarts.
+    ports[1].disconnect();
+    expect(pending().map((t) => t.ms)).toEqual([500]);
+  });
+
+  test("something posted on a parked line opens it again: the hello, then the message", () => {
+    const { content, ports } = harness();
+    content.park();
+    content.post(noticeMessage(1));
+    expect(ports).toHaveLength(2);
+    expect(ports[1].sent).toEqual([
+      expect.objectContaining({ type: "content.hello" }),
+      noticeMessage(1),
+    ]);
+  });
+
+  test("parking cancels a reconnect already waiting", () => {
+    const { content, ports, pending } = harness();
+    ports[0].disconnect();
+    expect(pending()).toHaveLength(1);
+    content.park();
+    expect(pending()).toEqual([]);
+    expect(ports).toHaveLength(1);
+  });
+
   test("clips a very long page address so the hello sent after a reconnect still parses", () => {
     globals.location = {
       href: `https://example.test/saml?SAMLRequest=${"a".repeat(5000)}`,
@@ -514,6 +557,62 @@ describe("the content script entry", () => {
       { event: { value: { target: { text: "Keep" } } } },
     ]);
   });
+  test("a frame told no recording follows its tab closes its port and keeps it closed through worker restarts; injected again, it opens it and captures", async () => {
+    const fake = installChromeFake();
+    uninstall = () => fake.uninstall();
+    const ports: chrome.runtime.Port[] = [];
+    const received: ContentToBackground[] = [];
+    const listen = () =>
+      chrome.runtime.onConnect.addListener((port) => {
+        ports.push(port);
+        port.onMessage.addListener((m: ContentToBackground) =>
+          received.push(m),
+        );
+      });
+    listen();
+    globals.__openbotRecorderActive = "d1";
+    document.body.innerHTML = `<button id="save">Save</button>`;
+    await import(`../src/content/index?fresh=${Date.now()}3`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ports).toHaveLength(1);
+
+    // Stop: the service worker tells the frame no recording follows its tab.
+    ports[0]?.postMessage(IDLE_FRAME);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    trustedClick(document.getElementById("save"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(
+      received.filter(
+        (m) => m.type === "content.event" && m.event.name === "click",
+      ),
+    ).toEqual([]);
+
+    // Chrome stops the idle worker, and starts it again for whatever comes next: nothing from this frame comes.
+    fake.restartServiceWorker();
+    listen();
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(ports).toHaveLength(1);
+
+    // The next Record injects the script again, flagged: the script already here opens its port and captures.
+    const hellos = received.filter((m) => m.type === "content.hello").length;
+    globals.__openbotRecorderActive = "d2";
+    await import(`../src/content/index?fresh=${Date.now()}4`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ports).toHaveLength(2);
+    expect(received.filter((m) => m.type === "content.hello")).toHaveLength(
+      hellos + 1,
+    );
+    trustedClick(document.getElementById("save"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(
+      received.filter(
+        (m) => m.type === "content.event" && m.event.name === "click",
+      ),
+    ).toHaveLength(1);
+    // The flag is the injection's own: it does not linger for a later one.
+    expect(globals.__openbotRecorderActive).toBeUndefined();
+  });
+
   test("a script orphaned by an extension update stops capturing", async () => {
     const fake = installChromeFake();
     uninstall = () => fake.uninstall();

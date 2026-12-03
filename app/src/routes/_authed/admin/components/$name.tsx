@@ -1,18 +1,8 @@
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconClock,
-  IconCode,
-  IconDatabase,
-  IconFileText,
-  IconTag,
-  IconUsers,
-  IconWorld,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { AdminComponentPreview } from "@/components/component-preview";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -40,7 +30,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -51,7 +40,6 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   saveComponentDraftMutationOptions,
   setComponentFunctionMutationOptions,
-  setComponentGrantMutationOptions,
   setComponentPublishedMutationOptions,
 } from "@/lib/components/mutations";
 import {
@@ -89,7 +77,6 @@ function RouteComponent() {
   const agents = useQuery(agentListQueryOptions(false, useBotListScope()));
   const dataFunctions = useQuery(componentFunctionsQueryOptions(name));
 
-  const setGrant = useMutation(setComponentGrantMutationOptions(queryClient));
   const setFunction = useMutation(
     setComponentFunctionMutationOptions(queryClient),
   );
@@ -173,31 +160,19 @@ function RouteComponent() {
       onSetFunction={(functionName, granted) =>
         setFunction.mutate({ functionName, granted, name })
       }
-      onSetGrant={(agentId, granted) =>
-        setGrant.mutate({ agentId, granted, name })
-      }
     />
   );
 }
 
 /** Which sub-dialog is open, if any. */
-type Sheet = "description" | "grants" | "functions" | null;
+type Sheet = "description" | "functions" | null;
 
 /**
  * A row that states something and cannot be changed. No chevron, because there is nothing behind it.
  */
-function FactRow({
-  icon,
-  label,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  children: ReactNode;
-}) {
+function FactRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">{icon}</ItemMedia>
       <ItemContent>
         <ItemTitle>{label}</ItemTitle>
       </ItemContent>
@@ -213,13 +188,11 @@ function FactRow({
  * follows — a chevron on the right announces where it goes, but it is not the only thing you can hit.
  */
 function SheetRow({
-  icon,
   label,
   summary,
   onOpen,
   testId,
 }: {
-  icon: ReactNode;
   label: string;
   summary: string;
   onOpen: () => void;
@@ -236,7 +209,6 @@ function SheetRow({
       render={<button data-testid={testId} onClick={onOpen} type="button" />}
       size="sm"
     >
-      <ItemMedia variant="icon">{icon}</ItemMedia>
       <ItemContent>
         <ItemTitle>{label}</ItemTitle>
         <ItemDescription>{summary}</ItemDescription>
@@ -264,7 +236,6 @@ function ComponentDetail({
   botsError,
   dataFunctions: dataFunctionsRead,
   dataFunctionsError,
-  onSetGrant,
   onSetFunction,
   onPublish,
   onSaveDraft,
@@ -276,7 +247,6 @@ function ComponentDetail({
   /** Undefined until the read answers, and when it failed (`dataFunctionsError`). */
   dataFunctions: DataFunctionSummary[] | undefined;
   dataFunctionsError: unknown;
-  onSetGrant: (agentId: string, granted: boolean) => void;
   onSetFunction: (functionName: string, granted: boolean) => void;
   onPublish: (published: boolean) => void;
   onSaveDraft: (description: string) => void;
@@ -355,9 +325,6 @@ function ComponentDetail({
           {renderable ? null : (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconAlertTriangle className="text-warning" />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Not in this build</ItemTitle>
                   <ItemDescription>
@@ -370,9 +337,6 @@ function ComponentDetail({
           )}
 
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconWorld />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Published</ItemTitle>
               <ItemDescription>
@@ -397,7 +361,6 @@ function ComponentDetail({
           <Separator />
 
           <SheetRow
-            icon={<IconFileText />}
             label="Description"
             onOpen={() => setSheet("description")}
             summary={component.draftDescription || "Nothing yet"}
@@ -406,18 +369,34 @@ function ComponentDetail({
 
           <Separator />
 
-          <SheetRow
-            icon={<IconUsers />}
-            label="Available to"
-            onOpen={() => setSheet("grants")}
-            summary={grantSummary}
-            testId={`grants-${component.name}`}
-          />
+          {/*
+           * A screen of its own, not a dialog: it lists every Bot in the organization, each person's
+           * own copy of a starter Bot among them, and names whose each one is.
+           */}
+          <Item
+            className="w-full text-left transition-colors hover:bg-muted/50"
+            /* No children on the render element: they would replace the row's own. */
+            render={
+              <Link
+                data-testid={`grants-${component.name}`}
+                params={{ name: component.name }}
+                to="/admin/components/$name/bots"
+              />
+            }
+            size="sm"
+          >
+            <ItemContent>
+              <ItemTitle>Available to</ItemTitle>
+              <ItemDescription>{grantSummary}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <IconChevronRight className="size-4 text-muted-foreground" />
+            </ItemActions>
+          </Item>
 
           <Separator />
 
           <SheetRow
-            icon={<IconDatabase />}
             label="Can read"
             onOpen={() => setSheet("functions")}
             summary={functionSummary}
@@ -428,17 +407,15 @@ function ComponentDetail({
 
       <PageSection title="Details">
         <PageRows>
-          <FactRow icon={<IconTag />} label="Kind">
-            {component.kind}
-          </FactRow>
+          <FactRow label="Kind">{component.kind}</FactRow>
           <Separator />
-          <FactRow icon={<IconCode />} label="Called as">
+          <FactRow label="Called as">
             <code className="rounded bg-foreground/5 px-1.5 py-0.5 text-xs">
               {component.name}
             </code>
           </FactRow>
           <Separator />
-          <FactRow icon={<IconClock />} label="Last changed">
+          <FactRow label="Last changed">
             {new Date(component.updatedAt).toLocaleString()}
             {component.updatedBy ? ` by ${component.updatedBy}` : null}
           </FactRow>
@@ -494,60 +471,6 @@ function ComponentDetail({
               size="sm"
             >
               Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Grants take effect as they are switched, so there is nothing here to save or to discard. */}
-      <Dialog
-        onOpenChange={(open) => !open && setSheet(null)}
-        open={sheet === "grants"}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Available to</DialogTitle>
-            <DialogDescription>
-              Turn a Bot off and it never learns this component exists. Changes
-              apply right away.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="mt-4">
-            {botsFailed ? (
-              <p className="text-destructive text-sm" role="alert">
-                {loadFailure(botsError, BOTS_FAILED)}
-              </p>
-            ) : botsRead === undefined ? null : bots.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No Bots yet.</p>
-            ) : (
-              <div className="flex flex-col">
-                {bots.map((bot, index) => {
-                  const has = !withheld.has(bot.id);
-                  return (
-                    <div key={bot.id}>
-                      {index === 0 ? null : <Separator />}
-                      <Item size="sm">
-                        <ItemContent>
-                          <ItemTitle>{bot.name}</ItemTitle>
-                        </ItemContent>
-                        <ItemActions>
-                          <Switch
-                            aria-label={bot.name}
-                            checked={has}
-                            data-testid={`grant-${component.name}-${bot.id}`}
-                            onCheckedChange={(next) => onSetGrant(bot.id, next)}
-                          />
-                        </ItemActions>
-                      </Item>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </DialogBody>
-          <DialogFooter className="mt-4">
-            <Button onClick={() => setSheet(null)} size="sm">
-              Done
             </Button>
           </DialogFooter>
         </DialogContent>

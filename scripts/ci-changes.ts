@@ -15,18 +15,26 @@
  *   with any test that names one of them, in `tests (changed files)`; `format, lint, types` still
  *   runs, since it formats, lints and type checks the tests. A test file that drives a real browser
  *   runs in one there.
- * - Docs only. Nothing runs but the tests that name a changed document (the release tests that read
- *   CHANGELOG.md, for example).
+ * - Docs only. Nothing runs but the tests that name a changed document. CHANGELOG.md runs nothing at
+ *   all, not even the tests that name it.
  * - A release PR: labelled `release`, from this repository's `release/publish/v*` branch, changing
  *   only the release files, each version file only by its version (scripts/release-ci-gate.ts says
  *   which). Only the checks the release gate itself re-runs on such a commit run: `format, lint,
- *   types`, and the tests that read CHANGELOG.md or release-policy.json.
+ *   types`, the tests that read CHANGELOG.md or release-policy.json, and `API spec`, whose
+ *   support window counts a new deprecation's days from the release.
  *
  * main's own run of a commit the merge queue merged runs none of CI's checks again: the queue's run
  * tested that very commit, so it skips them and names that run (decideMainPush), keeping only the
  * jobs that write a cache the push changed the key of. A push the queue did not test (an admin's
- * merge, a direct push) runs everything. So does every other event (a merge group, the release's own
- * call of CI, a schedule), and a pull request labelled `full-ci`.
+ * merge, a direct push) runs everything. A merge group (decideMergeGroup) runs nothing when all it
+ * changes is files no check reads (CHANGELOG.md, docs no test names); otherwise each job is decided
+ * from two histories, main's and the queued pull request's, and runs unless nothing it reads changed
+ * since it passed on one of them. Every other event (the release's own call of CI, a schedule), and a
+ * pull request labelled `full-ci`, in its own runs and in the queue, runs everything. Desktop's run
+ * of a release commit on main (decideDesktopMainPush) builds nothing: the signing runs build it.
+ *
+ * CHANGELOG.md is never a reason to run anything (isIgnored): the release writes it, and a change
+ * to it is left out of every decision above.
  *
  * Usage, from the root of a checkout with the history (fetch-depth 0):
  *
@@ -41,6 +49,7 @@
 
 import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { changedFiles } from "./release-candidate-check";
 import {
   type CiRun,
@@ -54,18 +63,59 @@ export const MAX_ANCESTORS = 50;
 /** The number of shards ci.yml's `test` job runs the suite in. */
 export const SHARDS = 5;
 
+/** The number of shards ci.yml's `app-browser-webkit` job runs its list in. */
+export const WEBKIT_SHARDS = 3;
+
 const matcher = (...patterns: string[]) => {
   const globs = patterns.map((pattern) => new Bun.Glob(pattern));
   return (path: string) => globs.some((glob) => glob.match(path));
 };
 
-/** Writing for people: no job compiles, bundles or runs it. A test that names one still runs. */
-export const isDocs = matcher(
-  "**/*.md",
-  "docs/**",
-  ".claude/**",
-  "LICENSE",
-  "LICENSE.*",
+/**
+ * What CI never reacts to. CHANGELOG.md is written by the release from the notes in pull requests'
+ * descriptions (scripts/release-notes.ts), never by hand, and no check runs because it changed: not
+ * a job, not a test that names it, not in a pull request, a merge group or anywhere else CI decides.
+ * The release's own gate still holds a release PR's changelog to the release tests
+ * (publish-release.yml's `checks needed`).
+ */
+export const isIgnored = (path: string) => path === "CHANGELOG.md";
+
+/**
+ * Writing for people: no job compiles, bundles, lints or runs it, so a change to one runs no job. A
+ * test that names one by its path still runs (`mentions`), and a job whose rule reads one still does
+ * (the API job reads api/**'s Markdown). Each kind was checked against every test, script, build,
+ * lint and workflow in the tree before it was listed:
+ *
+ * - `**\/*.md`: the docs, READMEs, AGENTS.md and CLAUDE.md files, the PR template. Biome formats
+ *   and lints no Markdown, no Dockerfile copies one into an image, and no app imports one.
+ * - `docs/**`'s pictures: the diagrams the docs show. Nothing else under docs/ is: docs/cosign.pub
+ *   is the key scripts/release-files.sh verifies a release with, and docs/telemetry-queries.sql is
+ *   kept as code.
+ * - `.claude/**`: the coding agents' skills. Tests cite them in comments; none reads one.
+ * - LICENSE, and .github/CODEOWNERS and issue templates, which only GitHub reads.
+ *
+ * Never a test's fixture, whatever its extension: a test reads it by a name that is not its path.
+ * Not .editorconfig either: Biome formats by it.
+ */
+export const isDocs = (path: string) =>
+  !isFixture(path) &&
+  matcher(
+    "**/*.md",
+    "docs/**/*.{svg,png,jpg,jpeg,gif,webp}",
+    ".claude/**",
+    "LICENSE",
+    "LICENSE.*",
+    ".github/CODEOWNERS",
+    ".github/ISSUE_TEMPLATE/**",
+  )(path);
+
+/** A test's input, which the test reads however it is named. */
+const isFixture = matcher(
+  "**/fixtures/**",
+  "**/*.fixtures/**",
+  "**/__fixtures__/**",
+  "**/*.fixture.*",
+  "**/*.fixture-*",
 );
 
 /** The TypeScript LangGraph engine's tests are Node's; bunfig.toml keeps the suite out of there. */
@@ -117,6 +167,24 @@ const desktopInputs = matcher(
   "scripts/ci-changes.ts",
 );
 
+/**
+ * What the app's browser tests load: the app and its tests, the packages it imports (shared, tokens),
+ * the root test support and the desktop parts its tests import, the scripts that generate its
+ * configuration, and what every install reads.
+ */
+const appInputs = matcher(
+  "app/**",
+  "shared/**",
+  "tokens/**",
+  "tests/**",
+  "desktop/src/**",
+  "scripts/**",
+  "package.json",
+  "bun.lock",
+  "bunfig.toml",
+  "tsconfig*.json",
+);
+
 /** One job: the outputs it is named by, the checks that must have passed, and what it reads. */
 export type Rule = {
   output: string;
@@ -138,6 +206,14 @@ const pythonHarness = matcher(
   "package.json",
   "bun.lock",
 );
+
+/** The images the release publishes from this tree, one `component dockerfile` job each in ci.yml. */
+export const PUBLISHED_IMAGES = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, "..", ".github", "published-images.json"),
+    "utf8",
+  ),
+) as string[];
 
 /** The harnesses ci.yml's `python-harness` matrix tests, one job each. */
 export const PYTHON_HARNESSES = [
@@ -172,16 +248,27 @@ export const CI_RULES: Rule[] = [
   {
     output: "mobile",
     checks: ["native types"],
-    reads: (path) => matcher("mobile/**")(path) || ciInputs(path),
+    // Type checks the phone app: its AGENTS.md and CLAUDE.md are for the people and agents writing it.
+    reads: (path) =>
+      (!isDocs(path) && matcher("mobile/**")(path)) || ciInputs(path),
   },
   {
     output: "app_browser",
-    checks: [
-      "app (real browser)",
-      "app (real browser, WebKit)",
-      "app (real browser, desktop setup window)",
-    ],
+    checks: ["app (real browser)", "app (real browser, desktop setup window)"],
     reads: isCode,
+  },
+  {
+    // The app's list in WebKit, the longest job of a run on the 16-core runners. It loads the app,
+    // the packages the app imports and its own tests, and no server: a pull request runs it when one
+    // of those changes. A merge group and main run it every time.
+    output: "app_browser_webkit",
+    // Every shard, as the suite's: the list passed only once all of them did.
+    checks: Array.from(
+      { length: WEBKIT_SHARDS },
+      (_, index) =>
+        `app (real browser, WebKit) (shard ${index + 1} of ${WEBKIT_SHARDS})`,
+    ),
+    reads: (path) => (isCode(path) && appInputs(path)) || ciInputs(path),
   },
   {
     output: "startup",
@@ -212,6 +299,30 @@ export const CI_RULES: Rule[] = [
     output: "build",
     checks: ["build"],
     reads: isCode,
+  },
+  {
+    // The published images' Dockerfiles, and the check that the list and the tree agree. Each
+    // Dockerfile copies only its own directory and shared/ (the build context is the root, trimmed by
+    // .dockerignore), and `component list` reads every Dockerfile one level down. Only a merge group
+    // reads this decision: a pull request builds them only when labelled `full-ci`, and main and the
+    // release's call always build them, to keep the images' build cache warm (ci.yml).
+    output: "components",
+    checks: [
+      "component list",
+      ...PUBLISHED_IMAGES.map((image) => `component dockerfile (${image})`),
+    ],
+    // Not the harnesses' tests: no Dockerfile copies one.
+    reads: (path) =>
+      (!isDocs(path) &&
+        !isTestFile(path) &&
+        matcher(
+          "agent-*/**",
+          "shared/**",
+          "*/Dockerfile",
+          ".dockerignore",
+          ".github/published-images.json",
+        )(path)) ||
+      ciInputs(path),
   },
 ];
 
@@ -379,7 +490,23 @@ export function decide(
     // A release PR that changes more than the release files is checked like any other PR.
   }
 
-  const ancestors = deps.ancestors(pr.head);
+  return decideFrom(workflow, pr.head, [deps.ancestors(pr.head)], deps);
+}
+
+/**
+ * Decides every job for the tree at `head`, from the commits where each job last passed. `histories`
+ * are lists of commits newest first, each a line of first parents: for a pull request its own, for a
+ * merge group main's and the pull request's. A job is skipped when, along any one of them, nothing it
+ * reads changed between the newest commit where it passed and `head`: its inputs are then the very
+ * files a passing run already checked.
+ */
+function decideFrom(
+  workflow: Workflow,
+  head: string,
+  histories: string[][],
+  deps: Deps,
+): Decision {
+  const rules = rulesOf(workflow);
   const passedAt = new Map<string, Set<string>>();
   const passed = (sha: string) => {
     let names = passedAt.get(sha);
@@ -389,21 +516,28 @@ export function decide(
     }
     return names;
   };
-  /** The newest commit where every one of these checks passed. */
-  const baselineOf = (checks: string[]) =>
-    ancestors.find((sha) => {
-      const names = passed(sha);
-      return checks.every((check) => names.has(check));
-    });
+  /** Along each history, the newest commit where every one of these checks passed. */
+  const baselinesOf = (checks: string[]) =>
+    histories
+      .map((ancestors) =>
+        ancestors.find((sha) => {
+          const names = passed(sha);
+          return checks.every((check) => names.has(check));
+        }),
+      )
+      .filter((sha): sha is string => sha !== undefined);
   const changesSince = new Map<string, Change[]>();
   const since = (sha: string) => {
     let changes = changesSince.get(sha);
     if (!changes) {
-      changes = deps.diff(sha, pr.head);
+      changes = deps
+        .diff(sha, head)
+        .filter((change) => !isIgnored(change.path));
       changesSince.set(sha, changes);
     }
     return changes;
   };
+  const searched = histories.reduce((sum, list) => sum + list.length, 0);
 
   const run: Record<string, boolean> = { partial: false };
   const reasons: string[] = [];
@@ -415,23 +549,34 @@ export function decide(
     desktopBrowserTests: [],
     reasons,
   };
-  /** What changed since the rule's job last passed, or undefined to run it regardless. */
+  /**
+   * What changed since the rule's job last passed, or undefined to run it regardless. With more than
+   * one history, the changes since the passing commit that leaves the job the least to read.
+   */
   const changesFor = (rule: Rule): Change[] | undefined => {
-    const baseline = baselineOf(rule.checks);
-    if (!baseline) {
+    const baselines = baselinesOf(rule.checks);
+    if (baselines.length === 0) {
       reasons.push(
-        `${rule.output}: runs, no commit within ${ancestors.length} where it passed.`,
+        `${rule.output}: runs, no commit within ${searched} where it passed.`,
       );
       return undefined;
     }
-    const changes = since(baseline);
-    if (changes.some((change) => unusualPath(change.path))) {
+    const usable = baselines
+      .map((baseline) => since(baseline))
+      .filter((changes) => !changes.some((change) => unusualPath(change.path)));
+    if (usable.length === 0) {
       reasons.push(
         `${rule.output}: runs, a changed path has control characters.`,
       );
       return undefined;
     }
-    return changes;
+    const readBy = (changes: Change[]) =>
+      changes.filter(
+        (change) => !manualOnly(change.path) && rule.reads(change.path),
+      ).length;
+    return usable.reduce((best, changes) =>
+      readBy(changes) < readBy(best) ? changes : best,
+    );
   };
 
   for (const rule of rules) {
@@ -453,6 +598,27 @@ export function decide(
   }
 
   if (workflow === "ci") {
+    // A changed WebKit test runs on its own (`tests (changed files)`) only when the browser jobs do
+    // not run. When they run for a change to code the WebKit list does not read, the WebKit list
+    // runs too, so the changed test still runs in WebKit.
+    if (run.app_browser && run.app_browser_webkit === false) {
+      const webkitRule = rules.find(
+        (rule) => rule.output === "app_browser_webkit",
+      );
+      const changed = webkitRule ? changesFor(webkitRule) : undefined;
+      const webkitTest = changed?.find(
+        (change) =>
+          !change.deleted &&
+          isBunTest(change.path) &&
+          (deps.read(change.path)?.includes("OPENBOT_APP_ENGINES") ?? false),
+      );
+      if (webkitTest) {
+        run.app_browser_webkit = true;
+        reasons.push(
+          `app_browser_webkit: runs, ${webkitTest.path} asks for WebKit and the browser jobs run.`,
+        );
+      }
+    }
     decideSuite(decision, changesFor(SUITE_RULE), changesFor, deps);
   }
   return decision;
@@ -534,7 +700,7 @@ function decideSuite(
 }
 
 /** A test that drives a real browser, which `bun test` alone skips. */
-function isBrowserTest(file: string, deps: Deps): boolean {
+function isBrowserTest(file: string, deps: Pick<Deps, "read">): boolean {
   return (
     file.endsWith(".browser.test.ts") ||
     (deps.read(file)?.includes("OPENBOT_APP_BROWSER") ?? false)
@@ -555,11 +721,17 @@ function releaseDecision(
     webkitTests: [],
     desktopBrowserTests: [],
     reasons: [
-      "A release PR changing only the release files: only the checks publishing re-runs on it run.",
+      "A release PR changing only the release files: only the checks publishing re-runs on it run, and the API spec's support window, which counts from the release.",
     ],
   };
   if (workflow === "ci") {
     run.static = true;
+    // The 12-month support window (`API spec`, scripts/support-window.ts) depends on the version
+    // the release PR sets: once it is newer than every release, a deprecation no release has served
+    // yet is counted from today, the day this release is about to serve it. On any other PR such a
+    // deprecation is held only to having a sunset, so this is the first run that counts its days.
+    // v1.2.8's skipped it, and two sunsets 364 days after its release failed main once it was out.
+    run.api = true;
     decision.tests = deps
       .mentions(RELEASE_FILES_READ_BY_TESTS)
       .filter(isBunTest)
@@ -661,6 +833,163 @@ export function decideMainPush(
     reasons,
     queueRun,
   };
+}
+
+/**
+ * Decides Desktop's run of a push to main. A release commit, the merge of a release PR that changes
+ * only the release files and each version file only by its version (`violations` empty), builds
+ * nothing here: its tree is its parent's but for the version, and the signing runs the release starts
+ * build, test and sign the installers people get from it. On v1.2.7 this run built three unsigned
+ * apps nobody used and held a macOS runner the signed Intel build then waited 14 minutes for. Any
+ * other push builds everything; `violations` undefined (the diff could not be read) does too.
+ */
+export function decideDesktopMainPush(
+  violations: string[] | undefined,
+): Decision {
+  if (violations === undefined) {
+    return everything(
+      DESKTOP_RULES,
+      "A push to main whose files could not be read: everything runs.",
+    );
+  }
+  if (violations.length > 0) {
+    return everything(DESKTOP_RULES, "A push to main: everything runs.");
+  }
+  const run: Record<string, boolean> = { partial: false };
+  for (const rule of DESKTOP_RULES) run[rule.output] = false;
+  return {
+    run,
+    tests: [],
+    browserTests: [],
+    webkitTests: [],
+    desktopBrowserTests: [],
+    reasons: [
+      "A release commit that changes only the release files' versions: nothing runs here. The release's signing runs build, test and sign its installers.",
+    ],
+  };
+}
+
+/** A merge group's commit, and the pull request it queues as its event's ref names it. */
+export type MergeGroup = {
+  /** The group's commit: main, or the groups queued ahead, with this pull request on top. */
+  head: string;
+  /** The queued pull request, or undefined when it could not be read. */
+  pr?: {
+    labels: string[];
+    /** Its head commit when that commit's history was fetched, from this repository only. */
+    head?: string;
+  };
+};
+
+/** The pull request a merge group's ref queues: refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>. */
+export function queuedPullRequest(ref: string): number | undefined {
+  const match =
+    /^(?:refs\/heads\/)?gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]{40}$/.exec(
+      ref,
+    );
+  return match ? Number(match[1]) : undefined;
+}
+
+/**
+ * Decides a merge group's run. When all it changes on top of the commit it merges onto is what CI
+ * never reacts to (a release PR's changelog, say), that commit's tree, already through main's checks,
+ * is what this one builds and tests, and nothing runs.
+ *
+ * Otherwise each job is decided the way a pull request's push is, from two lines of history: main's,
+ * which the group sits on, and the pull request's own. A job runs unless nothing it reads differs
+ * between the group's tree and a commit where it passed on one of them. A job whose files changed on
+ * both sides, the pull request and main since it branched, runs, so two changes that only break
+ * together still meet a run. `group` undefined (its commit unknown), `changed` undefined (its files
+ * unreadable) and a pull request labelled `full-ci` run everything.
+ */
+export function decideMergeGroup(
+  workflow: Workflow,
+  changed: string[] | undefined,
+  deps: Pick<Deps, "mentions" | "read"> & Partial<Deps>,
+  group?: MergeGroup,
+): Decision & { ignoredOnly: boolean } {
+  const rules = rulesOf(workflow);
+  // A file no job's rule reads: CHANGELOG.md, and the docs. A test that names a doc still runs.
+  const unread = (path: string) =>
+    isIgnored(path) ||
+    (!unusualPath(path) && rules.every((rule) => !rule.reads(path)));
+  if (changed && changed.length > 0 && changed.every(unread)) {
+    const run: Record<string, boolean> = { partial: false };
+    for (const rule of rules) run[rule.output] = false;
+    const decision: Decision & { ignoredOnly: boolean } = {
+      run,
+      tests: [],
+      browserTests: [],
+      webkitTests: [],
+      desktopBrowserTests: [],
+      reasons: [
+        `A merge group that changes only ${changed.join(", ")}, which no job reads.`,
+      ],
+      ignoredOnly: true,
+    };
+    if (workflow === "ci") {
+      const named = deps
+        .mentions(changed.filter((path) => !isIgnored(path)))
+        .filter(isBunTest)
+        .sort();
+      for (const file of named) {
+        if (!isBrowserTest(file, deps)) decision.tests.push(file);
+        else if (file.startsWith("desktop/"))
+          decision.desktopBrowserTests.push(file);
+        else {
+          decision.browserTests.push(file);
+          if (deps.read(file)?.includes("OPENBOT_APP_ENGINES"))
+            decision.webkitTests.push(file);
+        }
+      }
+      run.partial = named.length > 0;
+      decision.reasons.push(
+        run.partial
+          ? `tests (changed files): ${named.join(", ")}, which name them.`
+          : "Nothing runs.",
+      );
+    }
+    return decision;
+  }
+  const full = (why: string) => ({
+    ...everything(rulesOf(workflow), why),
+    ignoredOnly: false,
+  });
+  if (!changed) {
+    return full(
+      "A merge group whose files could not be read: everything runs.",
+    );
+  }
+  const { ancestors, passed, diff, releaseViolations } = deps;
+  if (!group || !ancestors || !passed || !diff || !releaseViolations) {
+    return full("A merge group: everything runs.");
+  }
+  if (!group.pr) {
+    return full(
+      "A merge group whose pull request could not be read: everything runs.",
+    );
+  }
+  if (group.pr.labels.includes("full-ci")) {
+    return full(
+      "A merge group of a pull request labelled full-ci: everything runs.",
+    );
+  }
+  const histories = [ancestors(group.head)];
+  if (group.pr?.head) histories.push(ancestors(group.pr.head));
+  const decision = decideFrom(workflow, group.head, histories, {
+    ancestors,
+    passed,
+    diff,
+    releaseViolations,
+    mentions: deps.mentions,
+    read: deps.read,
+  });
+  decision.reasons.unshift(
+    group.pr?.head
+      ? "A merge group: each job runs unless nothing it reads changed since it passed on main or on the pull request."
+      : "A merge group: each job runs unless nothing it reads changed since it passed on main.",
+  );
+  return { ...decision, ignoredOnly: false };
 }
 
 function describe(changes: Change[]): string {
@@ -795,6 +1124,7 @@ type PullRequestEvent = {
     head: { ref: string; sha: string; repo?: { full_name?: string } | null };
     base: { sha: string };
   };
+  merge_group?: { base_sha: string; head_sha: string; head_ref: string };
   /** A push's previous head of the branch. */
   before?: string;
 };
@@ -823,6 +1153,64 @@ function queueRuns(repository: string, sha: string): CiRun[] {
     )
       return runs;
     Bun.sleepSync(10_000);
+  }
+}
+
+/**
+ * The pull request a merge group queues: its labels, and its head commit once that commit's history
+ * is in the checkout. A pull request from a fork, or one whose head cannot be fetched, gives no head,
+ * so only main's history decides. One that cannot be read at all gives undefined.
+ */
+function queuedPull(
+  repository: string,
+  headRef: string,
+): MergeGroup["pr"] | undefined {
+  const number = queuedPullRequest(headRef);
+  if (number === undefined) return undefined;
+  try {
+    const pull = JSON.parse(
+      exec(["gh", "api", `repos/${repository}/pulls/${number}`]),
+    ) as {
+      labels?: { name: string }[];
+      head: { sha: string; repo?: { full_name?: string } | null };
+    };
+    const labels = (pull.labels ?? []).map((label) => label.name);
+    const ours =
+      pull.head.repo?.full_name?.toLowerCase() === repository.toLowerCase();
+    if (!ours || !/^[0-9a-f]{40}$/.test(pull.head.sha)) return { labels };
+    // Its commits and trees, as the pull request's own `changes` job fetches them.
+    const fetched = Bun.spawnSync([
+      "git",
+      "fetch",
+      "--no-tags",
+      "--filter=blob:none",
+      "origin",
+      `+refs/pull/${number}/head:refs/remotes/origin/queued-pr`,
+    ]);
+    const has =
+      fetched.exitCode === 0 &&
+      Bun.spawnSync(["git", "cat-file", "-e", `${pull.head.sha}^{commit}`])
+        .exitCode === 0;
+    return has ? { labels, head: pull.head.sha } : { labels };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why a push to main is more than a release commit (empty when it is only that), or undefined when
+ * it cannot be told: a push of more than one commit, or a diff that could not be read.
+ */
+function releasePushViolations(
+  before: string | undefined,
+  sha: string,
+): string[] | undefined {
+  try {
+    const parent = exec(["git", "rev-parse", `${sha}^`]).trim();
+    if (!before || before !== parent) return undefined;
+    return releaseFileViolations(changedFiles(parent, sha));
+  } catch {
+    return undefined;
   }
 }
 
@@ -861,7 +1249,7 @@ if (import.meta.main) {
   }
   const repository = process.env.GITHUB_REPOSITORY ?? "";
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
-  let decision: Decision & { queueRun?: CiRun };
+  let decision: Decision & { queueRun?: CiRun; ignoredOnly?: boolean };
   try {
     const event = (
       process.env.GITHUB_EVENT_PATH
@@ -884,13 +1272,40 @@ if (import.meta.main) {
       eventName === "push" &&
       process.env.GITHUB_REF === "refs/heads/main" &&
       process.env.WORKFLOW_NAME === "CI";
-    if (mainPush) {
+    // Desktop's own run of a push to main, not a call of desktop.yml from another workflow.
+    const desktopMainPush =
+      workflow === "desktop" &&
+      eventName === "push" &&
+      process.env.GITHUB_REF === "refs/heads/main" &&
+      process.env.WORKFLOW_NAME === "Desktop";
+    if (desktopMainPush) {
+      decision = decideDesktopMainPush(
+        releasePushViolations(event.before, process.env.GITHUB_SHA ?? ""),
+      );
+    } else if (mainPush) {
       const sha = process.env.GITHUB_SHA ?? "";
       decision = decideMainPush(
         queueRuns(repository, sha),
         sha,
         repository,
         pushedFiles(repository, event.before, sha),
+      );
+    } else if (eventName === "merge_group" && event.merge_group) {
+      decision = decideMergeGroup(
+        workflow,
+        pushedFiles(
+          repository,
+          event.merge_group.base_sha,
+          event.merge_group.head_sha,
+        ),
+        // This repository's runs only: a fork's run never stands in for a merge group's.
+        liveDeps(workflow, repository, Number(process.env.GITHUB_RUN_ID ?? 0), [
+          repository,
+        ]),
+        {
+          head: event.merge_group.head_sha,
+          pr: queuedPull(repository, event.merge_group.head_ref),
+        },
       );
     } else {
       decision = decide(
@@ -917,6 +1332,7 @@ if (import.meta.main) {
     writeOutput(output, String(value));
   }
   writeOutput("queue_run", decision.queueRun?.html_url ?? "");
+  writeOutput("ignored_only", String(decision.ignoredOnly ?? false));
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));
   writeOutput("webkit_tests", JSON.stringify(decision.webkitTests));

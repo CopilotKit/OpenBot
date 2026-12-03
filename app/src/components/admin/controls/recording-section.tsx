@@ -1,12 +1,11 @@
-import { IconChartBar, IconTerminal2 } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
+import { IconTerminal2 } from "@/components/icons";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -26,9 +25,6 @@ export function RecordingSection() {
         <>
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconTerminal2 />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Action Recording</ItemTitle>
                 <ItemDescription>
@@ -50,9 +46,6 @@ export function RecordingSection() {
             </Item>
             <Separator />
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconChartBar />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>OpenTelemetry export</ItemTitle>
                 <ItemDescription>

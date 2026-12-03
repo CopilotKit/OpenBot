@@ -17,8 +17,10 @@ import { REGIONS, WHOLE_FILES } from "./targets";
  *   / * end of tokens/src/scheme.ts * /
  *
  * `all` names every token. An entry written `field=token` writes a Rust struct field holding the
- * token as an RGB tuple, for the desktop app's native first paint; otherwise a line is a CSS custom
- * property. The region keeps the start marker's indent.
+ * token as an RGB tuple, for the desktop app's native first paint. One written `--name=token` writes
+ * a CSS custom property under another library's name (OpenBot Mobile's HeroUI Native names);
+ * otherwise a line is a CSS custom property under the token's own name. The region keeps the start
+ * marker's indent.
  */
 
 const START =
@@ -57,6 +59,8 @@ function regionLines(mode: Mode, entries: string, indent: string) {
       : [undefined, entry];
     const value = scheme[mode][token(name as string)];
     if (!field) return `${indent}--${name}: ${value};`;
+    // `--surface=card`: a CSS property under another library's name, holding the scheme's token.
+    if (field.startsWith("--")) return `${indent}${field}: ${value};`;
     const { r, g, b } = opaque(mode, value);
     const hex = (n: number) => `0x${n.toString(16).padStart(2, "0")}`;
     return `${indent}${field}: (${hex(r)}, ${hex(g)}, ${hex(b)}),`;
@@ -88,7 +92,7 @@ export function fillRegions(text: string, file: string) {
   return out.join("\n");
 }
 
-/** The phone app's copy: hex, since React Native draws no `oklch()`. */
+/** OpenBot Mobile's copy: hex, since React Native draws no `oklch()`. */
 function mobileScheme() {
   const palette = (mode: Mode) =>
     TOKENS.map(
@@ -149,9 +153,36 @@ function webManifest() {
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
-const WHOLE: Record<(typeof WHOLE_FILES)[number], () => string> = {
+/**
+ * The tokens of an artifact's page: every color, light on `:root` and dark on `.dark`, and the
+ * corner radius every rounded corner is worked out from. A page runs in a sandboxed frame without
+ * the app's stylesheets, so the artifacts kit (app/scripts/build-artifacts-kit.ts) gives it this.
+ * The radius is the web app's own, read from app/src/theme.css, so the two can't drift apart.
+ */
+function artifactTokens(root: string) {
+  const theme = readFileSync(join(root, "app/src/theme.css"), "utf8");
+  const radius = /:root\s*{[^}]*?--radius:\s*([^;]+);/.exec(theme)?.[1]?.trim();
+  if (!radius) throw new Error("app/src/theme.css: no --radius on :root");
+  const block = (selector: string, mode: Mode, extra: string[]) =>
+    [
+      `${selector} {`,
+      `  color-scheme: ${mode};`,
+      ...regionLines(mode, "all", "  "),
+      ...extra,
+      "}",
+    ].join("\n");
+  return `/* Written by \`bun run tokens:generate\` from tokens/src/scheme.ts. Don't edit it: change the scheme there. */
+
+${block(":root", "light", [`  --radius: ${radius};`])}
+
+${block(".dark", "dark", [])}
+`;
+}
+
+const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   "mobile/src/scheme.ts": mobileScheme,
   "app/public/manifest.webmanifest": webManifest,
+  "app/src/lib/artifacts/tokens.css": artifactTokens,
 };
 
 /** Every generated file, by its path from the repository root, as it should be. */
@@ -160,6 +191,6 @@ export function generate(root: string) {
   for (const file of REGIONS) {
     files.set(file, fillRegions(readFileSync(join(root, file), "utf8"), file));
   }
-  for (const file of WHOLE_FILES) files.set(file, WHOLE[file]());
+  for (const file of WHOLE_FILES) files.set(file, WHOLE[file](root));
   return files;
 }

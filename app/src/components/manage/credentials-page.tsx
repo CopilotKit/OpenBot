@@ -1,7 +1,8 @@
-import { IconKey, IconPlus } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { IconKey, IconPlus } from "@/components/icons";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -14,7 +15,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -36,14 +36,7 @@ export function CredentialsPage() {
     <PageShell
       action={
         // Its own screen, `credentials_.new.tsx`, which says why the form is not on this page.
-        <Button
-          render={(props) => <Link {...props} {...paths.newCredential()} />}
-          size="sm"
-          variant="ghost"
-        >
-          <IconPlus />
-          Add {noun}
-        </Button>
+        <PageAddButton link={paths.newCredential()}>Add {noun}</PageAddButton>
       }
       description="Manage this organization’s keys and tokens. Saved secrets cannot be viewed again."
       title={paths.credentialsLabel}
@@ -101,9 +94,6 @@ export function CredentialsList() {
       {credentials.data.map((credential, index) => (
         <StaggerItem index={index} key={credential.id}>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconKey />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>{credential.provider}</ItemTitle>
               <ItemDescription>

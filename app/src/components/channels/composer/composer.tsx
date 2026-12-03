@@ -3,12 +3,6 @@ import {
   type AttachmentsConfig,
   useAttachments,
 } from "@copilotkit/react-core/v2";
-import {
-  IconArrowUp,
-  IconLoader2,
-  IconPlayerStopFilled,
-  IconPlus,
-} from "@/components/icons";
 import { PromptArea, type PromptAreaHandle } from "prompt-area";
 import {
   isSegmentsEmpty,
@@ -29,7 +23,14 @@ import {
   useState,
 } from "react";
 import { attachmentModality } from "@/components/channels/chat-messages";
+import {
+  IconArrowUp,
+  IconLoader2,
+  IconPlayerStopFilled,
+  IconPlus,
+} from "@/components/icons";
 import { IconWaveform } from "@/components/icons/waveform";
+import { TrialNote } from "@/components/plan/trial-note";
 import { useTouchTyping } from "@/hooks/use-touch-typing";
 import {
   attachmentAddress,
@@ -88,6 +89,9 @@ import { useDictation } from "./use-dictation";
 
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
+
+/** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
+const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
 
 /**
  * The SDK's upload failure, derived rather than imported for the reason `attachments.ts` records
@@ -159,9 +163,11 @@ function stagedMimeType(attachment: Attachment): string {
 
 const MAX_HEIGHT_PX = 220;
 /**
- * Two 24px lines: the compact composer's message box opens two lines tall and grows from there.
+ * Two lines: the compact composer's message box opens two lines tall and grows from there. 22.5px
+ * lines at 15px; 24px lines at the 16px a touch screen gets (see `inputClassName`).
  */
-const COMPACT_MIN_HEIGHT_PX = 48;
+const COMPACT_MIN_HEIGHT_PX = 45;
+const COMPACT_TOUCH_MIN_HEIGHT_PX = 48;
 /**
  * One 24px line: a one-line box opens at this height. Given to PromptArea itself, whose own
  * minimum (80px) is an inline style no class can beat.
@@ -333,6 +339,11 @@ export type ComposerProps = {
   draftKey?: string;
   /** What the empty box says. "Ask anything" unless a screen asks something else of it. */
   placeholder?: string;
+  /**
+   * What a screen reader calls the box. "Message" unless a screen asks something else of it, and
+   * then the same words the empty box shows, so hearing it and seeing it say one thing.
+   */
+  label?: string;
   /** False leaves the microphone out, for a box whose words are not a message (Routines). */
   dictates?: boolean;
   /**
@@ -424,6 +435,7 @@ const LAPSED_REASON =
 
 export function Composer({
   placeholder: emptyPlaceholder = "Ask anything",
+  label = "Message",
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
@@ -495,6 +507,12 @@ export function Composer({
   valueRef.current = value;
   /** The box as it was when live dictation began: each transcript replaces what came after it. */
   const liveBase = useRef<Segment[]>([]);
+  /**
+   * The box as live dictation last wrote it, kept as it is written rather than read back from
+   * `value`: Send waits for the last words, and sends these even if the render showing them has not
+   * happened yet. Typing lets dictation go, so nothing else writes the box while this is in use.
+   */
+  const liveLatest = useRef<Segment[]>([]);
   const dictation = useDictation(
     {
       onTranscript: (transcript, intent) => {
@@ -504,9 +522,12 @@ export function Composer({
       },
       onLiveStart: () => {
         liveBase.current = valueRef.current;
+        liveLatest.current = valueRef.current;
       },
       onLiveText: (transcript) => {
-        setValue(appendDictation(liveBase.current, transcript));
+        const next = appendDictation(liveBase.current, transcript);
+        liveLatest.current = next;
+        setValue(next);
       },
     },
     disabled || voiceCall?.active === true,
@@ -1531,7 +1552,7 @@ export function Composer({
       // sends: the person reads what was heard first, and the next Enter sends it. Asked before
       // anything else, so an empty box still stops listening.
       if (dictation.live.session.active) {
-        dictation.live.session.stop();
+        void dictation.live.session.stop();
         return;
       }
       // `canSendDraft` rather than `isEmpty`: a screenshot with no words is a message, and an
@@ -1728,6 +1749,39 @@ export function Composer({
     void submitDraft(value);
   }, [value, submitDraft]);
 
+  /**
+   * SEND WHILE LIVE DICTATION LISTENS STOPS IT AND SENDS, IN ONE PRESS.
+   *
+   * Enter only stops (see `submitDraft`), so the person can read what was heard first. The Send
+   * button is the other choice: it stops listening, waits for the recognizer's last words, then sends
+   * through `submitDraft` like any other send, with every one of its checks. "waiting" while the last
+   * words are on their way, "heard" once they are in. A failure sends nothing, and the notice above
+   * the box says why; so does a stop that heard nothing, with nothing else to send.
+   */
+  const [dictatedSend, setDictatedSend] = useState<"waiting" | "heard" | null>(
+    null,
+  );
+  const sendWhileDictating = () => {
+    if (dictatedSend) return;
+    // Still asking the system for permission: nothing has been heard, and the box is what goes.
+    if (dictation.live.state.phase === "preparing")
+      liveLatest.current = valueRef.current;
+    setDictatedSend("waiting");
+    void dictation.live.session
+      .stop()
+      .then((heard) => setDictatedSend(heard ? "heard" : null));
+  };
+  useEffect(() => {
+    if (dictatedSend !== "heard") return;
+    setDictatedSend(null);
+    const segments = liveLatest.current;
+    if (!canSendDraft(toDraft(segments, staged))) {
+      dictation.live.session.report(NOTHING_HEARD);
+      return;
+    }
+    void submitDraft(segments);
+  }, [dictatedSend, dictation.live.session, staged, submitDraft]);
+
   const wasDictating = useRef(false);
   /**
    * Put the caret back the moment the composer can accept it again.
@@ -1762,8 +1816,13 @@ export function Composer({
     promptAreaRef.current?.focus();
   }, [autoFocus, disabled, isBusy, dictation.busy, touchTyping]);
 
+  /** The Send button: the one way into the form's submit. Enter goes to `submitDraft` directly. */
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (dictation.live.session.active) {
+      sendWhileDictating();
+      return;
+    }
     void submitDraft(value);
   };
 
@@ -1807,12 +1866,13 @@ export function Composer({
   const sendable = canSendDraft(draft) && !tooManyStaged;
   /** Something to send, mid-turn, with a queue to put it in. */
   const parking = canQueue && sendable;
+  /*
+   * Live dictation does not turn Send off: the words are in the box as they are heard, and Send stops
+   * listening and sends them (`sendWhileDictating`). A recording does, because the box is hidden and
+   * its own controls have their own send.
+   */
   const canSend =
-    !disabled &&
-    !dictation.busy &&
-    !dictation.live.active &&
-    sendable &&
-    (!isBusy || canQueue);
+    !disabled && !dictation.busy && sendable && (!isBusy || canQueue);
   /** Live dictation began from the microphone: the caret goes to the end of the box, where Enter stops it. */
   const focusForDictation = useCallback(() => {
     promptAreaRef.current?.focus();
@@ -1984,10 +2044,14 @@ export function Composer({
     </p>
   ) : null;
 
-  // Match the transcript. At fractional zoom, WebKit can report a pixel of horizontal overflow
+  // The transcript's 15px at a computer. On a touch screen 16px: iPhone Safari zooms the page into
+  // a field set any smaller. At fractional zoom, WebKit can report a pixel of horizontal overflow
   // even when the text wraps. Keep PromptArea's vertical scrolling for long drafts.
   const inputClassName = cn(
-    "w-full border-0 bg-transparent p-0 text-(length:--text-conversation)/(--text-conversation--line-height) shadow-none [&_.prompt-area-editor]:overflow-x-hidden",
+    "w-full border-0 bg-transparent p-0 shadow-none [&_.prompt-area-editor]:overflow-x-hidden",
+    touchTyping
+      ? "text-(length:--text-composer-touch)/(--text-composer-touch--line-height)"
+      : "text-(length:--text-conversation)/(--text-conversation--line-height)",
     editorClassName,
   );
 
@@ -2042,11 +2106,15 @@ export function Composer({
              */}
             <div className="min-w-0" data-slot="composer-input">
               <PromptArea
-                aria-label="Message"
+                aria-label={label}
                 className={inputClassName}
                 disabled={disabled}
                 maxHeight={COMPACT_MAX_HEIGHT_PX}
-                minHeight={COMPACT_MIN_HEIGHT_PX}
+                minHeight={
+                  touchTyping
+                    ? COMPACT_TOUCH_MIN_HEIGHT_PX
+                    : COMPACT_MIN_HEIGHT_PX
+                }
                 onChange={handleChange}
                 onImagePaste={canAttach ? stagePastedImage : undefined}
                 onKeyDown={handleEditorKeyDown}
@@ -2092,6 +2160,8 @@ export function Composer({
             </div>
           </DictationSurface>
         </form>
+        {/* Under the box once most of the free trial is used: components/plan/trial-note.tsx. */}
+        <TrialNote />
       </div>
     );
   }
@@ -2140,7 +2210,7 @@ export function Composer({
               />
               <div data-slot="composer-input">
                 <PromptArea
-                  aria-label="Message"
+                  aria-label={label}
                   autoGrow
                   className={inputClassName}
                   disabled={disabled}
@@ -2191,6 +2261,7 @@ export function Composer({
           </div>
         </DictationSurface>
       </form>
+      <TrialNote />
       {/* The notice's invisible copy, below the box: see above. Hidden from everyone and inert. */}
       <div
         aria-hidden="true"

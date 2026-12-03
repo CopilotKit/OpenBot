@@ -22,6 +22,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
 /**
@@ -84,6 +85,37 @@ export type DeploymentCapabilities = {
    * from that email, with no OpenBot link that accepts it.
    */
   hostedSignIn?: boolean;
+  /**
+   * The kinds of change this server sends as a hint on the conversation events socket. A list fed by
+   * one of them is read again on the hint instead of on a timer (`lib/live/hinted.ts`). Empty from a
+   * server that does not say, which every list is polled for, slowly.
+   */
+  dataChanged?: readonly string[];
+  /**
+   * Whether a Bot's computer step may go to the server's gate by reference: its run and its call,
+   * without the conversation, which the server reads from what it kept of the run
+   * (`frontendStepReference`). False from a server that doesn't say, which takes only the whole
+   * conversation.
+   */
+  computerStepsByReference?: boolean;
+  /**
+   * Whether a run may carry its tools, its context and its generative UI catalog by reference,
+   * each named by its hash once the server holds it (`lib/copilot/run-parts.ts`). False from a
+   * server that doesn't say, which takes only whole runs.
+   */
+  runPartsByReference?: boolean;
+  /**
+   * Whether, besides those, a run may name the large pieces of its state by hash: the server keeps
+   * the state every run ends on (`lib/copilot/run-parts.ts`). False from a server that doesn't say,
+   * which takes the state only whole.
+   */
+  runStateByReference?: boolean;
+  /**
+   * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
+   * even while it can't make one right now. False from a server that doesn't say, where those
+   * operations answer 404: a screen shows nothing about them and doesn't ask.
+   */
+  managedWindowsComputers?: boolean;
 };
 
 /**
@@ -305,7 +337,15 @@ export function deploymentCapabilitiesQueryOptions() {
         signal,
         fallback: "Couldn't load what OpenBot can do.",
       });
+      const dataChanged = Array.isArray(body.dataChanged)
+        ? body.dataChanged.filter(
+            (kind): kind is string => typeof kind === "string",
+          )
+        : [];
+      // What the hint-fed lists poll for: only the kinds this server does not send.
+      noteKindsSent(dataChanged);
       return {
+        dataChanged,
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         localEvaluation: body.localEvaluation === true,
@@ -317,6 +357,10 @@ export function deploymentCapabilitiesQueryOptions() {
         // The other way round from the rest: a server that doesn't say reads as having computers.
         botComputers: body.botComputers !== false,
         hostedSignIn: body.hostedSignIn === true,
+        computerStepsByReference: body.computerStepsByReference === true,
+        runPartsByReference: body.runPartsByReference === true,
+        runStateByReference: body.runStateByReference === true,
+        managedWindowsComputers: body.managedWindowsComputers === true,
       };
     },
   });
@@ -375,6 +419,16 @@ export function useNoBotComputers(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.botComputers === false;
+}
+
+/**
+ * Whether this OpenBot keeps the Windows computers it makes for people: true only once the server
+ * has said so. False while the answer is on its way, and from a server that doesn't say, so a screen
+ * asks for the list only where there is one.
+ */
+export function useManagesWindowsComputers(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.managedWindowsComputers === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

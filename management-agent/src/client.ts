@@ -6,6 +6,7 @@ import {
   type CommandResult,
   commandResultPath,
   HEARTBEAT_PATH,
+  HELD_MANIFEST_HEADER,
   type Heartbeat,
   HeartbeatReplyWire,
 } from "../../shared/management-contract";
@@ -55,10 +56,14 @@ export class ManagementClient {
     private readonly timeoutMs = 20_000,
   ) {}
 
-  private async post(path: string, body: unknown) {
+  private async post(
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) {
     const response = await fetch(new URL(path, this.baseUrl), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(this.timeoutMs),
       tls: {
@@ -76,8 +81,13 @@ export class ManagementClient {
     return response;
   }
 
-  async heartbeat(heartbeat: Heartbeat) {
-    const response = await this.post(HEARTBEAT_PATH, heartbeat);
+  /** `held`: the SHA-256 of the release manifest the agent holds, so the reply can leave it out. */
+  async heartbeat(heartbeat: Heartbeat, held: string | null = null) {
+    const response = await this.post(
+      HEARTBEAT_PATH,
+      heartbeat,
+      held ? { [HELD_MANIFEST_HEADER]: held } : {},
+    );
     return HeartbeatReplyWire.parse(
       JSON.parse(await boundedText(response, MAX_REPLY_BODY_BYTES)),
     );

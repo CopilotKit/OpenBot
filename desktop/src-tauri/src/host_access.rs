@@ -22,7 +22,13 @@ use crate::quiet::said as command_said;
 
 #[cfg(test)]
 const DEFAULT_IMAGE: &str = "openbot-agent-computer:s10-chromium-arm64";
+/// The first wait after an ask that failed, or that an older server answered at once with nothing.
 const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// The longest wait between asks to a server that answers at once (one older than the long poll,
+/// see `long_poll`) or that keeps failing. Well inside the server's 15 s lease
+/// (`HOST_ACCESS_DESKTOP_LEASE_MS`): a desktop that asks less often than that counts as gone there,
+/// and every folder it holds ends.
+const DEFAULT_SLOWEST_POLL: Duration = Duration::from_secs(5);
 /// How long the folders are held for a server that stopped answering. See `broker_loop`.
 const DEFAULT_SERVER_AWAY_GRACE: Duration = Duration::from_secs(120);
 const DEFAULT_OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -42,7 +48,12 @@ pub struct HostAccessConfig {
     pub engine: Address,
     pub image: String,
     pub forbidden_paths: Vec<PathBuf>,
+    /// The first wait after an ask that failed or was answered at once with nothing.
     pub poll_interval: Duration,
+    /// The longest wait between asks. See `DEFAULT_SLOWEST_POLL`.
+    pub slowest_poll: Duration,
+    /// How long the server is asked to hold an ask for the next operation (`long_poll`).
+    pub long_poll_wait: Duration,
     /// How long the folders are held for a server that stopped answering. See `broker_loop`.
     pub server_away_grace: Duration,
     pub operation_timeout: Duration,
@@ -67,6 +78,8 @@ impl HostAccessConfig {
             image: image.into(),
             forbidden_paths,
             poll_interval: DEFAULT_POLL_INTERVAL,
+            slowest_poll: DEFAULT_SLOWEST_POLL,
+            long_poll_wait: crate::long_poll::WAIT,
             server_away_grace: DEFAULT_SERVER_AWAY_GRACE,
             operation_timeout: DEFAULT_OPERATION_TIMEOUT,
             output_limit: DEFAULT_OUTPUT_LIMIT,
@@ -643,10 +656,25 @@ impl std::fmt::Display for ServerFailure {
 /// The server's answer read as a `ServerFailure` when it is not a success: `Busy` for a 429, else
 /// `Answered` with `what` and the status.
 fn answered_failure(response: &reqwest::blocking::Response, what: &str) -> ServerFailure {
-    if crate::rate_limited::is(response.status().as_u16()) {
-        return ServerFailure::Busy(crate::rate_limited::wait(response.headers()));
+    failure_of(response.status(), response.headers(), what)
+}
+
+/// `answered_failure`, from an answer's status and headers.
+fn failure_of(
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    what: &str,
+) -> ServerFailure {
+    if crate::rate_limited::is(status.as_u16()) {
+        return ServerFailure::Busy(crate::rate_limited::wait(headers));
     }
-    ServerFailure::Answered(format!("{what} failed with HTTP {}", response.status()))
+    ServerFailure::Answered(format!("{what} failed with HTTP {status}"))
+}
+
+/// What one ask for the next operation came back with.
+struct Polled {
+    operation: Option<DesktopOperation>,
+    answer: crate::long_poll::Answer,
 }
 
 /**
@@ -669,6 +697,12 @@ server that comes back is this computer's own.
 
 A 429 (the server over its limit, `rate_limited`) is the server answering. It ends nothing, not
 the folders and not the work in flight, and the next ask waits for the `Retry-After` it gave.
+
+Each ask is a long poll (`long_poll`): the server holds it until there is an operation, or for
+`long_poll_wait`, so an idle desktop asks about twice a minute rather than every second, and an
+operation still arrives at once. A server older than that answers at once with nothing, and is
+asked less and less often, up to every `slowest_poll`. So are failures. Stop ends a held ask at once
+(`next_operation`).
 */
 fn broker_loop(inner: Arc<Inner>) {
     let client = match Client::builder()
@@ -682,6 +716,27 @@ fn broker_loop(inner: Arc<Inner>) {
             return;
         }
     };
+    // The held ask, on a client of its own that Stop can hang up on (`next_operation`).
+    let asking = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| {
+            reqwest::Client::builder()
+                .default_headers(crate::client_version::headers())
+                .build()
+                .map(|client| (runtime, client))
+                .map_err(|error| error.to_string())
+        });
+    let (runtime, long_poll) = match asking {
+        Ok(asking) => asking,
+        Err(error) => {
+            log::error!("[host access] could not create its HTTP client: {error}");
+            return;
+        }
+    };
+    let mut pace =
+        crate::long_poll::Pace::new(inner.config.poll_interval, inner.config.slowest_poll);
     // Since when the folders have been held for a server that stopped answering.
     let mut holding_since: Option<Instant> = None;
     while !inner.is_stopped() {
@@ -696,7 +751,7 @@ fn broker_loop(inner: Arc<Inner>) {
                 // Back, and over its limit: it answered, so it is not away. The folders stay held
                 // and are offered again once the wait it gave is over.
                 Err(ServerFailure::Busy(wait)) => {
-                    inner.rest(wait);
+                    inner.rest(pace.after_failure(Some(wait)));
                     continue;
                 }
                 Err(ServerFailure::NoAnswer(error)) => {
@@ -712,7 +767,7 @@ fn broker_loop(inner: Arc<Inner>) {
                         }
                         holding_since = None;
                     }
-                    thread::sleep(inner.config.poll_interval);
+                    inner.rest(pace.after_failure(None));
                     continue;
                 }
                 Err(ServerFailure::Answered(error)) => {
@@ -726,12 +781,22 @@ fn broker_loop(inner: Arc<Inner>) {
                 }
             }
         }
-        match inner.next_operation(&client) {
-            Ok(Some(operation)) => inner.spawn_operation(client.clone(), operation),
-            Ok(None) => thread::sleep(inner.config.poll_interval),
+        match inner.next_operation(&runtime, &long_poll) {
+            // Stopped while the ask was held.
+            Ok(None) => {}
+            Ok(Some(polled)) => {
+                let wait = pace.after(polled.answer);
+                if let Some(operation) = polled.operation {
+                    inner.spawn_operation(client.clone(), operation);
+                }
+                if !wait.is_zero() {
+                    inner.rest(wait);
+                }
+            }
             // Over its limit: the grants and the work in flight are as good as they were. Asked
             // again only after the wait it gave, never at the usual interval.
             Err(ServerFailure::Busy(wait)) => {
+                let wait = pace.after_failure(Some(wait));
                 log::info!(
                     "[host access] the server is over its limit; asking again in {} s",
                     wait.as_secs()
@@ -747,14 +812,14 @@ fn broker_loop(inner: Arc<Inner>) {
                     log::error!("[host access] cleanup after a failed poll failed: {cleanup}");
                 }
                 holding_since = Some(Instant::now());
-                thread::sleep(inner.config.poll_interval);
+                inner.rest(pace.after_failure(None));
             }
             Err(error) => {
                 log::warn!("[host access] poll failed and revoked local leases: {error}");
                 if let Err(cleanup) = inner.revoke_all_and_stop() {
                     log::error!("[host access] cleanup after a failed poll failed: {cleanup}");
                 }
-                thread::sleep(inner.config.poll_interval);
+                inner.rest(pace.after_failure(None));
             }
         }
     }
@@ -765,10 +830,10 @@ impl Inner {
         self.state.lock().expect("host state poisoned").stopped
     }
 
-    /// Waits `wait`, and at least a poll interval, before the next ask: a server over its limit
-    /// said how long (`ServerFailure::Busy`). In steps, so Stop ends the wait.
+    /// Waits `wait` before the next ask: the pace's (`long_poll::Pace`), or as long as a server
+    /// over its limit said (`ServerFailure::Busy`). In steps, so Stop ends the wait.
     fn rest(&self, wait: Duration) {
-        let until = Instant::now() + wait.max(self.config.poll_interval);
+        let until = Instant::now() + wait;
         let step = self.config.poll_interval.max(Duration::from_millis(10));
         while !self.is_stopped() {
             let left = until.saturating_duration_since(Instant::now());
@@ -901,24 +966,71 @@ impl Inner {
         }
     }
 
-    fn next_operation(&self, client: &Client) -> Result<Option<DesktopOperation>, ServerFailure> {
+    /**
+    Asks the server for the next operation, held by the server for up to `long_poll_wait` until
+    there is one (`long_poll`). None when Stop came while it was held.
+
+    Stop hangs up on a held ask rather than waiting out its 25 s: the server leases an operation
+    only to an ask still there to answer, so one queued after Stop stays for whoever asks next, and
+    is never handed to a broker that has stopped.
+    */
+    fn next_operation(
+        &self,
+        runtime: &tokio::runtime::Runtime,
+        client: &reqwest::Client,
+    ) -> Result<Option<Polled>, ServerFailure> {
         let url = endpoint(&self.config.base_url, "/api/host-access/desktop/next");
-        let response = client
-            .get(url)
-            .bearer_auth(&self.config.token)
-            .send()
-            .map_err(|error| {
-                ServerFailure::NoAnswer(format!("Could not poll host operation: {error}"))
-            })?;
-        if !response.status().is_success() {
-            return Err(answered_failure(&response, "Host operation poll"));
-        }
-        let poll = response.json::<DesktopPollResponse>().map_err(|error| {
-            ServerFailure::Answered(format!(
-                "Host operation poll returned invalid JSON: {error}"
-            ))
-        })?;
-        Ok(poll.operations.into_iter().next())
+        let wait = self.config.long_poll_wait;
+        let started = Instant::now();
+        let ask = async {
+            let response = client
+                .get(url)
+                .query(&crate::long_poll::query(wait))
+                .bearer_auth(&self.config.token)
+                .timeout(crate::long_poll::timeout(wait))
+                .send()
+                .await
+                .map_err(|error| {
+                    ServerFailure::NoAnswer(format!("Could not poll host operation: {error}"))
+                })?;
+            if !response.status().is_success() {
+                return Err(failure_of(
+                    response.status(),
+                    response.headers(),
+                    "Host operation poll",
+                ));
+            }
+            let says_held = crate::long_poll::says_held(response.headers());
+            let poll = response
+                .json::<DesktopPollResponse>()
+                .await
+                .map_err(|error| {
+                    ServerFailure::Answered(format!(
+                        "Host operation poll returned invalid JSON: {error}"
+                    ))
+                })?;
+            Ok((poll, says_held))
+        };
+        let step = self.config.poll_interval.max(Duration::from_millis(10));
+        let stopped = async {
+            while !self.is_stopped() {
+                tokio::time::sleep(step).await;
+            }
+        };
+        let answered = runtime.block_on(async {
+            tokio::select! {
+                answered = ask => Some(answered),
+                () = stopped => None,
+            }
+        });
+        let Some(answered) = answered else {
+            return Ok(None);
+        };
+        let (poll, says_held) = answered?;
+        let operation = poll.operations.into_iter().next();
+        let answer =
+            crate::long_poll::Answer::of(operation.is_some(), says_held, started.elapsed(), wait);
+        Ok(Some(Polled { operation, answer }))
     }
 
     fn spawn_operation(self: &Arc<Self>, client: Client, operation: DesktopOperation) {
@@ -4120,9 +4232,14 @@ mod tests {
                 if reader.read_line(&mut request_line).is_err() {
                     continue;
                 }
+                // Without the query: an ask for the next operation asks the server to hold it, and
+                // this server, like one older than the long poll, answers it at once.
                 let path = request_line
                     .split_whitespace()
                     .nth(1)
+                    .unwrap_or_default()
+                    .split('?')
+                    .next()
                     .unwrap_or_default()
                     .to_string();
                 let mut content_length = 0_usize;
@@ -4255,6 +4372,7 @@ mod tests {
             vec![],
         );
         config.poll_interval = Duration::from_millis(20);
+        config.slowest_poll = Duration::from_millis(100);
         config.server_away_grace = grace;
         let host = HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap();
         let root = temp_root("host-access-restart");
@@ -4436,6 +4554,274 @@ mod tests {
         assert!(grant_is_live(&host));
         host.stop_with_machine_stopped();
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// The operations a `LongPollServer` has queued for the desktop, and the asks and results it
+    /// has seen.
+    #[derive(Default)]
+    struct LongPollState {
+        queued: std::collections::VecDeque<String>,
+        asks: usize,
+        results: Vec<(Instant, String)>,
+    }
+
+    /**
+    A local server as the real one answers the desktop's ask for the next operation (`long_poll`).
+    `holds` is a server that knows the long poll: it holds an ask with `wait` until an operation is
+    queued or the wait is over, says so in its header, and leases an operation only to an ask still
+    there (it looks whether the desktop hung up first). Otherwise it is an older server: it answers
+    every ask at once, empty, and says nothing. Each connection on a thread of its own, as a held ask
+    holds one.
+    */
+    struct LongPollServer {
+        base_url: String,
+        state: Arc<(Mutex<LongPollState>, std::sync::Condvar)>,
+        done: Arc<std::sync::atomic::AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl LongPollServer {
+        fn start(holds: bool) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let base_url = format!("http://{}", listener.local_addr().unwrap());
+            let state = Arc::new((
+                Mutex::new(LongPollState::default()),
+                std::sync::Condvar::new(),
+            ));
+            let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (worker_state, worker_done) = (state.clone(), done.clone());
+            let thread = thread::spawn(move || loop {
+                let stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if worker_done.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(_) => return,
+                };
+                let state = worker_state.clone();
+                thread::spawn(move || Self::answer(stream, &state, holds));
+            });
+            Self {
+                base_url,
+                state,
+                done,
+                thread: Some(thread),
+            }
+        }
+
+        fn answer(
+            mut stream: std::net::TcpStream,
+            state: &(Mutex<LongPollState>, std::sync::Condvar),
+            holds: bool,
+        ) {
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                return;
+            }
+            let target = request_line
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or_default()
+                .to_string();
+            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let mut content_length = 0_usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() || line.trim_end().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.trim_end().split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse().unwrap();
+                    }
+                }
+            }
+            let mut body = vec![0_u8; content_length];
+            if reader.read_exact(&mut body).is_err() {
+                return;
+            }
+            let (lock, wake) = state;
+            let (status, header, answer) = if path.ends_with("/desktop/next") {
+                let wait = query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("wait="))
+                    .and_then(|seconds| seconds.parse::<f64>().ok())
+                    .filter(|_| holds)
+                    .map(|seconds| Duration::from_secs_f64(seconds.min(25.0)));
+                let deadline = Instant::now() + wait.unwrap_or_default();
+                let mut held = lock.lock().unwrap();
+                held.asks += 1;
+                loop {
+                    if !held.queued.is_empty() {
+                        // Leased only to a desktop still there to be answered.
+                        stream.set_nonblocking(true).unwrap();
+                        let gone = matches!(stream.peek(&mut [0_u8; 1]), Ok(0));
+                        stream.set_nonblocking(false).unwrap();
+                        if gone {
+                            return;
+                        }
+                        break;
+                    }
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    held = wake
+                        .wait_timeout(held, left.min(Duration::from_millis(50)))
+                        .unwrap()
+                        .0;
+                }
+                let operations = held.queued.pop_front().into_iter().collect::<Vec<_>>();
+                let header = if wait.is_some() {
+                    "OpenBot-Long-Poll: 25\r\n"
+                } else {
+                    ""
+                };
+                (
+                    200,
+                    header,
+                    format!(
+                        r#"{{"operations":[{}],"leaseMs":15000}}"#,
+                        operations.join(",")
+                    ),
+                )
+            } else if path.ends_with("/desktop/result") {
+                lock.lock()
+                    .unwrap()
+                    .results
+                    .push((Instant::now(), String::from_utf8(body).unwrap()));
+                (200, "", r#"{"ok":true}"#.to_string())
+            } else {
+                (404, "", "{}".to_string())
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+
+        /// Queues `operation` for the desktop, as a Bot or a person asking for something does.
+        fn queue(&self, operation: &str) -> Instant {
+            let (lock, wake) = &*self.state;
+            lock.lock().unwrap().queued.push_back(operation.to_string());
+            wake.notify_all();
+            Instant::now()
+        }
+
+        fn asks(&self) -> usize {
+            self.state.0.lock().unwrap().asks
+        }
+
+        fn queued(&self) -> usize {
+            self.state.0.lock().unwrap().queued.len()
+        }
+
+        fn results(&self) -> Vec<(Instant, String)> {
+            self.state.0.lock().unwrap().results.clone()
+        }
+    }
+
+    impl Drop for LongPollServer {
+        fn drop(&mut self) {
+            self.done.store(true, Ordering::SeqCst);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    /// A cancel for an operation that is not running here: answered at once, with nothing to show.
+    const A_CANCEL: &str = r#"{"operationId":"cancel-1","targetOperationId":"gone","kind":"cancel","botId":"bot-a","actorId":"actor"}"#;
+
+    fn broker_against(
+        server: &LongPollServer,
+        configure: impl FnOnce(&mut HostAccessConfig),
+    ) -> HostAccess {
+        let mut config = HostAccessConfig::new(
+            &server.base_url,
+            "token",
+            Address::new(Engine::Docker, None),
+            DEFAULT_IMAGE,
+            vec![],
+        );
+        configure(&mut config);
+        HostAccess::start_with_approval(config, Arc::new(DenyAllApprovalUi)).unwrap()
+    }
+
+    /*
+     * An idle desktop asked its server for the next operation every second, all day: 86,400
+     * requests, each waking the engine's virtual machine. Against a server that holds the ask, it
+     * asks once a wait (25 s), and an operation queued in the middle of one still arrives at once.
+     */
+    #[test]
+    fn an_idle_desktop_asks_once_a_wait_and_new_work_still_arrives_at_once() {
+        let server = LongPollServer::start(true);
+        let host = broker_against(&server, |_| {});
+        thread::sleep(Duration::from_millis(3_200));
+        // Every second, this would be three or four asks by now.
+        assert_eq!(server.asks(), 1, "asked {} times while idle", server.asks());
+
+        let queued_at = server.queue(A_CANCEL);
+        wait_until("the operation was answered", || {
+            !server.results().is_empty()
+        });
+        let (answered_at, result) = server.results().remove(0);
+        assert!(result.contains(r#""operationId":"cancel-1""#), "{result}");
+        let took = answered_at.duration_since(queued_at);
+        assert!(took < Duration::from_millis(700), "took {took:?}");
+        // And it is asking again, held, for the next one.
+        wait_until("it asked again", || server.asks() >= 2);
+        host.stop_with_machine_stopped();
+    }
+
+    /// A server older than the long poll answers every ask at once, empty: the desktop asks it
+    /// less and less often, never in a spin, rather than at its first pace for ever.
+    #[test]
+    fn an_older_server_that_answers_at_once_is_asked_less_and_less_often() {
+        let server = LongPollServer::start(false);
+        let host = broker_against(&server, |config| {
+            config.poll_interval = Duration::from_millis(20);
+        });
+        thread::sleep(Duration::from_millis(1_200));
+        let asks = server.asks();
+        // At a steady 20 ms this would be some sixty asks.
+        assert!((3..=12).contains(&asks), "asked {asks} times in 1.2 s");
+        // And new work still reaches it, at its slower pace.
+        server.queue(A_CANCEL);
+        wait_until("the operation was answered", || {
+            !server.results().is_empty()
+        });
+        host.stop_with_machine_stopped();
+    }
+
+    /// Stop hangs up on a held ask, so an operation queued after it stays with the server for
+    /// whoever asks next, rather than handed to a broker that has stopped and refused there.
+    #[test]
+    fn stop_hangs_up_on_a_held_ask_and_leaves_new_work_with_the_server() {
+        let server = LongPollServer::start(true);
+        let host = broker_against(&server, |config| {
+            config.poll_interval = Duration::from_millis(20);
+        });
+        wait_until("the desktop asked", || server.asks() >= 1);
+        thread::sleep(Duration::from_millis(100));
+        host.stop_with_machine_stopped();
+        thread::sleep(Duration::from_millis(200));
+        server.queue(A_CANCEL);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(server.queued(), 1, "the stopped desktop took the operation");
+        assert!(server.results().is_empty(), "{:?}", server.results());
+        assert_eq!(server.asks(), 1);
     }
 
     #[test]

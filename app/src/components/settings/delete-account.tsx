@@ -1,4 +1,3 @@
-import { IconArchive, IconBuilding, IconTrash } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -10,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
+import { IconArchive, IconTrash } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { LeaveOrganizationDialog } from "@/components/organizations/organization-settings-page";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -56,7 +55,9 @@ import {
   reauthenticationRequired,
   sameEmail,
   samePhrase,
+  settledByLeaving,
   settledInItsSettings,
+  WINDOWS_COMPUTER_STILL_THERE,
 } from "@/lib/account-deletion/queries";
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
@@ -142,7 +143,7 @@ export function DeleteAccountSection() {
       ) : blockers.length > 0 ? (
         <PageRows>
           {blockers.map((blocker, index) => (
-            <Fragment key={blocker.organizationId}>
+            <Fragment key={`${blocker.organizationId}:${blocker.reason}`}>
               <BlockerRow blocker={blocker} />
               {index !== blockers.length - 1 && <Separator />}
             </Fragment>
@@ -171,9 +172,6 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
   };
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBuilding />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
           <span className="truncate">{blocker.organizationName}</span>
@@ -182,33 +180,31 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
           {blockerWords(blocker)}
         </ItemDescription>
       </ItemContent>
-      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them. */}
-      <ItemActions className="max-sm:basis-full max-sm:pl-11">
-        {settledInItsSettings(blocker) ? (
+      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them.
+          A blocker with nothing to do here (a Windows computer an admin settles) has no actions at all,
+          so its row keeps no empty line under the words. */}
+      {settledInItsSettings(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
           <OpenOrganizationSettings organizationId={blocker.organizationId} />
-        ) : (
-          <>
-            <Button
-              onClick={() => setLeaving(true)}
-              size="sm"
-              variant="outline"
-            >
-              Leave organization
-            </Button>
-            <LeaveOrganizationDialog
-              onLeft={() =>
-                void queryClient.invalidateQueries({
-                  queryKey: accountDeletionKeys.all,
-                })
-              }
-              onOpenChange={setLeaving}
-              open={leaving}
-              organization={organization}
-              returnTo="/settings"
-            />
-          </>
-        )}
-      </ItemActions>
+        </ItemActions>
+      ) : settledByLeaving(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
+          <Button onClick={() => setLeaving(true)} size="sm" variant="outline">
+            Leave organization
+          </Button>
+          <LeaveOrganizationDialog
+            onLeft={() =>
+              void queryClient.invalidateQueries({
+                queryKey: accountDeletionKeys.all,
+              })
+            }
+            onOpenChange={setLeaving}
+            open={leaving}
+            organization={organization}
+            returnTo="/settings"
+          />
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }
@@ -285,6 +281,7 @@ export function DeleteAccountDialog({
   const { reset } = request;
   const signOutNow = useMutation(signOutMutationOptions(queryClient));
   const signOut = useSignOut();
+  const navigate = useNavigate();
   // Signed in again at their provider without signing out, and back here (reauthenticate.ts); where
   // there is no provider to send them to, signed out to sign in again.
   const signInAgain = useMutation({
@@ -329,18 +326,23 @@ export function DeleteAccountDialog({
           const out = await signOutNow
             .mutateAsync()
             .catch(() => ({ leaving: false }));
-          if (!out.leaving) accountDeletionDeps.openSignIn();
+          if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
         },
         onError: (error) => {
-          // An organization stops it: the section behind lists it now, with what to do.
+          // An organization, or a Windows computer in one, stops it: the section behind lists it
+          // now, with what to do. A server from before it listed Windows computers sends no
+          // blockers with that refusal, so the dialog stays open on its sentence instead.
           if (
             error instanceof ClientError &&
-            error.code === ACCOUNT_DELETION_BLOCKED
+            (error.code === ACCOUNT_DELETION_BLOCKED ||
+              (error.code === WINDOWS_COMPUTER_STILL_THERE &&
+                Array.isArray(error.body?.blockers) &&
+                error.body.blockers.length > 0))
           )
             onOpenChange(false);
           // The sign-in ended with the request, as it does once the account is gone: to sign-in.
           if (error instanceof ClientError && error.status === 401)
-            accountDeletionDeps.openSignIn();
+            accountDeletionDeps.openSignIn(navigate);
         },
       },
     );

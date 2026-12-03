@@ -2,7 +2,8 @@ import { test as bunTest } from "bun:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 
 /*
- * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE. NOTHING ELSE DOES.
+ * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE, AND SO DOES ONE WHERE
+ * WEBKIT FAILED A NAVIGATION INSIDE ITSELF (`webKitFailedInside`, below). NOTHING ELSE DOES.
  *
  * Under CI's load (the WebKit job runs eight files at once, each with Chromium and WebKit), WebKit
  * on Linux kills its own web process now and then: a segmentation fault in its compositor thread
@@ -28,11 +29,15 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
 /** How many times a page's renderer has crashed in this process, as Playwright reported it. */
 let renderersCrashed = 0;
 
-/** Count every crash of a page made in `context`. */
+/** Who is waiting for the next crash: each is told the moment Playwright reports one. */
+const waitingForCrash = new Set<() => void>();
+
+/** Count every crash of a page made in `context`, and tell whoever is waiting for one. */
 function watchContext(context: BrowserContext) {
   context.on("page", (page: Page) => {
     page.on("crash", () => {
       renderersCrashed += 1;
+      for (const told of waitingForCrash) told();
     });
   });
   return context;
@@ -67,6 +72,56 @@ export function rendererCrashes(): number {
 /** How many more goes a test gets when the browser's renderer crashed in it: three goes in all. */
 export const CRASH_RETRIES = 2;
 
+/*
+ * WEBKIT FAILING A NAVIGATION INSIDE ITSELF IS THE SAME KIND OF FAULT, AND GETS THE SAME GOES.
+ *
+ * Under the same load, WebKit on Linux now and then fails a reload or a page load with its own
+ * "WebKit encountered an internal error": its network loader's, raised before the page has loaded,
+ * with nothing the page did in it. It hit conversation-switch.test.tsx's reload on CI (#2584, and on
+ * #2669), and did not come back in 192 WebKit reloads of that test under CI's load. It is matched on
+ * WebKit's own words, so any other failure of a navigation (a refused address, a page that never
+ * loads, a timeout) is still the test's.
+ */
+const WEBKIT_INTERNAL_ERROR = "WebKit encountered an internal error";
+
+/** Whether a test failed because WebKit failed a navigation inside itself. */
+export function webKitFailedInside(error: unknown): boolean {
+  return String(error).includes(WEBKIT_INTERNAL_ERROR);
+}
+
+/*
+ * WHETHER A FAILURE WAS A CRASH IS READ FROM PLAYWRIGHT'S OWN CRASH EVENT, NOT FROM A CLOCK.
+ *
+ * Playwright reports a crash (`page.on("crash")`) before it fails the calls the crash broke, so a
+ * failure the crash caused nearly always finds it counted already. A failure that says its page went
+ * away (Playwright's words in `PAGE_GONE`) and finds no crash counted waits for one, and stops the
+ * moment it comes, or after `CRASH_REPORT_MS` with none: then it is the test's. Any other failure is
+ * the test's at once. It used to wait a fixed 100ms for every failure, which a slow machine outran.
+ */
+const PAGE_GONE =
+  /Target crashed|Page crashed|page crashed|Target page, context or browser has been closed/;
+
+/** The longest a failure that says its page went away waits for Playwright to report the crash. */
+const CRASH_REPORT_MS = 3_000;
+
+/** Whether a page's renderer crashed since the count stood at `before`, as `error` failed. */
+async function crashedSince(before: number, error: unknown): Promise<boolean> {
+  if (renderersCrashed !== before) return true;
+  if (!PAGE_GONE.test(String(error))) return false;
+  return new Promise((resolve) => {
+    const told = () => {
+      clearTimeout(none);
+      waitingForCrash.delete(told);
+      resolve(true);
+    };
+    const none = setTimeout(() => {
+      waitingForCrash.delete(told);
+      resolve(renderersCrashed !== before);
+    }, CRASH_REPORT_MS);
+    waitingForCrash.add(told);
+  });
+}
+
 /**
  * Run `body`, and run it again if a page's renderer crashed while it ran, up to `CRASH_RETRIES`
  * times. Any other failure, and a crash on the last go, is the test's.
@@ -80,11 +135,13 @@ export async function survivingRendererCrash(
       await body();
       return;
     } catch (error) {
-      // Playwright says the renderer crashed as the calls waiting on its page fail: let it say so.
-      await new Promise((done) => setTimeout(done, 100));
-      if (renderersCrashed === before || go === CRASH_RETRIES) throw error;
+      const crashed = await crashedSince(before, error);
+      const failedInside = !crashed && webKitFailedInside(error);
+      if ((!crashed && !failedInside) || go === CRASH_RETRIES) throw error;
       console.warn(
-        `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
+        crashed
+          ? `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`
+          : `WebKit failed a navigation inside itself during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
       );
     }
   }

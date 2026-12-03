@@ -8,6 +8,7 @@ import {
   takeComputerControl,
 } from "@/lib/api/generated/computers/computers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { refusedAsSignedOut } from "@/lib/auth/signed-out";
 import { ClientError } from "@/lib/client";
 import type { Failure } from "@/lib/load-failure";
 
@@ -103,18 +104,24 @@ export function readControl(
 /** A read of the wheel that answered "not found": the Bot is not one this person can use. */
 export const BOT_GONE = "gone";
 
+/** A read of the wheel that OpenBot refused with its own 401: nobody is signed in. */
+export const SIGNED_OUT = "signed-out";
+
 /**
- * Who is driving, for the poll: as `readControl`, and saying when the Bot itself is not there.
+ * Who is driving, for the poll: as `readControl`, and saying when the Bot itself is not there, or
+ * when nobody is signed in.
  *
  * The API answers the read 404 when the Bot does not exist or is not this person's any more (a Bot
- * shared with a team they were taken out of). That is an answer and not a hiccup: asking again a
- * second later gets it again, for as long as the screen stays open.
+ * shared with a team they were taken out of), and 401 when the person was signed out (elsewhere, by
+ * an admin, or their session ran out). Both are answers and not hiccups: asking again a second later
+ * gets them again, for as long as the screen stays open. Only OpenBot's own 401 is signed out
+ * (`refusedAsSignedOut`): a proxy's, or a hosted sign-in that needs renewing, is no answer.
  */
 export async function readControlOrGone(
   computerId: string,
   signal?: AbortSignal,
-): Promise<ControlState | typeof BOT_GONE | null> {
-  let gone = false;
+): Promise<ControlState | typeof BOT_GONE | typeof SIGNED_OUT | null> {
+  let refusal: typeof BOT_GONE | typeof SIGNED_OUT | undefined;
   const control = await controlFrom(
     getComputerControl(
       organizationId(),
@@ -122,11 +129,13 @@ export async function readControlOrGone(
       undefined,
       signal ? { signal } : {},
     ).catch((error: unknown) => {
-      gone = error instanceof ClientError && error.status === 404;
+      if (error instanceof ClientError && error.status === 404)
+        refusal = BOT_GONE;
+      else if (refusedAsSignedOut(error)) refusal = SIGNED_OUT;
       throw error;
     }),
   );
-  return gone ? BOT_GONE : control;
+  return refusal ?? control;
 }
 
 export async function takeControl(computerId: string, requestId?: string) {

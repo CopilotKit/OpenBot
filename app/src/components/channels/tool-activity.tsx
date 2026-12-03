@@ -106,7 +106,7 @@ import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
 import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
-import { ToolLine } from "./tool-line";
+import { ToolLine, useDrawnOnceOpened } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
@@ -1299,9 +1299,15 @@ function StepFold({
   line: ReactNode;
   children: ReactNode;
 }) {
+  // What a step got back is drawn once the step is opened, as a line's is (`useDrawnOnceOpened`).
+  const contents = useDrawnOnceOpened(false);
   return (
-    <details className="tool-line min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5">
+    <details className="tool-line min-w-0" onToggle={contents.onToggle}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details' own control; the press only draws what it opens to (`useDrawnOnceOpened`). */}
+      <summary
+        className="flex cursor-pointer list-none items-center gap-1.5"
+        onClick={contents.onSummaryClick}
+      >
         {/* The chevron every line that opens wears (`ToolLine`), a step inside one included. */}
         <span
           aria-hidden
@@ -1311,7 +1317,7 @@ function StepFold({
         </span>
         {line}
       </summary>
-      <div className="mt-1.5 pl-5">{children}</div>
+      {contents.drawn ? <div className="mt-1.5 pl-5">{children}</div> : null}
     </details>
   );
 }
@@ -1519,6 +1525,8 @@ export function ToolActivity({
     <>
       <ToolLine
         bare
+        // Its steps are drawn once it is opened: a long turn's run thousands. See `useDrawnOnceOpened`.
+        drawnWhenOpened
         icon={<IconStack marks={steps} />}
         openKey={group.id}
         live={live.length ? <WorkingNow steps={live} /> : undefined}

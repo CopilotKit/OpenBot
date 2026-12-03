@@ -6,13 +6,12 @@
 import {
   lastMigrationName,
   type ReleaseIdentity,
-  runningIdentity,
-  serverDeployment,
 } from "../../shared/kubernetes-promotion";
 import type { Heartbeat, UpgradeState } from "../../shared/management-contract";
+import type { AgentCluster } from "./cluster";
 import { type AgentConfig, type ReadyAgent, upgradesOn } from "./config";
-import { type Flux, ready } from "./flux";
-import { type Kube, run } from "./kube";
+import { type HelmRelease, ready } from "./flux";
+import { DEPLOYMENT, type Kube, POD, STATEFUL_SET } from "./kube";
 
 export const AGENT_VERSION = process.env.OPENBOT_AGENT_VERSION ?? "0.1.0";
 
@@ -46,9 +45,9 @@ export function internalReleaseUrl(config: AgentConfig) {
   return `http://${config.product.releaseName}-server-internal.${config.product.namespace}.svc:9464/release`;
 }
 
-/** What the running server says on /release, or null when there is no server to ask. It asks the
- * internal status Service first, and from inside the server's container where a release has none. */
-export async function readIdentity(
+/** What the server says on /release over its internal status Service, or null when it does not
+ * answer there (a release without one, or no server running). */
+export async function internalIdentity(
   config: AgentConfig,
 ): Promise<ReleaseIdentity | null> {
   try {
@@ -57,15 +56,25 @@ export async function readIdentity(
     });
     if (response.ok) return (await response.json()) as ReleaseIdentity;
   } catch {
-    // No internal status Service on this release: read it from inside the container.
+    // No internal status Service on this release.
   }
+  return null;
+}
+
+/** What the running server says on /release, or null when there is no server to ask. It asks the
+ * internal status Service first, and from inside the server's container where a release has none. */
+export async function readIdentity(
+  config: AgentConfig,
+  cluster: AgentCluster,
+): Promise<ReleaseIdentity | null> {
+  const internal = await internalIdentity(config);
+  if (internal) return internal;
   try {
     const target = productTarget(config);
-    const deployment = await serverDeployment(target, run);
+    const deployment = await cluster.serverDeployment(target);
     if ((deployment.spec.replicas ?? 1) === 0) return null;
-    return await runningIdentity(
+    return await cluster.execIdentity(
       target,
-      run,
       deployment.metadata?.name ?? `${target.release}-server`,
     );
   } catch {
@@ -73,10 +82,39 @@ export async function readIdentity(
   }
 }
 
+/**
+ * The product chart's version as Helm stamped it on the release's own Deployments: the
+ * `helm.sh/chart` label (`openbot-<version>`, or `openbot-bundle-<version>` for the bundle) on a
+ * Deployment of this release (`app.kubernetes.io/instance`). For an install whose release Flux does
+ * not run (upgrades not set up: the agent the product chart installs, or one beside a release
+ * something else deploys, as OpenBot Cloud staging), where there is no HelmRelease history to read.
+ * Undefined when no Deployment of the release carries it.
+ */
+export function chartVersionFromLabels(
+  deployments: Workload[],
+  config: Pick<AgentConfig, "product">,
+): string | undefined {
+  const chart =
+    config.product.chart === "bundle" ? "openbot-bundle" : "openbot";
+  const pattern = new RegExp(
+    `^${chart}-(\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?)$`,
+  );
+  for (const deployment of deployments) {
+    const labels = deployment.metadata.labels ?? {};
+    if (labels["app.kubernetes.io/instance"] !== config.product.releaseName)
+      continue;
+    const version = pattern.exec(labels["helm.sh/chart"] ?? "")?.[1];
+    if (version) return version;
+  }
+  return undefined;
+}
+
 export async function collectHeartbeat(options: {
   config: ReadyAgent["config"];
   kube: Kube;
-  flux: Flux;
+  cluster: AgentCluster;
+  /** The product's HelmRelease as this heartbeat read it; null without upgrades or when absent. */
+  helmRelease: HelmRelease | null;
   upgrade: {
     state: UpgradeState;
     targetVersion: string | null;
@@ -84,16 +122,15 @@ export async function collectHeartbeat(options: {
   };
   acceptedVersion: string | null;
 }): Promise<Heartbeat> {
-  const { config, kube, flux } = options;
+  const { config, kube } = options;
   const namespace = config.product.namespace;
-  const [deployments, statefulSets, pods, release, identity] =
-    await Promise.all([
-      kube.list<Workload>(namespace, "deployments").catch(() => []),
-      kube.list<Workload>(namespace, "statefulsets").catch(() => []),
-      kube.list<Pod>(namespace, "pods").catch(() => []),
-      upgradesOn(config) ? flux.helmRelease().catch(() => null) : null,
-      readIdentity(config),
-    ]);
+  const release = upgradesOn(config) ? options.helmRelease : null;
+  const [deployments, statefulSets, pods, identity] = await Promise.all([
+    kube.list<Workload>(namespace, DEPLOYMENT).catch(() => []),
+    kube.list<Workload>(namespace, STATEFUL_SET).catch(() => []),
+    kube.list<Pod>(namespace, POD).catch(() => []),
+    readIdentity(config, options.cluster),
+  ]);
   const imageDigests: Record<string, string> = {};
   for (const pod of pods) {
     const workload =
@@ -117,7 +154,12 @@ export async function collectHeartbeat(options: {
     cloud: config.cloud,
     openbot: {
       version: unknown(identity?.version ?? options.acceptedVersion),
-      chartVersion: unknown(history?.chartVersion),
+      // Flux's last release when it runs the release; otherwise the chart Helm stamped on the
+      // release's own Deployments.
+      chartVersion: unknown(
+        history?.chartVersion ??
+          (release ? undefined : chartVersionFromLabels(deployments, config)),
+      ),
       imageDigests,
     },
     intelligence: {

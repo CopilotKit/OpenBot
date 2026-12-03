@@ -452,9 +452,16 @@ paths:
       parameters:
         - name: actions
           in: query
+          deprecated: true
+          x-deprecation-date: 2026-12-01
+          x-sunset: 2027-12-02
           description: >-
-            Actions of the app the Bot needs, written <app id>/<action name>,
-            at most 50. One the app doesn't offer is left out.
+            Deprecated: send the actions in a body with readBotApp (POST
+            /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read)
+            instead. Fifty actions of 300 characters make an address longer
+            than proxies carry. Actions of the app the Bot needs, written <app
+            id>/<action name>, at most 50. One the app doesn't offer is left
+            out.
           style: form
           explode: false
           schema:
@@ -487,6 +494,70 @@ paths:
           $ref: './common.yaml#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/BotOrAppNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/read:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: './common.yaml#/components/parameters/AppId'
+    post:
+      tags: [Bot grants]
+      operationId: readBotApp
+      summary: Read one app as a Bot has it, for the actions named in the body
+      description: >-
+        Return one app as it stands for the person asking on this Bot, read
+        for the actions named, as getBotApp does with its actions, but with
+        the actions in the body rather than the address: a Bot that was given
+        the app but not every one of them reads as not_granted, or
+        owner_grantable where the person asking may give them, and
+        requestKind is grant. The app's name is read too, as well as its id.
+        It writes nothing and keeps no answer: sending it again with the same
+        Idempotency-Key reads the app again. Anybody who can use the Bot may
+        read it.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAppActionsRead'
+            examples:
+              request:
+                value:
+                  actions: [composio-googlecalendar/GOOGLECALENDAR_PATCH_EVENT]
+      responses:
+        '200':
+          description: The app, for the person asking on this Bot.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApp'
+              examples:
+                notConnected:
+                  $ref: '#/components/examples/BotAppExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/BotOrAppNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -1963,6 +2034,23 @@ components:
             name>. Left out, the Bot gets every action of the app, or the
             actions that only read where the organization's apps are locked
             down.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 300
+            pattern: \S
+    BotAppActionsRead:
+      type: object
+      additionalProperties: false
+      required: [actions]
+      properties:
+        actions:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >-
+            Actions of the app the Bot needs, written <app id>/<action name>,
+            at most 50. One the app doesn't offer is left out.
           items:
             type: string
             minLength: 1

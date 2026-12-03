@@ -1,4 +1,10 @@
-import { type Icon, IconLogout, IconMessages } from "@/components/icons";
+import {
+  type Icon,
+  IconArrowsExchange,
+  IconLogout,
+  IconMessages,
+} from "@/components/icons";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
@@ -14,6 +20,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useSidebar } from "@/components/ui/sidebar";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
+import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
 import {
   isNavigationLink,
@@ -30,6 +38,7 @@ import {
   sectionHasPanel,
   useOpenSection,
 } from "@/lib/sections";
+import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
 import { BotsNavBadge } from "../bot-profile/attention";
 import { RecordingDot, useLiveRecording } from "../browser/browser-nav-item";
 import { navigationRender } from "../edition/team-features-dialog";
@@ -40,8 +49,7 @@ import {
   accountMenuItemClassName,
   StripVersion,
 } from "./account-label";
-import { DesktopAppMenuItem } from "./desktop-app-item";
-import { TroubleshootingLogsMenuItem } from "./troubleshooting-logs-item";
+import { HelpMenu } from "./help-menu";
 import { useSignOut } from "./use-sign-out";
 
 /**
@@ -137,8 +145,42 @@ function PageItem({ item }: { item: NavigationLink }) {
 }
 
 /**
- * The account at the strip's foot, and the menu it opens: organizations, the account's pages, Get
- * the desktop app on OpenBot Cloud, Get troubleshooting logs, Sign out.
+ * OpenBot Desktop with OpenBot on this computer, in a desktop app that can connect elsewhere: the
+ * way to an OpenBot that runs somewhere else, OpenBot Cloud or a company's own, where Sign out sits
+ * when there is a sign-in. Nobody signed in here, so there is no Sign out to look for. It opens
+ * Settings → Computer at Connection, whose rows say what each choice does before anything happens.
+ */
+function ConnectInsteadItem() {
+  const connection = useQuery({
+    ...desktopConnectionQueryOptions(),
+    enabled: desktopShell() !== null,
+  }).data;
+  if (connection?.mode !== "local" || !connection.canConnect) return null;
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        className={accountMenuItemClassName}
+        render={
+          <Link hash={COMPUTER_SECTION.connection} to="/settings/computer" />
+        }
+      >
+        <IconArrowsExchange />
+        Connect to an OpenBot
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/**
+ * The account at the strip's foot, and the menu it opens. Whose account it is (name and email),
+ * then a short list: the organization being worked in, which opens the switcher; the account's
+ * pages (Admin for an admin, Settings); Help, which holds Get the desktop app, Get troubleshooting
+ * logs and the version; and Sign out. With OpenBot on this computer, there is no sign-in to end:
+ * the row says where OpenBot runs, and Connect to an OpenBot takes Sign out's place.
+ *
+ * OpenBot for Business is offered only outside a shared organization: somebody working in one
+ * already has what it describes.
  */
 function StripAccount() {
   const navigation = useNavigationItems();
@@ -149,6 +191,12 @@ function StripAccount() {
   const invitationsWaiting = useWaitingInvitationCount();
   const switchOrganization = useSwitchOrganization();
   const { setOpenMobile } = useSidebar();
+  const inSharedOrganization =
+    organizationChoices?.organizations.some(
+      (organization) =>
+        organization.id === organizationChoices.currentId &&
+        !organization.personal,
+    ) ?? false;
   return (
     <AccountMenu>
       <DropdownMenuContent
@@ -174,6 +222,7 @@ function StripAccount() {
         ) : null}
         {navigation
           .filter((item) => item.section === "account")
+          .filter((item) => item.kind !== "dialog" || !inSharedOrganization)
           .map((item) => (
             <DropdownMenuItem
               className={accountMenuItemClassName}
@@ -192,18 +241,21 @@ function StripAccount() {
               <BrandName>{item.label}</BrandName>
             </DropdownMenuItem>
           ))}
-        <DesktopAppMenuItem className={accountMenuItemClassName} />
-        <TroubleshootingLogsMenuItem className={accountMenuItemClassName} />
+        <HelpMenu itemClassName={accountMenuItemClassName} />
+        {signOutOffered ? null : <ConnectInsteadItem />}
         {signOutOffered ? (
-          <DropdownMenuItem
-            className={accountMenuItemClassName}
-            disabled={signOut.pending}
-            onClick={signOut.run}
-            variant="destructive"
-          >
-            <IconLogout />
-            Sign out
-          </DropdownMenuItem>
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className={accountMenuItemClassName}
+              disabled={signOut.pending}
+              onClick={signOut.run}
+              variant="destructive"
+            >
+              <IconLogout />
+              Sign out
+            </DropdownMenuItem>
+          </>
         ) : null}
       </DropdownMenuContent>
     </AccountMenu>

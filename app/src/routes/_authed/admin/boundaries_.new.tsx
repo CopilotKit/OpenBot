@@ -1,10 +1,4 @@
 import {
-  IconCheck,
-  IconCode,
-  IconShieldX,
-  IconSparkles,
-} from "@/components/icons";
-import {
   keepPreviousData,
   useMutation,
   useQuery,
@@ -18,6 +12,7 @@ import {
 } from "@/components/boundaries/describe-rule";
 import { RulePreview } from "@/components/boundaries/rule-preview";
 import { RuleReading } from "@/components/boundaries/rule-reading";
+import { IconCheck } from "@/components/icons";
 import {
   PageCard,
   PageRows,
@@ -37,7 +32,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -237,15 +231,6 @@ function NewRulePage() {
                   onClick={() => choose(option.value)}
                   size="sm"
                 >
-                  <ItemMedia variant="icon">
-                    {describe ? (
-                      <IconSparkles />
-                    ) : custom ? (
-                      <IconCode />
-                    ) : (
-                      <IconShieldX />
-                    )}
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>
                       {template

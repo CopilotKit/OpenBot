@@ -1,48 +1,40 @@
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import * as React from "react";
 import {
-  IconApps,
+  AppsNavigation,
+  AppsToolbar,
+  browseAppsLink,
+} from "@/components/connections/apps-toolbar";
+import {
   IconBrandGoogleDrive,
   IconBrandNotion,
   IconCheck,
   IconChevronRight,
   IconLock,
   IconPlug,
-  IconPlus,
   IconSearch,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import {
-  createFileRoute,
-  Link,
-  type LinkOptions,
-  linkOptions,
-} from "@tanstack/react-router";
-import * as React from "react";
 import {
   PageEmpty,
-  PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { RowMark } from "@/components/layout/row-mark";
+
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
-import { directoryPressMode } from "@/components/plugins/broker-directory";
-import { AppInitial, PluginLogo } from "@/components/plugins/plugin-logo";
-import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
-  type DirectoryPress,
-  useDirectoryPress,
-} from "@/components/plugins/use-directory-press";
+  AppInitial,
+  appVendorLogo,
+  identityVendorLogo,
+  PluginLogo,
+} from "@/components/plugins/plugin-logo";
+import { RefusalSaid } from "@/components/plugins/refusal-said";
 import { providerIcon } from "@/components/settings/linked-accounts";
 import {
   linkedNotice,
   visibleLinkedNotice,
 } from "@/components/settings/linked-notice";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
 import {
   Item,
   ItemActions,
@@ -52,13 +44,10 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
-import { myAppRequestsQueryOptions } from "@/lib/app-access/queries";
 import {
   appSetupQueryOptions,
   appsQueryOptions,
   catalogueQueryOptions,
-  type DirectoryApp,
-  directoryAppsQueryOptions,
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { mayAddApps } from "@/lib/auth/roles";
@@ -68,7 +57,6 @@ import {
   type ConnectionRow,
   catalogueToAddRows,
   connectionRows,
-  directoryRows,
   needsReconnecting,
   personalConnectionRows,
 } from "@/lib/connections/rows";
@@ -83,25 +71,19 @@ import { isHeld, loadFailure } from "@/lib/load-failure";
 import { keyedLookup } from "@/lib/lookup";
 import { useManagePaths } from "@/lib/manage-paths";
 import { useReturnToReconnectList } from "@/lib/moves/use-moved-apps";
-import { sentTo } from "@/lib/organizations/admin-names";
-import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import {
   addedByUrlListedOn,
   brokeredAccountsListedOn,
   serversListedFor,
   sharedAccountsListedOn,
 } from "@/lib/plugins/listed";
-import {
-  directoryProvider,
-  directoryReadFailure,
-  moreAppsRow,
-} from "@/lib/plugins/provider-vocabulary";
+import { directoryProvider } from "@/lib/plugins/provider-vocabulary";
 import {
   connectionsQueryOptions,
   personalConnections,
 } from "@/lib/plugins/queries";
-import { searchTextEntry } from "@/lib/search-text";
 import { loadFirstScreen } from "@/lib/route-data";
+import { searchTextEntry } from "@/lib/search-text";
 
 /**
  * The services a Bot reads as you.
@@ -156,7 +138,13 @@ export const Route = createFileRoute("/_authed/_app/connections/")({
    */
   validateSearch: (
     search: Record<string, unknown>,
-  ): { connected?: string; authorized?: string; linked?: string } => ({
+  ): {
+    connected?: string;
+    authorized?: string;
+    linked?: string;
+    view?: "catalogue";
+  } => ({
+    ...(search.view === "catalogue" ? { view: "catalogue" as const } : {}),
     ...searchTextEntry("connected", search.connected),
     /*
      * A CHANNEL OF ITS OWN, BESIDE `?connected=` AND NEVER FOLDED INTO IT. That one is the Composio
@@ -301,7 +289,7 @@ const MARKS: ReadonlyMap<
 const markFor = (key: string) => keyedLookup(MARKS, key);
 
 function RouteComponent() {
-  const { connected: outcome, authorized, linked } = Route.useSearch();
+  const { connected: outcome, authorized, linked, view } = Route.useSearch();
   /*
    * ALL THREE READ ONCE HERE, AND ALL THREE DROPPED FROM THE URL BELOW — not just `?linked=`.
    *
@@ -357,6 +345,7 @@ function RouteComponent() {
    * person stays here with the failure said, and the notice below is the way back to the list.
    */
   useReturnToReconnectList();
+  const browsing = view === "catalogue";
   const [search, setSearch] = React.useState("");
   const apps = useQuery(appsQueryOptions());
   const catalogue = useQuery(catalogueQueryOptions());
@@ -448,61 +437,17 @@ function RouteComponent() {
   const open = useAppsOpen();
   const openTeam = edition === "team" && open === true;
   const mayAdd = mayAddApps(personal, role) || openTeam;
-  const mayAddServer = mayAdd;
+
   const connectApp = useConnectApp();
   const paths = useManagePaths();
-  // The broker's directory of more apps, as one more tile, where a broker is set up.
+  // Only installations with a directory get the Browse apps tab.
   const provider = directoryProvider(setup.data);
   const directoryAvailable = setup.data?.directoryAvailable ?? false;
-  const moreApps = moreAppsRow(provider, directoryAvailable, "personal");
-  /*
-   * IN BOTH EDITIONS, and in the team edition it opens Browse apps under Connections, never Admin's
-   * copy: a member can't open Admin, and an admin opening it there adds an app for everybody without
-   * connecting their own account.
-   */
-  const browse =
-    edition !== undefined && moreApps.linked
-      ? {
-          title: moreApps.title,
-          description: mayAdd
-            ? moreApps.description
-            : "Find more apps and ask an admin for them.",
-        }
-      : null;
-  const browseLink =
-    provider === "arcade"
-      ? linkOptions({ to: "/connections/browse/arcade" })
-      : linkOptions({ to: "/connections/browse/composio" });
   const authorizationNotice = authorizationNoticeFor(
     arrival.authorized,
     paths.edition,
   );
   const query = search.trim().toLocaleLowerCase();
-  /*
-   * THE SEARCH REACHES THE WHOLE DIRECTORY, not only what is on the page: the directory's own
-   * search, asked once the typing settles (each distinct term is a request to the vendor), and
-   * never with an empty term, so the page never reads all of it up front.
-   */
-  const [directoryTerm, setDirectoryTerm] = React.useState("");
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDirectoryTerm(search.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [search]);
-  const searchesDirectory =
-    edition !== undefined && directoryAvailable && query !== "";
-  const directory = useQuery({
-    ...directoryAppsQueryOptions(directoryTerm),
-    enabled: searchesDirectory && directoryTerm !== "",
-  });
-  const pressMode = directoryPressMode({
-    edition: edition ?? "team",
-    place: "connections",
-    role,
-    open,
-  });
-  const press = useDirectoryPress(pressMode);
-  const mine = useQuery(myAppRequestsQueryOptions(pressMode === "request"));
-  const requested = new Set((mine.data ?? []).map((request) => request.appKey));
   const rows = personal
     ? personalConnectionRows({
         catalogue: catalogue.data ?? [],
@@ -524,75 +469,32 @@ function RouteComponent() {
         links: links.data ?? [],
         providers: providers.data,
       });
-  const matching = rows.filter((row) =>
-    `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query),
+  const available = rows.filter((row) => row.state === "available");
+  if (openTeam)
+    available.push(
+      ...catalogueToAddRows({
+        catalogue: catalogue.data ?? [],
+        added,
+        connected,
+      }),
+    );
+  const connectionsInUse = rows.filter(
+    (row) =>
+      row.state !== "available" ||
+      (row.mark.kind === "provider" &&
+        links.data?.some((link) => link.provider === row.key)),
   );
-  /*
-   * The personal edition answers two questions, one section each: what your Bots use, and what you
-   * can add. Every app you could add is in the second, the ones that need a key included, and the
-   * broker's directory is its last tile.
-   */
-  const yourApps = matching.filter((row) => row.state !== "available");
-  /*
-   * And with apps open in the team edition, the catalogue's apps nobody has added yet, which anybody
-   * adds and connects in one press, as the personal edition's one person does.
-   */
-  const teamToAdd = openTeam
-    ? catalogueToAddRows({ catalogue: catalogue.data ?? [], added, connected })
-    : [];
-  const toAdd = personal
-    ? matching.filter((row) => row.state === "available")
-    : teamToAdd.filter((row) =>
-        `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query),
-      );
-  /*
-   * The directory's apps for this search that aren't on the page already, as tiles under Connect an app.
-   * Read only while the answer is for what is typed now, so a tile never stands for an older term.
-   */
-  const directoryCurrent =
-    searchesDirectory &&
-    directoryTerm.toLocaleLowerCase() === query &&
-    !directory.isPending &&
-    !directory.error;
-  const directoryEntries: DirectoryApp[] = directoryCurrent
-    ? (directory.data ?? [])
-    : [];
-  const directoryFound = directoryRows({
-    entries: directoryEntries,
-    mayAdd,
-    listed: new Set(
-      [...rows, ...teamToAdd].map((row) => row.title.toLocaleLowerCase()),
-    ),
-    requested,
-  });
-  /*
-   * WHO A REQUEST WENT TO, on a tile asked for and waiting: the organization's admins, any of whom
-   * can answer it, so the person knows who to follow up with. In the tile's one line, where the
-   * app's own line was, and whole in its tooltip. Read only while such a tile is on the page.
-   */
-  const asked = sentTo(
-    useOrganizationAdmins(directoryFound.some((row) => row.requested)),
-  );
-  const found = asked
-    ? directoryFound.map((row) =>
-        row.requested ? { ...row, summary: asked } : row,
-      )
-    : directoryFound;
-  // Waiting on the directory for what is typed now: nothing claims "No matches" until it answers.
-  const directoryWaiting =
-    searchesDirectory &&
-    (directoryTerm.toLocaleLowerCase() !== query || directory.isPending);
-  /* The app whose sign-in this page opened, connected now: the wait ends. */
-  const signingInApp = press.signingIn
-    ? (apps.data ?? []).find(
-        (server) => server.directoryEntryId === press.signingIn,
-      )
-    : undefined;
-  const signedIn = signingInApp ? connected.has(signingInApp.id) : false;
-  const { signedIn: endSignIn } = press;
-  React.useEffect(() => {
-    if (signedIn) endSignIn();
-  }, [signedIn, endSignIn]);
+  const matching = (browsing ? available : connectionsInUse)
+    .filter((row) =>
+      `${row.title} ${row.summary}`.toLocaleLowerCase().includes(query),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.state === "needs_reconnect") -
+          Number(a.state === "needs_reconnect") ||
+        a.title.localeCompare(b.title),
+    );
+  const canBrowse = directoryAvailable || available.length > 0 || browsing;
   /*
    * The apps decide whether there is a list at all, and the account links only add to it: a failed
    * links read costs the GitHub and Slack rows and says so, not the whole page.
@@ -606,55 +508,37 @@ function RouteComponent() {
     capabilities.isPending ||
     // And on whether apps are open, so a slow read never draws the locked-down page and then opens it.
     open === undefined;
-  /*
-   * Whether there is a list to draw: apps here, or the directory to find more in. A new
-   * organization with no apps yet still has its search and Browse apps.
-   */
-  const listable =
-    !loading &&
-    !appsError &&
-    !connections.error &&
-    (rows.length > 0 || teamToAdd.length > 0 || browse !== null);
-  /*
-   * A search that matches nothing, here or in the directory, says so once, with no section or
-   * directory tile under it.
-   */
-  const nothingMatches =
-    query !== "" &&
-    matching.length === 0 &&
-    toAdd.length === 0 &&
-    found.length === 0 &&
-    !directoryWaiting &&
-    // A directory that couldn't be searched says so below; it isn't "No matches".
-    !(searchesDirectory && directory.error);
-  const showingApps = listable && !nothingMatches;
-
   return (
     <PageShell
-      /*
-       * The page's one verb: an MCP server OpenBot doesn't list, added by its address. Its own screen,
-       * because it takes a name, an address and sometimes a key (the layout skill's Procedure 5).
-       */
-      action={
-        mayAddServer ? (
-          <Button
-            render={(props) => <Link {...props} to="/connections/new" />}
-            size="sm"
-            variant="outline"
-          >
-            <IconPlus />
-            Add custom MCP
-          </Button>
-        ) : undefined
-      }
       className="@container"
       description={
-        personal
-          ? "Connect your accounts so your Bots can use apps on your behalf."
-          : "Connect your accounts so Bots can use apps on your behalf."
+        browsing
+          ? "Connect an app available on this OpenBot."
+          : "Manage the accounts your Bots can use."
       }
-      title="Apps"
+      title={browsing ? "Browse apps" : "Apps"}
     >
+      {canBrowse && (
+        <AppsNavigation
+          provider={directoryAvailable ? provider : null}
+          browsing={browsing}
+          mayAdd={mayAdd}
+        />
+      )}
+      <AppsToolbar
+        search={search}
+        onSearch={setSearch}
+        count={
+          !loading && !appsError && !connections.error
+            ? `${matching.length} ${matching.length === 1 ? "app" : "apps"}`
+            : undefined
+        }
+        // On the tabs' row when there are tabs; here when there are none.
+        mayAdd={mayAdd && !canBrowse}
+        placeholder={
+          browsing ? "Search available apps" : "Search your connections"
+        }
+      />
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
        * came back to now reads "Connected", which is the same news told by the thing it is news
@@ -691,29 +575,9 @@ function RouteComponent() {
           <RefusalSaid error={connectApp.error} />
         </p>
       ) : null}
-      {press.error ? (
-        <p className="mt-4 text-destructive text-sm" role="alert">
-          <RefusalSaid error={press.error} />
-        </p>
-      ) : null}
-      <SignInNote
-        name={
-          directoryEntries.find((entry) => entry.id === press.signingIn)
-            ?.title ??
-          signingInApp?.title ??
-          "the app"
-        }
-        press={press}
-      />
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
-      {/*
-       * The first section has no heading of its own: in the team edition it is the page's one list,
-       * and "Your connections" under the page's own title said the same thing twice. It holds the search,
-       * which filters every section under it. In the personal edition Your apps and Connect an app
-       * follow as sections of their own.
-       */}
-      <PageSection>
+      <PageSection className="mt-4">
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
          * listConnections that failed would leave the `connected` set empty and every row
@@ -762,60 +626,46 @@ function RouteComponent() {
               ) : null}
             </div>
           </div>
-        ) : !listable ? (
+        ) : matching.length > 0 ? (
+          <ConnectionGrid rows={matching} connectApp={connectApp} />
+        ) : query ? (
+          <PageEmpty icon={IconSearch} title="No matches">
+            Nothing matches “{search.trim()}”.
+          </PageEmpty>
+        ) : (
           <PageEmpty
+            icon={IconPlug}
+            title={browsing ? "No available apps" : "No connections yet"}
             action={
-              edition === "personal" ? (
+              !browsing && canBrowse ? (
+                <Button
+                  render={
+                    <Link
+                      {...browseAppsLink(directoryAvailable ? provider : null)}
+                    />
+                  }
+                  variant="outline"
+                >
+                  Browse apps
+                </Button>
+              ) : !canBrowse && personal ? (
                 <Button
                   render={<Link to="/settings/setup" />}
-                  size="sm"
                   variant="outline"
                 >
                   Open Setup
                 </Button>
               ) : undefined
             }
-            icon={IconPlug}
-            title="No apps yet"
           >
-            {openTeam
-              ? "Apps show up here once they're added. Add one with Add custom MCP."
-              : edition === "team"
-                ? "Apps show up here once an admin turns them on."
-                : edition === "personal"
-                  ? "Apps show up here once OpenBot is set up to reach them."
-                  : "Apps show up here once they're turned on."}
+            {browsing
+              ? "Apps you can connect will appear here."
+              : canBrowse
+                ? "Browse apps to connect your first account."
+                : personal
+                  ? "Open Setup to configure apps for this OpenBot."
+                  : "Apps show up here once an admin turns them on."}
           </PageEmpty>
-        ) : (
-          <>
-            <InputGroup className="h-9 border-transparent bg-muted/60 shadow-none dark:bg-muted/60">
-              <InputGroupAddon>
-                <IconSearch aria-hidden="true" className="size-4" />
-              </InputGroupAddon>
-              <InputGroupInput
-                aria-label="Search apps"
-                placeholder="Search apps"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </InputGroup>
-            {nothingMatches ? (
-              <PageEmpty icon={IconSearch} title="No matches">
-                Nothing matches “{search.trim()}”.
-              </PageEmpty>
-            ) : personal || matching.length === 0 ? null : (
-              <ConnectionGrid
-                connectApp={connectApp}
-                press={press}
-                rows={matching}
-              />
-            )}
-            {searchesDirectory && directory.error ? (
-              <p className="mt-4 text-destructive text-sm" role="alert">
-                {loadFailure(directory.error, directoryReadFailure(provider))}
-              </p>
-            ) : null}
-          </>
         )}
         {/*
          * OpenBot holding off (a move, a brief outage) is said once: when the list above already
@@ -836,44 +686,20 @@ function RouteComponent() {
           </p>
         ) : null}
       </PageSection>
-      {showingApps && personal && yourApps.length > 0 ? (
-        <PageSection title="Your apps">
-          <ConnectionGrid
-            connectApp={connectApp}
-            press={press}
-            rows={yourApps}
-          />
-        </PageSection>
-      ) : null}
-      {/*
-       * Connect an app, in both editions: the apps you could add (the personal edition's catalogue), the
-       * directory's matches for a search, and Browse apps last. In the team edition an admin's press
-       * adds and connects, and so does everybody's with apps open; locked down, a member's asks an
-       * admin.
-       */}
-      {showingApps && (toAdd.length + found.length > 0 || browse) ? (
-        <PageSection title="Connect an app">
-          <ConnectionGrid
-            connectApp={connectApp}
-            press={press}
-            rows={[...toAdd, ...found]}
-            directory={directoryEntries}
-          >
-            {browse ? <BrowseTile browse={browse} link={browseLink} /> : null}
-          </ConnectionGrid>
-        </PageSection>
-      ) : null}
-      {/* OpenBot's step before a sign-in, in OpenBot Desktop's window. */}
-      {press.tab.consentStep}
       {/*
        * The rest of what a Bot signs in with. Saved logins and keys live in the Vault, under
        * Settings; this row is a way in from beside the apps that use them.
        */}
-      <PageSection>
-        <PageRows>
-          <Item render={<Link to="/settings/vault" />} size="sm">
+      {!browsing && (
+        <PageSection>
+          <Item
+            className="flex-nowrap bg-card"
+            variant="outline"
+            render={<Link to="/settings/vault" />}
+            size="sm"
+          >
             <ItemMedia variant="icon">
-              <IconLock />
+              <IconLock aria-hidden="true" />
             </ItemMedia>
             <ItemContent>
               <ItemTitle>Vault</ItemTitle>
@@ -887,8 +713,8 @@ function RouteComponent() {
               <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </ItemActions>
           </Item>
-        </PageRows>
-      </PageSection>
+        </PageSection>
+      )}
     </PageShell>
   );
 }
@@ -897,22 +723,14 @@ function RouteComponent() {
  * Tiles two across, where every other list is one `PageRows` card of divided rows. The accepted
  * exception: connections are apps you pick out by their mark, so they are laid out as tiles rather
  * than read down as a list. In the personal edition, pressing a tile that is not in use connects or
- * adds it. `children` go after the tiles.
+ * adds it.
  */
 function ConnectionGrid({
   rows,
   connectApp,
-  press,
-  directory = [],
-  children,
 }: {
   rows: ConnectionRow[];
   connectApp: ReturnType<typeof useConnectApp>;
-  /** The press for a tile from the directory (`directoryEntryId`), shared with Browse apps. */
-  press: DirectoryPress;
-  /** The directory entries those tiles stand for. */
-  directory?: readonly DirectoryApp[];
-  children?: React.ReactNode;
 }) {
   /*
    * RECONNECT IS ONE PRESS: the app's page opens with its connect started (the sign-in, or the key
@@ -921,25 +739,8 @@ function ConnectionGrid({
    */
   const appPage = useOpenAppPage();
   return (
-    <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
       {rows.map((row) => {
-        const entry = row.directoryEntryId
-          ? directory.find((candidate) => candidate.id === row.directoryEntryId)
-          : undefined;
-        if (entry) {
-          const pending =
-            press.adding.has(entry.id) ||
-            press.requesting.has(row.key) ||
-            (press.signingIn === entry.id && press.tab.pending);
-          return (
-            <ConnectionItem
-              key={`directory-${row.key}`}
-              onPress={row.requested ? undefined : () => press.press(entry)}
-              pending={pending}
-              row={row}
-            />
-          );
-        }
         // An app of the person's own to reconnect; a linked account (GitHub, Slack) opens its page.
         const reconnects =
           row.state === "needs_reconnect" && row.mark.kind !== "provider";
@@ -965,51 +766,12 @@ function ConnectionGrid({
           />
         );
       })}
-      {children}
     </div>
   );
 }
 
 /**
- * Under the notices, while a sign-in this page opened is out: where to finish it, or the link when
- * the browser blocked the tab. The tile itself has left the directory's matches by then.
- */
-function SignInNote({
-  press,
-  name,
-}: {
-  press: DirectoryPress;
-  /** The app the sign-in is for. */
-  name: string;
-}) {
-  const { tab, signingIn } = press;
-  if (!signingIn) return null;
-  if (tab.blockedUrl)
-    return (
-      <p className="mt-4 text-sm" role="status">
-        This browser blocked the tab.{" "}
-        <a
-          className="underline underline-offset-2"
-          href={tab.blockedUrl}
-          rel="noreferrer"
-          target="_blank"
-        >
-          Open {name}'s sign-in
-        </a>
-        .
-      </p>
-    );
-  if (tab.waiting)
-    return (
-      <p className="mt-4 text-muted-foreground text-sm" role="status">
-        Finish signing in to {name} in the tab that opened.
-      </p>
-    );
-  return null;
-}
-
-/**
- * The page's shape before the apps and your accounts have both answered: the search box and a grid
+ * The page's shape before the apps and your accounts have both answered: a grid
  * of tiles as tall as real ones. No tile says Connect or Connected until both reads are in, so an
  * account you have is never shown as one you don't.
  */
@@ -1017,8 +779,7 @@ function ConnectionsLoading() {
   return (
     <div aria-label="Loading your apps" role="status">
       <div aria-hidden="true">
-        <Skeleton className="h-9 w-full rounded-md bg-muted/60 motion-reduce:animate-none" />
-        <div className="mt-4 grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 @min-[36rem]:grid-cols-2">
           {["a", "b", "c", "d"].map((key) => (
             <div
               className="flex min-h-14 items-center gap-3 rounded-lg border border-border bg-card px-3"
@@ -1031,35 +792,6 @@ function ConnectionsLoading() {
         </div>
       </div>
     </div>
-  );
-}
-
-/** The broker's directory of more apps, as the last tile of Connect an app. */
-function BrowseTile({
-  browse,
-  link,
-}: {
-  browse: { title: string; description: string };
-  link: LinkOptions;
-}) {
-  return (
-    <Item
-      className="min-h-14 min-w-0 flex-nowrap gap-3 bg-card px-3 py-1.5"
-      data-testid="account-browse"
-      render={<Link {...link} />}
-      size="sm"
-      variant="outline"
-    >
-      <RowMark className="size-9">
-        <IconApps className="size-4" />
-      </RowMark>
-      <ItemContent className="min-w-0 gap-0.5">
-        <ItemTitle className="block w-auto truncate">{browse.title}</ItemTitle>
-        <ItemDescription className="line-clamp-1 text-xs">
-          {browse.description}
-        </ItemDescription>
-      </ItemContent>
-    </Item>
   );
 }
 
@@ -1078,7 +810,7 @@ function ConnectionItem({
 }) {
   return (
     <Item
-      className="min-h-14 min-w-0 flex-nowrap gap-3 bg-card px-3 py-1.5 text-left"
+      className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-3 bg-card p-4 text-left"
       data-testid={
         row.directoryEntryId ? `directory-${row.key}` : `account-${row.key}`
       }
@@ -1096,22 +828,28 @@ function ConnectionItem({
       size="sm"
       variant="outline"
     >
-      <RowMark className="size-9">
+      <span
+        aria-hidden="true"
+        className="flex size-9 items-center justify-center rounded-md bg-muted/40 [&>img]:size-8 [&>svg]:size-7"
+      >
         <ConnectionMark mark={row.mark} name={row.title} />
-      </RowMark>
+      </span>
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className="block w-auto truncate">{row.title}</ItemTitle>
         {row.summary ? (
-          <ItemDescription
-            className="line-clamp-1 break-all text-xs"
-            title={row.summary}
-          >
+          <ItemDescription className="truncate text-sm" title={row.summary}>
             {row.summary}
           </ItemDescription>
         ) : null}
       </ItemContent>
-      <ItemActions className="shrink-0">
+      <ItemActions className="col-span-2 justify-between border-t pt-2">
+        {row.state === "needs_reconnect" && (
+          <span className="text-xs text-warning">Needs attention</span>
+        )}
         <ConnectionStateLabel pending={pending} row={row} />
+        {!onPress && !row.requested && row.state !== "needs_reconnect" && (
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        )}
       </ItemActions>
     </Item>
   );
@@ -1125,6 +863,19 @@ function ConnectionMark({
   name: string;
 }) {
   if (mark.kind === "logo") return <PluginLogo logo={mark.logo} name={name} />;
+  // GitHub in its own bundled mark; Slack, with none bundled, keeps its icon.
+  if (mark.kind === "provider" && identityVendorLogo(mark.provider)) {
+    const Icon = providerIcon(mark.provider);
+    return (
+      <PluginLogo
+        fallback={<Icon className="size-4" />}
+        logo={identityVendorLogo(mark.provider)}
+        name={name}
+      />
+    );
+  }
+  if (mark.kind === "catalogue" && appVendorLogo(mark.key))
+    return <PluginLogo logo={appVendorLogo(mark.key)} name={name} />;
   const Mark =
     mark.kind === "provider" ? providerIcon(mark.provider) : markFor(mark.key);
   if (!Mark) return <AppInitial name={name} />;

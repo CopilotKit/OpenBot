@@ -33,13 +33,13 @@ import {
   seedAppReads,
   type TodayServer,
 } from "./apps-api";
-import { settleReactWork } from "./settle-react-work";
 import {
   connectionPage,
   MY_CONNECTIONS_PATH,
   myConnectionPath,
   startResponse,
 } from "./connections-api";
+import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -107,6 +107,7 @@ function server(key: string): TodayServer {
 
 let servers: TodayServer[] = [];
 let connected: string[] = [];
+let expired = "";
 let composio = false;
 const writes: string[] = [];
 /** Paths that answer 500, for the states a failed read leaves the page in. */
@@ -131,6 +132,7 @@ const originalFetch = global.fetch;
 beforeEach(() => {
   servers = [server("notion")];
   connected = [];
+  expired = "";
   composio = false;
   writes.length = 0;
   failing = new Set();
@@ -164,7 +166,9 @@ beforeEach(() => {
         );
         const rest = connected.slice(at + 1);
         return connectionPage(
-          connected.slice(at, at + 1).map((serverId) => ({ serverId })),
+          connected
+            .slice(at, at + 1)
+            .map((serverId) => ({ serverId, revoked: serverId === expired })),
           rest.length > 0 ? String(at + 1) : null,
         );
       }
@@ -259,40 +263,28 @@ const tile = (view: ReturnType<typeof draw>["view"], key: string) =>
   view.getByTestId(`account-${key}`);
 
 describe("Connections in the personal edition", () => {
-  test("lists every app you could add under Connect an app, the ones that need setup included, with no count", async () => {
-    const { view } = draw("personal");
-    await view.findByTestId("account-notion");
-    expect(view.getByRole("textbox", { name: "Search apps" })).toBeTruthy();
-    // Nothing is in use yet, so there is no Your apps.
-    expect(view.queryByRole("heading", { name: "Your apps" })).toBeNull();
-    const add = view.getByRole("heading", { name: "Connect an app" })
-      .parentElement?.parentElement as HTMLElement;
-    for (const key of ["notion", "exa", "google-drive", "exa-authenticated"])
-      expect(within(add).getByTestId(`account-${key}`)).toBeTruthy();
-    expect(within(tile(view, "notion")).getByText("Connect")).toBeTruthy();
-    // An app with no account says Connect too: adding it is never a step of its own.
-    expect(within(tile(view, "exa")).getByText("Connect")).toBeTruthy();
-    expect(
-      within(tile(view, "exa-authenticated")).getByText("Set up"),
-    ).toBeTruthy();
-    expect(view.queryByRole("button", { name: /need setup/ })).toBeNull();
-    expect(view.queryByText(/in use/)).toBeNull();
-  });
+  for (const edition of ["personal", "team"] as const) {
+    test(`an empty ${edition} account opens discovery separately`, async () => {
+      const { view, user } = draw(edition);
+      await view.findByText("No connections yet");
+      expect(view.queryByTestId("account-notion")).toBeNull();
+      await user.click(view.getByRole("tab", { name: "Browse apps" }));
+      await view.findByTestId("account-notion");
+    });
 
-  test("apps in use are under Your apps, apart from the ones you could add", async () => {
-    connected = ["notion"];
-    const { view } = draw("personal");
-    const yours = (await view.findByRole("heading", { name: "Your apps" }))
-      .parentElement?.parentElement as HTMLElement;
-    await waitFor(() =>
-      expect(within(yours).getByTestId("account-notion")).toBeTruthy(),
-    );
-    expect(within(yours).queryByTestId("account-exa")).toBeNull();
-    const add = view.getByRole("heading", { name: "Connect an app" })
-      .parentElement?.parentElement as HTMLElement;
-    expect(within(add).queryByTestId("account-notion")).toBeNull();
-    expect(within(add).getByTestId("account-exa")).toBeTruthy();
-  });
+    test(`${edition} shows reconnects before healthy accounts in one grid`, async () => {
+      servers = [server("google-drive"), server("notion")];
+      connected = ["google-drive", "notion"];
+      expired = "notion";
+      const { view } = draw(edition);
+      await view.findByText("Reconnect");
+      expect(view.getByText("2 apps")).toBeTruthy();
+      expect(view.getByTestId("account-notion").nextElementSibling).toBe(
+        view.getByTestId("account-google-drive"),
+      );
+      expect(view.queryByText("Connect an app")).toBeNull();
+    });
+  }
 
   /*
    * The apps and the catalogue are each read a page at a time. Two to a page puts Exa on the second
@@ -303,27 +295,21 @@ describe("Connections in the personal edition", () => {
     pageSize = 2;
     servers = [server("notion"), server("google-drive"), server("exa")];
     const { view } = draw("personal", "/connections", { fetchApps: true });
-    const yours = (await view.findByRole("heading", { name: "Your apps" }))
-      .parentElement?.parentElement as HTMLElement;
-    await waitFor(() =>
-      expect(within(yours).getByTestId("account-exa")).toBeTruthy(),
-    );
+    expect(await view.findByTestId("account-exa")).toBeTruthy();
     expect(within(tile(view, "exa")).getByText("On")).toBeTruthy();
-    const add = view.getByRole("heading", { name: "Connect an app" })
-      .parentElement?.parentElement as HTMLElement;
-    expect(within(add).getByTestId("account-exa-authenticated")).toBeTruthy();
+    expect(view.queryByTestId("account-exa-authenticated")).toBeNull();
   });
 
   test("Routines is not listed: it is on for every Bot and has its own page", async () => {
     servers = [server("notion"), server("routines")];
-    const { view } = draw("personal");
+    const { view } = draw("personal", "/connections?view=catalogue");
     await view.findByTestId("account-notion");
     expect(view.queryByTestId("account-routines")).toBeNull();
   });
 
   test("links to the Vault, where saved logins and keys live", async () => {
     const { view } = draw("personal");
-    await view.findByTestId("account-notion");
+    await view.findByText("No connections yet");
     expect(
       view.getByRole("link", { name: /^Vault/ }).getAttribute("href"),
     ).toBe("/settings/vault");
@@ -332,7 +318,7 @@ describe("Connections in the personal edition", () => {
   });
 
   test("searching finds an app that needs setup", async () => {
-    const { view, user } = draw("personal");
+    const { view, user } = draw("personal", "/connections?view=catalogue");
     await user.type(
       await view.findByRole("textbox", { name: "Search apps" }),
       "drive",
@@ -341,7 +327,7 @@ describe("Connections in the personal edition", () => {
   });
 
   test("Connect on an app with a client goes straight to your account", async () => {
-    const { view, user } = draw("personal");
+    const { view, user } = draw("personal", "/connections?view=catalogue");
     await user.click(await view.findByTestId("account-notion"));
     await waitFor(() =>
       expect(writes).toEqual([`POST ${myConnectionPath("notion", "connect")}`]),
@@ -349,7 +335,10 @@ describe("Connections in the personal edition", () => {
   });
 
   test("Connect on an app nobody added adds it first; one that needs a client set up then opens its page", async () => {
-    const { view, user, history } = draw("personal");
+    const { view, user, history } = draw(
+      "personal",
+      "/connections?view=catalogue",
+    );
     await user.click(await view.findByTestId("account-google-drive"));
     await waitFor(() =>
       expect(history.location.pathname).toBe("/connections/google-drive"),
@@ -358,16 +347,17 @@ describe("Connections in the personal edition", () => {
   });
 
   test("Add on an app with no account turns it on and is done", async () => {
-    const { view, user } = draw("personal");
+    const { view, user } = draw("personal", "/connections?view=catalogue");
     await user.click(await view.findByTestId("account-exa"));
     await waitFor(() => expect(writes).toEqual([`POST ${APPS_PATH}`]));
-    await waitFor(() =>
-      expect(within(tile(view, "exa")).getByText("On")).toBeTruthy(),
-    );
+    await waitFor(() => expect(view.queryByTestId("account-exa")).toBeNull());
   });
 
   test("Set up opens the app's page, where its key is typed", async () => {
-    const { view, user, history } = draw("personal");
+    const { view, user, history } = draw(
+      "personal",
+      "/connections?view=catalogue",
+    );
     await user.click(await view.findByTestId("account-exa-authenticated"));
     await waitFor(() =>
       expect(history.location.pathname).toBe("/connections/exa-authenticated"),
@@ -400,7 +390,7 @@ describe("Connections in the personal edition", () => {
   });
 });
 
-test("with a broker set up, the last tile browses its directory of more apps", async () => {
+test("with a broker set up, the navigation opens its directory of more apps", async () => {
   composio = true;
   const { view } = draw("personal");
   const browse = await view.findByTestId("account-browse");
@@ -409,29 +399,14 @@ test("with a broker set up, the last tile browses its directory of more apps", a
   expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
 });
 
-/** The section a heading titles. */
-const sectionOf = (heading: HTMLElement) =>
-  heading.closest("section") as HTMLElement;
-
-test("Your apps and Connect an app are sections of the page itself, spaced as every section is", async () => {
+test("the shared toolbar stays above the connections grid", async () => {
   connected = ["notion"];
   const { view } = draw("personal");
-  const yours = sectionOf(
-    await view.findByRole("heading", { name: "Your apps" }),
-  );
-  const add = sectionOf(view.getByRole("heading", { name: "Connect an app" }));
-  for (const section of [yours, add]) {
-    // Not a section inside another, and no spacing of its own.
-    expect(section.parentElement?.closest("section")).toBeNull();
-    expect(section.className.split(/\s+/)).toEqual(["mt-12"]);
-  }
-  // The search is at the top of the page's first section, above them both.
+  const yours = await view.findByTestId("account-notion");
   const search = view.getByRole("textbox", { name: "Search apps" });
-  const first = sectionOf(search);
-  expect(first.parentElement?.closest("section")).toBeNull();
-  expect(first.parentElement?.querySelector("section")).toBe(first);
+  expect(search.closest(".sticky")).toBeTruthy();
   expect(
-    first.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING,
+    search.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
 
@@ -446,7 +421,7 @@ test("a search that matches nothing says No matches, with no sections and no dir
   expect(
     view.container.querySelector(".icon-search:not([aria-hidden])"),
   ).not.toBeNull();
-  expect(view.queryByTestId("account-browse")).toBeNull();
+  expect(view.getByTestId("account-browse")).toBeTruthy();
   expect(view.queryByRole("heading", { name: "Your apps" })).toBeNull();
   expect(view.queryByRole("heading", { name: "Connect an app" })).toBeNull();
 
@@ -460,6 +435,7 @@ test("a search that matches nothing says No matches, with no sections and no dir
 });
 
 test("in the team edition, a search that matches nothing says No matches", async () => {
+  connected = ["notion"];
   const { view, user } = draw("team");
   await view.findByTestId("account-notion");
   await user.type(view.getByRole("textbox", { name: "Search apps" }), "zzzz");
@@ -494,7 +470,8 @@ describe("an app under Connections in the personal edition", () => {
   });
 });
 
-test("the team edition's Connections still lists only what an admin turned on, as your accounts", async () => {
+test("the team edition lists connected accounts", async () => {
+  connected = ["notion"];
   const { view } = draw("team");
   expect(await view.findByTestId("account-notion")).toBeTruthy();
   expect(view.queryByText("Sign-ins and keys")).toBeNull();
@@ -516,6 +493,7 @@ async function appsAlert(view: ReturnType<typeof draw>["view"]) {
 
 describe("when Connections can't list apps", () => {
   test("a failed read in the personal edition offers Retry and Setup, and never names an admin", async () => {
+    connected = ["notion"];
     failing = new Set([APPS_PATH]);
     const { view, user } = draw("personal", "/connections", {
       fetchApps: true,
@@ -561,9 +539,9 @@ describe("when Connections can't list apps", () => {
     catalogue = [];
     servers = [];
     const { view } = draw("personal");
-    expect(await view.findByText("No apps yet")).toBeTruthy();
+    expect(await view.findByText("No connections yet")).toBeTruthy();
     expect(
-      view.getByText("Apps show up here once OpenBot is set up to reach them."),
+      view.getByText("Open Setup to configure apps for this OpenBot."),
     ).toBeTruthy();
     expect(
       view.getByRole("button", { name: "Open Setup" }).getAttribute("href"),
@@ -600,9 +578,9 @@ test("while the apps and your accounts load, the page draws tiles' shape and no 
     await view.findByRole("status", { name: "Loading your apps" }),
   ).toBeTruthy();
   expect(view.queryByTestId("account-notion")).toBeNull();
-  expect(view.queryByText("No apps yet")).toBeNull();
+  expect(view.queryByText("No connections yet")).toBeNull();
 
   release();
-  expect(await view.findByTestId("account-notion")).toBeTruthy();
+  expect(await view.findByText("No connections yet")).toBeTruthy();
   expect(view.queryByRole("status", { name: "Loading your apps" })).toBeNull();
 });

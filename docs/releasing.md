@@ -5,19 +5,19 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
 
 ## Cutting one
 
-1. Before cutting, [rebuild the changelog from the code](#rebuild-the-changelog-from-the-code).
-2. Check `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md) reads the way you want it to. It is the
-   release notes. Nothing is generated from commit subjects, because a commit subject is written for
-   the person reading the diff and these notes are for the person deciding whether to upgrade.
-   Anything the API deprecated since the last release is in the Deprecated list under "Before
-   upgrading", with its sunset; CI fails a deprecation the changelog doesn't list
-   ([api/README.md](../api/README.md#deprecating)).
-3. Run **Create release PR** from the Actions tab, choosing `patch`, `minor` or `major`. Leave
-   `kind` as `stable`. Use `dry_run` first if you want to see the version and the notes without
-   opening anything.
-4. Review the pull request it opens. It updates `package.json`, promotes the changelog's
-   `## Unreleased` heading to `## X.Y.Z`, moves the desktop Cargo package/lockfile to the same
-   version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
+1. Before cutting, [check the notes against the code](#check-the-notes-against-the-code).
+2. Run **Create release PR** from the Actions tab, choosing `patch`, `minor` or `major`, with
+   `dry_run` first: it shows the version and the notes without opening anything. The notes are
+   written by the release, from the pull requests it ships (see
+   [Where the notes come from](#where-the-notes-come-from)). Nothing is generated from commit
+   subjects, because a commit subject is written for the person reading the diff and these notes are
+   for the person deciding whether to upgrade. Anything the API deprecated since the last release
+   must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
+   changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
+3. Run it again without `dry_run`. Leave `kind` as `stable`.
+4. Review the pull request it opens. It updates `package.json`, writes the notes into
+   [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
+   desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
    OpenBot server, computer and supervisor images of that release. Those images must be published
    at `vX.Y.Z` before it merges, with their release files (`ghcr.io/copilotkit/openbot:charts-vX.Y.Z`),
    which carry the two Helm charts and the name of the last migration. Tauri reads its version directly from the root `package.json`.
@@ -53,15 +53,33 @@ other three are for a release candidate or beta, and are described under
 [Release candidates and betas](#release-candidates-and-betas) and
 [Finishing a candidate](#finishing-a-candidate).
 
-### Rebuild the changelog from the code
+### Where the notes come from
 
-Entries added to `## Unreleased` since the last release are claims, not evidence, so none is
-trusted as written. Before cutting a release, and before the first candidate or beta of one, go
-through every change since the last release tag (`git log vX.Y.Z..origin/main` and each one's diff),
-check it in the code, and write `## Unreleased` from what the code shows: keep an entry only where
-the code proves it, rewrite one that overstates, understates or misdescribes the change, drop one
-the code does not do, and add one for any change no entry mentions. Land it on `main` as a pull
-request like any other.
+`CHANGELOG.md` is written by the release and by nothing else. No other pull request changes it, and
+CI refuses one that does, so two pull requests never conflict over it. Each pull request carries its
+note in its own description, under `## Changelog`, in the shape the changelog uses: lines under a
+bold heading, such as `**API.**` or `**Before upgrading.**`. One that changes nothing a person
+running OpenBot would notice says `none` there.
+
+Create release PR reads the description of every pull request merged since the previous stable
+release (the highest `vX.Y.Z` tag below the new version) and merges their notes: one group per
+heading, "Before upgrading" first, the rest in the order their pull requests first merged, and each
+group's lines in merge order (scripts/release-prepare.ts, scripts/release-collect-notes.ts). The
+release's own pull requests (release PRs, merge-backs, main's images) are skipped. Lines that were
+under `## Unreleased` before notes moved into descriptions come first, so none is lost. A pull
+request whose note is missing or can't be read stops the run, named, with a link.
+
+To change a note, edit that pull request's description, even after it merged, and run Create release
+PR again. Nobody edits `CHANGELOG.md`.
+
+### Check the notes against the code
+
+Notes are claims, not evidence, so none is trusted as written. Before cutting a release, and before
+the first candidate or beta of one, run Create release PR with `dry_run`, go through every change
+since the last release tag (`git log vX.Y.Z..origin/main` and each one's diff), and check each note
+in the code: keep a note only where the code proves it, rewrite one that overstates, understates or
+misdescribes the change, drop one the code does not do, and add one for any change no note
+mentions. Each fix is an edit to that pull request's description. Then run it again.
 
 ## Desktop build versions
 
@@ -509,10 +527,14 @@ replaces it with a signed one, pinned the same way. Until then the first open ne
 described under [Internal builds](#internal-builds). Link a candidate's installers by its version,
 as described under [Download links](#download-links).
 
-A candidate does not promote the changelog. Its notes are what is under `## Unreleased` at that
-moment, and the final promotes them, so
-[rebuild the changelog from the code](#rebuild-the-changelog-from-the-code) on `main` before the
-first candidate is cut. A candidate also fixes the CLI choice, as described under
+A candidate writes its notes under `## Unreleased` on its release branch, where publishing it reads
+them: the notes of every pull request since the previous stable release, as for a stable release
+(see [Where the notes come from](#where-the-notes-come-from)), fixes merged into the branch
+included. The next candidate and the final write them again from the descriptions, so a note edited
+between candidates is the one that ships. What was under `## Unreleased` before notes moved into
+descriptions is read from the commit the first candidate was cut from, so it counts once.
+[Check the notes against the code](#check-the-notes-against-the-code) before the first candidate is
+cut. A candidate also fixes the CLI choice, as described under
 [Which Intelligence CLI an installer carries](#which-intelligence-cli-an-installer-carries).
 
 `release-policy.json` describes one release: the versions it upgrades from, its database transition,
@@ -539,7 +561,8 @@ The tip of `release/X.Y` must carry a candidate tag. If the branch has moved on 
 candidate, the run stops with "Cut a new candidate first". A final ships what a candidate was
 tested as, so it is cut from the commit a candidate was published from and nothing newer.
 
-The final release PR promotes the changelog and moves the same version files as any release. When
+The final release PR writes the changelog's `## X.Y.Z` section, with an empty `## Unreleased`
+above it, and moves the same version files as any release. When
 it merges, the publish workflow compares the release against its candidate before it builds
 anything, and fails if anything else changed. The allowed difference is:
 
@@ -922,15 +945,15 @@ behavior it is never reached, and on the default behavior it serves what `latest
 
 A forced update, for a release with a security problem and for nothing else. The security floor
 names the lowest safe release of OpenBot Desktop, the back end OpenBot Desktop runs on the computer,
-the phone app and the Recorder. An app below its floor shows one notice, "This version of OpenBot
+OpenBot Mobile and the Recorder. An app below its floor shows one notice, "This version of OpenBot
 has a security problem. Update to keep using it.", and nothing else until it is updated. OpenBot
 Desktop also stops the back end it runs on the computer: no Bot runs and routines pause, and nothing
 is deleted. Update and restart then upgrades the back end at the next start, as every update does.
 
 **Never for a company's own OpenBot.** OpenBot Desktop's own back end always follows the floor,
 because it ships with the app. Any other OpenBot follows it only when the floor lists its address
-under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, the phone
-app and the Recorder connected to a company's server ignore the floor, and so does that server.
+under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, OpenBot
+Mobile and the Recorder connected to a company's server ignore the floor, and so does that server.
 
 ### How it works
 
@@ -1127,7 +1150,7 @@ release commit:
   `backend-images.env` and the `openbot-desktop` version line in
   `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, which may change nothing else. Only a run of `ci.yml` for a push to this repository's `main`, at
   exactly that commit, counts; a pull request's run tests a merge of the PR, not the commit, and
-  skips the component dockerfile checks unless it was labelled `full-ci`. A run still in progress is waited for, up to 40 minutes. In
+  skips the component dockerfile checks unless it was labelled `full-ci`. A run still in progress is waited for, up to 10 minutes; past that the full checks run. In
   their place the job re-runs the checks that read the files the release did change: formatting and
   lint, the desktop version against `package.json`, and every test that names
   `CHANGELOG.md` or `release-policy.json`.

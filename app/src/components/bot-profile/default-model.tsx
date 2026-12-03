@@ -1,7 +1,7 @@
-import { IconChevronRight, IconCpu } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -135,9 +134,6 @@ export function DefaultModelSection({
             ) : undefined
           }
         >
-          <ItemMedia variant="icon">
-            <IconCpu />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Default model</ItemTitle>
             <ItemDescription>{summary}</ItemDescription>
@@ -214,6 +210,8 @@ export function DefaultModelSection({
                         allowSingle
                         catalogue={catalogue}
                         disabled={saving}
+                        // "Use OpenBot's default" above is how a Bot follows the default.
+                        offerAuto={false}
                         onChange={(pick) => {
                           setDraft({
                             ...pick,
