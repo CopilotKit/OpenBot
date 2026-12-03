@@ -1,6 +1,6 @@
-import { IconPhoto, IconX } from "@/components/icons";
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
+import { IconPhoto, IconX } from "@/components/icons";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { kindLabel } from "@/lib/computers/sent-file";
@@ -163,7 +163,7 @@ export function AttachmentStrip({
 
 /** A file's tile: the height of a thumbnail, so a row of both reads as one row. */
 const FILE_TILE =
-  "flex h-20 w-40 flex-col justify-between rounded-xl border border-border bg-muted/40 p-2";
+  "flex h-20 w-40 flex-col justify-between rounded-md border border-border bg-muted p-2";
 
 /**
  * One picture on the composer: its thumbnail, or, when the browser cannot draw it, the file's tile.
@@ -220,13 +220,13 @@ function StagedPicture({
          */
         <Skeleton
           aria-label={`${image.alt ?? "Attachment"}, uploading`}
-          className="size-20 rounded-xl"
+          className="size-20 rounded-md"
           role="img"
         />
       ) : (
         <img
           alt={image.alt ?? "Attachment"}
-          className="size-20 rounded-xl border border-border object-cover"
+          className="size-20 rounded-md border border-border object-cover"
           onError={() => setFailedUrl(image.url)}
           src={image.url}
         />
@@ -262,8 +262,8 @@ function Staged({
     <motion.li
       animate={{ opacity: 1, scale: 1 }}
       className={className ? `relative ${className}` : "relative"}
-      initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.85 }}
-      layout
+      initial={{ opacity: 0, scale: shouldReduceMotion ? 1 : 0.95 }}
+      layout={!shouldReduceMotion}
       transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
     >
       {children}
@@ -288,7 +288,7 @@ function RemoveButton({
   return (
     <button
       aria-label={`Remove ${name}`}
-      className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+      className="absolute top-1 right-1 grid size-5 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-xs outline-none transition-colors after:absolute after:-inset-1.5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       onClick={onRemove}
       type="button"
     >

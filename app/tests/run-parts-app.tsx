@@ -1,8 +1,8 @@
+import { expect } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect } from "bun:test";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { GALLERY as ACTIVITY } from "@/components/gallery/activity";
 import { GALLERY as CARDS } from "@/components/gallery/cards";
@@ -93,6 +93,26 @@ class QuietSocket {
 }
 
 export const runs: SentRun[] = [];
+/** Every join of the conversation the app sends (`agent/<id>/connect`), as it left. */
+export const joins: SentRun[] = [];
+
+/** A join answered with an empty conversation. */
+export function emptyJoin(join: SentRun): Response {
+  const threadId = join.body.threadId;
+  return sse([
+    { type: "RUN_STARTED", threadId, runId: "join" },
+    { type: "MESSAGES_SNAPSHOT", messages: [] },
+    { type: "RUN_FINISHED", threadId, runId: "join" },
+  ]);
+}
+
+/** The server's answer to each join. */
+let answerJoin: (join: SentRun) => Response | Promise<Response> = emptyJoin;
+export function answerJoinsWith(
+  answer: (join: SentRun) => Response | Promise<Response>,
+) {
+  answerJoin = answer;
+}
 /** The server's answer to each run. */
 export let answerRun: (run: SentRun) => Response | Promise<Response> = (run) =>
   reply(run.body);
@@ -171,12 +191,10 @@ export function setUpApp() {
           telemetryDisabled: true,
         });
       if (url.pathname.endsWith("/connect")) {
-        const { threadId } = (await request.json()) as { threadId: string };
-        return sse([
-          { type: "RUN_STARTED", threadId, runId: "join" },
-          { type: "MESSAGES_SNAPSHOT", messages: [] },
-          { type: "RUN_FINISHED", threadId, runId: "join" },
-        ]);
+        const raw = await request.text();
+        const join = { raw, body: JSON.parse(raw) as Record<string, unknown> };
+        joins.push(join);
+        return answerJoin(join);
       }
       if (url.pathname.endsWith("/run")) {
         const raw = await request.text();
@@ -219,10 +237,12 @@ export async function tearDownApp() {
  */
 export async function openConversation(options: {
   runPartsByReference: boolean | undefined;
+  runStateByReference?: boolean;
 }) {
   cleanup();
   queryClient.clear();
   runs.length = 0;
+  joins.length = 0;
   queryClient.setQueryData(deploymentKeys.capabilities(), {
     generativeUi: true,
     selfHostBanner: false,
@@ -230,6 +250,9 @@ export async function openConversation(options: {
     ...(options.runPartsByReference === undefined
       ? {}
       : { runPartsByReference: options.runPartsByReference }),
+    ...(options.runStateByReference === undefined
+      ? {}
+      : { runStateByReference: options.runStateByReference }),
   } as never);
   const view = render(
     <QueryClientProvider client={queryClient}>

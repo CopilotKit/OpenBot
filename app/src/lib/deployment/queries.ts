@@ -98,6 +98,24 @@ export type DeploymentCapabilities = {
    * conversation.
    */
   computerStepsByReference?: boolean;
+  /**
+   * Whether a run may carry its tools, its context and its generative UI catalog by reference,
+   * each named by its hash once the server holds it (`lib/copilot/run-parts.ts`). False from a
+   * server that doesn't say, which takes only whole runs.
+   */
+  runPartsByReference?: boolean;
+  /**
+   * Whether, besides those, a run may name the large pieces of its state by hash: the server keeps
+   * the state every run ends on (`lib/copilot/run-parts.ts`). False from a server that doesn't say,
+   * which takes the state only whole.
+   */
+  runStateByReference?: boolean;
+  /**
+   * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
+   * even while it can't make one right now. False from a server that doesn't say, where those
+   * operations answer 404: a screen shows nothing about them and doesn't ask.
+   */
+  managedWindowsComputers?: boolean;
 };
 
 /**
@@ -193,6 +211,7 @@ export const deploymentKeys = {
   all: ["deployment"] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
+  desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   compatibility: (app: CompatibleApp) =>
     [
       "deployment",
@@ -256,6 +275,30 @@ export function attachmentLimitsQueryOptions() {
         fallback: "Couldn't load how large a file may be.",
       });
       return attachmentLimitsFrom(body.attachmentLimits);
+    },
+  });
+}
+
+/**
+ * The model providers whose sign-in OpenBot Desktop runs and this server then serves
+ * (`desktopSignIns`). A sign-in Desktop runs is offered only where the server names it here: Desktop
+ * can be newer than the OpenBot it started, and signing a person in to a provider that OpenBot does
+ * not serve would end in every model call refused.
+ *
+ * Read again every so often, like the attachment limits, because the OpenBot can be upgraded while
+ * the page stays open. A server that doesn't say, or couldn't be read, names none.
+ */
+export function desktopSignInsQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.desktopSignIns(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }): Promise<readonly string[]> => {
+      const body = await readDeployment({
+        signal,
+        fallback: "Couldn't load which sign-ins OpenBot serves.",
+      });
+      return body.desktopSignIns ?? [];
     },
   });
 }
@@ -326,6 +369,9 @@ export function deploymentCapabilitiesQueryOptions() {
         botComputers: body.botComputers !== false,
         hostedSignIn: body.hostedSignIn === true,
         computerStepsByReference: body.computerStepsByReference === true,
+        runPartsByReference: body.runPartsByReference === true,
+        runStateByReference: body.runStateByReference === true,
+        managedWindowsComputers: body.managedWindowsComputers === true,
       };
     },
   });
@@ -384,6 +430,16 @@ export function useNoBotComputers(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.botComputers === false;
+}
+
+/**
+ * Whether this OpenBot keeps the Windows computers it makes for people: true only once the server
+ * has said so. False while the answer is on its way, and from a server that doesn't say, so a screen
+ * asks for the list only where there is one.
+ */
+export function useManagesWindowsComputers(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.managedWindowsComputers === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

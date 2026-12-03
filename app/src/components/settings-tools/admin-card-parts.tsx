@@ -43,7 +43,7 @@ export function CardRows({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-lg border border-border bg-background/40 dark:border-transparent dark:bg-muted/30",
+        "overflow-hidden rounded-lg border border-border bg-muted",
         "[&_[data-slot=item]]:rounded-none [&_[data-slot=item]]:px-3 [&_[data-slot=item]]:py-2.5",
         "[&_[data-slot=separator][data-orientation=horizontal]]:mx-3 [&_[data-slot=separator][data-orientation=horizontal]]:w-auto",
         className,
@@ -343,7 +343,7 @@ export function AdminChangeCard({
   const badge = STATE_BADGES[state];
   return (
     <figure
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-slot="admin-change-card"
       data-state={state}
     >

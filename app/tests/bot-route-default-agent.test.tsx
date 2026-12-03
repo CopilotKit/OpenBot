@@ -388,7 +388,7 @@ test("/bot opens a live Computer sidebar with ownership controls and preserves t
   expect(chat.dataset.agentId).toBe("general-assistant");
   expect(view.getByDisplayValue("Keep this conversation")).toBeTruthy();
   expect(view.getByRole("button", { name: "Open Computer" })).toBeTruthy();
-  fireEvent.click(view.getByRole("button", { name: "New chat" }));
+  fireEvent.click(view.getByRole("button", { name: "New conversation" }));
   await waitFor(() =>
     expect(view.getByTestId("copilot-chat").dataset.threadId).not.toBe(
       chat.dataset.threadId,

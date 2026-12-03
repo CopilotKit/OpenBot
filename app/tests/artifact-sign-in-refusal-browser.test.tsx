@@ -229,7 +229,7 @@ describe.skipIf(!asked)("an artifact the sign-in may not see", () => {
             .waitFor({ timeout: 15_000 });
           await gone
             .getByText(
-              "“Launch plan” was deleted, or it isn't shared with you any more.",
+              "“Launch plan” was deleted, or it isn't shared with you any more. Ask its owner to share it again.",
             )
             .waitFor({ timeout: 15_000 });
           await list.waitFor({ timeout: 15_000 });

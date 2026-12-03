@@ -5,17 +5,30 @@
  *
  *   prepared -> quiescing -> backing-up -> promoting -> verifying -> accepted
  *
- * For a release that needs downtime or changes the database in a way the previous release cannot
- * read, write admission stops first: every release CronJob is suspended and waited for, and the
- * server scales to zero. Then a fresh backup is taken and must succeed. Only then does the new
- * release apply (the tool runs `helm upgrade`; the agent pins Flux to the release's chart digest).
- * The result is verified by the server Deployment's pinned image and release annotations and by
- * what the running server says about itself on /release.
+ * Two decisions, kept apart because the release policy keeps them apart:
+ *
+ * - Stopping the server (`quiesce`) is for a release that declares `upgrade.requiresDowntime`, the
+ *   one whose database the previous release cannot work against (docs/api-and-migrations.md, rule
+ *   9). Every release CronJob is suspended and waited for, and the server scales to zero.
+ * - A fresh backup (`freshBackup`) is for every upgrade that changes the database (rule 7) or whose
+ *   recovery is restoring one (`rollbackCompatible: false`). Without downtime it is taken with the
+ *   server still serving: the previous release keeps working on the database the migration leaves
+ *   (rule 1), so the chart's rolling update replaces the servers one by one while old ones serve.
+ *
+ * `rollbackCompatible` is not a reason to stop the server. It says whether the previous release may
+ * be returned to after the upgrade as its recovery (`restart-previous`); when it is false, recovery
+ * is restoring the backup. That is why it asks for the backup, not for downtime.
+ *
+ * The backup must succeed before the new release applies (the tool runs `helm upgrade`; the agent
+ * pins Flux to the release's chart digest). The result is verified by the server Deployment's
+ * pinned image and release annotations and by what the running server says about itself on
+ * /release.
  *
  * Nothing rolls back on its own. A failure before the release applied puts the quiescing back
  * exactly (`failed`, another attempt may follow). A failure after it applied, when the database may
- * have changed, holds writes off and ends in `recovery-required`, which blocks every further
- * promotion until a person has recovered.
+ * have changed, ends in `recovery-required`, which blocks every further promotion until a person has
+ * recovered; a release that declared downtime also holds writes off, while one without downtime is
+ * left serving, because the previous release works on the resulting database.
  */
 import type { ReleaseManifest } from "./release-manifest";
 
@@ -181,10 +194,23 @@ export function promotionValues(
     server: { podAnnotations: annotations },
   };
 }
-/** Whether a promotion to `candidate` stops writes and takes a fresh backup first. */
-export function needsMaintenance(candidate: ReleaseManifest) {
+/**
+ * Whether a promotion to `candidate` stops the server and scheduled work before it backs up and
+ * applies: only for a release that declares downtime. Every other release, migrating or not, rolls:
+ * the previous release keeps serving on the database the new one's migrations leave.
+ */
+export function needsQuiescing(candidate: ReleaseManifest) {
+  return candidate.upgrade.requiresDowntime;
+}
+
+/**
+ * Whether a promotion to `candidate` takes a fresh backup before it applies. Downtime aside, a
+ * release whose recovery is restoring a backup (`rollbackCompatible: false`) needs one to restore.
+ * The agent also asks for it whenever the database changes at all.
+ */
+export function needsFreshBackup(candidate: ReleaseManifest) {
   return (
-    candidate.upgrade.requiresDowntime ||
+    needsQuiescing(candidate) ||
     !candidate.compatibility.database.rollbackCompatible
   );
 }
@@ -498,14 +524,19 @@ interface PromotionStepsBase {
   save: (journal: PromotionJournal) => void | Promise<void>;
   /** The server Deployment as it was before anything changed. */
   before: Deployment;
-  /** Whether to stop writes and take a fresh backup first; `needsMaintenance(candidate)` when left
-   * out. The agent also asks for it whenever the database changes at all. */
-  maintenance?: boolean;
+  /** Whether to stop the server and scheduled work before the backup and the release;
+   * `needsQuiescing(candidate)` when left out. True asks for the fresh backup too. */
+  quiesce?: boolean;
+  /** Whether to take a fresh backup before the release applies, with the server serving unless
+   * `quiesce`; `needsFreshBackup(candidate)` when left out. The agent also asks for it whenever the
+   * database changes at all. */
+  freshBackup?: boolean;
   /** A registry mirror the customer chose; the digest stays pinned either way. */
   mirror?: string;
   /** Records what the promotion starts from, before the first phase is written. */
   prepare?: () => void | Promise<void>;
-  /** Takes a fresh backup after quiescing and returns only once it is verified. */
+  /** Takes a fresh backup (after quiescing, when the promotion quiesces) and returns only once it
+   * is verified. */
   backup: () => Promise<void>;
   /** Applies the candidate and returns once its workloads are rolled out (or have failed). */
   apply: () => Promise<void>;
@@ -520,7 +551,8 @@ export async function runPromotion(
 ): Promise<PromotionJournal> {
   const { target, candidate, journal } = steps;
   const cluster = steps.cluster ?? kubectlCluster(steps.run);
-  const downtime = steps.maintenance ?? needsMaintenance(candidate);
+  const downtime = steps.quiesce ?? needsQuiescing(candidate);
+  const backUp = downtime || (steps.freshBackup ?? needsFreshBackup(candidate));
   let scaledDown = false;
   let verified = false;
   const phase = async (value: PromotionPhase) => {
@@ -552,6 +584,11 @@ export async function runPromotion(
       scaledDown = true;
       await cluster.scaleServer(target, 0);
       await cluster.waitForServerStopped(target, stopSeconds);
+    }
+    if (backUp) {
+      // Without downtime the server keeps serving while the backup runs: the backup is a
+      // consistent copy of a live database, and the previous release goes on working on the
+      // database the release then migrates, so the chart's rolling update needs no stop.
       await phase("backing-up");
       await steps.backup();
     }
@@ -611,8 +648,10 @@ export async function runPromotion(
         await phase("recovery-required");
       }
     } else {
-      // Only a maintenance transition that has not verified needs writes held off. A rollback-
-      // compatible transition is left serving: the previous code accepts the resulting schema.
+      // Only a release that declared downtime and has not verified needs writes held off. Any
+      // other is left serving: the previous release works on the resulting database (the policy's
+      // promise for `requiresDowntime: false`), and its pods keep serving while new ones that
+      // fail never become ready.
       if (downtime && !verified) {
         try {
           await cluster.scaleServer(target, 0);

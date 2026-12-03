@@ -5,6 +5,7 @@ import {
   auditChangeWords,
   auditEventWords,
   dataWords,
+  taskRefusalWords,
 } from "@openbot/shared/audit-words";
 import {
   type ConnectPrompt,
@@ -21,8 +22,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
+import {
+  type AuditOutcome,
+  changeOutcomeOf,
+  outcomeOf,
+} from "@/lib/audit/outcome";
 import { silenceOf } from "@/lib/audit/silence";
+import { turnedAwayLine } from "@/lib/audit/turned-away";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import { atStart } from "@/lib/manage-paths";
 import { modelNamer } from "@/lib/models/names";
@@ -37,6 +43,13 @@ export type AuditEvent = {
   /** Absent on a deployment that has not migrated yet. */
   initiatorKind?: string;
   initiatorId?: string | null;
+  /**
+   * What signed in the request it was written in: `session`, `api-key` or `app-token`. Null where
+   * none did, and absent from a server older than this field.
+   */
+  credentialKind?: string | null;
+  /** The API key's id or the app's client id. */
+  credentialId?: string | null;
   eventType: string;
   targetType: string;
   targetId: string | null;
@@ -351,12 +364,50 @@ export function subjectText(event: AuditEvent, storedNames = true): string {
   // What an admin asked the trail, in their words.
   if (event.eventType === "audit.asked" || event.eventType === "what_if.asked")
     return typeof payload.question === "string" ? payload.question : "";
+  // Where the computer's network rules stopped a connection, and how often before it was reported.
+  if (
+    event.eventType === "computer.network_refused" &&
+    typeof payload.host === "string"
+  ) {
+    const where =
+      typeof payload.port === "number"
+        ? `${payload.host}:${payload.port}`
+        : payload.host;
+    return typeof payload.count === "number" && payload.count > 1
+      ? `${where} · ${payload.count} times`
+      : where;
+  }
+  // How much the retention policy deleted.
+  if (
+    event.eventType === "audit.retention_swept" &&
+    typeof payload.deleted === "number"
+  )
+    return `${payload.deleted} ${payload.deleted === 1 ? "row" : "rows"}`;
   // Which permission, for whom: one sentence can save several switches, each a row of its own.
   if (event.eventType === "capability.changed")
     return permissionSubject(payload);
   // Which team, by the name it had then: every team event keeps it, so a deleted team is still named.
   if (event.eventType.startsWith("team.") && typeof payload.team === "string")
     return payload.team;
+  // Which task, by the title its card shows, or by what the Bot called one nobody could find; which
+  // subtask, by the work it was given.
+  if (event.eventType.startsWith("task.")) {
+    if (typeof payload.title === "string" && payload.title.trim())
+      return payload.title;
+    // What the Bot called it, unless that was the task's id: a raw id is never the task's name.
+    if (
+      typeof payload.asked === "string" &&
+      payload.asked !== payload.task &&
+      !UUID.test(payload.asked.trim())
+    )
+      return payload.asked;
+    return "";
+  }
+  if (
+    event.eventType.startsWith("agent.subagent_") &&
+    typeof payload.task === "string"
+  )
+    return payload.task;
   if (!storedNames) {
     const words = subjectWords(event);
     if (words !== undefined) return words;
@@ -492,6 +543,47 @@ function personOf(event: AuditEvent): string | undefined {
   return event.startedBy?.trim() || undefined;
 }
 
+/** What a row says when nothing recorded what started it. */
+const NOT_RECORDED = "Not recorded";
+
+/** OpenBot's own apps, by the client id a row records for an app's sign-in. */
+const OPENBOT_APPS: Readonly<Record<string, string>> = {
+  "openbot-cli": "OpenBot CLI",
+  "openbot-desktop-oauth": "OpenBot Desktop",
+  "openbot-mobile": "OpenBot Mobile",
+};
+
+/**
+ * How the person reached OpenBot to do it, where that was not their own browser: "with an API key",
+ * or "in OpenBot Desktop" for one of OpenBot's apps. Empty for a session, which is the usual way,
+ * and for a row that records none. The key's id and the app's id are in the export.
+ */
+export function credentialText(event: AuditEvent): string {
+  if (event.credentialKind === "api-key") return "with an API key";
+  if (event.credentialKind === "app-token") {
+    const app = event.credentialId
+      ? OPENBOT_APPS[event.credentialId]
+      : undefined;
+    return app ? `in ${app}` : "in an OpenBot app";
+  }
+  return "";
+}
+
+/**
+ * What started the chain a hop belongs to, from the `origin` its row carries, when that was not a
+ * person: the row's actor already names the person. Undefined for a row with no origin.
+ */
+function chainBeganWith(origin: unknown): string | undefined {
+  const kind =
+    origin && typeof origin === "object"
+      ? (origin as { kind?: unknown }).kind
+      : undefined;
+  if (kind === "routine") return "a routine";
+  if (kind === "responsibility") return "a goal";
+  if (kind === "memory") return "a memory source";
+  return undefined;
+}
+
 /**
  * Who started a row, as the row's Started by filter and its line under the Bot both say it.
  * `deployment` is what OpenBot itself is called on this screen: "this deployment" in Admin, and
@@ -508,14 +600,22 @@ export function startedByText(
   switch (initiatorKindOf(event)) {
     case "routine":
       return "A routine";
-    case "handoff":
-      return event.initiatorId
+    case "handoff": {
+      const by = event.initiatorId
         ? `Handed on by ${nameFor(event.initiatorId)}`
         : "Handed on";
+      const began = chainBeganWith(event.payload?.origin);
+      return began ? `${by}, started by ${began}` : by;
+    }
     case "memory":
       return "A memory source";
     case "responsibility":
       return "A goal";
+    case "directory":
+      return "Your company's directory";
+    // The server wrote no initiator and nobody signed in the request: never shown as a person.
+    case "unknown":
+      return NOT_RECORDED;
     case "deployment":
       return atStart(deployment);
     default: {
@@ -574,6 +674,15 @@ function permissionSetting(payload: Record<string, unknown>): string {
   return payload.scopeKind === "group" ? "Granted" : "Turned on";
 }
 
+/**
+ * A change that did not simply happen, in place of the words its type has for one that did: "A person
+ * pressed stop" for a stop that never stopped read as done.
+ */
+const CHANGE_OUTCOME_WORDS: Readonly<Record<string, string>> = {
+  failed: "Did not happen",
+  unknown: "Outcome unknown",
+};
+
 export function decisionText(event: AuditEvent, storedNames = true): string {
   const payload = event.payload ?? {};
   if (event.eventType === "capability.changed")
@@ -602,6 +711,8 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
     approvalText(event) ??
     (legacy?.outcome === "requested" ? "Asked for" : undefined) ??
     notConnectedText(event) ??
+    (heldForReview(event) ? "Waiting for a person" : undefined) ??
+    CHANGE_OUTCOME_WORDS[changeOutcomeOf(payload) ?? ""] ??
     (legacy ? undefined : DECISIONS[event.eventType]) ??
     (outcome === "refused"
       ? "Blocked"
@@ -609,6 +720,75 @@ export function decisionText(event: AuditEvent, storedNames = true): string {
         ? "Did not happen"
         : "Allowed")
   );
+}
+
+/** Why an allowed action was not carried out, where the row's outcome alone says it. */
+const NOT_CARRIED_OUT_WORDS: Readonly<Record<string, string>> = {
+  abandoned: "OpenBot couldn't carry it out after trying several times.",
+  left: "The conversation couldn't go on, so it wasn't carried out.",
+};
+
+/** The checks just before an allowed action ran, in a person's words. The server's are the Bot's. */
+const RECHECK_WORDS: readonly (readonly [RegExp, string])[] = [
+  [
+    /has not been given the tool/i,
+    "The Bot no longer had this action when it came to run.",
+  ],
+  [
+    /rule that allowed this was removed/i,
+    "The rule that allowed it was removed before it ran.",
+  ],
+  [
+    /action or resolved target has changed/i,
+    "What it would act on changed after it was allowed.",
+  ],
+];
+
+/** A stored action or app name (`notes/create_note`): never in a sentence a person reads. */
+const STORED_REF = /\b[\w.-]+\/[\w.-]+\b/;
+
+/**
+ * The line under "Not done", said once and in a person's words. The row keeps the sentence the Bot
+ * was told ("Not done: This Bot has not been given the tool notes/create_note. Ask the person
+ * again…"), and drawn as it stood it said "Not done" twice and named the action by its stored name.
+ */
+function notCarriedOutLine(
+  payload: Record<string, unknown>,
+): string | undefined {
+  const outcome = typeof payload.outcome === "string" ? payload.outcome : "";
+  const own = NOT_CARRIED_OUT_WORDS[outcome];
+  if (own) return own;
+  if (typeof payload.reason !== "string" || !payload.reason.trim())
+    return undefined;
+  const why = outcomeForPerson(payload.reason)
+    .replace(/^Not (?:done|run)\s*[:.]\s*/i, "")
+    .trim();
+  for (const [pattern, words] of RECHECK_WORDS)
+    if (pattern.test(why)) return words;
+  if (!why || STORED_REF.test(why))
+    return outcome === "recheck_refused"
+      ? "It was checked again just before it ran, and turned down."
+      : "It was turned down when it came to run.";
+  return `${why.charAt(0).toUpperCase()}${why.slice(1)}`;
+}
+
+/**
+ * A memory a Bot formed, or an app's read brought in, that no Bot is given until the person confirms
+ * it. Nothing was allowed yet: it waits for the person, as an approval that is asked and not yet
+ * answered does, and reads in the same words. Drawn as "Allowed", it said the planted fact was in.
+ */
+function heldForReview(event: AuditEvent): boolean {
+  const payload = event.payload ?? {};
+  if (payload.reviewState !== "unreviewed") return false;
+  if (event.eventType === "memory.remembered")
+    return payload.outcome === "waiting_for_review";
+  // A read that only took things out leaves nothing waiting.
+  if (event.eventType === "memory.imported")
+    return (
+      payload.outcome === "imported" &&
+      (typeof payload.written !== "number" || payload.written > 0)
+    );
+  return false;
 }
 
 /**
@@ -852,10 +1032,17 @@ export function decisionDetails(
   )
     lines.push(outcomeForPerson(gate.reason));
   if (
-    event.eventType === "approval.withdrawn" &&
+    (event.eventType === "approval.withdrawn" ||
+      // Why it asked, as a withdrawal says why.
+      event.eventType === "approval.requested") &&
     typeof payload.reason === "string"
   )
     lines.push(outcomeForPerson(payload.reason));
+  // Why an allowed action was then not done, once, under "Not done".
+  if (event.eventType === "approval.not_carried_out") {
+    const why = notCarriedOutLine(payload);
+    if (why) lines.push(why);
+  }
   /*
    * Why this run was offered what it was, which is the only part of a discovery row that cannot be
    * worked out from the numbers. "Nothing declared" and "selector unavailable" both offer everything
@@ -887,8 +1074,52 @@ export function decisionDetails(
     typeof payload.reason === "string"
   )
     lines.push(payload.reason);
+  // Why an account deletion or a link code was turned away, in words, never the stored code.
+  const turnedAway = turnedAwayLine(event);
+  if (turnedAway) lines.push(turnedAway);
   if (event.eventType === "bot.declined" && typeof payload.reason === "string")
     lines.push(`${payload.reason}, reported by the Bot itself`);
+  // Why a file never reached the person, in the words they were told, and why a subtask ended.
+  if (
+    (event.eventType === "file.send_refused" ||
+      event.eventType === "file.send_failed") &&
+    typeof payload.reason === "string"
+  )
+    lines.push(payload.reason);
+  // Why a task action was refused, from the code the row keeps, in words for people. Never the
+  // sentence the Bot was told, and never the code itself.
+  if (
+    event.eventType === "task.delegate_refused" ||
+    event.eventType === "task.follow_up_refused" ||
+    event.eventType === "task.stop_refused"
+  ) {
+    const why = taskRefusalWords(payload.reason);
+    if (why) lines.push(why);
+  }
+  if (
+    event.eventType === "agent.subagent_failed" &&
+    typeof payload.reason === "string"
+  )
+    lines.push(
+      payload.reason === "stopped"
+        ? "The turn it was working for was stopped."
+        : payload.reason,
+    );
+  // What the computer or OpenBot did by itself says why, in the words the computer or OpenBot used.
+  if (
+    (event.eventType === "computer.network_refused" ||
+      event.eventType === "computer.replaced" ||
+      event.eventType === "computer.reports_dropped" ||
+      event.eventType === "audit.retention_swept") &&
+    typeof payload.reason === "string"
+  )
+    lines.push(payload.reason);
+  // A Bot's memory ask that was refused, or an app's read that failed: the sentence it was told.
+  if (
+    event.eventType.startsWith("memory.") &&
+    typeof payload.reason === "string"
+  )
+    lines.push(payload.reason);
   if (event.eventType === "computer.limit_reached")
     lines.push(...computerLimitLines(payload));
   const notConnected = connectPromptOf(event);
@@ -896,6 +1127,9 @@ export function decisionDetails(
     lines.push(notConnectedLine(notConnected, storedNames));
   else if (failed && typeof payload.failure === "string")
     lines.push(payload.failure);
+  // Why a change failed, or that nobody could say how it ended, as the server recorded it.
+  else if (changeOutcomeOf(payload) && typeof payload.error === "string")
+    lines.push(payload.error);
   /*
    * The two numbers the stall row is worth reading for. Without them every stalled turn looks the
    * same, and the difference between an endpoint that dies halfway through an answer and one that
@@ -986,6 +1220,8 @@ export function searchTextOf(
     hostText(event),
     botText(event, nameFor),
     startedByText(event, nameFor, deployment, viewer),
+    // How they reached OpenBot, so "API key" finds every row a key made.
+    credentialText(event),
     // Who did it, by email, on any row that says so, whatever started it, "you" included.
     personOf(event) ?? "",
     decisionText(event),
@@ -1084,6 +1320,7 @@ export function StartedByCell({
     event.initiatorKind === "handoff" ||
     event.initiatorKind === "responsibility" ||
     event.initiatorKind === "memory";
+  const how = credentialText(event);
   return (
     <span
       className={
@@ -1091,19 +1328,21 @@ export function StartedByCell({
       }
     >
       {startedByLine(startedByText(event, nameFor, deployment, viewer))}
+      {how ? ` ${how}` : null}
     </span>
   );
 }
 
 /**
  * Under the Bot's name, so it says what it is: "Started by a routine", "Handed on by Scout",
- * "Started by OpenBot", "Started by you". Only a leading "A" or "This", or "You" on its own, is
- * lowered; a name keeps its capitals.
+ * "Started by OpenBot", "Started by you". Only a leading "A", "This" or "Your", or "You" on its own,
+ * is lowered; a name keeps its capitals. A row nothing recorded a start for says so.
  */
 export function startedByLine(text: string): string {
+  if (text === NOT_RECORDED) return "Not recorded who or what started it";
   return text.startsWith("Handed on")
     ? text
-    : `Started by ${text.replace(/^(?:(?:A|This) |You$)/, (word) => word.toLowerCase())}`;
+    : `Started by ${text.replace(/^(?:(?:A|This|Your) |You$)/, (word) => word.toLowerCase())}`;
 }
 
 export function DecisionCell({
@@ -1330,6 +1569,9 @@ const DISCOVERY_REASONS: Record<string, string> = {
   selected: "Chosen by skill",
 };
 
+/** An id as the server mints them for tasks and most rows: never a name to put on screen. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Target types whose id is a name worth putting on screen; anything else falls through. */
 const NAMED_TARGETS = new Set([
   "component",
@@ -1366,6 +1608,13 @@ const DECISIONS: Record<string, string> = {
   // Not "Allowed": nobody asked. The computer was idle, and its files and sign-ins are kept.
   "computer.suspended": "Turned off while idle",
   "computer.resumed": "Started again",
+  // Not "Allowed": nobody asked. OpenBot replaced it, and its files and sign-ins are kept.
+  "computer.replaced": "Replaced by OpenBot",
+  "computer.network_refused": "Blocked by the network rules",
+  "computer.terminal_command": "Typed by a person in control",
+  "computer.reports_dropped": "Some of the record was lost",
+  // Nothing was decided: the retention policy deleted rows past its window, and this row says how many.
+  "audit.retention_swept": "Deleted by the retention policy",
 
   "component.granted": "Granted to this Bot",
   "component.revoked": "Taken away from this Bot",
@@ -1392,6 +1641,12 @@ const DECISIONS: Record<string, string> = {
 
   // A request closed without an answer: asking was turned off, or a rule now allows it.
   "approval.withdrawn": "Withdrawn",
+  // Asked and not yet answered when it was written: the person's decision is its own row.
+  "approval.requested": "Waiting for a person",
+  // Allowed, and then not done: refused when it came to run, or its outcome is unknown.
+  "approval.not_carried_out": "Not done",
+  "agent.question_answered": "Answered",
+  "agent.question_dismissed": "Put down without an answer",
   // A draft for the admin to read, as a boundary's is. Nothing was decided and nothing changed.
   "approval.rules_translated": "Drafted, not saved",
   "plugin.grants_translated": "Drafted, not saved",
@@ -1402,6 +1657,22 @@ const DECISIONS: Record<string, string> = {
 
   "configuration.changed": "Configuration changed",
   "credential.created": "Credential saved",
+
+  // A file pulled from the Bot's computer that never reached the person. The reason is under it.
+  "file.send_refused": "Not sent",
+  "file.send_failed": "Couldn't send it",
+  // A Bot working a task thread for the person.
+  "task.delegated": "Task started",
+  "task.followed_up": "Sent to the task",
+  "task.stopped": "Task stopped",
+  "task.delegate_refused": "Refused",
+  "task.follow_up_refused": "Refused",
+  "task.stop_refused": "Refused",
+  // A subtask from its start to how it ended.
+  "agent.subagent_started": "Started",
+  "agent.subagent_finished": "Finished",
+  "agent.subagent_handed_back": "Handed back to the conversation",
+  "agent.subagent_failed": "Didn't finish",
 };
 
 function hostOf(url: string): string {

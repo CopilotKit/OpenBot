@@ -990,9 +990,7 @@ export function summarise(all: readonly StepDetails[]): string {
   ].filter(Boolean);
   if (connectors.length === 1) phrases.push(`used ${connectors[0]}`);
   else if (connectors.length > 1)
-    phrases.push(
-      `used ${plural(connectors.length, "connector", "connectors")}`,
-    );
+    phrases.push(`used ${plural(connectors.length, "app", "apps")}`);
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
@@ -1368,6 +1366,7 @@ export function StepOutput({
       </div>
       {long ? (
         <button
+          aria-expanded={open}
           className="mt-1 text-muted-foreground hover:text-foreground"
           onClick={() => setOpen(!open)}
           type="button"

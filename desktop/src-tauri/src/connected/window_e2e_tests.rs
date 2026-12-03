@@ -12,6 +12,8 @@ A debug build of the app, named by `OPENBOT_E2E_APP`, with the test's own:
   launch does;
 - `OPENBOT_DESKTOP_TEST_BROWSER`: the address the app opens in the person's browser is written to
   a file, and this test opens it as the person's browser would, and approves;
+- `OPENBOT_DESKTOP_TEST_DOWNLOADS`: the person's Downloads folder, in the test's own home, where a
+  file the page downloads is saved (`downloads`);
 - `OPENBOT_DESKTOP_PROJECT` and a home of its own: its own identifier, so its own single-instance
   lock and folders, and never the installed app's.
 
@@ -29,6 +31,16 @@ use std::time::{Duration, Instant};
 
 /// How long one launch has to sign in or show OpenBot and quit by itself.
 const LAUNCH: Duration = Duration::from_secs(120);
+
+/// One test's app at a time. Every run of the debug build shares one webview cookie store, for
+/// every port of 127.0.0.1, so one test's sign-out signed the other's window out mid-launch.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 struct Launch {
     app: PathBuf,
@@ -49,6 +61,7 @@ impl Launch {
             .env(crate::stack::PROJECT_VARIABLE, &self.project)
             .env("OPENBOT_DESKTOP_TEST_CONNECT", &self.address)
             .env("OPENBOT_DESKTOP_TEST_BROWSER", &self.browser)
+            .env("OPENBOT_DESKTOP_TEST_DOWNLOADS", self.downloads())
             .env("COPILOTKIT_TELEMETRY_DISABLED", "1")
             .env("DO_NOT_TRACK", "1")
             .env("OPENBOT_LOG_LEVEL", "info")
@@ -56,6 +69,11 @@ impl Launch {
             .stderr(err)
             .spawn()
             .unwrap_or_else(|error| panic!("could not start {}: {error}", self.app.display()))
+    }
+
+    /// The person's Downloads folder, in the test's own home.
+    fn downloads(&self) -> PathBuf {
+        self.home.join("Downloads")
     }
 
     /// The addresses the app has asked the person's browser to open, in order.
@@ -91,6 +109,7 @@ fn ended(child: &mut Child, log: &Path, what: &str) {
 #[test]
 #[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
 fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
+    let _alone = one_at_a_time();
     let app = PathBuf::from(
         std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
     );
@@ -288,6 +307,130 @@ fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
         "the window still held a cookie after the sign-out"
     );
     assert_eq!(openbot.homes().last(), Some(&Some(made[1].clone())));
+
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/**
+A file OpenBot's page downloads in the window is saved, and the page is told where.
+
+Seen on 2026-12-02 (OpenBot Desktop 1.2.8, connected to OpenBot Cloud): Download on an artifact
+spun while the file was made, then nothing. The web app hands a ready file over as a link with
+`download`, pressed; the window had no download handler, and WKWebView cancels a download nobody
+handles (wry's `navigation_policy`), so the file never reached the disk and the page never knew.
+
+Here the stand-in's home page hands its file over exactly as the web app does, on the window's own
+origin with the window's session cookie, and reports what the desktop said (`openbot:download`).
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_a_file_the_page_downloads_is_saved_and_the_page_told_where() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Window);
+    let home = std::env::temp_dir().join(format!(
+        "openbot-window-download-e2e-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("window-download-e2e-{}", std::process::id()),
+        address: openbot.address(),
+    };
+    std::fs::create_dir_all(launch.downloads()).unwrap();
+
+    // Signed in first, as the person is: the browser approves, the window gets its cookie, and the
+    // home page quits the app.
+    let sign_in_log = logs.join("window-download-e2e-sign-in.log");
+    let mut first = launch.start(&sign_in_log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || first.try_wait().unwrap().is_some() {
+            let _ = first.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&sign_in_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut first, &sign_in_log, "sign-in");
+    let session = openbot.sessions_made().last().cloned().expect("a session");
+
+    // The next launch's home page downloads the file, reports what it heard, and quits.
+    openbot.download_at_home(true);
+    let download_log = logs.join("window-download-e2e-download.log");
+    let mut second = launch.start(&download_log);
+    ended(&mut second, &download_log, "download");
+    let said = std::fs::read_to_string(&download_log).unwrap_or_default();
+    eprintln!(
+        "download: served {:?}, heard {:?}",
+        openbot
+            .downloads_served()
+            .iter()
+            .map(Option::is_some)
+            .collect::<Vec<_>>(),
+        openbot.heard()
+    );
+
+    assert_eq!(
+        openbot.downloads_served(),
+        [Some(session)],
+        "the window never fetched the file, with its session, once\n{said}"
+    );
+    let saved = launch
+        .downloads()
+        .join(super::fake_openbot::EXPORT_FILE_NAME);
+    assert_eq!(
+        std::fs::read(&saved).ok().as_deref(),
+        Some(super::fake_openbot::EXPORT_BYTES),
+        "the file is not in Downloads\n{said}"
+    );
+    let heard = openbot.heard();
+    assert_eq!(
+        heard.len(),
+        1,
+        "the page was not told once: {heard:?}\n{said}"
+    );
+    assert_eq!(
+        heard[0]["fileName"],
+        super::fake_openbot::EXPORT_FILE_NAME,
+        "{heard:?}"
+    );
+    assert_eq!(heard[0]["folder"], "Downloads", "{heard:?}");
+    assert_eq!(heard[0]["saved"], true, "{heard:?}");
+    assert!(heard[0]["id"].is_u64(), "{heard:?}");
+    // The page is never told where on disk: only the file's name and its folder's.
+    assert!(heard[0].get("path").is_none(), "{heard:?}");
+
+    // A link to a document on another site opens in the person's browser, and the page is left
+    // with no promise unhandled. Seen in the same report: "unhandled rejection: Error: Command
+    // plugin:shell|open not allowed by ACL", from the shell plugin's script on every such link.
+    let document = super::fake_openbot::OUTSIDE_DOCUMENT;
+    assert!(
+        launch.opened().iter().any(|opened| opened == document),
+        "the document never opened in the browser: {:?}\n{said}",
+        launch.opened()
+    );
+    assert_eq!(
+        openbot.page_rejections(),
+        Vec::<serde_json::Value>::new(),
+        "the page was left with unhandled rejections\n{said}"
+    );
 
     let _ = std::fs::remove_dir_all(&home);
 }

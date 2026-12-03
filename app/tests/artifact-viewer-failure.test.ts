@@ -22,7 +22,7 @@ describe("the viewer's refusal", () => {
         ),
       ).toBe(NOT_THERE);
     expect(NOT_THERE).toBe(
-      "This artifact isn't there, or it hasn't been shared with you.",
+      "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
     );
   });
 

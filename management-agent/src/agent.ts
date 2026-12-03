@@ -16,7 +16,8 @@
 import {
   identityMatches,
   imageParts,
-  needsMaintenance,
+  needsFreshBackup,
+  needsQuiescing,
   type PromotionJournal,
   promotionValues,
   type ReleaseIdentity,
@@ -516,8 +517,8 @@ export class ManagementAgent {
    *
    * No quiescing and no backup. The database is the one the accepted release was accepted with
    * (or the backup the person restored for it), so returning to that release changes nothing in
-   * it, and the failed promotion already left the server stopped. Quiescing would also record
-   * those zero replicas as the ones to put back.
+   * it, and a failed promotion of a release that declared downtime already left the server stopped.
+   * Quiescing would also record those zero replicas as the ones to put back.
    *
    * Pods of a StatefulSet that the failed release left stuck are deleted while it goes back on
    * (`forcedRollback`), as Kubernetes asks. Then every workload of the release is restarted, so
@@ -553,8 +554,9 @@ export class ManagementAgent {
           pinned ? `chart ${pinned}` : "none",
           accepted.version,
         );
-        // The failed promotion scaled the server to zero. The chart puts its replicas back; when
-        // an autoscaler owns them, one replica lets the autoscaler take over again.
+        // A failed promotion that declared downtime scaled the server to zero. The chart puts its
+        // replicas back; when an autoscaler owns them, one replica lets the autoscaler take over
+        // again.
         journal.previousReplicas = 1;
         await runPromotion({
           target,
@@ -563,7 +565,8 @@ export class ManagementAgent {
           journal,
           save: (entry) => this.saveJournal(entry),
           before: await this.cluster.serverDeployment(target),
-          maintenance: false,
+          quiesce: false,
+          freshBackup: false,
           backup: async () => {},
           apply: async () => {
             const done = new AbortController();
@@ -954,15 +957,20 @@ export class ManagementAgent {
     const before = await this.cluster.serverDeployment(target);
     verifyDeployment(before, current, false);
     const operation = operationId(this.clock());
-    const maintenance =
-      needsMaintenance(candidate) ||
+    // The server stops only for a release that declares downtime. Every upgrade that changes the
+    // database, or whose recovery is restoring a backup, takes a fresh one first; without downtime
+    // it runs while the server serves, and the chart's rolling update carries the release, its
+    // migration first (shared/kubernetes-promotion.ts says why).
+    const quiesce = needsQuiescing(candidate);
+    const freshBackup =
+      needsFreshBackup(candidate) ||
       current.compatibility.database.to !== candidate.compatibility.database.to;
     const journal = this.newJournal(
       current.version,
       candidate.version,
-      maintenance ? `openbot-${operation}` : "none",
+      freshBackup ? `openbot-${operation}` : "none",
     );
-    if (maintenance) await this.confirmBackupTarget(journal, operation);
+    if (freshBackup) await this.confirmBackupTarget(journal, operation);
     await runPromotion({
       target,
       cluster: this.cluster,
@@ -970,7 +978,8 @@ export class ManagementAgent {
       journal,
       save: (journal) => this.saveJournal(journal),
       before,
-      maintenance,
+      quiesce,
+      freshBackup,
       backup: async () => {
         await runJob(
           this.kube,
@@ -1228,7 +1237,8 @@ export class ManagementAgent {
           journal: this.newJournal(from.version, previous.version),
           save: (entry) => this.saveJournal(entry),
           before: await this.cluster.serverDeployment(target),
-          maintenance: false,
+          quiesce: false,
+          freshBackup: false,
           backup: async () => {},
           apply: () => this.applyRelease(previous, manifest),
           declaredSuspension: async () => new Set(),

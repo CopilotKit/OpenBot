@@ -1,12 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import {
-  IconBolt,
-  IconChevronRight,
-  IconFileOff,
-  IconPencil,
-} from "@/components/icons";
+import { IconBolt, IconFileOff, IconPencil } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -18,6 +13,7 @@ import {
   switchedOn,
   useBotCalled,
 } from "@/components/manage/bot-switch-rows";
+import { DeleteRow } from "@/components/routines/delete-row";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
 import { SkillOverview, skillByline } from "@/components/skills/skill-overview";
@@ -31,13 +27,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { grantRoster } from "@/lib/agents/grant-roster";
@@ -190,8 +179,7 @@ export function SkillPage({
             cancel: (
               <Button
                 render={(props) => <Link {...props} {...here} replace />}
-                size="sm"
-                variant="ghost"
+                variant="outline"
               >
                 Cancel
               </Button>
@@ -222,13 +210,19 @@ export function SkillPage({
         ) : undefined
       }
       backButton={back}
-      description={skillByline(skill, me?.id, paths.edition)}
+      description={
+        <>
+          {skill.summary && (
+            <span className="block text-foreground">{skill.summary}</span>
+          )}
+          <span className="block">
+            {skillByline(skill, me?.id, paths.edition)}
+          </span>
+        </>
+      }
       title={skill.title}
     >
-      <div className="flex flex-col gap-6">
-        {skill.summary ? <p className="text-sm">{skill.summary}</p> : null}
-        <SkillOverview skill={skill} />
-      </div>
+      <SkillOverview skill={skill} />
 
       {error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
@@ -238,7 +232,7 @@ export function SkillPage({
 
       {/* Their own skill on their own Bots: what a person may grant in the team edition. */}
       {!manages && yours ? (
-        <PageSection>
+        <PageSection title="Bots">
           <SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />
         </PageSection>
       ) : null}
@@ -316,34 +310,21 @@ export function SkillPage({
             )}
           </PageSection>
 
-          {/* A row that opens the confirmation, as deleting a Bot is on its own page. */}
           <PageSection title="Manage">
             <PageRows>
-              {/* Teams are the team edition's: with one person there is nobody to grant a skill to. */}
-              {paths.edition === "team" ? (
+              {paths.edition === "team" && (
                 <SkillTeamGrantsRow
                   separator="after"
                   skillId={skill.slug}
                   title={skill.title}
                 />
-              ) : null}
-              <Item
-                render={
-                  <button onClick={() => setRemoving(true)} type="button" />
-                }
-                size="sm"
-              >
-                <ItemContent>
-                  <ItemTitle>Delete</ItemTitle>
-                  <ItemDescription>
-                    People can't run it any more, and no Bot offers it. You
-                    can't undo this.
-                  </ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <IconChevronRight className="size-4 text-muted-foreground" />
-                </ItemActions>
-              </Item>
+              )}
+              <DeleteRow
+                title="Delete skill"
+                label="Delete skill"
+                description="People can’t run this skill anymore, and no Bot offers it."
+                onClick={() => setRemoving(true)}
+              />
             </PageRows>
           </PageSection>
 
@@ -352,7 +333,7 @@ export function SkillPage({
               <DialogHeader>
                 <DialogTitle>Delete {skill.title}?</DialogTitle>
                 <DialogDescription>
-                  People can't run it any more, and no Bot offers it. You can't
+                  People can't run it anymore, and no Bot offers it. You can't
                   undo this.
                 </DialogDescription>
               </DialogHeader>

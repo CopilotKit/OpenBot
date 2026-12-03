@@ -6,9 +6,9 @@ import {
 } from "@/components/ui/item";
 
 /**
- * Delete a goal, a schedule or a check-in, after a confirmation the page opens. A row in a card of
- * its own, in the last section of the page: away from the everyday controls, so it is never pressed
- * on the way to Run now, and still a row, never a button left on its own under the page.
+ * The last row of a goal's, a schedule's or a check-in's actions card: delete it, after a
+ * confirmation the page opens. A row in the card with the page's other actions, never a button left
+ * on its own under the page, which reads as something that fell out of the layout.
  */
 export function DeleteRow({
   title,

@@ -15,6 +15,7 @@ mod desktop_reload;
 mod desktop_stall;
 mod desktop_status;
 mod desktop_telemetry;
+mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
@@ -120,6 +121,8 @@ struct Shell {
     owned_app_origins: Mutex<Vec<String>>,
     /// The origins already given the window's controls (`allow_app_page`).
     app_page_grants: Mutex<Vec<String>>,
+    /// The files OpenBot's page downloaded in the main window (`downloads`).
+    downloads: downloads::Downloads,
     /// Whether the app was built with the permissions `allow_app_page` grants (`generate_context!`),
     /// so `trust_owned_app` can grant them ahead of the page. Tauri panics on a grant of a
     /// permission it does not know, as in a test app built from a mock context.
@@ -314,6 +317,8 @@ struct SavedModelSessions {
     google: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     xai: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloudflare: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -4721,7 +4726,7 @@ impl ChosenModel {
             ("google", "oauth") => Err(Problem::plain(
                 openbot_desktop_lib::provider_oauth::GOOGLE_SIGN_IN_ENDED,
             )),
-            ("xai", "oauth") => {
+            ("xai" | "cloudflare", "oauth") => {
                 let saved = openbot_desktop_lib::provider_oauth::read(root, &self.provider)
                     .map_err(Problem::plain)?;
                 let model = given(self.model);
@@ -8249,6 +8254,19 @@ fn outside_links_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 /// browser did not open it (`outside_links::described` names it).
 fn open_in_browser<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &tauri::Url) {
     use tauri_plugin_opener::OpenerExt;
+    // A debug build run by an end-to-end test writes the address where the test reads the person's
+    // browser, as the sign-in's browser does (`desktop_connected::open_in_browser`). A release
+    // binary never reads the variable.
+    #[cfg(debug_assertions)]
+    if let Some(file) = std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER") {
+        use std::io::Write;
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut opened| writeln!(opened, "{destination}"));
+        return;
+    }
     let connected = desktop_connected::connected_address(app);
     let shown = outside_links::described(destination, connected.as_deref());
     match app.opener().open_url(destination.as_str(), None::<&str>) {
@@ -8346,6 +8364,12 @@ fn build_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Res
             }
             tauri::webview::NewWindowResponse::Deny
         })
+        // A file the page downloads: saved in Downloads, and OpenBot's page told where
+        // (`downloads`). Without a handler the web view saved it there itself and told nobody.
+        .on_download(move |webview, event| {
+            save_download(&webview, event);
+            true
+        })
         .build()?;
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = window.hwnd() {
@@ -8371,6 +8395,82 @@ fn build_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Res
     // the fit above, whose own resize, on macOS, tao makes later, in the order asked.
     fit_setup_to_screen(&window);
     Ok(())
+}
+
+/**
+One step of a download in the main window (`downloads`). Every download goes ahead, as it did before
+there was a handler. Once it ends, OpenBot's own page is told (`downloads::tell_script`); any other
+page is not.
+*/
+fn save_download<R: tauri::Runtime>(
+    webview: &tauri::Webview<R>,
+    event: tauri::webview::DownloadEvent<'_>,
+) {
+    let app = webview.app_handle();
+    let shell = app.state::<Shell>();
+    match event {
+        tauri::webview::DownloadEvent::Requested { url, destination } => {
+            shell.downloads.started(
+                url.as_str(),
+                destination,
+                downloads::test_folder().as_deref(),
+            );
+            log::info!("[download] the page downloads a file; saving it in its folder");
+        }
+        tauri::webview::DownloadEvent::Finished { url, path, success } => {
+            let Some(told) = shell.downloads.finished(url.as_str(), path, success) else {
+                return;
+            };
+            if told.saved {
+                log::info!("[download] saved the page's file ({})", told.id);
+            } else {
+                log::warn!("[download] the page's file was not saved ({})", told.id);
+            }
+            let from_openbot = webview.url().is_ok_and(|current| {
+                matches!(
+                    window_page(app, &current),
+                    WindowPage::OwnedApp | WindowPage::LocalApp
+                )
+            });
+            if !from_openbot {
+                return;
+            }
+            if let Err(error) = webview.eval(downloads::tell_script(&told)) {
+                log::warn!("[download] could not tell the page: {error}");
+            }
+        }
+        _ => {}
+    }
+}
+
+/**
+The page's Show in Finder (or File Explorer) for a file it downloaded: the file this window saved as
+`id`, selected in its folder (`reveal_in_file_manager`), on the main thread on macOS for the reason
+`reveal_saved_logs` gives. Answers once the file manager was asked, or with a sentence for the page.
+*/
+async fn show_download_now<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: u64,
+) -> Result<(), String> {
+    let path = app.state::<Shell>().downloads.file(id)?;
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    let reveal = move || {
+        let _ = answer.send(reveal_in_file_manager(&path));
+    };
+    if cfg!(target_os = "macos") {
+        app.run_on_main_thread(reveal)
+            .map_err(|_| downloads::NOT_SHOWN.to_owned())?;
+    } else {
+        tauri::async_runtime::spawn_blocking(reveal);
+    }
+    match answered.await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => {
+            log::warn!("[download] could not show the file: {error}");
+            Err(downloads::NOT_SHOWN.to_owned())
+        }
+        Err(_) => Err(downloads::NOT_SHOWN.to_owned()),
+    }
 }
 
 /// A window's state as `tauri_plugin_window_state` saves it (its `WindowState`): the outer
@@ -9267,6 +9367,31 @@ mod app_page_tests {
             allow_app_page(app.handle(), &other);
             assert!(ask(&window, other.as_str(), STOP).is_err(), "{other}");
         }
+    }
+
+    /**
+    A downloaded file's Show in Finder is the one thing the page needs to reveal a file, and Tauri's
+    ACL lets OpenBot's own page ask it and nothing else. No shell or opener permission is granted for
+    it: the page can only name a number the window gave it (`downloads`).
+    */
+    #[test]
+    fn only_openbots_own_page_can_show_a_file_it_downloaded() {
+        const SHOW: &str = "plugin:openbot-desktop|show_download";
+        assert!(desktop_page::PERMISSIONS.contains(&"openbot-desktop:allow-show-download"));
+        let (app, window) = app();
+        let foreign = "http://127.0.0.1:3011/";
+        allow_app_page(app.handle(), &foreign.parse().unwrap());
+        assert!(ask(&window, foreign, SHOW).is_err());
+        trust_owned_app(app.handle(), "http://127.0.0.1:3010");
+        let owned = "http://127.0.0.1:3010/artifacts";
+        allow_app_page(app.handle(), &owned.parse().unwrap());
+        assert_eq!(ask(&window, owned, SHOW), Ok(serde_json::Value::Null));
+        // The page's grants hold no way to open or reveal a path of its choosing.
+        assert!(desktop_page::PERMISSIONS
+            .iter()
+            .chain(&APP_PAGE_NOTIFICATIONS)
+            .all(|permission| !permission.starts_with("opener:")
+                && !permission.starts_with("shell:")));
     }
 
     /// On Windows the tray said "Quit  Ctrl+Q" and Ctrl+Q in the window did nothing: a tray menu's
@@ -11331,6 +11456,7 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
                 ),
                 google: hint(Category::GoogleOauth, false),
                 xai: hint(Category::XaiOauth, false),
+                cloudflare: hint(Category::CloudflareOauth, false),
             },
             model: intent.model,
             chatgpt_sign_in_changed: openbot_env::chatgpt_sign_in_changed(&root),
@@ -11460,9 +11586,57 @@ async fn cancel_chatgpt_sign_in(app: tauri::AppHandle) -> Result<(), String> {
 
 /// The model screen's rows. Independent of the Bot, and required to stay that way: no harness is
 /// tied to a vendor's models, so the Bot may not narrow this.
+///
+/// A sign-in this app runs is offered only where the OpenBot it will be used with says it serves it
+/// (`provider::SERVED_SIGN_INS`): the one this installation is running, asked now. Before anything
+/// runs here (a first setup, `root` not given) there is nobody to ask, and the row is left out: it
+/// is offered in Settings once OpenBot runs and serves it.
 #[tauri::command]
-fn providers() -> Vec<provider::Provider> {
-    provider::catalogue()
+async fn providers<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: Option<String>,
+) -> Vec<provider::Provider> {
+    let Some(root) = root.filter(|root| !root.trim().is_empty()) else {
+        return provider::offered(&[]);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut served = served_desktop_sign_ins(&app, &root);
+        // Already signed in here: the row stays, so a stopped OpenBot still shows the connection
+        // it was set up with and can be started on it again.
+        let folder = stack::root_from(&root);
+        for id in provider::SERVED_SIGN_INS {
+            if openbot_desktop_lib::provider_oauth::read(&folder, id).is_ok() {
+                served.push(id.to_string());
+            }
+        }
+        provider::offered(&served)
+    })
+    .await
+    .unwrap_or_else(|_| provider::offered(&[]))
+}
+
+/// The sign-ins this app runs that the OpenBot this installation is running serves, as its
+/// `deployment` names them. None when it runs none, or the one running does not say.
+fn served_desktop_sign_ins<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &str,
+) -> Vec<String> {
+    if desktop_connected::is_connected(app) {
+        return Vec::new();
+    }
+    let root = stack::root_from(root);
+    let shell = app.state::<Shell>();
+    let Ok(ports) = openbot_env::Ports::read(&root) else {
+        return Vec::new();
+    };
+    let Some((_, address)) = owned_app(&shell, &root, &ports) else {
+        return Vec::new();
+    };
+    let token = install_token_for(&shell, &root, &address);
+    openbot_desktop_lib::client_version::local_desktop_sign_ins(
+        &format!("http://127.0.0.1:{}", ports.server),
+        token.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -15171,7 +15345,10 @@ fn main() {
         // The log file, before anything that logs. After the single-instance plugin, so a second
         // launch, which that plugin ends, never opens (or rotates) the file the first one writes.
         .plugin(logging::plugin())
-        .plugin(tauri_plugin_shell::init())
+        // No shell plugin: nothing here runs a program through it, and its script, put in every
+        // page, sent each press of a link to a new tab to its `open`, which no page is granted. On
+        // OpenBot's page that was an unhandled rejection ("Command plugin:shell|open not allowed by
+        // ACL") on every link to another site, which `outside-links.js` already opens.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // A reopened window comes back with the size and place it had, not where Windows puts a

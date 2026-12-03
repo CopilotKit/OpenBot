@@ -425,7 +425,6 @@ describe("Browse apps on the team edition's Connections", () => {
   test("apps locked down: is there for a member, says they ask an admin, and Request asks with no Bot", async () => {
     const drawn = draw("member");
     const browse = await drawn.view.findByTestId("account-browse");
-    await drawn.view.findByText("Your connections");
     expect(browse.textContent).toContain("Browse apps");
     await drawn.user.click(browse);
     await drawn.view.findByRole("heading", { name: "Browse apps" });
@@ -602,7 +601,7 @@ describe("apps open, a member adds and connects in one press", () => {
       name: "Add custom MCP",
     });
     expect(add.getAttribute("href")).toBe("/connections/new");
-    const browse = open.view.getByRole("link", { name: "Browse apps" });
+    const browse = open.view.getByRole("tab", { name: "Browse apps" });
     expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
     cleanup();
 

@@ -513,6 +513,9 @@ paths:
   /api/v2/organizations/{organizationId}/windows-computer/recording/stop: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1recording~1stop' }
   /api/v2/organizations/{organizationId}/windows-computer/enrollment-codes: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1enrollment-codes' }
   /api/v2/organizations/{organizationId}/windows-computer/connections: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computer~1connections' }
+  /api/v2/organizations/{organizationId}/windows-computers: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1windows-computers' }
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1windows-computer' }
+  /api/v2/organizations/{organizationId}/people/{personId}/windows-computer/forget: { $ref: './windows-computer.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1windows-computer~1forget' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/submit: { $ref: './passwords-and-recorder.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1sign-in-requests~1{signInRequestId}~1submit' }
@@ -589,6 +592,7 @@ paths:
   /api/v2/organizations/{organizationId}/imports/{importId}/apply: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1imports~1{importId}~1apply' }
   /api/v2/organizations/{organizationId}/imports/{importId}/verification: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1imports~1{importId}~1verification' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/runs/{runId}/stop: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1runs~1{runId}~1stop' }
   /api/v2/organizations/{organizationId}/people/{personId}/conversations/{conversationId}/approvals: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversations~1{conversationId}~1approvals' }
   /api/v2/organizations/{organizationId}/web-push-key: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1web-push-key' }
   /api/v2/organizations/{organizationId}/people/{personId}/web-push-subscriptions/{subscriptionId}: { $ref: './web-push.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1web-push-subscriptions~1{subscriptionId}' }
@@ -1038,13 +1042,33 @@ components:
           type: string
           description: >-
             What started it: person, deployment, routine, responsibility,
-            memory or handoff. Read back as it was written, so an event from a
-            later release may name another.
+            memory, handoff, directory (a company's directory, by SCIM) or
+            unknown (nothing recorded what started it, which is never a
+            person). Read back as it was written, so an event from a later
+            release may name another.
         initiatorId:
           type: [string, 'null']
           description: >-
-            Which routine, responsibility, memory or Bot started it. Null when
-            a person or the deployment did.
+            Which routine, responsibility, memory, Bot or directory started
+            it. Null when a person or the deployment did, or nothing recorded
+            what did.
+        credentialKind:
+          type: [string, 'null']
+          description: >-
+            What signed in the request it was written in: session (a person
+            signed in to OpenBot), api-key or app-token (one of OpenBot's own
+            apps). Read back as it was written, so an event from a later
+            release may name another. Null where no request was signed in,
+            such as a routine or a sweep, and on events from before it was
+            recorded. Absent from servers older than this field.
+          example: api-key
+        credentialId:
+          type: [string, 'null']
+          description: >-
+            Which API key, by its id, or which app, by its client id, made
+            the call; for a session, the session's id. Never a key or a
+            token. Null where credentialKind is.
+          example: kXr2b9QeT1vM
         eventType:
           type: string
           description: What happened, such as computer.action_refused.

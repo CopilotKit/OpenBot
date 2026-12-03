@@ -102,6 +102,9 @@ import { connectionsQueryOptions } from "@/lib/plugins/queries";
 /** Placeholder rows while the directory loads: enough to fill the view, not to suggest a count. */
 const LOADING_ROWS = ["a", "b", "c", "d", "e", "f"];
 
+/** The results' section on Browse apps, which a category or "Browse all apps" scrolls back to. */
+const RESULTS_ID = "directory-results";
+
 /** Where the directory was opened from: a person's Connections, or Admin's Apps. */
 export type DirectoryPlace = "connections" | "admin";
 
@@ -207,17 +210,18 @@ export function BrokerDirectory({
     enabled: !showFeatured,
   });
   const toolbar = React.useRef<HTMLDivElement>(null);
-  const results = React.useRef<HTMLDivElement>(null);
   function choose(next: DiscoveryCategory | null, showAll = false) {
     setCategory(next);
     setAll(showAll);
     setSearch("");
     setQuery("");
-    if (results.current && toolbar.current) {
+    // Back to the results' title when it has scrolled up under the stuck toolbar.
+    const results = document.getElementById(RESULTS_ID);
+    if (results && toolbar.current) {
       const bottom = toolbar.current.getBoundingClientRect().bottom;
-      if (results.current.getBoundingClientRect().top < bottom) {
-        results.current.style.scrollMarginTop = `${toolbar.current.offsetHeight}px`;
-        results.current.scrollIntoView({ block: "start" });
+      if (results.getBoundingClientRect().top < bottom) {
+        results.style.scrollMarginTop = `${toolbar.current.offsetHeight}px`;
+        results.scrollIntoView({ block: "start" });
       }
     }
   }
@@ -272,6 +276,11 @@ export function BrokerDirectory({
         ...entries.filter((entry) => entry.appId !== null),
       ]
     : entries;
+  /*
+   * Browse apps lays the directory out as a grid of separate cards, not one `PageRows` list: the
+   * layout skill's accepted Connections tiles precedent, because apps are picked out by their mark
+   * rather than read down a list. Admin's directory stays a list of rows.
+   */
   const Rows = discover ? "div" : PageRows;
   /*
    * WHERE AN ADDED KEY VERSION'S PAGE IS, beside the sign-in it was offered under. Its key form opens
@@ -314,7 +323,6 @@ export function BrokerDirectory({
 
   return (
     <PageShell
-      className={discover ? "[&>header+nav+*]:mt-0" : undefined}
       backButton={
         discover
           ? undefined
@@ -325,77 +333,90 @@ export function BrokerDirectory({
     >
       {discover && (
         <>
-          <AppsNavigation provider={provider} browsing />
-          <div ref={toolbar} className="sticky top-0 z-10 bg-background">
-            <AppsToolbar
-              search={search}
-              onSearch={setSearch}
-              mayAdd={mode === "connect"}
-              placeholder="Search the app directory"
+          <AppsNavigation
+            browsing
+            mayAdd={mode === "connect"}
+            provider={provider}
+          />
+          <AppsToolbar
+            ref={toolbar}
+            search={search}
+            onSearch={setSearch}
+            mayAdd={false}
+            placeholder="Search the app directory"
+          >
+            {/*
+             * The chosen category is `secondary`, pressed: the filled main variant stays the
+             * tabs' Add custom MCP, the page's one filled button.
+             */}
+            <fieldset
+              className="mt-2 flex flex-wrap gap-1.5"
+              aria-label="Categories"
             >
-              <fieldset
-                className="mt-2 flex flex-wrap gap-1.5"
-                aria-label="Categories"
-              >
-                {categories.map((name) => (
-                  <Button
-                    key={name}
-                    size="xs"
-                    variant={category === name ? "default" : "outline"}
-                    aria-pressed={category === name}
-                    onClick={() => choose(category === name ? null : name)}
-                  >
-                    {name}
-                  </Button>
-                ))}
+              {categories.map((name) => (
                 <Button
+                  key={name}
                   size="xs"
-                  variant="outline"
-                  render={
-                    <Link to="/connections" search={{ view: "catalogue" }} />
-                  }
+                  variant={category === name ? "secondary" : "outline"}
+                  aria-pressed={category === name}
+                  onClick={() => choose(category === name ? null : name)}
                 >
-                  Available here
+                  {name}
                 </Button>
-              </fieldset>
-            </AppsToolbar>
-          </div>
+              ))}
+              <Button
+                size="xs"
+                variant="outline"
+                render={
+                  <Link to="/connections" search={{ view: "catalogue" }} />
+                }
+              >
+                Available here
+              </Button>
+            </fieldset>
+          </AppsToolbar>
         </>
       )}
       <PageSection
-        className={discover ? "mt-5" : undefined}
+        className={discover ? "mt-4" : undefined}
+        action={
+          discover ? (
+            <div className="flex items-center gap-3">
+              {!showFeatured && total !== null && !pending && (
+                <span className="text-muted-foreground text-sm tabular-nums">
+                  {total.toLocaleString()}{" "}
+                  {query
+                    ? total === 1
+                      ? "match"
+                      : "matches"
+                    : total === 1
+                      ? "app"
+                      : "apps"}
+                </span>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => choose(null, !all || !!category)}
+              >
+                {all && !category ? "Show popular apps" : "Browse all apps"}
+              </Button>
+            </div>
+          ) : undefined
+        }
         description={discover ? undefined : description.search}
-        title={discover ? undefined : "Apps"}
+        id={discover ? RESULTS_ID : undefined}
+        title={
+          discover
+            ? (category ??
+              (query
+                ? "Search results"
+                : showFeatured
+                  ? "Popular apps"
+                  : "All apps"))
+            : "Apps"
+        }
       >
-        {discover && (
-          <div
-            ref={results}
-            className="mb-3 flex items-center justify-between gap-2"
-          >
-            <h2 className="text-lg font-semibold">
-              {category ??
-                (query
-                  ? "Search results"
-                  : showFeatured
-                    ? "Popular apps"
-                    : "All apps")}
-            </h2>
-            {!showFeatured && (
-              <span className="mr-auto text-sm text-muted-foreground">
-                {total !== null && !pending
-                  ? `${total.toLocaleString()} ${query ? (total === 1 ? "match" : "matches") : "apps"}`
-                  : null}
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => choose(null, !all || !!category)}
-            >
-              {all && !category ? "Show popular apps" : "Browse all apps"}
-            </Button>
-          </div>
-        )}
         {press.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             <RefusalSaid error={press.error} />
@@ -456,9 +477,9 @@ export function BrokerDirectory({
             title={query || category ? "No matches" : "No apps"}
           >
             {query
-              ? `No app matches "${query}".`
+              ? `No app matches "${query}". Clear the search to see them all.`
               : category
-                ? `No apps in ${category} here yet.`
+                ? `No apps in ${category} yet. Browse all apps to see the rest.`
                 : "No apps to show yet. Try again in a moment."}
           </PageEmpty>
         ) : (
@@ -481,7 +502,7 @@ export function BrokerDirectory({
             <div className={discover ? "@container" : undefined}>
               <Rows
                 className={
-                  discover ? "grid gap-3 @min-[36rem]:grid-cols-2" : "mt-2"
+                  discover ? "mt-2 grid gap-3 @min-[36rem]:grid-cols-2" : "mt-2"
                 }
               >
                 {listed.map((entry, index) => {
@@ -508,17 +529,8 @@ export function BrokerDirectory({
                       >
                         <DirectoryMark logo={entry.logo} name={entry.title} />
                         <ItemContent>
-                          <ItemTitle
-                            className={
-                              discover ? "text-base font-semibold" : undefined
-                            }
-                          >
-                            {entry.title}
-                          </ItemTitle>
-                          <ItemDescription
-                            className={discover ? "text-sm" : undefined}
-                            title={entry.summary}
-                          >
+                          <ItemTitle>{entry.title}</ItemTitle>
+                          <ItemDescription title={entry.summary}>
                             {entry.summary}
                           </ItemDescription>
                           <KeyNeededNote app={entry} />
