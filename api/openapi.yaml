@@ -5547,7 +5547,7 @@ paths:
         - Models
       operationId: getPersonalAiConnection
       summary: Read a person's own AI connection
-      description: 'Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization''s, or none yet. On OpenBot Cloud each person brings their own AI, and it is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization''s Bots never run on it for anybody else. Where an organization''s AI is the only one (a self-hosted OpenBot, OpenBot Desktop on its own), available is false and the person''s runs use the organization''s. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.'
+      description: 'Return the AI connection a person set for themselves, never its key, and which AI their runs use: their own, the organization''s, or none yet. On OpenBot Cloud each person brings their own AI, and so may each person on a self-hosted OpenBot that allows it (OPENBOT_PERSONAL_AI), where anyone who connects none keeps using the organization''s. It is theirs alone: it follows them into every organization they are in, no administrator can read or use it, and the organization''s Bots never run on it for anybody else. Where an organization''s AI is the only one (a self-hosted OpenBot that doesn''t allow it, OpenBot Desktop on its own), available is false and the person''s runs use the organization''s. Where the person connected several of their own (listPersonalAiConnections), connection is the default one. Only the person themselves may read it.'
       x-openbot-singleton: true
       security:
         - webSession: []
