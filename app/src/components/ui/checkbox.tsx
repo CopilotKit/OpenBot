@@ -17,16 +17,18 @@ import { cn } from "@/lib/utils";
  * `primary/80`, as the button's does. An invalid box keeps its `destructive` edge.
  *
  * KEYBOARD FOCUS IS THE BUTTON'S SOLID RING: the edge turns `ring`, ticked or not, and 3px more of
- * it are drawn outside, 4px in all. An invalid box is filled with `destructive/10` under a
- * `destructive` edge; ticked, it stays `primary`, as a chosen radio does. No halo hides the ring.
- * Disabled is half strength. Flat, as the radio is: no shadow.
+ * it are drawn outside, 4px in all. AN INVALID BOX IS RED, as the design draws it: filled with
+ * `destructive/10` under a `destructive` edge, and ticked or partly ticked it is filled with
+ * `destructive`, as a chosen radio's dot turns `destructive`. It keeps that edge under the focus
+ * ring and doesn't change under the pointer. No halo hides the ring. Disabled is half strength.
+ * Flat, as the radio is: no shadow.
  */
 function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "group/checkbox peer flex size-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:bg-destructive/10 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground data-indeterminate:border-primary data-indeterminate:bg-primary data-indeterminate:text-primary-foreground aria-invalid:data-checked:border-primary aria-invalid:data-checked:bg-primary aria-invalid:data-indeterminate:border-primary aria-invalid:data-indeterminate:bg-primary data-checked:hover:not-data-disabled:border-primary/80 data-checked:hover:not-data-disabled:bg-primary/80 data-indeterminate:hover:not-data-disabled:border-primary/80 data-indeterminate:hover:not-data-disabled:bg-primary/80 data-checked:focus-visible:border-ring data-indeterminate:focus-visible:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        "group/checkbox peer flex size-4 shrink-0 items-center justify-center rounded-sm border border-muted-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring aria-invalid:border-destructive aria-invalid:bg-destructive/10 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground data-indeterminate:border-primary data-indeterminate:bg-primary data-indeterminate:text-primary-foreground aria-invalid:data-checked:border-destructive aria-invalid:data-checked:bg-destructive aria-invalid:data-indeterminate:border-destructive aria-invalid:data-indeterminate:bg-destructive data-checked:hover:not-data-disabled:not-aria-invalid:border-primary/80 data-checked:hover:not-data-disabled:not-aria-invalid:bg-primary/80 data-indeterminate:hover:not-data-disabled:not-aria-invalid:border-primary/80 data-indeterminate:hover:not-data-disabled:not-aria-invalid:bg-primary/80 data-checked:not-aria-invalid:focus-visible:border-ring data-indeterminate:not-aria-invalid:focus-visible:border-ring data-disabled:cursor-not-allowed data-disabled:opacity-50",
         className,
       )}
       {...props}

@@ -213,7 +213,8 @@ describe("the primitives keep the look", () => {
 
   /*
    * A radio is shadcn's, drawn as the checkbox beside it is (components/ui/radio-group.tsx): an
-   * edge that can be seen, a ring with a dot when chosen, and the button's solid focus ring.
+   * edge that can be seen, a ring with a dot when chosen, red when invalid as the design draws it,
+   * and the button's solid focus ring.
    */
   test("a radio's edge can be seen: muted-foreground, never a field's faint input", () => {
     expect(has("radio-group.tsx", "border-muted-foreground")).toBe(true);
@@ -223,8 +224,6 @@ describe("the primitives keep the look", () => {
   test("a chosen radio is a ring in primary with a dot, never a filled disc", () => {
     const all = classes(source("radio-group.tsx"));
     expect(all).toContain("data-checked:border-primary");
-    // Invalid too: `aria-invalid` comes after `data-checked` in Tailwind's order.
-    expect(all).toContain("aria-invalid:aria-checked:border-primary");
     expect(all.filter((name) => name.startsWith("data-checked:bg-"))).toEqual(
       [],
     );
@@ -232,13 +231,25 @@ describe("the primitives keep the look", () => {
     expect(all).toContain("bg-primary");
   });
 
+  test("an invalid radio is red, chosen or not", () => {
+    const all = classes(source("radio-group.tsx"));
+    expect(all).toContain("aria-invalid:border-destructive");
+    expect(all).toContain("aria-invalid:bg-destructive/10");
+    expect(all).toContain("aria-invalid:data-checked:border-destructive");
+    expect(all).toContain("group-aria-invalid/radio:bg-destructive");
+    expect(all).not.toContain("aria-invalid:aria-checked:border-primary");
+  });
+
   test("a radio's keyboard focus is a solid ring in --ring, chosen or not", () => {
     const all = classes(source("radio-group.tsx"));
     expect(all).toContain("focus-visible:border-ring");
     expect(all).toContain("focus-visible:ring-3");
     expect(all).toContain("focus-visible:ring-ring");
-    // A chosen radio's `primary` edge would otherwise win over the focus edge.
-    expect(all).toContain("data-checked:focus-visible:border-ring");
+    // A chosen radio's `primary` edge would otherwise win over the focus edge; an invalid one keeps
+    // its `destructive` edge under the ring.
+    expect(all).toContain(
+      "data-checked:not-aria-invalid:focus-visible:border-ring",
+    );
     // No faded ring, and no invalid halo laid over it.
     expect(
       all.filter((name) => /(^|:)ring-(ring|destructive)\/\d+$/.test(name)),
@@ -247,9 +258,9 @@ describe("the primitives keep the look", () => {
 
   /*
    * The checkbox (components/ui/checkbox.tsx): a dash when partly ticked, the button's solid focus
-   * ring, a ticked box that stays `primary` when invalid, as a chosen radio does. Under the pointer
-   * an empty box or radio darkens its edge; a ticked or chosen one eases to `primary/80`. Both are
-   * flat.
+   * ring, and red when invalid as the design draws it: a tint when empty, filled with `destructive`
+   * when ticked. Under the pointer an empty box or radio darkens its edge; a ticked or chosen one
+   * eases to `primary/80`, an invalid one stays as it is. Both are flat.
    */
   test("a partly ticked checkbox is filled, with a dash for the tick", () => {
     const all = classes(source("checkbox.tsx"));
@@ -258,12 +269,15 @@ describe("the primitives keep the look", () => {
     expect(all).toContain("group-data-indeterminate/checkbox:block");
   });
 
-  test("a checkbox's keyboard focus is the solid ring, and ticked stays primary when invalid", () => {
+  test("a checkbox's keyboard focus is the solid ring, and an invalid box is red", () => {
     const all = classes(source("checkbox.tsx"));
     expect(all).toContain("focus-visible:ring-ring");
-    expect(all).toContain("data-checked:focus-visible:border-ring");
+    expect(all).toContain(
+      "data-checked:not-aria-invalid:focus-visible:border-ring",
+    );
     expect(all).toContain("aria-invalid:bg-destructive/10");
-    expect(all).toContain("aria-invalid:data-checked:bg-primary");
+    expect(all).toContain("aria-invalid:data-checked:bg-destructive");
+    expect(all).toContain("aria-invalid:data-indeterminate:bg-destructive");
     expect(
       all.filter((name) => /(^|:)ring-(ring|destructive)\/\d+$/.test(name)),
     ).toEqual([]);
@@ -277,7 +291,7 @@ describe("the primitives keep the look", () => {
         "data-unchecked:hover:not-data-disabled:not-aria-invalid:border-foreground",
       );
       expect(all).toContain(
-        "data-checked:hover:not-data-disabled:border-primary/80",
+        "data-checked:hover:not-data-disabled:not-aria-invalid:border-primary/80",
       );
       expect(all.filter((name) => /(^|:)shadow-/.test(name))).toEqual([]);
     },
