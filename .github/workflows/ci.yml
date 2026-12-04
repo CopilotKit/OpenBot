@@ -801,6 +801,7 @@ jobs:
             app/tests/step-rows-layout.test.tsx
             app/tests/stopped-command-layout.test.tsx
             app/tests/stopped-turn-dismiss-browser.test.tsx
+            app/tests/stopped-turn-return-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
