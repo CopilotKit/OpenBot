@@ -107,6 +107,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 3,
     why: "photographs a conversation while its history read is still refused, and polls for a notice that must not appear",
   },
+  "update-banner-layout.test.tsx": {
+    most: 1,
+    why: "holds while the app's own dialog asks to move, past a poll of the update offer, to prove the banner never turns to Downloading…",
+  },
 };
 
 /** Every .ts and .tsx file under app/tests, as a path from there. */
