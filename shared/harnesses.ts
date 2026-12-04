@@ -77,6 +77,7 @@ export const HARNESSES: readonly Harness[] =
  */
 const WEB_LEAD: readonly string[] = [
   "claude-agent-sdk",
+  "claude-managed-agents",
   "google-adk",
   "antigravity",
   "langgraph",

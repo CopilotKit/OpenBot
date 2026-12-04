@@ -318,6 +318,7 @@ export const CreateBotAgentBody = zod
         "pydantic-ai",
         "microsoft-agent-framework",
         "claude-agent-sdk",
+        "claude-managed-agents",
         "openai-agents-sdk",
         "strands",
         "ag2",

@@ -142,6 +142,20 @@
       "webCreate": true
     },
     {
+      "id": "claude-managed-agents",
+      "name": "Claude Managed Agents",
+      "summary": "Connect through your agent's AG-UI address.",
+      "webSummary": null,
+      "image": null,
+      "port": null,
+      "healthPath": null,
+      "runPath": "",
+      "credential": "their-endpoint",
+      "maintainer": "community",
+      "mark": null,
+      "webCreate": true
+    },
+    {
       "id": "openai-agents-sdk",
       "name": "OpenAI Agents SDK",
       "summary": "OpenAI's own. The one that takes a ChatGPT plan instead of a key.",
