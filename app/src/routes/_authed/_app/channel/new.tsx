@@ -1,16 +1,10 @@
 import type { Message } from "@ag-ui/core";
-import {
-  useInfiniteQuery,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import {
   canSend,
-  MAX_PEOPLE,
-  MAX_RECIPIENTS,
   type PersonRecipient,
   type Recipient,
   startsGroup,
@@ -27,7 +21,6 @@ import {
   sendingDraftLeftBehind,
 } from "@/components/channels/composer/saved-draft";
 import { ConversationView } from "@/components/channels/conversation-view";
-import { NewConversationCard } from "@/components/channels/new-conversation-card";
 import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
@@ -39,14 +32,7 @@ import {
 } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
-import {
-  type Suggestion,
-  suggestionKey,
-  suggestionRows,
-} from "@/lib/channels/new-conversation-suggestions";
-import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
-import { suggestedPeopleQueryOptions } from "@/lib/channels/suggested-people";
 import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
@@ -248,41 +234,8 @@ function NewConversation({ composition }: { composition: string }) {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const offersShared = capabilities.data?.sharedConversations === true;
   const shared = offersShared && startsShared(recipients, people);
-  /*
-   * The card in the middle: who to start with. Its rows are decided once, when the Bots and the
-   * people to suggest have arrived, and never move while the page is open, so the digit on a row
-   * stays the digit the person read, whatever the sidebar does meanwhile.
-   */
-  const roster = useInfiniteQuery(channelListQueryOptions());
+  /** The person themselves, whom To: never offers. */
   const meId = useQuery(currentUserQueryOptions()).data?.id;
-  const suggested = useQuery(
-    suggestedPeopleQueryOptions({
-      roster: roster.data ?? [],
-      meId,
-      enabled: offersShared && roster.isFetched,
-    }),
-  );
-  const [rows, setRows] = useState<Suggestion[] | null>(null);
-  const rowsReady =
-    rows === null &&
-    profiles !== undefined &&
-    (capabilities.isFetched || capabilities.isError) &&
-    (!offersShared || suggested.isFetched || suggested.isError);
-  useEffect(() => {
-    if (!rowsReady || !profiles) return;
-    setRows(
-      suggestionRows({
-        bots: profiles,
-        roster: roster.data ?? [],
-        people: suggested.data ?? [],
-        peopleOffered: offersShared,
-      }),
-    );
-  }, [rowsReady, profiles, roster.data, suggested.data, offersShared]);
-  const pickedKeys = new Set([
-    ...selected.map((bot) => `bot:${bot.id}`),
-    ...people.map((person) => `person:${person.email.toLowerCase()}`),
-  ]);
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -338,28 +291,6 @@ function NewConversation({ composition }: { composition: string }) {
       state: ownedBy(composition),
     });
   };
-  /** A row of the card: in To: if it was not, out of it if it was. */
-  const toggle = (row: Suggestion) => {
-    const inTo = pickedKeys.has(suggestionKey(row));
-    if (row.kind === "bot") {
-      chooseBots(
-        inTo
-          ? selected.filter((bot) => bot.id !== row.bot.id)
-          : [...selected, row.bot].slice(-MAX_RECIPIENTS),
-      );
-      return;
-    }
-    const email = row.person.email.toLowerCase();
-    setPeople(
-      inTo
-        ? people.filter((person) => person.email.toLowerCase() !== email)
-        : [...people, { email: row.person.email, name: row.person.name }].slice(
-            0,
-            MAX_PEOPLE,
-          ),
-    );
-  };
-
   /**
    * People and no Bot: the shared conversation starts with the Bots the message names with `@`, all
    * of them, since its first message goes to each one named and only a Bot in it can be addressed.
@@ -653,16 +584,6 @@ function NewConversation({ composition }: { composition: string }) {
          * group's first message too: its transcript says "Thinking" under it once it opens.
          */
         busy={sent !== null}
-        blank={
-          sent ? undefined : (
-            <NewConversationCard
-              keys
-              onToggle={toggle}
-              picked={pickedKeys}
-              rows={rows ?? []}
-            />
-          )
-        }
         starterSuggestions={
           !group && !sent ? (
             <StarterSuggestions

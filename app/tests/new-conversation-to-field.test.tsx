@@ -9,13 +9,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { queryClient as appQueryClient } from "@/query-client";
@@ -310,16 +304,22 @@ type View = ReturnType<typeof renderApp>;
 
 const messageBox = (view: View) =>
   view.findByRole("textbox", { name: "Message" });
+/** To:'s box, the one in its row of chips (the model picker is a combobox too). */
 const to = (view: View) =>
-  view.findByRole("combobox") as Promise<HTMLInputElement>;
-/** A row of the card, not a chip in To: that has the same name. */
-const row = async (view: View, name: RegExp) => {
-  await view.findByText("New conversation with");
-  const card = document.querySelector(
-    '[data-slot="new-conversation-card"]',
-  ) as HTMLElement;
-  return within(card).findByRole("button", { name });
-};
+  waitFor(() => {
+    const box = view.container.querySelector<HTMLInputElement>(
+      '[data-slot="combobox-chips"] input[role="combobox"]',
+    );
+    if (!box) throw new Error("To: is not drawn yet.");
+    return box;
+  });
+/** Add somebody to To: as a person does: type part of the name and pick them from the list. */
+async function addToTo(view: View, name: string) {
+  const user = userEvent.setup({ document });
+  await user.type(await to(view), name.slice(0, 3).toLowerCase());
+  await user.click(await view.findByRole("option", { name: new RegExp(name) }));
+  await view.findByRole("button", { name: `Remove ${name}` });
+}
 
 async function write(view: View, text: string) {
   const editor = await messageBox(view);
@@ -330,50 +330,33 @@ async function write(view: View, text: string) {
   await user.keyboard("{Enter}");
 }
 
-test("the card offers three Bots in the sidebar's order, then two people, and To: takes both", async () => {
+test("To: says it takes Bots and people, and nothing is in it at first", async () => {
   const view = renderApp();
-  await view.findByText("New conversation with");
-  await row(view, /Marcus/);
-  const names = [
-    ...document.querySelectorAll('[data-slot="new-conversation-card"] button'),
-  ].map((button) => button.getAttribute("data-name"));
-  expect(names).toEqual(["Ada", "Grace", "Hopper", "Marcus", "Sam"]);
-  expect((await to(view)).placeholder).toBe(
-    "OpenBot picks the right Bot, or choose Bots and people…",
+  await waitFor(async () =>
+    expect((await to(view)).placeholder).toBe(
+      "OpenBot picks the right Bot, or choose Bots and people…",
+    ),
   );
+  expect(view.queryByRole("button", { name: /^Remove / })).toBeNull();
 });
 
-test("a person picked from the card is in To:, says what a shared conversation is, and comes out again", async () => {
+test("a person in To: says what a shared conversation is, and comes out again", async () => {
   const view = renderApp();
-  fireEvent.click(await row(view, /Marcus/));
-  expect(
-    await view.findByRole("button", { name: "Remove Marcus" }),
-  ).not.toBeNull();
+  await addToTo(view, "Marcus");
   expect(
     view.getByText(
       "Bots here work for the conversation. They can't use anyone's personal accounts, and everyone here can ask them.",
     ),
   ).not.toBeNull();
-  expect((await row(view, /Marcus/)).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(view.getByRole("button", { name: "Remove Marcus" }));
   await waitFor(() =>
     expect(view.queryByRole("button", { name: "Remove Marcus" })).toBeNull(),
   );
-  expect((await row(view, /Marcus/)).getAttribute("aria-pressed")).toBe(
-    "false",
-  );
-});
-
-test("Option and a digit in the message box picks that row and writes nothing", async () => {
-  const view = renderApp();
-  await row(view, /Ada/);
-  const editor = await messageBox(view);
-  editor.focus();
-  fireEvent.keyDown(editor, { key: "¡", code: "Digit1", altKey: true });
   expect(
-    await view.findByRole("button", { name: "Remove Ada" }),
-  ).not.toBeNull();
-  expect(editor.textContent).toBe("");
+    view.queryByText(
+      "Bots here work for the conversation. They can't use anyone's personal accounts, and everyone here can ask them.",
+    ),
+  ).toBeNull();
 });
 
 test("typing a name in To: finds people too", async () => {
@@ -390,8 +373,7 @@ test("typing a name in To: finds people too", async () => {
 test("a person and no Bot: OpenBot picks the Bot, and the shared conversation starts with both", async () => {
   routeAnswer = routesTo(GRACE);
   const view = renderApp();
-  fireEvent.click(await row(view, /Marcus/));
-  await view.findByRole("button", { name: "Remove Marcus" });
+  await addToTo(view, "Marcus");
   await write(view, "Plan the offsite");
   await waitFor(() =>
     expect(view.router.state.location.pathname).toBe("/group/made"),
@@ -405,8 +387,7 @@ test("a person and no Bot: OpenBot picks the Bot, and the shared conversation st
 test("when OpenBot can't pick, the shared conversation starts with the usual Bot", async () => {
   routeAnswer = () => problem(500, "No router.");
   const view = renderApp();
-  fireEvent.click(await row(view, /Sam/));
-  await view.findByRole("button", { name: "Remove Sam" });
+  await addToTo(view, "Sam");
   await write(view, "Plan the offsite");
   await waitFor(() => expect(created).toHaveLength(1));
   expect(created[0]?.shared).toBe(true);
@@ -414,13 +395,13 @@ test("when OpenBot can't pick, the shared conversation starts with the usual Bot
   expect(created[0]?.botIds as string[]).toHaveLength(1);
 });
 
-test("without shared conversations, To: and the card offer Bots only", async () => {
+test("without shared conversations, To: offers Bots only", async () => {
   offered = false;
   const view = renderApp();
-  await row(view, /Linus/);
-  expect(view.queryByText("People")).toBeNull();
-  expect((await to(view)).placeholder).toBe(
-    "OpenBot picks the right Bot, or choose one…",
+  await waitFor(async () =>
+    expect((await to(view)).placeholder).toBe(
+      "OpenBot picks the right Bot, or choose one…",
+    ),
   );
   const user = userEvent.setup({ document });
   await user.type(await to(view), "mar");
@@ -429,28 +410,16 @@ test("without shared conversations, To: and the card offer Bots only", async () 
   );
 });
 
-test("a Bot the link names is in To: and checked in the card", async () => {
+test("a Bot the link names is in To:", async () => {
   const view = renderApp("/channel/new?agent=grace");
   expect(
     await view.findByRole("button", { name: "Remove Grace" }),
   ).not.toBeNull();
-  expect((await row(view, /Grace/)).getAttribute("aria-pressed")).toBe("true");
-});
-
-test("once the first message is sent the card is gone", async () => {
-  routeAnswer = routesTo(ADA);
-  const view = renderApp();
-  await view.findByText("New conversation with");
-  await write(view, "Hello");
-  await waitFor(() =>
-    expect(view.queryByText("New conversation with")).toBeNull(),
-  );
 });
 
 test("a person and two Bots named with @: the shared conversation starts with both Bots", async () => {
   const view = renderApp();
-  fireEvent.click(await row(view, /Marcus/));
-  await view.findByRole("button", { name: "Remove Marcus" });
+  await addToTo(view, "Marcus");
   const editor = await messageBox(view);
   const user = userEvent.setup({ document });
   await user.click(editor);
@@ -474,14 +443,12 @@ test("a person and two Bots named with @: the shared conversation starts with bo
 test("a shared start offers no model choice, since the conversation's Bots keep their own", async () => {
   catalogued = true;
   const view = renderApp();
-  await view.findByText("New conversation with");
   await waitFor(() =>
     expect(
       document.querySelector('[data-slot="composer-model"]'),
     ).not.toBeNull(),
   );
-  fireEvent.click(await row(view, /Marcus/));
-  await view.findByRole("button", { name: "Remove Marcus" });
+  await addToTo(view, "Marcus");
   await waitFor(() =>
     expect(document.querySelector('[data-slot="composer-model"]')).toBeNull(),
   );

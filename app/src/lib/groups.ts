@@ -41,9 +41,7 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
 const TRANSCRIPT_LINES = 200;
 
 /** Every page of a list, in order. A group's people and Bots are few; this reads them all. */
-export async function everyMember(
-  channelId: string,
-): Promise<ConversationMember[]> {
+async function everyMember(channelId: string): Promise<ConversationMember[]> {
   const members: ConversationMember[] = [];
   let cursor: string | undefined;
   do {
