@@ -62,8 +62,12 @@ function lineAfter(text: string, index: number): string {
  * A dollar sign inside a formula, as KaTeX reads one. Models write "\\(P=$25,000\\)" for a price
  * in a formula; a bare `$` there would end the `$$` early or reach KaTeX as an error.
  */
-function escapeDollars(formula: string): string {
-  return formula.replace(/(?<!\\)\$/g, "\\$$");
+export function escapeDollars(formula: string): string {
+  // Each `$` not already after a backslash. Read off the formula rather than with a lookbehind,
+  // which Safari reads only from 16.4 (app/tests/older-safari-build.test.ts).
+  return formula.replace(/\$/g, (dollar: string, at: number) =>
+    formula[at - 1] === "\\" ? dollar : "\\$",
+  );
 }
 
 /**
@@ -150,10 +154,18 @@ function rewriteProse(text: string): string {
   return out;
 }
 
+/**
+ * `markdown`'s lines, each with its line ending. Matched rather than split after each "\n" with a
+ * lookbehind, which Safari reads only from 16.4 (app/tests/older-safari-build.test.ts).
+ */
+export function linesOf(markdown: string): string[] {
+  return markdown.match(/[^\n]*\n|[^\n]+/g) ?? [""];
+}
+
 /** `markdown` with `\( \)` and `\[ \]` maths written in the `$$` the maths plugin reads. */
 export function withMathDelimiters(markdown: string): string {
   if (!markdown.includes("\\(") && !markdown.includes("\\[")) return markdown;
-  const lines = markdown.split(/(?<=\n)/);
+  const lines = linesOf(markdown);
   let out = "";
   let prose = "";
   let fence: string | null = null;

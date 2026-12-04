@@ -116,12 +116,20 @@ export function WhenCell({ event }: { event: AuditEvent }) {
 }
 
 /**
+ * `text` cut after each `.`, `/`, `_` and `-`, each part keeping the seam it ends on. Matched rather
+ * than split with a lookbehind, which Safari reads only from 16.4 (app/tests/older-safari-build.test.ts).
+ */
+export function seamsOf(text: string): string[] {
+  return text.match(/[^./_-]*[./_-]|[^./_-]+/g) ?? [""];
+}
+
+/**
  * An identifier with a break allowed after each `.`, `/`, `_` and `-`, so `mcp.tools_discovered` or
  * a file path wraps at its own seams when the column is narrow, and is never cut mid-word.
  */
 function breakable(text: string): ReactNode {
   let at = 0;
-  return text.split(/(?<=[./_-])/).map((part) => {
+  return seamsOf(text).map((part) => {
     const start = at;
     at += part.length;
     return (

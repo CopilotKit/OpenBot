@@ -207,6 +207,25 @@ function asTitle(name: string): string {
   return /[^.]\.$/.test(trimmed) ? trimmed.slice(0, -1) : trimmed;
 }
 
+/** A sentence's end: ".", "!" or "?", the spaces after it, and a capital to come. */
+const SENTENCE_END = /[.!?]\s+(?=[A-Z])/g;
+
+/**
+ * `text` cut into sentences at each {@link SENTENCE_END}, each keeping its stop and losing the spaces
+ * after it. Found by matching the stop rather than looking behind for it, which Safari reads only
+ * from 16.4 (app/tests/older-safari-build.test.ts).
+ */
+export function sentencesOf(text: string): string[] {
+  const sentences: string[] = [];
+  let from = 0;
+  for (const end of text.matchAll(SENTENCE_END)) {
+    sentences.push(text.slice(from, end.index + 1));
+    from = end.index + end[0].length;
+  }
+  sentences.push(text.slice(from));
+  return sentences;
+}
+
 function wordsOf(rule: BoundaryRule): RuleLabel & { code: string | null } {
   if (rule.name)
     return {
@@ -227,9 +246,7 @@ function wordsOf(rule: BoundaryRule): RuleLabel & { code: string | null } {
   // OpenBot's own reading of a rule nobody described: its first sentence, which says what it
   // stops, is the row's name, and the rest is said under it.
   if (rule.english && rule.englishFrom === "reading") {
-    const [first, ...rest] = rule.english
-      .trim()
-      .split(/(?<=[.!?])\s+(?=[A-Z])/);
+    const [first, ...rest] = sentencesOf(rule.english.trim());
     return {
       name: first ?? rule.english,
       description: rest.join(" ") || rule.description || "",

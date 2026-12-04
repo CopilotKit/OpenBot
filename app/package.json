@@ -60,6 +60,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@eslint-community/regexpp": "4.12.3",
     "@happy-dom/global-registrator": "^20.11.2",
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/router-plugin": "^1.168.30",
@@ -69,6 +70,7 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.4",
+    "acorn": "8.19.0",
     "happy-dom": "^20.11.2",
     "msw": "2.15.0",
     "tailwindcss": "^4.3.3",
