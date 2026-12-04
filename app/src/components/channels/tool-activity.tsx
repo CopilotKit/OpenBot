@@ -304,6 +304,20 @@ export function asksThePerson(result: string | undefined): boolean {
  * each of them, and those are different questions with different buttons.
  */
 function cardApp(item: ToolItem): string | null {
+  /*
+   * Read over every row on every render of the transcript, outside any row's boundary, so a throw
+   * here blanked the page (a Read of a picture did, its result a list of parts). A row it cannot
+   * read draws no card and is kept.
+   */
+  try {
+    return cardAppOf(item);
+  } catch (error) {
+    console.error("[transcript] a step's card could not be read", error);
+    return null;
+  }
+}
+
+function cardAppOf(item: ToolItem): string | null {
   if (item.result === undefined) return null;
   const answer = asText(item.result);
   const prompt = answer.startsWith(REFUSAL_MARKER)
