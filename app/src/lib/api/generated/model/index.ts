@@ -486,6 +486,7 @@ export * from "./boundaryRuleConversion";
 export * from "./boundaryRuleEffect";
 export * from "./boundaryRuleEnglishSource";
 export * from "./boundaryRuleInput";
+export * from "./boundaryRuleInputConversion";
 export * from "./boundaryRuleLabel";
 export * from "./boundaryRuleLabelInput";
 export * from "./boundaryRuleLanguage";
