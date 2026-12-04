@@ -33,6 +33,17 @@ type Options = {
   schedule?: (run: () => void, delay: number) => () => void;
   /** What is said once the retries are spent. The live screen's sentence unless told otherwise. */
   disconnected?: string;
+  /**
+   * Asked when a socket closes without ever having opened: whether the server refused this person the computer.
+   *
+   * A browser is told nothing about a socket the server answered with a refusal: it closes with no status, exactly as
+   * a dropped one does. The server answers 404 to somebody who may not see the Bot's computer (a teammate on a private
+   * Bot), and that close was retried as a dropped connection, "Reconnecting…" over a terminal that would never come.
+   * Yes ends the retries for good with `onRefused`; no, or a check that failed, retries as before.
+   */
+  refused?: () => Promise<boolean>;
+  /** The server refused this person the computer (`refused`). Nothing is retried after it. */
+  onRefused?: () => void;
 };
 const BACKOFF = [500, 1000, 2000, 4000, 8000];
 export function connectScreen(options: Options) {
@@ -51,12 +62,33 @@ export function connectScreen(options: Options) {
     const current = options.open();
     socket = current;
     let disconnected = false;
+    /** Whether this socket ever opened. One that closes without having opened may have been refused. */
+    let opened = false;
     const owns = () => !stopped && socket === current && !disconnected;
     const disconnect = () => {
       if (!owns()) return;
       disconnected = true;
       options.onDisconnect();
       options.onReady(false);
+      const check = options.refused;
+      if (!opened && check) {
+        void check()
+          .catch(() => false)
+          .then((refused) => {
+            if (stopped || socket !== current) return;
+            if (!refused) {
+              retry();
+              return;
+            }
+            stopped = true;
+            options.onReconnecting?.(false);
+            options.onRefused?.();
+          });
+        return;
+      }
+      retry();
+    };
+    const retry = () => {
       const delay = BACKOFF[attempts++];
       if (delay === undefined) {
         options.onReconnecting?.(false);
@@ -70,6 +102,7 @@ export function connectScreen(options: Options) {
       cancelTimer = schedule(connect, delay);
     };
     current.onopen = async () => {
+      opened = true;
       // The initial mount receives freshly polled ownership from its parent. Reconnect must refresh it.
       const permitted =
         attempts === 0 || (await options.verifyOwnership().catch(() => false));

@@ -283,8 +283,12 @@ test("a key form sends what the API asks for, and nothing while it is missing so
 });
 
 test("the phone offers every provider the web app does, with its key way in and the same presets", () => {
+  // Every one with a key or an address to give: a provider whose only way in is a sign-in OpenBot
+  // Desktop runs (Cloudflare) has nothing a phone can offer.
   expect(PHONE_PROVIDERS.map((one) => one.id)).toEqual(
-    WEB_PROVIDERS.map((one) => one.id),
+    WEB_PROVIDERS.filter((one) =>
+      one.logins.some((login) => login === "api-key" || login === "endpoint"),
+    ).map((one) => one.id),
   );
   for (const phone of PHONE_PROVIDERS) {
     const web = WEB_PROVIDERS.find((one) => one.id === phone.id);

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
@@ -22,6 +22,7 @@ import {
 } from "./artifacts-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * The artifact screens, in a real browser: the card a Bot's artifact tool draws in a conversation,

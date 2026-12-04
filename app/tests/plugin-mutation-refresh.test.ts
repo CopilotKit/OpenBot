@@ -126,7 +126,8 @@ const EVERY_PLUGIN_QUERY = [
  *
  * Spelled out rather than cast away, because `app/tests` sits outside `app/tsconfig.json` and
  * `bun test` does not typecheck — so a call written to the wrong arity here is a green test against
- * a signature that does not exist. None of these mutation functions reads it.
+ * a signature that does not exist. The connect and authorize ones read its client, to ask whether
+ * an embedded sign-in comes back to a page that closes its tab (lib/plugins/consent-tab.ts).
  */
 function mutationContext(): MutationFunctionContext {
   return { client: new QueryClient(), meta: undefined };

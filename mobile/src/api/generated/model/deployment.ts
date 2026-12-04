@@ -26,6 +26,8 @@ export interface Deployment {
   runStop?: boolean;
   /** Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it. */
   mobileConnections?: boolean;
+  /** Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it. */
+  windowConnections?: boolean;
   /** Whether conversations are kept between restarts. */
   durableHistory: boolean;
   /** The social sign-ins offered, by id. */
@@ -51,6 +53,8 @@ export interface Deployment {
   /** Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask. */
   managedWindowsComputers?: boolean;
   attachmentLimits?: AttachmentLimits;
+  /** Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters. */
+  attachmentsReadWhole?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1
@@ -70,6 +74,8 @@ export interface Deployment {
    * @minimum 1
    */
   extensionApi?: number;
+  /** The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other. */
+  desktopSignIns?: string[];
   /** The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent. */
   dataChanged?: string[];
 }

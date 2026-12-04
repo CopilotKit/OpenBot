@@ -57,8 +57,10 @@ export function uploadToChannel(
   return async (file: File): Promise<AttachmentUploadResult> => {
     // Named after the file rather than left empty, for every way this can go wrong. It is the only
     // sentence anybody gets: the composer keeps the string verbatim and shows it as the reason.
+    // Starts with the name in quotes, as the server's refusals do, so a list of refusals that puts
+    // the name first shows it once (`refusalAfterName`).
     const couldNotUpload = new Error(
-      `Couldn't upload "${file.name}". Try again.`,
+      `'${file.name}' couldn't be uploaded. Try again.`,
     );
     let body: unknown;
     try {

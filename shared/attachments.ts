@@ -229,6 +229,14 @@ export function mayBeTruncatedForModel(sizeBytes: number): boolean {
  * from this app's own origin, one pasted into a channel is stored XSS against everybody in it. Nobody
  * pastes an SVG expecting a model to read it, so it is refused at the door rather than sanitised.
  *
+ * HTML IS TEXT, READ AND NEVER RENDERED. A page OpenBot made downloads as an `.html` file, and a
+ * person attaches it back for the Bot to read, as its source. It carries script just as an SVG does,
+ * and what keeps that script from running is the same rule every type here that is not an image
+ * keeps: the server serves it back only as a download (`Content-Disposition: attachment`, `nosniff`,
+ * and a sandboxing Content-Security-Policy), never inline and never as a page on this app's origin.
+ * The model is handed its text, like any text file, named by the file's name. An SVG is still
+ * refused, because an SVG is an image and images are the one kind served inline.
+ *
  * DOCUMENTS ARE READ, NEVER RENDERED. A PDF is accepted only when the bytes start with the PDF
  * signature. A Word, Excel or PowerPoint file is accepted only in the Office Open XML form (.docx,
  * .xlsx, .pptx): a zip package naming its main part. The older binary forms (.doc, .xls, .ppt) and the
@@ -297,6 +305,12 @@ export const ACCEPTED_FILE_TYPES = [
     kind: "text",
     name: "JSON",
     extensions: ["json"],
+  },
+  {
+    mimeType: "text/html",
+    kind: "text",
+    name: "HTML",
+    extensions: ["html", "htm"],
   },
 ] as const satisfies readonly {
   mimeType: string;
@@ -390,8 +404,9 @@ export function claimedTypeOfName(name: string): string {
 
 /**
  * What can be sent, as a person or a model reads it: "images (PNG, JPEG, GIF, WebP), PDFs, Word
- * documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV or JSON files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind the
- * server refuses or leaves out one it takes.
+ * documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML
+ * files". Built from {@link ACCEPTED_FILE_TYPES}, so it never lists a kind the server refuses or
+ * leaves out one it takes.
  */
 export function acceptedFilesInWords(): string {
   const names = (kind: AcceptedFileType["kind"]) =>
@@ -412,6 +427,34 @@ export function acceptedFilesInWords(): string {
   ].filter(Boolean);
   if (groups.length < 2) return groups.join("");
   return `${groups.slice(0, -1).join(", ")}, and ${groups[groups.length - 1]}`;
+}
+
+/**
+ * The one line every refusal of a file's TYPE ends with, so the person learns what would have worked:
+ * "You can attach images (PNG, JPEG, GIF, WebP), PDFs, ...". Said by the composer and by the server
+ * from here, so the two refusals list the same types.
+ */
+export function attachableFilesSentence(): string {
+  return `You can attach ${acceptedFilesInWords()}.`;
+}
+
+/**
+ * A refusal as a list of refusals shows it, after the file's name: the sentence without the name it
+ * starts with.
+ *
+ * Every refusal of one file, the composer's and the server's alike, is a whole sentence that starts
+ * with the file's name in quotes ("'map.html' isn't a file type OpenBot can read."), so it still
+ * reads on its own wherever only the sentence is shown. A list that puts the name in front of each
+ * line would say it twice ("map.html: 'map.html' isn't ..."), so it shows what follows the name.
+ * A sentence that does not start with the name is returned as it is.
+ */
+export function refusalAfterName(name: string, refusal: string): string {
+  for (const quote of ["'", '"']) {
+    const opening = `${quote}${name}${quote} `;
+    if (name && refusal.startsWith(opening))
+      return refusal.slice(opening.length);
+  }
+  return refusal;
 }
 
 /**

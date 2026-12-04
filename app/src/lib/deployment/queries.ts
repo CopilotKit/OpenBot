@@ -58,6 +58,12 @@ export type DeploymentCapabilities = {
    * what they use most of Admin under Settings too. A server from before the switch reads as `team`.
    */
   edition: "team" | "personal";
+  /**
+   * Whether an app's sign-in can come back to a page that closes the window it ran in
+   * (`returnTo: window`), which OpenBot embedded in another app's page asks for
+   * (lib/plugins/consent-tab.ts). Absent from a server older than it.
+   */
+  windowConnections?: boolean;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -211,6 +217,7 @@ export const deploymentKeys = {
   all: ["deployment"] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
+  desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   compatibility: (app: CompatibleApp) =>
     [
       "deployment",
@@ -262,25 +269,62 @@ export function deploymentCompatibilityQueryOptions(
  *
  * Absent reads as today's 8MB and 1MB (`attachmentLimitsFrom`): an older server publishes nothing
  * and takes exactly those, so assuming more would pass files it then refuses.
+ *
+ * And whether a Bot reads the whole of a large text file (`attachmentsReadWhole`), read with them
+ * because it too changes when the server is upgraded. Absent is no: an older server hands a Bot the
+ * first 120,000 characters and nothing more, and the composer keeps warning that a file may be cut.
  */
 export function attachmentLimitsQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.attachmentLimits(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<AttachmentLimits> => {
+    queryFn: async ({ signal }): Promise<AttachmentReading> => {
       const body = await readDeployment({
         signal,
         fallback: "Couldn't load how large a file may be.",
       });
-      return attachmentLimitsFrom(body.attachmentLimits);
+      return {
+        limits: attachmentLimitsFrom(body.attachmentLimits),
+        readsWhole: body.attachmentsReadWhole === true,
+      };
     },
   });
 }
 
-/** The limits a composer screens a pick against, and how it asks for them again. */
-export type ComposerAttachmentLimits = {
+/**
+ * The model providers whose sign-in OpenBot Desktop runs and this server then serves
+ * (`desktopSignIns`). A sign-in Desktop runs is offered only where the server names it here: Desktop
+ * can be newer than the OpenBot it started, and signing a person in to a provider that OpenBot does
+ * not serve would end in every model call refused.
+ *
+ * Read again every so often, like the attachment limits, because the OpenBot can be upgraded while
+ * the page stays open. A server that doesn't say, or couldn't be read, names none.
+ */
+export function desktopSignInsQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.desktopSignIns(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }): Promise<readonly string[]> => {
+      const body = await readDeployment({
+        signal,
+        fallback: "Couldn't load which sign-ins OpenBot serves.",
+      });
+      return body.desktopSignIns ?? [];
+    },
+  });
+}
+
+/** What a server says about attached files: how large each may be, and how much of one a Bot reads. */
+export type AttachmentReading = {
   limits: AttachmentLimits;
+  /** Whether a Bot can read the whole of a text file past the part it is first shown. */
+  readsWhole: boolean;
+};
+
+/** The limits a composer screens a pick against, and how it asks for them again. */
+export type ComposerAttachmentLimits = AttachmentReading & {
   /** Read the limits again, as after a refusal: the refusal may be the first sign they changed. */
   refresh: () => void;
 };
@@ -295,7 +339,8 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
   const { refetch } = query;
   return useMemo(
     () => ({
-      limits: query.data ?? DEFAULT_ATTACHMENT_LIMITS,
+      limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
+      readsWhole: query.data?.readsWhole ?? false,
       refresh: () => void refetch(),
     }),
     [query.data, refetch],
@@ -347,6 +392,7 @@ export function deploymentCapabilitiesQueryOptions() {
         runPartsByReference: body.runPartsByReference === true,
         runStateByReference: body.runStateByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
+        windowConnections: body.windowConnections === true,
       };
     },
   });

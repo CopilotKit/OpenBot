@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState } from "react";
+import { COMPUTER_REFUSED_LINE } from "@/lib/computers/access";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { ComputerControlButton } from "./computer-controls";
 import type { LiveTerminalHandle } from "./live-terminal";
@@ -23,7 +24,11 @@ const LiveTerminal = lazy(() =>
  * it is handed back. The terminal inside is always a dark terminal, in either of the app's themes.
  */
 export function ComputerTerminal({ computerId }: { computerId: string }) {
-  const { control, someoneElse } = useComputerControl(computerId);
+  const {
+    control,
+    someoneElse,
+    refused: controlRefused,
+  } = useComputerControl(computerId);
   /** The signed-in person holds the wheel. Someone else holding it on a shared Bot is not them typing. */
   const driving =
     control?.holder === "human" && !control.transitioning && !someoneElse;
@@ -31,72 +36,93 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  /** The terminal's socket was refused: the server answered it 404 (lib/computers/access.ts). */
+  const [socketRefused, setSocketRefused] = useState(false);
+
+  /*
+   * NOT THIS PERSON'S TO SEE. The socket, or the wheel, was refused, and asking again gets the same answer: one
+   * sentence where the shell would be, and no socket, no Retry and no "Checking who has control…" under it. It used to
+   * say "Reconnecting…" for as long as the tab was open.
+   */
+  const refused = socketRefused || controlRefused;
 
   return (
     <figure className="overflow-hidden rounded-2xl border dark:border-white/15">
-      <div
-        className="relative h-[clamp(16rem,55vh,30rem)] p-2.5"
-        style={{ background: TERMINAL_BACKGROUND }}
-      >
-        <Suspense fallback={null}>
-          <LiveTerminal
-            computerId={computerId}
-            driving={driving}
-            onProblem={setProblem}
-            onReconnecting={setReconnecting}
-            ref={terminal}
-            retryKey={retryKey}
-          />
-        </Suspense>
-        {reconnecting && !problem ? (
-          <span
-            className="absolute top-2 right-2 rounded-full bg-black/60 px-2.5 py-1 font-medium text-white text-xs backdrop-blur-sm"
-            role="status"
+      {refused ? (
+        <div
+          className="flex h-[clamp(16rem,55vh,30rem)] items-center justify-center bg-muted p-4 text-center text-muted-foreground text-sm"
+          role="status"
+        >
+          {COMPUTER_REFUSED_LINE}
+        </div>
+      ) : (
+        <>
+          <div
+            className="relative h-[clamp(16rem,55vh,30rem)] p-2.5"
+            style={{ background: TERMINAL_BACKGROUND }}
           >
-            Reconnecting…
-          </span>
-        ) : null}
-        {problem ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/90 p-4 text-center text-muted-foreground text-sm">
-            <span>{problem}</span>
-            <button
-              className="underline"
-              onClick={() => {
-                setProblem(null);
-                setRetryKey((value) => value + 1);
-              }}
-              type="button"
-            >
-              Retry
-            </button>
+            <Suspense fallback={null}>
+              <LiveTerminal
+                computerId={computerId}
+                driving={driving}
+                onProblem={setProblem}
+                onReconnecting={setReconnecting}
+                onRefused={() => setSocketRefused(true)}
+                ref={terminal}
+                retryKey={retryKey}
+              />
+            </Suspense>
+            {reconnecting && !problem ? (
+              <span
+                className="absolute top-2 right-2 rounded-full bg-black/60 px-2.5 py-1 font-medium text-white text-xs backdrop-blur-sm"
+                role="status"
+              >
+                Reconnecting…
+              </span>
+            ) : null}
+            {problem ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/90 p-4 text-center text-muted-foreground text-sm">
+                <span>{problem}</span>
+                <button
+                  className="underline"
+                  onClick={() => {
+                    setProblem(null);
+                    setRetryKey((value) => value + 1);
+                  }}
+                  type="button"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${driving ? "bg-warning/10" : ""}`}
-      >
-        {driving ? (
-          <span className="text-sm">
-            <strong className="font-medium">You have control</strong> of the
-            terminal and the screen. Click the terminal and type. The Bot waits
-            until you hand it back.
-          </span>
-        ) : (
-          <span className="text-muted-foreground text-xs">
-            {!control
-              ? "Checking who has control…"
-              : control.transitioning
-                ? "Finishing the current action…"
-                : someoneElse
-                  ? "Someone else has control."
-                  : "The Bot has control."}
-          </span>
-        )}
-        <ComputerControlButton
-          computerId={computerId}
-          onTakeControl={() => terminal.current?.focus()}
-        />
-      </div>
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${driving ? "bg-warning/10" : ""}`}
+          >
+            {driving ? (
+              <span className="text-sm">
+                <strong className="font-medium">You have control</strong> of the
+                terminal and the screen. Click the terminal and type. The Bot
+                waits until you hand it back.
+              </span>
+            ) : (
+              <span className="text-muted-foreground text-xs">
+                {!control
+                  ? "Checking who has control…"
+                  : control.transitioning
+                    ? "Finishing the current action…"
+                    : someoneElse
+                      ? "Someone else has control."
+                      : "The Bot has control."}
+              </span>
+            )}
+            <ComputerControlButton
+              computerId={computerId}
+              onTakeControl={() => terminal.current?.focus()}
+            />
+          </div>
+        </>
+      )}
     </figure>
   );
 }

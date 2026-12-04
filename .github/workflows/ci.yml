@@ -483,9 +483,13 @@ jobs:
             app/tests/admin-people-remove-layout.test.tsx
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx
+            app/tests/audit-approval-trace-layout.test.tsx
+            app/tests/audit-bot-work-layout.test.tsx
+            app/tests/audit-change-outcome-layout.test.tsx
             app/tests/audit-computer-limit-layout.test.tsx
             app/tests/bot-orb-one-color.test.tsx
             app/tests/bot-screen-record-layout.test.tsx
+            app/tests/boundaries-screens-layout.test.tsx
             app/tests/checkbox-contrast.test.tsx
             app/tests/compact-avatar-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
@@ -498,6 +502,7 @@ jobs:
             app/tests/generated-image-browser.test.tsx
             app/tests/large-picture-tile.test.tsx
             app/tests/maths-rendering.test.tsx
+            app/tests/memory-card-layout.test.tsx
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx
@@ -594,6 +599,10 @@ jobs:
   # to be unavailable.
   # And an artifact a sign-in may not see said as the sign-in's on its card and on the Artifacts
   # page, never as deleted, which only an artifact not found is.
+  # And going back to a conversation sent only what is new of its thread, against a gateway that
+  # resumes, one that replays it all and one that cannot find the place; and back in one whose Bot
+  # is still running a command, the command reading as running from the first frame, never
+  # interrupted.
   # And that what is already drawn does not move: Home's heading and box when the page finishes
   # loading, and the app's frame drawn while the sign-in checks run when the page behind it
   # arrives.
@@ -720,8 +729,11 @@ jobs:
             app/tests/conversation-kept-browser.test.tsx
             app/tests/conversation-reopen-end.test.tsx
             app/tests/conversation-reply-toolbar-layout.test.tsx
+            app/tests/conversation-resume.test.tsx
+            app/tests/conversation-return-running.test.tsx
             app/tests/conversation-switch.test.tsx
             app/tests/delete-account-layout.test.tsx
+            app/tests/desktop-versions.test.tsx
             app/tests/desktop-window-sign-in.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx
             app/tests/first-message-thinking.test.tsx
@@ -730,9 +742,11 @@ jobs:
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
+            app/tests/home-screen-connect-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
@@ -755,11 +769,13 @@ jobs:
             app/tests/queue-send-now-layout.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
+            app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
+            app/tests/run-refused-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
@@ -771,6 +787,7 @@ jobs:
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
             app/tests/sidebar-zoom-drag.test.tsx
+            app/tests/sign-in-app-disconnect-layout.test.tsx
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx

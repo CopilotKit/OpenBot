@@ -412,9 +412,10 @@ const DROPPED_REASON: Record<DroppedAttachmentCause, string> = {
  * of every future caller that disables it for some other reason. So this says only what is true of
  * all of them: nothing can be sent from here, so nothing can be attached to it either.
  *
- * The filename is not repeated inside the reason — `RejectedFiles` renders `<name>: <reason>` —
- * matching `DROPPED_REASON` above rather than `picked-files.ts`, whose strings quote the name a
- * second time.
+ * The filename is not inside the reason: `RejectedFiles` renders `<name>: <reason>`, matching
+ * `DROPPED_REASON` above. The refusals from `picked-files.ts` and the server are whole sentences
+ * that start with the quoted name, and `RejectedFiles` drops that start (`refusalAfterName`), so
+ * every line names its file once.
  */
 const UNACCEPTED_DROP_REASON = {
   "cannot-send": "not attached. This conversation can no longer take messages.",
@@ -558,6 +559,8 @@ export function Composer({
    * would never arrive. Every upload refusal in the app comes through here.
    */
   const limits = attachmentLimits?.limits ?? DEFAULT_ATTACHMENT_LIMITS;
+  // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
+  const readsWhole = attachmentLimits?.readsWhole === true;
   /*
    * A ref, so the callbacks below that report a refusal keep their identity (the SDK config is
    * rebuilt from them) while still reaching the latest way to ask again.
@@ -1466,14 +1469,19 @@ export function Composer({
            * NOT FOR A DOCUMENT. A PDF's bytes are mostly fonts and layout, and an Office file's are
            * compressed, so its size says nothing about how many characters of text it holds, and a
            * one-page invoice would be warned about.
+           *
+           * AND NOT ON A SERVER WHOSE BOTS READ THE WHOLE FILE (`attachmentsReadWhole`). The Bot is
+           * shown the first part with the message and reads the rest page by page when it needs it,
+           * so the file is not cut and a warning saying it may be would be wrong.
            */
           mayTruncate:
+            !readsWhole &&
             attachment.status !== "uploading" &&
             attachment.size !== undefined &&
             !stagedIsDocument(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
-    [staged],
+    [staged, readsWhole],
   );
 
   const isBusy = pending || isSubmitting;

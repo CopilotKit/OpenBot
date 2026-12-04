@@ -43,10 +43,12 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
     documentBytes: 104857600,
     fileBytes: 104857600,
   },
+  attachmentsReadWhole: true,
   api: ["v2"],
   minimumClients: { desktop: "1.2.0" },
   launcherApi: 1,
   extensionApi: 1,
+  desktopSignIns: [],
 });
 
 export const getGetOrganizationSettingsResponseMock =

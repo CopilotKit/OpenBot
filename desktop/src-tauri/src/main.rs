@@ -317,6 +317,8 @@ struct SavedModelSessions {
     google: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     xai: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloudflare: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -1959,7 +1961,16 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
         }),
     ) = serde_json::from_value(event)
     {
-        desktop_telemetry::record(&app, event);
+        match event {
+            // Setup already ended with a connection: a step it shows is counted, and a quit there
+            // is not `setup_abandoned`.
+            telemetry::EventData::StepViewed { step }
+                if desktop_connected::setup_ended_with_connection(&app) =>
+            {
+                desktop_telemetry::record_step_after_setup(&app, step);
+            }
+            event => desktop_telemetry::record(&app, event),
+        }
     }
 }
 
@@ -2547,9 +2558,9 @@ async fn put_back_interrupted_upgrade(app: &tauri::AppHandle, root: &Path) -> Re
     .map_err(|e| Problem::from(e.to_string()))?
 }
 
-/// Read the update feed at launch and every six hours, on a thread of its own, when this build is
-/// offered updates at all: a stable, unpinned build with the updater (see `app_update`). Any other
-/// build never reads the feed.
+/// Read the update feed at launch and every 12 to 18 minutes after (`app_update::Schedule::new`),
+/// on a thread of its own, when this build is offered updates at all: a stable, unpinned build with
+/// the updater (see `app_update`). Any other build never reads the feed.
 fn watch_for_app_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(feed) = app_update_feed(app) else {
         let version = &app.package_info().version;
@@ -2769,9 +2780,10 @@ fn show_security_floor_notice<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// Read the security floor at launch and every six hours, on a thread of its own, keep a newer one
-/// that verifies, and hold OpenBot here below it. Every build reads it: a build that can't update
-/// itself is told how to get one that can.
+/// Read the security floor at launch and every 12 to 18 minutes after, on the update feed's schedule
+/// with draws of its own, on a thread of its own, keep a newer one that verifies, and hold OpenBot
+/// here below it. Every build reads it: a build that can't update itself is told how to get one
+/// that can.
 fn watch_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let handle = app.clone();
     let watching = std::thread::Builder::new()
@@ -3191,7 +3203,7 @@ fn watch_test_feed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, folder: PathBuf
             let current = handle.package_info().version.clone();
             let mut said: Option<String> = None;
             app_update::watch(
-                app_update::Schedule::new(app_update::TICK),
+                app_update::Schedule::fixed(app_update::TICK),
                 std::time::SystemTime::now,
                 |tick| {
                     std::thread::sleep(tick);
@@ -4715,7 +4727,7 @@ impl ChosenModel {
             ("google", "oauth") => Err(Problem::plain(
                 openbot_desktop_lib::provider_oauth::GOOGLE_SIGN_IN_ENDED,
             )),
-            ("xai", "oauth") => {
+            ("xai" | "cloudflare", "oauth") => {
                 let saved = openbot_desktop_lib::provider_oauth::read(root, &self.provider)
                     .map_err(Problem::plain)?;
                 let model = given(self.model);
@@ -11445,6 +11457,7 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
                 ),
                 google: hint(Category::GoogleOauth, false),
                 xai: hint(Category::XaiOauth, false),
+                cloudflare: hint(Category::CloudflareOauth, false),
             },
             model: intent.model,
             chatgpt_sign_in_changed: openbot_env::chatgpt_sign_in_changed(&root),
@@ -11574,9 +11587,57 @@ async fn cancel_chatgpt_sign_in(app: tauri::AppHandle) -> Result<(), String> {
 
 /// The model screen's rows. Independent of the Bot, and required to stay that way: no harness is
 /// tied to a vendor's models, so the Bot may not narrow this.
+///
+/// A sign-in this app runs is offered only where the OpenBot it will be used with says it serves it
+/// (`provider::SERVED_SIGN_INS`): the one this installation is running, asked now. Before anything
+/// runs here (a first setup, `root` not given) there is nobody to ask, and the row is left out: it
+/// is offered in Settings once OpenBot runs and serves it.
 #[tauri::command]
-fn providers() -> Vec<provider::Provider> {
-    provider::catalogue()
+async fn providers<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: Option<String>,
+) -> Vec<provider::Provider> {
+    let Some(root) = root.filter(|root| !root.trim().is_empty()) else {
+        return provider::offered(&[]);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut served = served_desktop_sign_ins(&app, &root);
+        // Already signed in here: the row stays, so a stopped OpenBot still shows the connection
+        // it was set up with and can be started on it again.
+        let folder = stack::root_from(&root);
+        for id in provider::SERVED_SIGN_INS {
+            if openbot_desktop_lib::provider_oauth::read(&folder, id).is_ok() {
+                served.push(id.to_string());
+            }
+        }
+        provider::offered(&served)
+    })
+    .await
+    .unwrap_or_else(|_| provider::offered(&[]))
+}
+
+/// The sign-ins this app runs that the OpenBot this installation is running serves, as its
+/// `deployment` names them. None when it runs none, or the one running does not say.
+fn served_desktop_sign_ins<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &str,
+) -> Vec<String> {
+    if desktop_connected::is_connected(app) {
+        return Vec::new();
+    }
+    let root = stack::root_from(root);
+    let shell = app.state::<Shell>();
+    let Ok(ports) = openbot_env::Ports::read(&root) else {
+        return Vec::new();
+    };
+    let Some((_, address)) = owned_app(&shell, &root, &ports) else {
+        return Vec::new();
+    };
+    let token = install_token_for(&shell, &root, &address);
+    openbot_desktop_lib::client_version::local_desktop_sign_ins(
+        &format!("http://127.0.0.1:{}", ports.server),
+        token.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -14411,12 +14472,22 @@ The build is the commit it was built from, marked `-dirty` when the tree had unc
 and when; see `build_identity` in build.rs. macOS shows the version and the build on one line and
 the credits under them; Windows and Linux show the comments. Where OpenBot runs goes first in both.
 */
-fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata<'static> {
+fn about_openbot(
+    version: String,
+    runs: &[String],
+    this_app: Option<&str>,
+) -> tauri::menu::AboutMetadata<'static> {
     let built = build_description(
         env!("OPENBOT_BUILD_COMMIT"),
         env!("OPENBOT_BUILD_BRANCH"),
         env!("OPENBOT_BUILD_TIME").parse().unwrap_or_default(),
     );
+    // Connected to an OpenBot elsewhere, the app's own version is named above its build, under
+    // the OpenBot's release (`desktop_about::this_app`).
+    let built = match this_app {
+        Some(this_app) => format!("{this_app}\n{built}"),
+        None => built,
+    };
     let said = if runs.is_empty() {
         built
     } else {
@@ -14436,7 +14507,9 @@ fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata
 fn about_openbot_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> tauri::menu::AboutMetadata<'static> {
-    about_openbot(desktop_version(app), &desktop_about::lines_now(app))
+    let version = desktop_version(app);
+    let (runs, this_app) = desktop_about::lines_now(app, &version);
+    about_openbot(version, &runs, this_app.as_deref())
 }
 
 /// The first entry of each launch in the log file: which build, on what, where the log's UTC times
@@ -15425,6 +15498,13 @@ fn main() {
                 // A load on the window's own origin that never shows a page is never left on the
                 // webview's error page (`desktop_connected::watch_window_load`).
                 desktop_connected::watch_window_load(
+                    window.app_handle(),
+                    payload.url(),
+                    payload.event() == tauri::webview::PageLoadEvent::Finished,
+                );
+                // Nor on the relay's refusal of its page: it enters the relay again
+                // (`desktop_connected::watch_relay_load`).
+                desktop_connected::watch_relay_load(
                     window.app_handle(),
                     payload.url(),
                     payload.event() == tauri::webview::PageLoadEvent::Finished,
@@ -22043,7 +22123,7 @@ mod tests {
             build_description("397d98a", "", 0),
             "Built 1970-01-01 00:00 UTC from 397d98a"
         );
-        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[]);
+        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[], None);
         assert_eq!(
             about.short_version.as_deref(),
             Some("0.3.4-internal.892.g0c140734ecf0")
@@ -22103,7 +22183,11 @@ mod tests {
         .unwrap();
         let app = launched_at(&root, &config, "1.2.0");
         let credits = said(&app);
-        assert!(credits.starts_with("OpenBot Cloud\n\nBuilt "), "{credits}");
+        // Connected, the app's own version is named for what it is, above its build.
+        assert!(
+            credits.starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "),
+            "{credits}"
+        );
         assert!(!credits.contains("Self-Contained"));
 
         // Once it has said: the account too.
@@ -22111,24 +22195,30 @@ mod tests {
             app.handle(),
             "https://api.open.bot",
             "sam@example.com",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits.starts_with("OpenBot Cloud\nSigned in as sam@example.com\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
         // The sign-in ended: no account named.
         desktop_connected::session_ended(app.handle(), "api.open.bot");
-        assert!(said(&app).starts_with("OpenBot Cloud\n\nBuilt "));
+        assert!(said(&app).starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "));
 
-        // An account from another address than the one on record is never named here.
+        // An account from another address than the one on record is never named here, nor the
+        // release it said.
         desktop_connected::remember_account(
             app.handle(),
             "https://openbot.example.com",
             "sam@example.com",
+            Some("9.9.9"),
         );
         assert!(!said(&app).contains("sam@example.com"));
+        assert!(!said(&app).contains("9.9.9"));
 
         // OpenBot Cloud's staging copy: said to be staging, with its account.
         choice::write(
@@ -22146,11 +22236,13 @@ mod tests {
             app.handle(),
             "https://api-staging.open.bot",
             "sam@copilotkit.ai",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits
-                .starts_with("OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
@@ -22166,6 +22258,52 @@ mod tests {
         )
         .unwrap();
         assert!(said(&app).starts_with("OpenBot (Self-Contained)\n\nBuilt "));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /*
+    Reported from OpenBot Desktop 1.2.8 connected to OpenBot Cloud (2026-12-03): the page showed
+    Cloud's v1.2.10 and the app's banner offered OpenBot 1.2.9, which read as an update down to
+    1.2.9. About OpenBot now names both, each for what it is: the release OpenBot Cloud runs, as it
+    said with the account, and the app's own version.
+    */
+    #[test]
+    fn about_openbot_connected_names_clouds_release_and_the_apps_own() {
+        use openbot_desktop_lib::connected::choice;
+        let base = temp_root("about-openbot-versions");
+        let root = base.join("OpenBot");
+        let config = base.join("config");
+        choice::write(
+            &config,
+            &choice::Choice {
+                mode: choice::Mode::Connected,
+                address: Some("https://api.open.bot".into()),
+                organization_id: Some("org_mine".into()),
+                window: None,
+            },
+        )
+        .unwrap();
+        let app = launched_at(&root, &config, "1.2.8");
+        desktop_connected::remember_account(
+            app.handle(),
+            "https://api.open.bot",
+            "sam@example.com",
+            Some("1.2.10"),
+        );
+        let about = about_openbot_now(app.handle());
+        assert_eq!(about.short_version.as_deref(), Some("1.2.8"));
+        let credits = about.credits.unwrap();
+        assert!(
+            credits.starts_with(
+                "OpenBot Cloud v1.2.10\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.8\nBuilt "
+            ),
+            "{credits}"
+        );
+        assert_eq!(
+            Some(credits),
+            about.comments,
+            "macOS and Windows say the same"
+        );
         let _ = std::fs::remove_dir_all(base);
     }
 

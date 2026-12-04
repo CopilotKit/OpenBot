@@ -1,9 +1,9 @@
 //! Whether a newer OpenBot Desktop is out, read from the feed its updater installs from.
 //!
-//! The shell reads that feed at launch and every six hours while it runs, and keeps the last good
-//! answer. OpenBot's own page (the banner) and the setup window (its update offer) both ask the
-//! shell what to offer; neither reaches the network itself. A browser showing a self-hosted
-//! OpenBot has no shell to ask, so it never asks the feed anything.
+//! The shell reads that feed at launch and about every 15 minutes while it runs (`Schedule`), and
+//! keeps the last good answer. OpenBot's own page (the banner) and the setup window (its update
+//! offer) both ask the shell what to offer; neither reaches the network itself. A browser showing a
+//! self-hosted OpenBot has no shell to ask, so it never asks the feed anything.
 //!
 //! Offered only where the updater can install it: a stable, unpinned build whose configuration
 //! carries `plugins.updater` (the signed Mac and Windows releases). The feed is that block's own
@@ -21,15 +21,24 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// How often a running app reads the feed again after the read at launch.
+/// How often a running app reads the feed again after the read at launch, before `JITTER`.
 ///
-/// Sparkle, the usual Mac updater, checks once a day by default and refuses anything under an
-/// hour. Six hours is the cadence the downloads mirror is refreshed at.
-pub const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// A release reaches the downloads mirror within minutes of becoming Latest (Downloads sync), and
+/// its `latest/` files are cached there for five minutes, so a quarter of an hour puts a new
+/// release, or a raised security floor, in front of a running app soon after it is out.
+pub const EVERY: Duration = Duration::from_secs(15 * 60);
 
-/// How often the schedule looks at the wall clock. A timer does not run while a Mac sleeps, so one
-/// six-hour sleep would put a laptop's next check off by however long the lid was shut. A short
-/// tick against the wall clock makes it up within minutes of waking.
+/// How far each wait after the read at launch strays from `EVERY`, either way: a fifth, so every
+/// wait is between 12 and 18 minutes, drawn afresh each time. Apps launched together (a fleet's
+/// morning logins, everyone restarting onto the same update) drift apart after their first read
+/// instead of reading the feed at the same moment every quarter of an hour, and no app goes much
+/// longer than `EVERY` without a read.
+pub const JITTER: f64 = 0.2;
+
+/// The longest the schedule sleeps before it looks at the wall clock again. A timer does not run
+/// while a Mac sleeps, so a sleep that started before the lid was shut would put a laptop's next
+/// check off by however long it stayed shut. A short tick against the wall clock makes it up within
+/// minutes of waking.
 pub const TICK: Duration = Duration::from_secs(5 * 60);
 
 /// One read's time limit. A feed that hangs is a failed check, not a stuck thread.
@@ -375,37 +384,83 @@ pub fn install_failed(said: &str) -> Prompt {
     }
 }
 
-/// When the feed is next read: at launch, then once `every` has passed since the last read.
+/// When the feed is next read: at launch, then once a wait has passed since the last read. Each wait
+/// is drawn when a read happens, from `every` give or take `jitter` of it.
 pub struct Schedule {
     every: Duration,
+    jitter: f64,
+    roll: Box<dyn FnMut() -> f64 + Send>,
+    wait: Duration,
     last: Option<SystemTime>,
 }
 
 impl Schedule {
+    /// At launch, then every `every` give or take `JITTER` of it (12 to 18 minutes for `EVERY`).
     pub fn new(every: Duration) -> Self {
-        Self { every, last: None }
+        Self::rolled(every, JITTER, rand::random::<f64>)
+    }
+
+    /// At launch, then exactly every `every`: the test feed, which only a test machine reads.
+    pub fn fixed(every: Duration) -> Self {
+        Self::rolled(every, 0.0, || 0.5)
+    }
+
+    /// Every `every` give or take `jitter` of it, with each wait's random draw taken from `roll`:
+    /// 0 is the shortest wait, 1 the longest.
+    pub fn rolled(
+        every: Duration,
+        jitter: f64,
+        roll: impl FnMut() -> f64 + Send + 'static,
+    ) -> Self {
+        Self {
+            every,
+            jitter: jitter.clamp(0.0, 1.0),
+            roll: Box::new(roll),
+            wait: every,
+            last: None,
+        }
+    }
+
+    /// The wait after a read: `every` scaled by somewhere from `1 - jitter` to `1 + jitter`.
+    fn draw(&mut self) -> Duration {
+        let roll = (self.roll)();
+        let roll = if roll.is_finite() {
+            roll.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        let scale = 1.0 - self.jitter + 2.0 * self.jitter * roll;
+        // To the millisecond, so the ends of the range are its round numbers and not a float's
+        // hair either side of them.
+        Duration::from_millis((self.every.as_millis() as f64 * scale).round() as u64)
     }
 
     /// Whether to read the feed at `now`, by the wall clock. Asked the first time, yes. A clock set
     /// back since the last read also says yes, so a clock change never puts a read off for longer
-    /// than one interval.
+    /// than one wait.
     pub fn due(&mut self, now: SystemTime) -> bool {
-        let due = match self.last {
-            None => true,
-            Some(last) => now
-                .duration_since(last)
-                .map_or(true, |since| since >= self.every),
-        };
+        let due = self.until_due(now).is_zero();
         if due {
             self.last = Some(now);
+            self.wait = self.draw();
         }
         due
     }
+
+    /// How long from `now` until the next read is due: nothing when it is due already.
+    pub fn until_due(&self, now: SystemTime) -> Duration {
+        match self.last {
+            None => Duration::ZERO,
+            Some(last) => now
+                .duration_since(last)
+                .map_or(Duration::ZERO, |since| self.wait.saturating_sub(since)),
+        }
+    }
 }
 
-/// Read the feed on `schedule` for as long as `sleep` says to keep going: at once, then every
-/// `TICK` asking the clock whether a read is due. `now` and `sleep` are the clock, so a test can
-/// run a day of it in no time.
+/// Read the feed on `schedule` for as long as `sleep` says to keep going: at once, then each time a
+/// read is due, asking the clock again at least every `TICK`. `now` and `sleep` are the clock, so a
+/// test can run a day of it in no time.
 pub fn watch(
     mut schedule: Schedule,
     now: impl Fn() -> SystemTime,
@@ -416,7 +471,7 @@ pub fn watch(
         if schedule.due(now()) {
             read();
         }
-        if !sleep(TICK) {
+        if !sleep(schedule.until_due(now()).min(TICK)) {
             return;
         }
     }
@@ -921,25 +976,27 @@ mod tests {
         assert_eq!(endpoints(Some(&test_feed)).map(|f| f.len()), Some(1));
     }
 
-    /// A day of the schedule on a pretend clock, five minutes a tick: a read at launch and one every
-    /// six hours after, never more.
-    #[test]
-    fn the_feed_is_read_at_launch_and_every_six_hours() {
+    /// When each read of `schedule` happens over a day on a pretend clock, from launch.
+    fn reads_over_a_day(schedule: Schedule) -> Vec<Duration> {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_900_000);
         let clock = Arc::new(Mutex::new(start));
         let reads = Arc::new(Mutex::new(Vec::new()));
         let day = Duration::from_secs(24 * 60 * 60);
         watch(
-            Schedule::new(EVERY),
+            schedule,
             {
                 let clock = clock.clone();
                 move || *clock.lock().unwrap()
             },
             {
                 let clock = clock.clone();
-                move |tick| {
+                move |sleep| {
+                    assert!(
+                        sleep <= TICK,
+                        "slept {sleep:?} without looking at the clock"
+                    );
                     let mut now = clock.lock().unwrap();
-                    *now += tick;
+                    *now += sleep;
                     now.duration_since(start).unwrap() <= day
                 }
             },
@@ -948,29 +1005,91 @@ mod tests {
                 let reads = reads.clone();
                 move || {
                     let at = clock.lock().unwrap().duration_since(start).unwrap();
-                    reads.lock().unwrap().push(at.as_secs() / 3600);
+                    reads.lock().unwrap().push(at);
                 }
             },
         );
-        assert_eq!(*reads.lock().unwrap(), vec![0, 6, 12, 18, 24]);
+        let reads = reads.lock().unwrap().clone();
+        reads
     }
 
-    /// The lid shut for a day and a half: one read on waking, not four to catch up, and the next
-    /// six hours after that.
+    /**
+    A day of the schedule a release runs, with its real random draws: a read at launch, then one
+    every 12 to 18 minutes, each wait drawn afresh, so apps launched together drift apart. Each read
+    comes when its wait is up, not at the next five-minute look at the clock.
+    */
+    #[test]
+    fn the_feed_is_read_at_launch_and_every_15_minutes_give_or_take_a_fifth() {
+        let minutes = |m: f64| Duration::from_secs_f64(m * 60.0);
+        let reads = reads_over_a_day(Schedule::new(EVERY));
+        assert_eq!(reads.first(), Some(&Duration::ZERO), "a read at launch");
+        let waits: Vec<Duration> = reads.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!(
+            (79..=120).contains(&waits.len()),
+            "{} waits between reads in a day, where 12 to 18 minutes each makes 79 to 120",
+            waits.len()
+        );
+        for wait in &waits {
+            assert!(
+                (minutes(12.0)..=minutes(18.0)).contains(wait),
+                "a wait of {wait:?}, outside 12 to 18 minutes"
+            );
+        }
+        let shortest = waits.iter().min().unwrap();
+        let longest = waits.iter().max().unwrap();
+        assert!(
+            *longest - *shortest > minutes(3.0),
+            "the waits barely vary ({shortest:?} to {longest:?}), so apps launched together stay together"
+        );
+        let mean = waits.iter().sum::<Duration>() / waits.len() as u32;
+        assert!(
+            (minutes(14.0)..=minutes(16.0)).contains(&mean),
+            "the waits average {mean:?}, not about 15 minutes"
+        );
+    }
+
+    /// The draw sets the wait: the shortest and longest draws are 12 and 18 minutes exactly, and the
+    /// test feed's fixed schedule never strays from its interval.
+    #[test]
+    fn each_wait_is_the_interval_scaled_by_its_draw() {
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_900_000);
+        let minutes = |m: u64| start + Duration::from_secs(m * 60);
+        let draws = Arc::new(Mutex::new(vec![0.0, 1.0, f64::NAN].into_iter()));
+        let mut schedule = Schedule::rolled(EVERY, JITTER, {
+            let draws = draws.clone();
+            move || draws.lock().unwrap().next().unwrap()
+        });
+        assert!(schedule.due(minutes(0)));
+        assert!(!schedule.due(minutes(11)));
+        assert!(schedule.due(minutes(12)));
+        assert!(!schedule.due(minutes(29)));
+        assert!(schedule.due(minutes(30)));
+        // A draw that is no number waits the interval itself.
+        assert_eq!(schedule.until_due(minutes(30)), EVERY);
+
+        let mut fixed = Schedule::fixed(TICK);
+        assert!(fixed.due(minutes(0)));
+        assert!(!fixed.due(minutes(4)));
+        assert!(fixed.due(minutes(5)));
+    }
+
+    /// The lid shut for a day and a half: one read on waking, not a hundred to catch up, and the next
+    /// within a wait after that.
     #[test]
     fn a_mac_that_slept_through_a_read_makes_it_up_once_on_waking() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_793_900_000);
-        let hours = |h: u64| start + Duration::from_secs(h * 3600);
+        let minutes = |m: u64| start + Duration::from_secs(m * 60);
         let mut schedule = Schedule::new(EVERY);
-        assert!(schedule.due(hours(0)));
-        assert!(!schedule.due(hours(1)));
-        assert!(schedule.due(hours(37)));
-        assert!(!schedule.due(hours(37) + TICK));
-        assert!(!schedule.due(hours(42)));
-        assert!(schedule.due(hours(43)));
+        assert!(schedule.due(minutes(0)));
+        assert!(!schedule.due(minutes(11)));
+        let woke = 36 * 60;
+        assert!(schedule.due(minutes(woke)));
+        assert!(!schedule.due(minutes(woke) + TICK));
+        assert!(!schedule.due(minutes(woke + 11)));
+        assert!(schedule.due(minutes(woke + 18)));
         // A clock set back reads at once rather than waiting for the old time to come round again.
-        assert!(schedule.due(hours(20)));
-        assert!(!schedule.due(hours(21)));
+        assert!(schedule.due(minutes(20 * 60)));
+        assert!(!schedule.due(minutes(20 * 60 + 11)));
     }
 
     #[test]
@@ -1002,9 +1121,9 @@ mod tests {
 
     /**
     Not now on a version means nothing downloads for it in the background either: not after a
-    restart, and not when the six-hourly read names it again. It is got ready again when the feed
-    names a newer version, or when this person checks for updates and is told of it, until they
-    say Not now to it again.
+    restart, and not when the next scheduled read names it again. It is got ready again when the
+    feed names a newer version, or when this person checks for updates and is told of it, until
+    they say Not now to it again.
     */
     #[test]
     fn a_version_closed_with_not_now_is_not_got_ready_in_the_background() {

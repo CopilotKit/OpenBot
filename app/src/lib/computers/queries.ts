@@ -9,6 +9,8 @@ import {
   listComputers,
 } from "@/lib/api/generated/computers/computers";
 import type {
+  Boundaries,
+  BoundariesDraft,
   ComputerRestore,
   WorkspaceSnapshot,
   WorkspaceSnapshots,
@@ -60,15 +62,17 @@ export type ComputerFleet = {
  */
 export type PolicyMode = "dry-run" | "enforce";
 
-/** The rules a Bot's actions are judged against. */
-export type ActionPolicy = {
-  mode: PolicyMode;
-  deny: string[];
-  allow: string[];
-  /** Each rule's name and what it stops, keyed by the rule's text. Display only. */
-  labels?: Record<string, RuleLabel>;
-};
+/**
+ * The rules a Bot's actions are judged against, as the API answers them: every rule in `rules`, in
+ * the admin's order, each decided in Cedar or, until OpenBot can move it, in CEL. The CEL lists
+ * beside them are the deprecated view older apps read; these screens read `rules`.
+ */
+export type ActionPolicy = Boundaries;
 
+/** Boundaries to test against recent actions, as a save would take them. */
+export type ActionPolicyDraft = BoundariesDraft;
+
+/** How a rule is shown: its name, and what it stops. */
 export type RuleLabel = { name: string; description: string };
 
 /**
@@ -95,7 +99,7 @@ export const computerKeys = {
   all: ["computers"] as const,
   fleet: () => ["computers", "fleet"] as const,
   policy: () => ["computers", "policy"] as const,
-  dryRun: (candidate: ActionPolicy) =>
+  dryRun: (candidate: ActionPolicyDraft) =>
     ["computers", "policy", "dry-run", candidate] as const,
   status: (botId: string) => ["computers", "status", botId] as const,
   /** `computer` absent is the caller's own computer for this Bot; an admin may name another. */
@@ -227,7 +231,7 @@ export type DryRunReport = {
  * the server's sentence saying why, and nothing is replayed.
  */
 export async function dryRunActionPolicy(
-  candidate: ActionPolicy,
+  candidate: ActionPolicyDraft,
 ): Promise<DryRunReport> {
   // A test writes nothing, but it is a POST to the API, so it carries a key of its own.
   return replayBoundaries(
@@ -245,7 +249,7 @@ export async function dryRunActionPolicy(
  * a rule already tried answers from the cache. A rule that doesn't compile is an answer, not a fault,
  * so it is not retried.
  */
-export function policyDryRunQueryOptions(candidate: ActionPolicy) {
+export function policyDryRunQueryOptions(candidate: ActionPolicyDraft) {
   return queryOptions({
     queryKey: computerKeys.dryRun(candidate),
     queryFn: (): Promise<DryRunReport> => dryRunActionPolicy(candidate),

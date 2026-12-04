@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +15,7 @@ import { build } from "esbuild";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { scheme, TOKENS } from "../../tokens/src/scheme";
+import { test } from "./renderer-crash";
 
 /**
  * The artifacts kit: what a Bot's page is compiled against (app/scripts/build-artifacts-kit.ts).

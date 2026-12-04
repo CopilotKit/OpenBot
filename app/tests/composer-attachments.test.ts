@@ -127,7 +127,7 @@ describe("uploadToChannel", () => {
 
     await expect(
       uploadToChannel("chan_1", "group_1")(file("receipt.png", "image/png")),
-    ).rejects.toThrow('Couldn\'t upload "receipt.png". Try again.');
+    ).rejects.toThrow("'receipt.png' couldn't be uploaded. Try again.");
   });
 
   test("a refusal whose `detail` is empty throws the named fallback, not an empty refusal", async () => {
@@ -141,7 +141,7 @@ describe("uploadToChannel", () => {
 
     await expect(
       uploadToChannel("chan_1", "group_1")(file("receipt.png", "image/png")),
-    ).rejects.toThrow('Couldn\'t upload "receipt.png". Try again.');
+    ).rejects.toThrow("'receipt.png' couldn't be uploaded. Try again.");
   });
 
   test("a refusal whose `detail` is not a string throws the named fallback", async () => {
@@ -153,7 +153,7 @@ describe("uploadToChannel", () => {
 
     await expect(
       uploadToChannel("chan_1", "group_1")(file("receipt.png", "image/png")),
-    ).rejects.toThrow('Couldn\'t upload "receipt.png". Try again.');
+    ).rejects.toThrow("'receipt.png' couldn't be uploaded. Try again.");
   });
 
   /**
@@ -174,7 +174,7 @@ describe("uploadToChannel", () => {
 
     const upload = uploadToChannel("chan_1", "group_1");
     await expect(upload(file("receipt.png", "image/png"))).rejects.toThrow(
-      'Couldn\'t upload "receipt.png". Try again.',
+      "'receipt.png' couldn't be uploaded. Try again.",
     );
     await expect(upload(file("receipt.png", "image/png"))).rejects.not.toThrow(
       /JSON/,
@@ -192,7 +192,7 @@ describe("uploadToChannel", () => {
 
     await expect(
       uploadToChannel("chan_1", "group_1")(file("receipt.png", "image/png")),
-    ).rejects.toThrow('Couldn\'t upload "receipt.png". Try again.');
+    ).rejects.toThrow("'receipt.png' couldn't be uploaded. Try again.");
   });
 });
 

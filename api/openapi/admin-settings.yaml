@@ -1371,6 +1371,14 @@ components:
             Whether an app's sign-in page can send the person back to OpenBot
             Mobile (returnTo mobile on connectApp), so the phone can connect
             their apps. Absent from a server older than it.
+        windowConnections:
+          type: boolean
+          description: >-
+            Whether an app's sign-in page can send the person back to a page
+            that closes the window it ran in (returnTo window on connectApp,
+            connectSharedApp and authorizeAction), so OpenBot embedded in
+            another app's page can open the sign-in in a window of its own and
+            stay where it is. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -1478,6 +1486,13 @@ components:
             shows nothing about them and doesn't ask.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
+        attachmentsReadWhole:
+          type: boolean
+          description: >-
+            Whether a Bot can read the whole of an attached text file or
+            document, page by page, past the first 120000 characters it is
+            shown with the message. Absent or false, as from an older OpenBot,
+            a Bot reads only those first 120000 characters.
         api:
           type: array
           description: >-
@@ -1509,6 +1524,21 @@ components:
           type: integer
           minimum: 1
           description: The version of what the OpenBot Recorder and this OpenBot exchange.
+        desktopSignIns:
+          type: array
+          description: >-
+            The model providers whose sign-in OpenBot Desktop runs on the
+            person's computer and this OpenBot then serves model calls on
+            (replaceAiConnection with the login oauth). OpenBot Desktop offers
+            a provider's sign-in only where it is named here, so a Desktop
+            newer than the OpenBot it started never signs a person in to a
+            provider whose calls would then be refused. Empty where this
+            OpenBot is not run by OpenBot Desktop. Absent from a release
+            before it was published, which serves xai alone: a client then
+            offers xai's sign-in as it did, and no other.
+          items:
+            type: string
+            x-extensible-enum: [xai, cloudflare]
         dataChanged:
           type: array
           description: >-
@@ -2769,11 +2799,13 @@ components:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
+        attachmentsReadWhole: true
         api: [v2]
         minimumClients:
           desktop: 1.2.0
         launcherApi: 1
         extensionApi: 1
+        desktopSignIns: []
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

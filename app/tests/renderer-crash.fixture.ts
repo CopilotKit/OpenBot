@@ -96,3 +96,33 @@ test("a reload fails some other way", async () => {
 test.skipIf(false)("crashes once, through skipIf", async () => {
   if (go("crashes once, through skipIf") === 1) await crashRenderer();
 });
+
+/*
+ * The words a WebKit crash fails a test with, "Target page, context or browser has been closed",
+ * from a page the test closed itself: no renderer crashed, so the failure is the test's, at once.
+ */
+test("a page closed by the test, not a crash", async () => {
+  go("a page closed by the test, not a crash");
+  const page = await browser.newPage();
+  await page.close();
+  await page.evaluate(() => document.title);
+});
+
+// The engine lists (`test.each(engines)`) the WebKit files are written with.
+test.each(["one"])("crashes once, through each (%s)", async (row) => {
+  if (go(`crashes once, through each (${row})`) === 1) await crashRenderer();
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  await page.close();
+});
+
+test.each(["one"])("fails without a crash, through each (%s)", async (row) => {
+  go(`fails without a crash, through each (${row})`);
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(3);
+});
+
+// The rest of bun's `test` is bun's own, and a file using it still loads.
+test.skip("skipped, through skip", () => {
+  go("skipped, through skip");
+});

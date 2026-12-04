@@ -46,6 +46,7 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
+  ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -71,6 +72,7 @@ import {
 import { vendorNameOf } from "@/lib/apps/vendor-name";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { storeMcpToken } from "@/lib/credentials/mutations";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -84,9 +86,11 @@ import { atStart, useManagePaths } from "@/lib/manage-paths";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
 import {
   connectAccountMutationOptions,
+  disconnectBrokeredMutationOptions,
   grantPlugin,
   invalidatePlugins,
 } from "@/lib/plugins/mutations";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import {
   brokeredConnectionDescription,
   brokeredDisconnectNote,
@@ -464,10 +468,15 @@ export function PluginPage({
       if (!listed) await navigate(paths.plugins());
     },
   });
+  // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const connectSelf = useMutation({
     // Back to this page afterwards, not to the personal settings screen.
     ...connectAccountMutationOptions("admin"),
-    ...report,
+    onError: (thrown: Error) => {
+      consent.drop();
+      setError(thrown);
+    },
     /*
      * A full page navigation, not a fetch. The consent screen is the vendor's own and has to be
      * shown to this person in their own browser; there is deliberately nothing here that could
@@ -488,14 +497,29 @@ export function PluginPage({
           ? start.authorizationUrl
           : null;
       if (authorizationUrl === null) {
+        consent.drop();
         setError({
           message:
             "Couldn't start connecting, so nothing was connected. Try again, or check this app's setup if it keeps happening.",
         });
         return;
       }
-      window.location.href = authorizationUrl;
+      consent.go(authorizationUrl);
     },
+  });
+  /*
+   * DISCONNECT, for an app OpenBot signs the person in to itself: the same write a directory app's
+   * row makes (disconnectApp). The app is asked to end the access where it can be, then OpenBot
+   * forgets the sign-in, and the row reads as not connected with Connect offered again. A refusal is
+   * said in the banner, and the row stays Connected.
+   *
+   * The row offered nothing here, and the app's switch was the only control on the page: Fireflies
+   * on OpenBot Desktop read "Connected" with no way to take the account back short of turning the
+   * app off for every Bot.
+   */
+  const disconnectSelf = useMutation({
+    ...disconnectBrokeredMutationOptions(queryClient),
+    ...report,
   });
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = plugins.data?.find((item) => item.id === key);
@@ -559,8 +583,8 @@ export function PluginPage({
    * Everything the brokered row below reads and does, shared with the personal connected-accounts
    * screen that draws the same row. See `brokered-account-row.tsx`.
    *
-   * `connectSelf` above stays: it is the `user-oauth` row's Connect, which is a different row with
-   * no Disconnect beside it and nothing brokered to confirm.
+   * `connectSelf` and `disconnectSelf` above stay: they are the `user-oauth` row's Connect and
+   * Disconnect, which is a different row with nothing brokered to confirm.
    */
   const brokeredAccount = useBrokeredAccount({
     connectsWith: server?.connectsWith ?? null,
@@ -656,12 +680,26 @@ export function PluginPage({
       setDialog("instance");
       return;
     }
-    if (await add()) await signInOnceAdded();
+    /*
+     * Claimed on the click, for an app reached as you: adding it and reading the catalogue come
+     * before the sign-in. Let go of where nothing opens one, a refusal or a failed read among them.
+     */
+    if (auth === "user-oauth") consent.claim();
+    try {
+      if (await add()) await signInOnceAdded();
+      else consent.drop();
+    } catch (thrown) {
+      consent.drop();
+      throw thrown;
+    }
   };
 
   /** What is left once Connect has added it, for an app reached as you: the sign-in. */
   const signInOnceAdded = async () => {
-    if (auth !== "user-oauth") return;
+    if (auth !== "user-oauth") {
+      consent.drop();
+      return;
+    }
     const fresh = await queryClient.fetchQuery({
       ...appsQueryOptions(),
       staleTime: 0,
@@ -672,6 +710,7 @@ export function PluginPage({
       return;
     }
     // No client to consent against yet: its form, and the sign-in once it is saved.
+    consent.drop();
     connectAfterClient.current = true;
     setDialog("client");
   };
@@ -1276,9 +1315,9 @@ export function PluginPage({
              * and still this person's account and nobody else's.
              *
              * The two are drawn by different things, which is the honest arrangement rather than
-             * one row branching on `auth` in five places. A brokered account is ended from here as
-             * well as begun, and says so; an OAuth one is withdrawn at the vendor and this page
-             * offers no button pretending otherwise.
+             * one row branching on `auth` in five places. Both are ended from here as well as begun,
+             * with the same Disconnect under the row: connect, disconnect and reconnect work the
+             * same way whichever way an app is connected.
              */}
             {auth === "brokered" ? (
               <>
@@ -1356,16 +1395,22 @@ export function PluginPage({
                   <Item size="sm">
                     <ItemContent>
                       <ItemTitle>Your account</ItemTitle>
-                      <ItemDescription>
+                      {/* Never clamped, as a directory app's row isn't: after a disconnect the app
+                          couldn't carry out, it names the one step left, and that is the part a
+                          clamp would cut. */}
+                      <ItemDescription className="line-clamp-none">
                         {withdrawn
                           ? `Your ${title} connection needs reconnecting.`
-                          : personal
-                            ? youConnected
-                              ? `Connected. Your Bots use your ${vendorNameOf(title)} as you.`
-                              : `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
-                            : youConnected
-                              ? `Connected. A Bot with these tools uses your ${vendorNameOf(title)} as you. Everybody else connects their own.`
-                              : `Connect your own account to try this app. ${reassurance}`}
+                          : !youConnected &&
+                              disconnectSelf.data?.revocationRequested === false
+                            ? disconnectedHere(title, entry?.vendor ?? title)
+                            : personal
+                              ? youConnected
+                                ? `Connected. Your Bots use your ${vendorNameOf(title)} as you.`
+                                : `Connect your ${vendorNameOf(title)} account so your Bots can use it.`
+                              : youConnected
+                                ? `Connected. A Bot with these tools uses your ${vendorNameOf(title)} as you. Everybody else connects their own.`
+                                : `Connect your own account to try this app. ${reassurance}`}
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
@@ -1375,6 +1420,7 @@ export function PluginPage({
                           disabled={connectSelf.isPending}
                           onClick={() => {
                             setError(null);
+                            consent.claim();
                             connectSelf.mutate(key);
                           }}
                           size="sm"
@@ -1403,6 +1449,7 @@ export function PluginPage({
                             disabled={connectSelf.isPending}
                             onClick={() => {
                               setError(null);
+                              consent.claim();
                               connectSelf.mutate(key);
                             }}
                             size="sm"
@@ -1415,6 +1462,27 @@ export function PluginPage({
                         </>
                       )}
                     </ItemActions>
+                    {/*
+                     * DISCONNECT, ON A LINE OF ITS OWN UNDER THE SENTENCE, exactly where a directory
+                     * app's row puts it (`BrokeredAccountRow`). Offered over a withdrawn grant too:
+                     * Reconnect is one way out of that state, and ending the account is the other.
+                     */}
+                    {youConnected ? (
+                      <ItemFooter className="flex-wrap justify-start">
+                        <Button
+                          disabled={disconnectSelf.isPending}
+                          onClick={() => {
+                            setError(null);
+                            disconnectSelf.mutate(key);
+                          }}
+                          size="sm"
+                          type="button"
+                          variant="outline"
+                        >
+                          Disconnect
+                        </Button>
+                      </ItemFooter>
+                    ) : null}
                   </Item>
                 )}
               </>
@@ -1861,20 +1929,26 @@ export function PluginPage({
               onClick={() => {
                 if (!server) {
                   // Opened by Connect: Save adds it, and an app reached as you goes on to its sign-in.
-                  void add().then((added) =>
-                    added ? signInOnceAdded() : undefined,
-                  );
+                  if (auth === "user-oauth") consent.claim();
+                  void add()
+                    .then((added) => {
+                      if (added) return signInOnceAdded();
+                      consent.drop();
+                    })
+                    .catch(() => consent.drop());
                   return;
                 }
                 if (dialog === "client") {
                   const thenConnect = connectAfterClient.current;
                   connectAfterClient.current = false;
+                  if (thenConnect) consent.claim();
                   registerClient.mutate(
                     { serverId: key, ...client },
                     {
                       onSuccess: () => {
                         if (thenConnect) connectSelf.mutate(key);
                       },
+                      onError: () => consent.drop(),
                     },
                   );
                 }

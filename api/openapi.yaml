@@ -500,8 +500,10 @@ paths:
         - $ref: '#/components/parameters/AuditEventTypes'
         - $ref: '#/components/parameters/AuditExcludedEventTypes'
         - $ref: '#/components/parameters/AuditExcludedCalls'
+        - $ref: '#/components/parameters/AuditChangeOutcomes'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
+        - $ref: '#/components/parameters/AuditCredentialKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
         - $ref: '#/components/parameters/AuditTargetId'
         - $ref: '#/components/parameters/AuditBots'
@@ -560,8 +562,10 @@ paths:
         - $ref: '#/components/parameters/AuditEventTypes'
         - $ref: '#/components/parameters/AuditExcludedEventTypes'
         - $ref: '#/components/parameters/AuditExcludedCalls'
+        - $ref: '#/components/parameters/AuditChangeOutcomes'
         - $ref: '#/components/parameters/AuditActor'
         - $ref: '#/components/parameters/AuditInitiatorKinds'
+        - $ref: '#/components/parameters/AuditCredentialKinds'
         - $ref: '#/components/parameters/AuditTargetTypes'
         - $ref: '#/components/parameters/AuditTargetId'
         - $ref: '#/components/parameters/AuditBots'
@@ -574,7 +578,7 @@ paths:
         - $ref: '#/components/parameters/AuditTo'
       responses:
         '200':
-          description: The matching events as CSV, one header row and one row per event. The columns are id, createdAt, eventType, actorUserId, initiatorKind, initiatorId, targetType, targetId, decisionAllowed, decisionRule, bot and payload, the event's payload as JSON.
+          description: The matching events as CSV, one header row and one row per event. The columns are id, createdAt, eventType, actorUserId, initiatorKind, initiatorId, targetType, targetId, decisionAllowed, decisionRule, bot, payload (the event's payload as JSON), credentialKind and credentialId. A server older than the last two leaves them out.
           headers:
             Cache-Control:
               $ref: '#/components/headers/PrivateNoStore'
@@ -596,8 +600,8 @@ paths:
               schema:
                 type: string
               example: |
-                id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload
-                0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}"
+                id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload,credentialKind,credentialId
+                0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10,2026-11-14T09:12:44.501Z,computer.action_refused,,routine,routine_7f2c,computer,research-assistant,false,network.deny,research-assistant,"{""bot"":""research-assistant"",""decision"":{""allowed"":false,""rule"":""network.deny""}}",,
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -4395,7 +4399,7 @@ paths:
         - Conversations
       operationId: getAttachment
       summary: Download an attachment
-      description: Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF or a Word, Excel or PowerPoint file among them, is served as a download.
+      description: Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF, an HTML page or a Word, Excel or PowerPoint file among them, is served as a download, with X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page.
       security:
         - webSession: []
         - appOAuth:
@@ -16116,6 +16120,20 @@ paths:
                     intent == "run_command" && initiator.kind != "person":
                       name: No commands when nobody is watching
                       description: Stops a Bot running a shell command in a run nobody started by hand.
+              cedarRules:
+                value:
+                  mode: enforce
+                  rules:
+                    - id: rule_no_unattended_commands
+                      effect: forbid
+                      cedar: |-
+                        forbid (principal, action == OpenBot::Action::"run_command", resource)
+                        when { context.initiator.kind != "person" };
+                      name: No commands when nobody is watching
+                      description: Stops a Bot running a shell command in a run nobody started by hand.
+                      english: No shell commands when nobody is watching.
+                    - effect: permit
+                      cedar: permit (principal, action, resource);
       responses:
         '200':
           description: The boundaries, as saved.
@@ -16170,11 +16188,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ChangeDescription'
+              $ref: '#/components/schemas/BoundaryTranslationRequest'
             examples:
               commands:
                 value:
                   text: No shell commands when nobody is watching.
+              cedar:
+                value:
+                  text: No shell commands when nobody is watching.
+                  language: cedar
       responses:
         '200':
           description: The proposed rule, and what it does.
@@ -29808,7 +29830,7 @@ components:
     AuditInitiatorKinds:
       name: initiatorKind
       in: query
-      description: 'Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.'
+      description: 'Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.'
       schema:
         $ref: '#/components/schemas/AuditFilterText'
     AuditTargetTypes:
@@ -29902,6 +29924,18 @@ components:
           - offered
           - all
         default: offered
+    AuditChangeOutcomes:
+      name: changeOutcome
+      in: query
+      description: 'Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
+    AuditCredentialKinds:
+      name: credentialKind
+      in: query
+      description: 'Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.'
+      schema:
+        $ref: '#/components/schemas/AuditFilterText'
     ConversationLimit:
       name: limit
       in: query
@@ -30846,6 +30880,13 @@ components:
             - browser
             - windows
           description: 'The computer it works on: browser, the Bot''s own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner''s. One at a time. Experimental.'
+        computerAccess:
+          type: string
+          x-extensible-enum:
+            - allowed
+            - refused
+          readOnly: true
+          description: 'Whether the caller may see and use this Bot''s browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn''t know reads as allowed. Never accepted when a Bot is created or changed.'
         instructions:
           type: string
           description: What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.
@@ -31160,12 +31201,24 @@ components:
           description: The person whose authority it ran on, by user id. Null when it ran on nobody's, such as the deployment acting at start-up.
         initiatorKind:
           type: string
-          description: 'What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.'
+          description: 'What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company''s directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.'
         initiatorId:
           type:
             - string
             - 'null'
-          description: Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.
+          description: Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.
+        credentialKind:
+          type:
+            - string
+            - 'null'
+          description: 'What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot''s own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.'
+          example: api-key
+        credentialId:
+          type:
+            - string
+            - 'null'
+          description: Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.
+          example: kXr2b9QeT1vM
         eventType:
           type: string
           description: What happened, such as computer.action_refused.
@@ -31329,6 +31382,11 @@ components:
           type: string
         initiatorKind:
           type: array
+          items:
+            type: string
+        credentialKind:
+          type: array
+          description: 'How the call was signed in, any of them: session, api-key or app-token.'
           items:
             type: string
         app:
@@ -32164,6 +32222,9 @@ components:
         mobileConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
+        windowConnections:
+          type: boolean
+          description: Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -32209,6 +32270,9 @@ components:
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
+        attachmentsReadWhole:
+          type: boolean
+          description: Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.
         api:
           type: array
           description: 'The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can''t use it: when they are all newer than the app''s, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.'
@@ -32229,6 +32293,14 @@ components:
           type: integer
           minimum: 1
           description: The version of what the OpenBot Recorder and this OpenBot exchange.
+        desktopSignIns:
+          type: array
+          description: 'The model providers whose sign-in OpenBot Desktop runs on the person''s computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider''s sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai''s sign-in as it did, and no other.'
+          items:
+            type: string
+            x-extensible-enum:
+              - xai
+              - cloudflare
         dataChanged:
           type: array
           description: 'The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.'
@@ -35331,13 +35403,14 @@ components:
         - anthropic
         - google
         - xai
+        - cloudflare
         - trustedrouter
         - privatemode
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
-      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI sign-in (xai). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
+      description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
       enum:
         - plan
         - api-key
@@ -35559,19 +35632,20 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
         - google
         - xai
+        - cloudflare
         - trustedrouter
         - privatemode
         - openai-compatible
     AiConnectionInput:
       type: object
       additionalProperties: false
-      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
+      description: 'The connection to switch to. openai and anthropic take plan or api-key; xai takes endpoint or oauth; cloudflare takes oauth; google, trustedrouter, privatemode and openai-compatible take endpoint. Any other pair is refused: google with oauth is refused with the words of the problem sign-in-retired.'
       required:
         - provider
         - login
@@ -36652,8 +36726,9 @@ components:
         - apps
         - desktop
         - mobile
+        - window
       default: connections
-      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection. Never an address. A client sends mobile only where getDeployment says mobileConnections.'
+      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection; window, a page that needs no sign-in and closes the window the sign-in ran in, for OpenBot embedded in another app''s page, which opened that window and reads the connection again once the person is back. Never an address. A client sends mobile only where getDeployment says mobileConnections, and window only where it says windowConnections.'
     ConnectionValues:
       type: object
       description: What the person typed into the boxes a form answer asked for, by each box's name. Sent once to the app and never logged or kept here.
@@ -37082,8 +37157,9 @@ components:
       enum:
         - apps
         - desktop
+        - window
       default: apps
-      description: 'Which of OpenBot''s own pages the app sends the administrator back to: apps, the app''s page for administrators; desktop, back to OpenBot Desktop. Never an address.'
+      description: 'Which of OpenBot''s own pages the app sends the administrator back to: apps, the app''s page for administrators; desktop, back to OpenBot Desktop; window, a page that needs no sign-in and closes the window the sign-in ran in (see ConnectionReturnTo). Never an address. A client sends window only where getDeployment says windowConnections.'
     ConnectSharedAppRequest:
       type: object
       additionalProperties: false
@@ -42840,6 +42916,115 @@ components:
         - enforce
         - dry-run
       description: enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.
+    BoundaryRuleEffect:
+      type: string
+      enum:
+        - forbid
+        - permit
+      description: forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.
+    BoundaryRuleLanguageAnswer:
+      type: string
+      x-extensible-enum:
+        - cel
+        - cedar
+      description: 'The language that decides a rule now: cedar, or cel for a rule OpenBot couldn''t yet move to Cedar with the same result.'
+    BoundaryRuleEnglishSource:
+      type: string
+      x-extensible-enum:
+        - authoring
+        - description
+        - reading
+      description: 'Where a rule''s English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot''s reading of the rule, for a rule typed by hand.'
+    BoundaryRuleConversion:
+      type: object
+      description: How a rule written in CEL was moved to Cedar, or why it wasn't.
+      required:
+        - tier
+        - status
+        - checked
+        - mismatches
+        - at
+      properties:
+        tier:
+          type: string
+          x-extensible-enum:
+            - exact
+            - model
+            - none
+          description: exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.
+        status:
+          type: string
+          x-extensible-enum:
+            - converted
+            - needs_rewrite
+          description: converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.
+        checked:
+          type: integer
+          minimum: 0
+          description: How many actions, past and made up, both rules were asked about.
+        mismatches:
+          type: integer
+          minimum: 0
+          description: How many of them the two rules decided differently.
+        at:
+          type: string
+          format: date-time
+          description: When the conversion ran.
+    BoundaryRule:
+      type: object
+      description: One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.
+      required:
+        - id
+        - effect
+        - language
+        - cedar
+        - cel
+        - name
+        - description
+        - english
+        - englishFrom
+        - conversion
+      properties:
+        id:
+          type: string
+          description: The rule's own id, which stays when its text changes.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+        cedar:
+          type:
+            - string
+            - 'null'
+          description: The rule as one Cedar policy. Null while the rule is still CEL.
+        cel:
+          type:
+            - string
+            - 'null'
+          description: 'The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn''t apply it.'
+        name:
+          type:
+            - string
+            - 'null'
+        description:
+          type:
+            - string
+            - 'null'
+          description: What the rule stops, in words.
+        english:
+          type:
+            - string
+            - 'null'
+          description: The English the rule was written from, when OpenBot has it.
+        englishFrom:
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleEnglishSource'
+            - type: 'null'
+        conversion:
+          description: How the rule was moved from CEL. Null for a rule written in Cedar.
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleConversion'
+            - type: 'null'
     BoundaryRuleLabel:
       type: object
       description: What a rule is called and what it stops, in words. Never evaluated.
@@ -42853,7 +43038,7 @@ components:
           type: string
     Boundaries:
       type: object
-      description: 'What every Bot may do. Deny rules are read first: an action any of them is true for is refused, whatever an allow rule says. Then an action any allow rule is true for is permitted, and one that none is true for is refused.'
+      description: 'What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.'
       required:
         - mode
         - deny
@@ -42862,21 +43047,73 @@ components:
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule, forbid and permit, in the administrator's order.
+          items:
+            $ref: '#/components/schemas/BoundaryRule'
         deny:
           type: array
-          description: The deny rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.
           items:
             type: string
         allow:
           type: array
-          description: The allow rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabel'
+    BoundaryRuleInput:
+      type: object
+      additionalProperties: false
+      description: One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused.
+      required:
+        - effect
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The id of a rule being kept or changed. Leave it out for a new rule.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        cedar:
+          type: string
+          minLength: 1
+          description: The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema.
+        cel:
+          type: string
+          minLength: 1
+          description: The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed.
+        description:
+          type: string
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: At most 300 characters once trimmed.
+        english:
+          type: string
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: The English the rule was written from.
     BoundaryRuleLabelInput:
       type: object
       additionalProperties: false
@@ -42897,30 +43134,66 @@ components:
     BoundariesInput:
       type: object
       additionalProperties: false
+      description: The boundaries to save. With `rules`, the rules are exactly those, in that order, and `deny`, `allow` and `labels` are ignored. Without it, `deny` and `allow` replace the rules that have a CEL form, and a rule that has none is kept as it is.
       required:
         - mode
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule, forbid and permit, in order. A rule added here must be one OpenBot can check.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
-          description: The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
           items:
             type: string
         allow:
           type: array
           default: []
-          description: The allow rules, each a CEL expression. Empty permits nothing.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression. Empty permits nothing.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
         authoring:
           $ref: '#/components/schemas/Authoring'
+    BoundaryRuleLanguage:
+      type: string
+      enum:
+        - cel
+        - cedar
+      description: The language a rule is written in. cedar is the language rules are written in from now on. cel is the language rules were written in before; a rule in it is still accepted, and is moved to Cedar when it is saved.
+    BoundaryTranslationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: The change in a sentence or two, at most 1,000 characters once trimmed.
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguage'
+          description: The language to write the rule in. Leave it out for cel, as before; send cedar for a rule in Cedar.
     BoundaryTranslation:
       type: object
       required:
@@ -42931,9 +43204,12 @@ components:
         - compile
         - warning
       properties:
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+          description: The language `rule` is written in. Absent means cel.
         rule:
           type: string
-          description: The rule the model wrote, as a CEL expression.
+          description: The rule the model wrote, in `language`.
         effect:
           type: string
           enum:
@@ -42960,25 +43236,41 @@ components:
     BoundariesDraft:
       type: object
       additionalProperties: false
-      description: Boundaries to test, as a save would take them.
+      description: Boundaries to test, as a save would take them. With `rules`, the rules are those and `deny`, `allow` and `labels` are ignored.
       required:
         - mode
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule to test, forbid and permit, in order.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression.
           items:
             type: string
         allow:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
     BoundaryReplayRequest:
@@ -43084,6 +43376,11 @@ components:
             - string
             - 'null'
           description: The rule that decides it. Null when no rule permits the action, so it is refused.
+        ruleId:
+          type:
+            - string
+            - 'null'
+          description: The id of the rule that decides it, as in `rules`. Null when no rule permits the action, or the rule has no id.
         reason:
           type: string
     BoundaryReplayReport:
@@ -60420,12 +60717,14 @@ components:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
+        attachmentsReadWhole: true
         api:
           - v2
         minimumClients:
           desktop: 1.2.0
         launcherApi: 1
         extensionApi: 1
+        desktopSignIns: []
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:
@@ -63573,9 +63872,42 @@ components:
             reason: The deal is worth more than $100,000.
             hadRequest: true
     BoundariesExample:
-      summary: One deny rule, and everything else allowed.
+      summary: One forbid rule, and everything else allowed.
       value:
         mode: enforce
+        rules:
+          - id: rule_no_unattended_commands
+            effect: forbid
+            language: cedar
+            cedar: |-
+              forbid (principal, action == OpenBot::Action::"run_command", resource)
+              when { context.initiator.kind != "person" };
+            cel: intent == "run_command" && initiator.kind != "person"
+            name: No commands when nobody is watching
+            description: Stops a Bot running a shell command in a run nobody started by hand.
+            english: No shell commands when nobody is watching.
+            englishFrom: authoring
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
+          - id: rule_everything_else
+            effect: permit
+            language: cedar
+            cedar: permit (principal, action, resource);
+            cel: 'true'
+            name: null
+            description: null
+            english: null
+            englishFrom: null
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
         deny:
           - intent == "run_command" && initiator.kind != "person"
         allow:
@@ -63617,6 +63949,7 @@ components:
             was: allowed
             would: refused
             rule: intent == "run_command" && initiator.kind != "person"
+            ruleId: rule_no_unattended_commands
             reason: A deny rule matched.
     WhatIfVocabularyExample:
       summary: One Bot, one person, one group and one app.

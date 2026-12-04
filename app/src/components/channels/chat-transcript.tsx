@@ -17,7 +17,8 @@ import {
 } from "@openbot/shared/generate-image";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
-import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
   answersTheModel,
@@ -196,6 +197,7 @@ import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
+  attachmentReadName,
   dropRepeatedAppCards,
   groupToolSteps,
   LiveConnectorStep,
@@ -2133,7 +2135,11 @@ export function ServerToolLine({
   const detail =
     (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
     folderStepSubject(name, args, folders) ??
-    ownToolSubject(name, args);
+    ownToolSubject(name, args) ??
+    // The attached file a read was of, by the name its answer carries.
+    (name === READ_ATTACHMENT_TOOL && result !== undefined
+      ? attachmentReadName(asText(result))
+      : undefined);
   /*
    * A refusal is not a result, and must not read like one.
    *
@@ -2720,7 +2726,8 @@ export function ChatTranscript({
       const made = parseGenerateImageResult(item.result);
       return made?.ok ? [{ name: made.image.name, url: made.image.url }] : [];
     }
-    if (item.toolCall.function.name !== SEND_FILE_TOOL) return [];
+    // A file from the Bot's computer, or one it sent with its contents: the same answer.
+    if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
     return file ? [{ name: file.name, url: file.url }] : [];
   });

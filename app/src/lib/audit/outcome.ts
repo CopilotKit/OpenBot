@@ -62,6 +62,24 @@ export const REFUSED_EVENT_TYPES = [
    * view, which asks for these types, never showed one.
    */
   "model.refused",
+  /**
+   * A file a Bot pulled from its computer and was not allowed to send: too large, empty, or a kind
+   * OpenBot doesn't take. The download before it reads "Allowed", so this row says it never arrived.
+   */
+  "file.send_refused",
+  /**
+   * A Bot's task action refused before anything happened: one answer's cap on new tasks, a task
+   * nobody could find, the person's words fitting another task, or a task already over.
+   */
+  "task.delegate_refused",
+  "task.follow_up_refused",
+  "task.stop_refused",
+  /** A connection a Bot's computer refused by itself: a command's, or a page's. Reported by the computer. */
+  "computer.network_refused",
+  /** An account deletion an organization stopped: it needs the person, or holds a Windows computer of theirs. */
+  "account.deletion_refused",
+  /** A Slack or Teams link code that linked nobody: expired, posted where others saw it, or not allowed. */
+  "delivery.link_refused",
 ] as const;
 
 /**
@@ -78,6 +96,8 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
   "agent.stream_stalled",
   /** A hop that was accepted, ran out of attempts, and never became the other Bot's turn. */
   "agent.handoff_failed",
+  /** An action a person allowed that was then not carried out, or whose outcome is unknown. */
+  "approval.not_carried_out",
   /** A question that reached nobody: the Bot stopped, and the person was never asked. */
   "agent.escalation_failed",
   /*
@@ -101,6 +121,16 @@ export const DID_NOT_HAPPEN_EVENT_TYPES = [
    * had been.
    */
   "component.function_failed",
+  /** A file the rules allowed that OpenBot couldn't keep, so the person never got it. */
+  "file.send_failed",
+  /** A subtask a Bot started that never finished: it broke, or the turn it was for was stopped. */
+  "agent.subagent_failed",
+  /** A computer had more to report than it could keep, so some of its record never reached the trail. */
+  "computer.reports_dropped",
+  /** An export for a move that stopped before it was ready: nothing left this OpenBot. */
+  "move.export_failed",
+  /** An import that stopped partway. Applying it again goes on from where it stopped. */
+  "move.import_failed",
 ] as const;
 
 /**
@@ -135,6 +165,19 @@ const DID_NOT_HAPPEN = new Set<string>(DID_NOT_HAPPEN_EVENT_TYPES);
 type Row = { eventType: string; payload?: Record<string, unknown> };
 
 /**
+ * How a change came out, where its row says it did not simply happen: `failed` (it was tried and did
+ * not happen) or `unknown` (it was started and nobody could confirm how it ended). Undefined for a
+ * change that went through, whose row says nothing of it.
+ */
+export function changeOutcomeOf(
+  payload: Record<string, unknown> | undefined,
+): "failed" | "unknown" | undefined {
+  return payload?.outcome === "failed" || payload?.outcome === "unknown"
+    ? payload.outcome
+    : undefined;
+}
+
+/**
  * What kind of thing this row is, for the label and the colour it is drawn in.
  *
  * Mostly its type. The two approval rows are the exception, because one type covers every answer:
@@ -156,6 +199,17 @@ export function outcomeOf(row: string | Row): AuditOutcome {
     if (payload.outcome === "failed" || payload.outcome === "stopped")
       return "did-not-happen";
   }
+  // A change to a person's memory says how it went in its payload: a Bot's ask refused, a read failed.
+  if (eventType.startsWith("memory.")) {
+    if (payload?.outcome === "refused") return "refused";
+    if (payload?.outcome === "failed") return "did-not-happen";
+  }
+  /*
+   * A change that failed, or one OpenBot started and could not confirm the end of, whatever its type:
+   * a stop that did not stop, a reset that did not finish. Its row says so in `outcome`, and drawn
+   * by type alone it read as done.
+   */
+  if (changeOutcomeOf(payload)) return "did-not-happen";
   if (eventType === "approval.person_decided" && payload?.decision === "deny")
     return "refused";
   if (
@@ -165,6 +219,17 @@ export function outcomeOf(row: string | Row): AuditOutcome {
   )
     return "refused";
   return "allowed";
+}
+
+/** How a change can come out when it did not simply happen: what {@link changeOutcomeOf} reads. */
+export const CHANGE_OUTCOMES = ["failed", "unknown"] as const;
+
+/**
+ * The Did not happen view's query: its types, and every change that failed or whose end nobody could confirm,
+ * whatever its type (a stop that did not stop keeps `computer.stopped`). The server matches either.
+ */
+export function didNotHappenFilter(): `?eventType=${string}&changeOutcome=${string}` {
+  return `${eventTypeFilter(DID_NOT_HAPPEN_EVENT_TYPES)}&changeOutcome=${CHANGE_OUTCOMES.join(",")}`;
 }
 
 /** The `eventType` query one of the saved views filters by. */
