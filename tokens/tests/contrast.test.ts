@@ -41,15 +41,15 @@ const PAIRS: [Token, Layer[], number][] = [
   ["sidebar-foreground", ["sidebar"], TEXT],
   ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
-  // A status badge's words, in the status's color on its 10% tint, wherever a badge stands: the
-  // page, a card, a menu, a muted row, the sidebar.
+  // A status badge's words, in the status's color on its 10% tint, and on the 12% a badge drawn as
+  // a chip (a link or a button) deepens to under the pointer, wherever a badge stands: the page, a
+  // card, a menu, a muted row, the sidebar.
   ...(["background", "card", "popover", "muted", "sidebar"] as const).flatMap(
     (ground): [Token, Layer[], number][] =>
-      (["success", "warning", "destructive", "in-progress"] as const).map(
-        (tone): [Token, Layer[], number] => [
-          tone,
-          [`${tone}/10`, ground],
-          TEXT,
+      (["success", "warning", "destructive", "in-progress"] as const).flatMap(
+        (tone): [Token, Layer[], number][] => [
+          [tone, [`${tone}/10`, ground], TEXT],
+          [tone, [`${tone}/12`, ground], TEXT],
         ],
       ),
   ),
