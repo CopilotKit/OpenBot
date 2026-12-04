@@ -211,3 +211,84 @@ test("the description says which servers may receive the id, every caller, and t
   );
   expect(text).toContain("accepted and dropped, whoever sends it");
 });
+
+test("Desktop's own sender asks exactly what the spec takes: POST, this address, installationId, an Idempotency-Key, and only 204 counts", () => {
+  // Move to Cloud's sign-in sends it itself (desktop/src-tauri/src/move_to_cloud.rs), so its
+  // request is held to the operation here rather than only to a fake in its own tests.
+  const sender = readFileSync(
+    join(import.meta.dir, "../desktop/src-tauri/src/move_to_cloud.rs"),
+    "utf8",
+  );
+  expect(sender).toContain(
+    `pub const DESKTOP_INSTALLATIONS_PATH: &str = "${PATH}";`,
+  );
+  const start = sender.indexOf("pub fn record_desktop_installation(");
+  expect(start).toBeGreaterThan(-1);
+  const body = sender.slice(start, sender.indexOf("\n}\n", start));
+  expect(body).toContain(".post(");
+  expect(body).not.toMatch(/\.(get|put|patch|delete)\(/);
+  // The body's one property, by the spec's own name for it.
+  const schema = spec.components.schemas.DesktopInstallation as Schema;
+  const names = Object.keys(schema.properties ?? {});
+  expect(names).toEqual(["installationId"]);
+  expect(body).toContain(`json!({ "${names[0]}": installation_id })`);
+  expect(body).toContain('.header("Idempotency-Key", uuid::Uuid::new_v4()');
+  // An installation is the person's: the request names no organization.
+  expect(body).not.toContain("OpenBot-Organization");
+  // The spec's one success; anything else is a refusal, and nothing is sent again.
+  expect(body).toMatch(/204 => Ok\(\(\)\)/);
+  expect(body).toContain("redirect::Policy::none()");
+});
+
+test("the request Desktop's sender makes, as its own test receives it, is one the spec takes", () => {
+  // desktop/src-tauri/src/move_to_cloud/tests.rs holds the sender's bytes to this file.
+  const request = JSON.parse(
+    readFileSync(
+      join(
+        import.meta.dir,
+        "../app/tests/fixtures/desktop-installation-request.json",
+      ),
+      "utf8",
+    ),
+  ) as {
+    method: string;
+    path: string;
+    content_type: string;
+    installation_id: string;
+    body: string;
+    idempotency_key: string;
+    absent_headers: string[];
+  };
+  expect(request.method.toLowerCase()).toBe("post");
+  expect(spec.paths[request.path]?.post).toBe(operation);
+  expect(Object.keys(operation.requestBody?.content ?? {})).toEqual([
+    request.content_type,
+  ]);
+  const body = JSON.parse(request.body);
+  expect(RecordDesktopInstallationBody.strict().parse(body)).toEqual({
+    installationId: request.installation_id,
+  });
+  const key = (
+    spec.components.parameters.IdempotencyKey as unknown as {
+      schema: { minLength: number; maxLength: number };
+    }
+  ).schema;
+  expect(request.idempotency_key.length).toBeGreaterThanOrEqual(key.minLength);
+  expect(request.idempotency_key.length).toBeLessThanOrEqual(key.maxLength);
+  expect(request.absent_headers).toContain("openbot-organization");
+});
+
+test("the window's hand-off key is the one the page reads", () => {
+  const desktop = readFileSync(
+    join(import.meta.dir, "../desktop/src-tauri/src/connected/window.rs"),
+    "utf8",
+  );
+  const page = readFileSync(
+    join(import.meta.dir, "../app/src/lib/auth/window-session.ts"),
+    "utf8",
+  );
+  expect(desktop).toContain('append_pair("installation_id", id)');
+  expect(page).toContain(
+    'export const INSTALLATION_ID_KEY = "installation_id";',
+  );
+});

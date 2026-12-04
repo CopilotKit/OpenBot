@@ -353,6 +353,8 @@ async function refusal(
   fallback: string | undefined,
   /** The request that was refused, as it was sent, for a write a renewal sends again. */
   sent?: { path: string; init: RequestInit },
+  /** `false`: a refusal that asks for a renewal starts none (`ApiRequestOptions.renew`). */
+  renew?: false,
 ): Promise<ClientError> {
   const body = (await response.json().catch(() => null)) as {
     error?: unknown;
@@ -385,7 +387,7 @@ async function refusal(
    * A hosted OpenBot's sign-in needing renewal, which is never being signed out: renewed in the
    * background, and the write it interrupted is sent again once the page is back.
    */
-  if (renewalRequired(error))
+  if (renew !== false && renewalRequired(error))
     renewHostedSignIn(
       response.headers.get(SIGN_IN_HEADER),
       sent ? await keepPendingWrite(sent.path, sent.init) : null,
@@ -404,12 +406,20 @@ export async function clientRequest(
   path: string,
   init: RequestInit,
   fallback?: string,
+  /** `false`: a refusal that asks for a renewal starts none, and nothing is kept to send again. */
+  renew?: false,
 ): Promise<Response> {
   const response = await request(path, init);
   // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
   if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
     return response;
-  if (!response.ok) throw await refusal(response, fallback, { path, init });
+  if (!response.ok)
+    throw await refusal(
+      response,
+      fallback,
+      renew === false ? undefined : { path, init },
+      renew,
+    );
   return response;
 }
 

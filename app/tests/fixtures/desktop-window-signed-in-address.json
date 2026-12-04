@@ -1,0 +1,10 @@
+{
+  "_about": "OpenBot Desktop sends its window to OpenBot's /desktop/signed-in page with the sign-in in the address's fragment, built by signed_in_address in desktop/src-tauri/src/connected/window.rs. Given origin, code, code_verifier and next (a path on that origin), the fragment is code, code_verifier and next, form-encoded as URLSearchParams reads them. For OpenBot Cloud only, and only while the person shares usage data, installation_id (a lower-case random version 4 UUID) is added last. with_id and without_id are the exact addresses the function builds from these inputs, with and without installation_id. The Desktop test and the page's test both read this file; regenerate it from the function, never by hand.",
+  "origin": "https://my.open.bot",
+  "code": "c0de+/=x",
+  "code_verifier": "v3r1f13r-_.~",
+  "next": "/c/a b?x=1&y=2",
+  "installation_id": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88",
+  "with_id": "https://my.open.bot/desktop/signed-in#code=c0de%2B%2F%3Dx&code_verifier=v3r1f13r-_.%7E&next=%2Fc%2Fa+b%3Fx%3D1%26y%3D2&installation_id=3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88",
+  "without_id": "https://my.open.bot/desktop/signed-in#code=c0de%2B%2F%3Dx&code_verifier=v3r1f13r-_.%7E&next=%2Fc%2Fa+b%3Fx%3D1%26y%3D2"
+}

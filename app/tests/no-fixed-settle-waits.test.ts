@@ -59,6 +59,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "lets three seconds of the access read's clock go by",
   },
+  "desktop-window-sign-in.test.tsx": {
+    most: 2,
+    why: "polls the fake OpenBot for the installation report the page sends without waiting, then proves no second one follows",
+  },
   "first-message-thinking.test.tsx": {
     most: 2,
     why: "photographs what a first message shows a set time after Send, and after a run starts with nothing said yet",
