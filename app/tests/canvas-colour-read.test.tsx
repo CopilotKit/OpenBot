@@ -160,6 +160,8 @@ type Opened = { page: Page; errors: string[] };
 /**
  * The fixture's screen, with the pixel read failing or not. Calendly is a page of our own at
  * Calendly's origin that says it loaded, as Calendly's does, and shows the colours it was given.
+ * It says so again every 250ms, as Calendly reports its height again: said once, a frame that
+ * loaded before the calendar was listening (WebKit, under CI's load) was never heard.
  */
 async function open(
   browser: Browser,
@@ -179,7 +181,7 @@ async function open(
       .join("<br>");
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><body style="margin:0;padding:24px;font:16px sans-serif;background:#${url.searchParams.get("background_color") ?? "fff"};color:#${url.searchParams.get("text_color") ?? "000"}"><h1>Calendly</h1><p>${colours}</p><script>parent.postMessage({event:"calendly.page_height",payload:{height:"480px"}},"*")</script></body>`,
+      body: `<!doctype html><body style="margin:0;padding:24px;font:16px sans-serif;background:#${url.searchParams.get("background_color") ?? "fff"};color:#${url.searchParams.get("text_color") ?? "000"}"><h1>Calendly</h1><p>${colours}</p><script>const say=()=>parent.postMessage({event:"calendly.page_height",payload:{height:"480px"}},"*");say();setInterval(say,250)</script></body>`,
     });
   });
   await page.route(`${ORIGIN}/**`, (route) => {
