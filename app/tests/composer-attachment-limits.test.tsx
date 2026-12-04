@@ -86,7 +86,7 @@ test("with no limits from the server, a 9MB image is refused at today's 8MB", as
 
   const alert = await view.findByRole("alert");
   expect(alert.textContent).toContain(
-    "'site-photo.png' is too large for an image. The limit is 8MB.",
+    "site-photo.png: is too large for an image. The limit is 8MB.",
   );
   expect(uploads).toEqual([]);
 });
@@ -123,7 +123,7 @@ test("with the server's 100MB, the same 9MB image goes up, and 101MB is refused 
   drop(form, [sized("drone.png", "image/png", 100 * MIB + 1)]);
   const alert = await view.findByRole("alert");
   expect(alert.textContent).toContain(
-    "'drone.png' is too large for an image. The limit is 100MB.",
+    "drone.png: is too large for an image. The limit is 100MB.",
   );
   expect(uploads).toEqual(["site-photo.png"]);
   // A refusal asks the server for its limits again: it may be the first sign they changed.

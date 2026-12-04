@@ -1,5 +1,6 @@
 import {
   type AttachmentLimits,
+  attachableFilesSentence,
   classifyAttachment,
   documentKindInWords,
   formatAttachmentLimit,
@@ -59,9 +60,12 @@ export function screenPickedFiles(
       rejected.push(
         reject(
           file,
-          mediaType === "image/svg+xml"
-            ? `'${file.name}' can't be attached. SVG files aren't accepted.`
-            : `'${file.name}' isn't a supported image format.`,
+          // Ends with what can be attached, as the server's refusal of a type does.
+          `${
+            mediaType === "image/svg+xml"
+              ? `'${file.name}' can't be attached. SVG files aren't accepted.`
+              : `'${file.name}' isn't a supported image format.`
+          } ${attachableFilesSentence()}`,
         ),
       );
       continue;

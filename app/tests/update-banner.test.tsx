@@ -111,7 +111,7 @@ test("inside Desktop, a newer version is offered with Update and restart and a w
   inDesktop();
   const view = show();
   const bar = await view.findByRole("complementary", banner);
-  expect(bar.textContent).toContain("OpenBot 0.3.2 is available.");
+  expect(bar.textContent).toContain("OpenBot Desktop 0.3.2 is available.");
   expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
   expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   // The page asked the shell; it reached nothing on the network.
@@ -132,7 +132,7 @@ test("while the new version downloads in the background it says how far, then th
   const view = show();
   const bar = await view.findByRole("complementary", banner);
   expect(bar.textContent).toContain(
-    "OpenBot 0.3.2 is downloading in the background (45%).",
+    "OpenBot Desktop 0.3.2 is downloading in the background (45%).",
   );
   // It never holds the update back: Update and restart is there all along.
   expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
@@ -140,7 +140,7 @@ test("while the new version downloads in the background it says how far, then th
   await queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate });
   await waitFor(() =>
     expect(bar.textContent).toContain(
-      "OpenBot 0.3.2 is ready to install. It takes a few minutes.",
+      "OpenBot Desktop 0.3.2 is ready to install. It takes a few minutes.",
     ),
   );
   expect(fetches).toEqual([]);
@@ -180,7 +180,7 @@ test("a reload after closing it asks the shell again and still draws nothing, un
   const later = show();
   expect(
     (await later.findByRole("complementary", banner)).textContent,
-  ).toContain("OpenBot 0.3.3 is available.");
+  ).toContain("OpenBot Desktop 0.3.3 is available.");
 });
 
 test("Update and restart asks the shell, then shows its progress in place of the buttons", async () => {

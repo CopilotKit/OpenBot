@@ -5,6 +5,7 @@ import {
   ACCEPTED_IMAGE_MIME,
   ACCEPTED_TEXT_MIME,
   acceptedFilesInWords,
+  attachableFilesSentence,
   claimedTypeOfName,
   classifyAttachment,
   documentKindInWords,
@@ -16,6 +17,7 @@ import {
   namesNoFormat,
   officeFileTypeOf,
   officeFileTypeOfMainPart,
+  refusalAfterName,
   shouldClaimPaste,
 } from "./attachments";
 import {
@@ -37,7 +39,7 @@ const PPTX =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 describe("the one list of files OpenBot takes", () => {
-  test("is images, PDF, Word, Excel and PowerPoint, and four kinds of text, and nothing else", () => {
+  test("is images, PDF, Word, Excel and PowerPoint, and five kinds of text, and nothing else", () => {
     expect(
       ACCEPTED_FILE_TYPES.map(({ mimeType, kind, extensions }) => [
         mimeType,
@@ -57,6 +59,7 @@ describe("the one list of files OpenBot takes", () => {
       ["text/markdown", "text", ["md", "markdown"]],
       ["text/csv", "text", ["csv"]],
       ["application/json", "text", ["json"]],
+      ["text/html", "text", ["html", "htm"]],
     ]);
   });
 
@@ -135,6 +138,7 @@ describe("the one list of files OpenBot takes", () => {
       "text/markdown",
       "text/csv",
       "application/json",
+      "text/html",
     ]);
     for (const { mimeType, kind } of ACCEPTED_FILE_TYPES)
       expect(classifyAttachment(mimeType)).toBe(kind);
@@ -149,6 +153,8 @@ describe("the one list of files OpenBot takes", () => {
     expect(claimedTypeOfName(".env")).toBe("");
     expect(claimedTypeOfName("tool.bin")).toBe("");
     expect(claimedTypeOfName("Q3 budget.XLSX")).toBe(XLSX);
+    expect(claimedTypeOfName("slide_1_map.html")).toBe("text/html");
+    expect(claimedTypeOfName("INDEX.HTM")).toBe("text/html");
   });
 
   test("a document's kind is named the same way by the composer and the server", () => {
@@ -163,8 +169,9 @@ describe("the one list of files OpenBot takes", () => {
 
   test("is said the same way to the Bot and to the person", () => {
     const words =
-      "images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV or JSON files";
+      "images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML files";
     expect(acceptedFilesInWords()).toBe(words);
+    expect(attachableFilesSentence()).toBe(`You can attach ${words}.`);
     expect(SEND_FILE_TOOL_DESCRIPTION).toContain(`You can send ${words};`);
     expect(SEND_FILE_CONTENTS_TOOL_DESCRIPTION).toContain(
       `You can send ${words};`,
@@ -172,6 +179,30 @@ describe("the one list of files OpenBot takes", () => {
     expect(sendFileUnsupported("tool.bin")).toBe(
       `tool.bin can't be sent. Bots can send ${words}.`,
     );
+  });
+});
+
+describe("refusalAfterName", () => {
+  test("drops the quoted name a refusal starts with, so a list names the file once", () => {
+    expect(
+      refusalAfterName(
+        "archive.zip",
+        "'archive.zip' isn't a file type OpenBot can read.",
+      ),
+    ).toBe("isn't a file type OpenBot can read.");
+    expect(
+      refusalAfterName("a b.png", `"a b.png" couldn't be uploaded. Try again.`),
+    ).toBe("couldn't be uploaded. Try again.");
+  });
+
+  test("leaves a sentence that does not start with the name as it is", () => {
+    const own = "not attached. This conversation can no longer take messages.";
+    expect(refusalAfterName("map.html", own)).toBe(own);
+    // Another file's name is not this one's.
+    expect(
+      refusalAfterName("map.html", "'other.html' couldn't be uploaded."),
+    ).toBe("'other.html' couldn't be uploaded.");
+    expect(refusalAfterName("", "'' is odd.")).toBe("'' is odd.");
   });
 });
 
@@ -198,6 +229,13 @@ describe("classifyAttachment", () => {
   test("text-ish files are text", () => {
     expect(classifyAttachment("text/markdown")).toBe("text");
     expect(classifyAttachment("application/json")).toBe("text");
+  });
+
+  test("an HTML page is text, as a browser and Bun both type it", () => {
+    // Found on 1.2.9: five pages OpenBot had made, downloaded as .html and dragged back into the
+    // composer, were each refused as "isn't a file type you can attach".
+    expect(classifyAttachment("text/html")).toBe("text");
+    expect(classifyAttachment("text/html;charset=utf-8")).toBe("text");
   });
 
   test("a PDF is a document, whose text the server reads out", () => {
@@ -476,7 +514,7 @@ describe("an unnamed claim is unsupported AND unnamed, which is what defers to t
     // The other half of the branch: the two sides already agree about a claim
     // that names a format, so the composer refuses it itself rather than
     // spending a round trip to be told the same thing.
-    for (const claim of ["application/zip", "text/html"]) {
+    for (const claim of ["application/zip", "application/x-msdownload"]) {
       expect(classifyAttachment(claim)).toBe("unsupported");
       expect(namesNoFormat(claim)).toBe(false);
     }

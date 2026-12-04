@@ -726,6 +726,7 @@ jobs:
             app/tests/conversation-reply-toolbar-layout.test.tsx
             app/tests/conversation-switch.test.tsx
             app/tests/delete-account-layout.test.tsx
+            app/tests/desktop-versions.test.tsx
             app/tests/desktop-window-sign-in.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx
             app/tests/first-message-thinking.test.tsx
@@ -734,9 +735,11 @@ jobs:
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
+            app/tests/home-screen-connect-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
