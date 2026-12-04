@@ -55,3 +55,29 @@ test("a result that answered without calling a tool carries no count, and is rea
     ),
   ).toBeNull();
 });
+
+test("a result names the model a subagent was given, and an older result without one still reads", () => {
+  expect(
+    readSubagentResult(
+      JSON.stringify({
+        answer: "Done.",
+        threadId: "t",
+        steps: 3,
+        model: "Claude Opus 5.5",
+      }),
+    ),
+  ).toEqual({
+    answer: "Done.",
+    threadId: "t",
+    steps: 3,
+    model: "Claude Opus 5.5",
+  });
+  expect(
+    readSubagentResult(JSON.stringify({ answer: "Done.", threadId: "t" })),
+  ).toEqual({ answer: "Done.", threadId: "t" });
+  expect(
+    readSubagentResult(
+      JSON.stringify({ answer: "Done.", threadId: "t", model: 5 }),
+    ),
+  ).toBeNull();
+});
