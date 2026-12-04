@@ -19,10 +19,10 @@ permissions:
   contents: read
 
 # The newest push on a pull request wins. Every commit on main keeps its own run, for the badge and
-# for the release: publishing a release relies on main's CI having passed on the commit the release
-# PR merged onto (scripts/release-ci-gate.ts). In one group, a push landing while another commit's
-# run was in progress replaced the pending run of the commit before it, and that commit never got a
-# result.
+# for the release: publishing a release relies on main's CI having passed on a commit whose tree
+# differs from the release's only in what it runs again (scripts/release-ci-gate.ts). In one group,
+# a push landing while another commit's run was in progress replaced the pending run of the commit
+# before it, and that commit never got a result.
 #
 # `github.workflow` keeps the release's own call of these checks out of main's group. A called
 # workflow sees its caller's context, so without it Publish release's checks shared
