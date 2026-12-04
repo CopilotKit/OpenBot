@@ -9,9 +9,12 @@
  *  1. On Claude, Anthropic clears old tool results on its side. Every request carries the edit and
  *     its beta, and the whole history. A proxy in front of Claude that refuses the field is
  *     remembered for the life of the process and gets rule 2 instead.
- *  2. On every other provider the rule runs here, before each model call: past 100,000 input
- *     tokens, the oldest tool results become a short note naming their call until what is sent is
- *     down to 60,000, never the last 10, and only if that frees at least 20,000 tokens. Then the
+ *  2. On every other provider the rule runs here, before each model call: past the trigger, the
+ *     oldest tool results become a short note naming their call until what is sent is down to
+ *     60% of it, never the last 10, and only if that frees at least 20,000 tokens. The trigger is
+ *     late, close to the window of the model the server chose for the run where it says it
+ *     (`openbotContextWindow`, about 367,000 on a 1M window, as Claude Code compacts), and 100,000
+ *     where nobody says (shared/context-window.ts). Anthropic is told the same trigger. Then the
  *     boundary holds until what is sent passes 100,000 again, so the provider's prompt cache is
  *     broken once per clearing rather than on every step (`heldClearing`). `search_tools` results
  *     are never cleared, because they say which tools the Bot may call. Each call keeps a result, so
@@ -39,17 +42,28 @@ import {
   HumanMessage,
   ToolMessage,
 } from "@langchain/core/messages";
+import {
+  CONTEXT_WINDOW_PROP,
+  contextWindowOf,
+  UNKNOWN_WINDOW_TRIGGER_TOKENS,
+} from "../../shared/context-window.ts";
 import { RECALL_EARLIER_RESULTS } from "../../shared/recall-earlier-results.ts";
 import { SEARCH_TOOLS } from "../../shared/tool-search.ts";
 import { links, providerWords, statusOf } from "./errors.ts";
 
-/** Past this many input tokens, old tool results are cleared. */
-export const CLEAR_TRIGGER_TOKENS = 100_000;
 /**
- * Down to this many, and then the boundary is held until the trigger is passed again, so the prefix
- * a provider caches changes once in a long stretch of steps instead of on every one.
+ * Past this many input tokens, old tool results are cleared, on a model whose window nobody said.
+ * Where the server says the window of the model it chose (`openbotContextWindow`), the run clears
+ * late, close to it, as Claude Code does (`clearTriggerFor`, shared/context-window.ts).
  */
-export const LOW_WATERMARK_TOKENS = 60_000;
+export const CLEAR_TRIGGER_TOKENS = UNKNOWN_WINDOW_TRIGGER_TOKENS;
+/**
+ * Down to this share of the trigger, and then the boundary is held until the trigger is passed
+ * again, so the prefix a provider caches changes once in a long stretch of steps instead of on
+ * every one: 60,000 on the 100,000 trigger.
+ */
+export const LOW_WATERMARK_SHARE = 0.6;
+export const LOW_WATERMARK_TOKENS = CLEAR_TRIGGER_TOKENS * LOW_WATERMARK_SHARE;
 /**
  * The tool results that stay whole. Ten rather than Anthropic's default of three: a Bot is told to
  * batch about five reads at once, and a step must see the whole of its latest batch.
@@ -69,21 +83,32 @@ export const CHARS_PER_TOKEN = 2.3;
 export const IMAGE_TOKENS = 1_600;
 
 export const CONTEXT_EDITING_BETA = "context-management-2025-06-27";
-/** Anthropic's context editing, with the same numbers as the local rule. */
-export const CONTEXT_EDITING = {
-  edits: [
-    {
-      type: "clear_tool_uses_20250919" as const,
-      trigger: { type: "input_tokens" as const, value: CLEAR_TRIGGER_TOKENS },
-      keep: { type: "tool_uses" as const, value: KEEP_RESULTS },
-      clear_at_least: {
-        type: "input_tokens" as const,
-        value: CLEAR_AT_LEAST_TOKENS,
+/** Anthropic's context editing, with the same numbers as the local rule, past `trigger`. */
+export function contextEditingFor(trigger: number) {
+  return {
+    edits: [
+      {
+        type: "clear_tool_uses_20250919" as const,
+        trigger: { type: "input_tokens" as const, value: trigger },
+        keep: { type: "tool_uses" as const, value: KEEP_RESULTS },
+        clear_at_least: {
+          type: "input_tokens" as const,
+          value: CLEAR_AT_LEAST_TOKENS,
+        },
+        exclude_tools: NEVER_CLEARED,
       },
-      exclude_tools: NEVER_CLEARED,
-    },
-  ],
-};
+    ],
+  };
+}
+/** Anthropic's context editing on a model whose window nobody said. */
+export const CONTEXT_EDITING = contextEditingFor(CLEAR_TRIGGER_TOKENS);
+
+/** The window the server says the run's model has, or undefined: `openbotContextWindow`. */
+export function runContextWindow(
+  props: Record<string, unknown>,
+): number | undefined {
+  return contextWindowOf(props[CONTEXT_WINDOW_PROP]);
+}
 
 export const RECALL = RECALL_EARLIER_RESULTS;
 
@@ -401,10 +426,24 @@ export function cutEarlier(
  */
 export function roomFor(
   messages: readonly BaseMessage[],
-  options: { stage: number; clearsOnServer: boolean; extraChars?: number },
+  options: {
+    stage: number;
+    clearsOnServer: boolean;
+    extraChars?: number;
+    /** Stage 0's trigger: the run's model's (`clearTriggerFor`), else `CLEAR_TRIGGER_TOKENS`. */
+    trigger?: number;
+  },
 ): BaseMessage[] {
   if (options.stage === 0 && options.clearsOnServer) return [...messages];
-  const stage: Stage = STAGES[Math.min(options.stage, LAST_STAGE)];
+  const chosen: Stage = STAGES[Math.min(options.stage, LAST_STAGE)];
+  const stage =
+    options.stage === 0 && options.trigger
+      ? {
+          ...chosen,
+          trigger: options.trigger,
+          low: options.trigger * LOW_WATERMARK_SHARE,
+        }
+      : chosen;
   const cleared = clearOldResults(messages, stage, options.extraChars ?? 0);
   return [...(stage.cut ? cutEarlier(cleared) : cleared)];
 }
@@ -418,10 +457,16 @@ function addressOf(model: ChatAnthropic): string {
   return model.apiUrl?.trim() || "https://api.anthropic.com";
 }
 
-/** A Claude model with Anthropic's context editing on, unless its address has refused it. */
-export function withContextEditing(model: ChatAnthropic): ChatAnthropic {
+/**
+ * A Claude model with Anthropic's context editing on, past `trigger`, unless its address has
+ * refused it.
+ */
+export function withContextEditing(
+  model: ChatAnthropic,
+  trigger: number = CLEAR_TRIGGER_TOKENS,
+): ChatAnthropic {
   if (editingRefused.has(addressOf(model))) return model;
-  model.contextManagement = CONTEXT_EDITING;
+  model.contextManagement = contextEditingFor(trigger);
   model.betas = [...(model.betas ?? []), CONTEXT_EDITING_BETA];
   return model;
 }
