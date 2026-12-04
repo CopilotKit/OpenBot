@@ -20,8 +20,8 @@ export type OrbPalette = {
 
 export type OrbName =
   | "mint"
-  | "violet"
-  | "periwinkle"
+  | "yellow"
+  | "pink"
   | "sky"
   | "orange"
   | "red"
@@ -29,8 +29,9 @@ export type OrbName =
   | "teal";
 
 /**
- * The designers' eight. The order is the contract: a Bot's color is its index here, so reordering
- * or inserting would recolor every Bot.
+ * The eight Bot palettes, each its own hue: the web app's, where the designers' violet and
+ * periwinkle gave way to yellow and pink so a roster of Bots stops reading as purple. The order is
+ * the contract: a Bot's color is its index here, so reordering or inserting would recolor every Bot.
  */
 export const ORB_PALETTES: readonly OrbPalette[] = [
   {
@@ -49,34 +50,34 @@ export const ORB_PALETTES: readonly OrbPalette[] = [
     deep: [11, 182, 137],
   },
   {
-    name: "violet",
+    name: "yellow",
     mesh: [
-      [114, 9, 253],
-      [163, 94, 254],
-      [212, 191, 254],
-      [172, 103, 245],
-      [136, 138, 253],
-      [149, 100, 253],
-      [226, 138, 245],
-      [186, 116, 246],
-      [169, 62, 251],
+      [255, 214, 64],
+      [255, 228, 120],
+      [255, 243, 196],
+      [253, 196, 52],
+      [255, 215, 90],
+      [255, 232, 110],
+      [250, 170, 40],
+      [252, 190, 50],
+      [255, 205, 70],
     ],
-    deep: [91, 81, 216],
+    deep: [214, 150, 20],
   },
   {
-    name: "periwinkle",
+    name: "pink",
     mesh: [
-      [199, 201, 254],
-      [203, 185, 254],
-      [203, 180, 254],
-      [160, 174, 253],
-      [155, 139, 254],
-      [149, 162, 254],
-      [143, 173, 253],
-      [115, 140, 253],
-      [153, 180, 254],
+      [250, 120, 190],
+      [252, 165, 212],
+      [255, 214, 236],
+      [245, 100, 175],
+      [248, 130, 192],
+      [241, 83, 170],
+      [230, 70, 150],
+      [238, 95, 168],
+      [250, 140, 200],
     ],
-    deep: [110, 81, 216],
+    deep: [196, 40, 120],
   },
   {
     name: "sky",
