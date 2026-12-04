@@ -445,6 +445,8 @@ export type StepDetails = {
     task?: string;
     /** Null while it works, after a turn that stopped before it answered, or when it was refused. */
     result: SubagentResult | null;
+    /** Another of the person's Bots it was given to, by name, as the call named it. */
+    bot?: string;
   };
 };
 
@@ -831,6 +833,9 @@ function subtaskDetails(
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
       result,
+      ...(typeof args.bot === "string" && args.bot.trim()
+        ? { bot: args.bot.trim() }
+        : {}),
     },
   };
 }
