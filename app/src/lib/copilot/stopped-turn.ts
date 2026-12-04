@@ -46,6 +46,8 @@ export function stoppedReason(reported: unknown): string {
   if (busy) return busy.message;
   const refused = refusalForPerson(said);
   if (refused) return refused;
+  const notStarted = backEndRefused(said);
+  if (notStarted) return notStarted;
   const unreachable = backEndUnreachable(said);
   if (unreachable) return unreachable;
   if (RUNNER_DROPPED.test(said.trim())) return TURN_INTERRUPTED;
@@ -53,7 +55,10 @@ export function stoppedReason(reported: unknown): string {
     console.warn("A Bot's event stream broke AG-UI's rules.", said);
     return UNREADABLE_REPLY;
   }
-  if (CONNECTION_CUT.test(said.trim())) {
+  if (
+    CONNECTION_CUT.test(said.trim()) ||
+    BOT_CONNECTION_CUT.test(said.trim())
+  ) {
     console.warn("A Bot's connection was cut part way through a turn.", said);
     return CONNECTION_CUT_OFF;
   }
@@ -70,6 +75,20 @@ export function stoppedReason(reported: unknown): string {
  */
 const CONNECTION_CUT =
   /ECONNRESET|socket connection was closed unexpectedly|^socket hang up$|^other side closed$|^terminated$/i;
+
+/**
+ * Python's words for a connection cut part way, as a Bot in Python passes them on: the socket's
+ * "[Errno 54] Connection reset by peer" (httpx's `ReadError`, which the OpenAI and Anthropic SDKs
+ * read with), h11's "peer closed connection without sending complete message body (incomplete
+ * chunked read)" and "Server disconnected without sending a response.", and the OpenAI SDK's own
+ * "Connection error.", which it raises around the first of them. Never this browser's own, so only
+ * ever the Bot's connection, and never read as the backend's (`laterRunFailure`).
+ *
+ * FOUND ON OPENBOT CLOUD, 2026-12-03: a Bot's connection to its model was cut while it wrote a
+ * Google Slides deck. A Bot in Python whose connection is cut the same way showed these words.
+ */
+const BOT_CONNECTION_CUT =
+  /connection reset by peer|peer closed connection without sending complete message body|^server disconnected without sending a response\.?$|^connection error\.?$/i;
 
 /**
  * Whether the server ended the turn asking the person to have the Bot carry on: a reply that came
@@ -107,6 +126,37 @@ export const UNREADABLE_REPLY =
  */
 export const TURN_CUT_OFF =
   "The Bot stopped before it finished because OpenBot's backend stopped answering. What it saved is shown here.";
+
+/**
+ * Said under a turn whose later run the backend answered and refused, with no sentence of its own
+ * for the person. It was answering, so it is not said to have stopped. Its work stands.
+ */
+export const TURN_REFUSED =
+  "OpenBot's backend couldn't carry on this turn, so the Bot stopped before it finished. What it saved is shown here.";
+
+/**
+ * Said when the backend answered a first run, or a join, and refused it with no sentence of its own
+ * for the person: the runtime's own `{ "error": … }`, or a fault on the server. The backend was
+ * reached, so "couldn't reach" would be false, and the raw body is nothing the person can act on.
+ */
+export const RUN_NOT_STARTED =
+  "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
+export const CONNECT_NOT_OPENED =
+  "OpenBot's backend couldn't open this conversation. Try again, or ask an admin if it keeps happening.";
+
+/**
+ * Said when the backend can't build the Bot a run names, though the Bot is still the person's: the
+ * runtime answers "Agent not found" for a Bot whose setup it can't run on (no instructions, or an
+ * address it can't use), while the API still lists the Bot and reads it back.
+ *
+ * FOUND ON OPENBOT CLOUD, 2026-12-03. A public Bot moved in from somebody's OpenBot Desktop had no
+ * instructions. Each run of it was answered 404 "Agent not found", and the person was told OpenBot
+ * couldn't reach its backend and to quit and reopen it, while the backend answered every time.
+ */
+export const BOT_CANNOT_RUN_MESSAGE_NOT_SENT =
+  "This Bot can't run because its setup isn't finished, so your message wasn't sent. Its owner or an admin can finish it in Setup.";
+export const BOT_CANNOT_RUN =
+  "This Bot can't run because its setup isn't finished. Its owner or an admin can finish it in Setup.";
 
 /**
  * Said under a turn whose run went away under it: the server running it stopped part way, and the
@@ -170,6 +220,11 @@ export function laterRunFailure(reported: unknown): string | null {
         : "";
   if (refusalForPerson(said) || tooManyRuns(reported))
     return stoppedReason(reported);
+  // Answered and refused: the backend was reached, so it is not said to have stopped answering.
+  if (backendAnswered(said)) {
+    console.warn("OpenBot's backend refused a later run of a turn.", said);
+    return TURN_REFUSED;
+  }
   // Thrown here, a cut connection is this browser's own, to OpenBot's backend: not the Bot's.
   if (
     REST_REQUEST_FAILED.test(said.trim()) ||
@@ -186,12 +241,13 @@ export function laterRunFailure(reported: unknown): string | null {
 }
 
 /**
- * The one reason that is NOT passed on in its own words: the browser couldn't reach the runtime.
+ * A request to the runtime that failed, NOT passed on in its own words.
  *
  * CopilotKit's Intelligence agent writes it as `REST <mode> request failed: <whatever came back>`,
  * and what came back is the server's raw body, JSON included (`{"error":"Failed to resolve Learning
- * Container"}`). Nothing in it is the person's to act on, so they are told what happened in their
- * terms and the original goes to the console for whoever is debugging.
+ * Container"}`), or the fetch's own words when nothing came back. Nothing in it is the person's to
+ * act on, so they are told what happened in their terms (`backEndRefused` when the backend answered,
+ * `backEndUnreachable` when it didn't) and the original goes to the console for whoever is debugging.
  */
 const REST_REQUEST_FAILED = /^REST (\w+) request failed\b:?\s*/;
 
@@ -318,6 +374,41 @@ export function tooManyRuns(reported: unknown): ClientError | undefined {
   );
 }
 
+/**
+ * Whether a REST failure is the backend's own answer.
+ *
+ * The client throws what came back after its prefix: the body of the answer, else its status text,
+ * else the fetch's own words. The backend answers in JSON, its refusals and its faults alike. A
+ * fetch that failed ("Failed to fetch", Safari's "Load failed"), a proxy's page in front of a backend
+ * that is down, or a status text alone is the backend not answering.
+ */
+function backendAnswered(said: string): boolean {
+  const body = refusedBody(said);
+  return typeof body === "object" && body !== null && !Array.isArray(body);
+}
+
+/** Whether a REST failure is the runtime's answer for a Bot it has not built for this person. */
+function agentNotFound(said: string): boolean {
+  const body = refusedBody(said);
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { error?: unknown }).error === "Agent not found"
+  );
+}
+
+/**
+ * A REST failure the backend answered, said in the person's terms: it was reached, and it could not
+ * start what was asked. The body goes to the console for whoever is debugging. Null when the backend
+ * did not answer, which `backEndUnreachable` says.
+ */
+function backEndRefused(said: string): string | null {
+  const match = REST_REQUEST_FAILED.exec(said.trim());
+  if (!match || !backendAnswered(said)) return null;
+  console.warn("OpenBot's backend refused the request.", said);
+  return match[1] === "run" ? RUN_NOT_STARTED : CONNECT_NOT_OPENED;
+}
+
 function backEndUnreachable(said: string): string | null {
   const match = REST_REQUEST_FAILED.exec(said.trim());
   if (!match) return null;
@@ -394,11 +485,31 @@ export async function failedRunReason(
   if (!request) return said;
   const asked = await askAboutBot(botId, noLongerUsable);
   if (asked.held) return asked.held;
-  if (!asked.gone) return said;
-  return {
-    message:
-      request === "run" ? BOT_NOT_SHARED_MESSAGE_NOT_SENT : BOT_NOT_SHARED,
-  };
+  if (asked.gone)
+    return {
+      message:
+        request === "run" ? BOT_NOT_SHARED_MESSAGE_NOT_SENT : BOT_NOT_SHARED,
+    };
+  /*
+   * Still theirs, the server says, and the runtime has no such Bot to run: it can't build it from the
+   * setup it has. Said only when the server answered both, so a read that failed keeps the sentence
+   * it had.
+   */
+  if (asked.known && agentNotFound(errorText(reported)))
+    return {
+      message:
+        request === "run" ? BOT_CANNOT_RUN_MESSAGE_NOT_SENT : BOT_CANNOT_RUN,
+    };
+  return said;
+}
+
+/** What a reported failure says, as `stoppedReason` reads it. */
+function errorText(reported: unknown): string {
+  return reported instanceof Error
+    ? reported.message
+    : typeof reported === "string"
+      ? reported
+      : "";
 }
 
 /**
@@ -433,11 +544,16 @@ export async function laterRunReason(
 async function askAboutBot(
   botId: string,
   noLongerUsable: (botId: string) => Promise<boolean>,
-): Promise<{ gone: boolean; held?: undefined } | { held: Failure }> {
+): Promise<
+  | { gone: boolean; known: boolean; held?: undefined }
+  | { held: Failure; gone?: undefined; known?: undefined }
+> {
   try {
-    return { gone: await noLongerUsable(botId) };
+    return { gone: await noLongerUsable(botId), known: true };
   } catch (error) {
-    return isHeld(error) ? { held: error as Failure } : { gone: false };
+    return isHeld(error)
+      ? { held: error as Failure }
+      : { gone: false, known: false };
   }
 }
 

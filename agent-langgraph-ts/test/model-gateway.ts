@@ -7,7 +7,7 @@
  *  - Auth: `Authorization: Bearer <t>` or `x-api-key: <t>`, `<t>` one of the run tokens it minted.
  *  - Per request: the connection as it stands now, the caller's auth headers stripped, the
  *    connection's key added, sent to the connection's upstream (never one the request names) with
- *    `redirect: "error"`, and the answer streamed back as it came.
+ *    `redirect: "error"`, and the answer streamed back as it came, broken where the provider's broke.
  *  - A wire the connection can't serve: 409 with a plain sentence, in that wire's error shape, and
  *    `x-should-retry: false` so neither SDK asks again.
  *
@@ -196,7 +196,15 @@ export async function modelGateway(
     }
     response.writeHead(reply.status, passed);
     if (!reply.body) return response.end();
-    Readable.fromWeb(reply.body as never).pipe(response);
+    const body = Readable.fromWeb(reply.body as never);
+    /*
+     * A provider's stream that breaks part way breaks the answer with it, as the server's gateway
+     * errors its body (`watched` in gateway.ts). Seen on OpenBot Cloud: the gateway logged the
+     * stream ended by the provider, and 4 ms later the engine's fetch read `ECONNRESET`. `pipe`
+     * alone would leave the engine waiting on an answer that never ends.
+     */
+    body.on("error", () => response.socket?.resetAndDestroy());
+    body.pipe(response);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
