@@ -57,6 +57,19 @@ class OfflineWebSocket extends EventTarget {
 }
 
 const originalFetch = globalThis.fetch;
+
+/**
+ * Opening OpenBot for Business counts the opening (`recordBusiness`). The count is answered as the
+ * server answers it, an empty 204, so the console stays quiet; what is counted is
+ * business-events.test.tsx's to check. Everything else is still not served.
+ */
+function notServed(input: RequestInfo | URL): Response {
+  return new URL(String(input), "http://localhost/").pathname.endsWith(
+    "/business-events",
+  )
+    ? new Response(null, { status: 204 })
+    : Response.json({ error: "not served" }, { status: 404 });
+}
 const originalWebSocket = globalThis.WebSocket;
 const clients: QueryClient[] = [];
 
@@ -70,7 +83,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   globalThis.fetch = Object.assign(
-    async () => Response.json({ error: "not served" }, { status: 404 }),
+    async (input: RequestInfo | URL) => notServed(input),
     { preconnect: originalFetch.preconnect },
   );
 });
@@ -120,7 +133,7 @@ function renderSidebar(
       async (input: RequestInfo | URL) =>
         new URL(String(input), "http://localhost/").pathname === ME_PATH
           ? meResponse({ user: person, ...me })
-          : Response.json({ error: "not served" }, { status: 404 }),
+          : notServed(input),
       { preconnect: originalFetch.preconnect },
     );
   } else {

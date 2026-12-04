@@ -22580,6 +22580,55 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/business-events:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Product events
+      operationId: recordBusinessEvent
+      summary: Record the caller opening OpenBot for Business, or booking a call in it
+      description: 'Tell OpenBot that the caller opened OpenBot for Business in the app, or booked a call in its calendar, and from which screen. The booking itself is Calendly''s record, which keeps the same screen as its `utm_content`; this counts the opening and the booking by that place, so the two read together. It is best effort: a client sends one per opening or booking and waits on nothing. Each accepted report is sent, and its event id repeats for the same person, organization, place, surface and UTC day, so distinct ids count each once a day; Calendly''s records stay the count of bookings. The event counts for the caller and names nothing else: never the time booked or anything typed into the calendar. Where this OpenBot has product telemetry switched off, it is accepted and dropped.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BusinessEvent'
+            examples:
+              opened:
+                $ref: '#/components/examples/BusinessOpened'
+      responses:
+        '204':
+          description: The event is accepted.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/learning:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -47263,6 +47312,37 @@ components:
             - web
             - desktop
           description: Where the caller saw or answered it.
+    BusinessEvent:
+      type: object
+      description: What the caller did with OpenBot for Business in the app, and where. Names nothing about the person, who is the caller, and nothing about the call booked.
+      additionalProperties: false
+      required:
+        - action
+        - place
+        - surface
+      properties:
+        action:
+          type: string
+          enum:
+            - opened
+            - booked
+          description: 'opened when one of the app''s entries opened OpenBot for Business, or Book a demo put the calendar on onboarding''s step; booked when its calendar said a call was booked in it: Calendly''s own message, from Calendly''s origin and the calendar''s frame.'
+        place:
+          type: string
+          enum:
+            - account_menu
+            - home
+            - admin
+            - computer_line
+            - self_host_banner
+            - onboarding
+          description: 'The screen that put OpenBot for Business in front of the caller, as its calendar''s `utm_content` names it: account_menu for the account menu''s entry, home for the home page''s Meet OpenBot for Business, admin for an Admin page that applies only to a team, computer_line for a Bot''s line about a computer of its own, self_host_banner for the self-hosting bar''s Book a call, and onboarding for onboarding''s Book a demo step. OpenBot Cloud''s sign-in screen is not one: nobody is signed in there.'
+        surface:
+          type: string
+          enum:
+            - web
+            - desktop
+          description: Where the caller opened it or booked, in a browser or in OpenBot Desktop's window.
     LearningSpaceId:
       type: string
       description: A Learning space's id in the backend (its container).
@@ -64896,6 +64976,12 @@ components:
         nudge: star-on-github
         action: clicked
         place: card
+        surface: desktop
+    BusinessOpened:
+      summary: The caller opened OpenBot for Business from the account menu, in OpenBot Desktop.
+      value:
+        action: opened
+        place: account_menu
         surface: desktop
     LearningConfigurationExample:
       summary: Learning on, every Bot learning into the space OpenBot assigned, people reviewing their own.

@@ -39,7 +39,9 @@ import type { NavigationItem } from "@/lib/navigation";
 import {
   type AppBusinessPlace,
   BUSINESS_URL,
+  recordBusiness,
 } from "@/lib/openbot-for-business";
+import { onOrganizationChange } from "@/lib/organizations/current";
 import { cn } from "@/lib/utils";
 import {
   BOOK_A_DEMO_LINE,
@@ -91,8 +93,9 @@ export const TEAM_FEATURES = TEAM_FEATURE_GROUPS.flatMap(
  * skin (the navigation, the home page's link, a Bot's computer line, the self-host banner) can open
  * it without a provider of its own.
  *
- * With where it was opened from, which its calendar is tagged with and counts (`BookingCalendar`).
- * The calendar is drawn only while the dialog is open, so it reads the entry that opened it.
+ * With where it was opened from, which its calendar is tagged with (`BookingCalendar`) and the
+ * opening and a call booked in it are counted by (`recordBusiness`). The calendar is drawn only
+ * while the dialog is open, so it reads the entry that opened it.
  */
 let open = false;
 let openedFrom: AppBusinessPlace = "account_menu";
@@ -103,7 +106,24 @@ function setOpen(next: boolean) {
   for (const listener of listeners) listener();
 }
 
+/*
+ * Closed when the person starts working in another organization, before React draws it. The layout
+ * holding the dialog is built again for the new one (`OrganizationBoundary`), and its copy read this
+ * flag still open: it drew the dialog, with a calendar of its own that counted a booking there, until
+ * the old copy's unmount closed it a moment later. The same organization again is no change.
+ */
+onOrganizationChange(() => setOpen(false));
+
+/*
+ * The opening is counted here, as the entry is pressed, and never as the dialog draws: so StrictMode's
+ * second run of an effect, or the dialog drawn again, counts nothing more. Closed and opened again is
+ * a new opening; an entry reached while the dialog is already open is not, and changes nothing: the
+ * place stays the first entry's for the dialog's life, so its count, its calendar's `utm_content` and
+ * a call booked in it name the same entry, even when a second is reached before the dialog draws.
+ */
 export function openTeamFeatures(from: AppBusinessPlace) {
+  if (open) return;
+  void recordBusiness("opened", from);
   openedFrom = from;
   setOpen(true);
 }
@@ -187,8 +207,15 @@ function BookDemo() {
   const [place] = useState(() => openedFrom);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
-  // Calendly shows its own confirmation in the frame; there is nothing more to say here.
-  const booked = useCallback(() => {}, []);
+  /*
+   * Calendly shows its own confirmation in the frame; there is nothing more to say here, only the
+   * call to count, by the entry that opened the dialog. `BookingCalendar` calls this only for
+   * Calendly's own message, from its origin and this calendar's frame.
+   */
+  const booked = useCallback(
+    () => void recordBusiness("booked", place),
+    [place],
+  );
   return (
     <section
       aria-labelledby="book-a-demo-title"

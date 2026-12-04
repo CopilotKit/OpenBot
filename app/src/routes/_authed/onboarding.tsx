@@ -38,7 +38,7 @@ import {
   advanceOnboardingMutationOptions,
   completeOnboardingMutationOptions,
 } from "@/lib/onboarding/mutations";
-import { BUSINESS_URL } from "@/lib/openbot-for-business";
+import { BUSINESS_URL, recordBusiness } from "@/lib/openbot-for-business";
 import { setupChecklistQueryOptions } from "@/lib/setup/queries";
 import { queryClient } from "@/query-client";
 
@@ -194,7 +194,11 @@ function useBookDemoStep(): OnboardingStep {
   const [failed, setFailed] = React.useState(false);
   const [booked, setBooked] = React.useState(false);
   const fail = React.useCallback(() => setFailed(true), []);
-  const book = React.useCallback(() => setBooked(true), []);
+  // A call booked in the calendar, counted from onboarding (`recordBusiness`), as the dialog's is.
+  const book = React.useCallback(() => {
+    setBooked(true);
+    void recordBusiness("booked", "onboarding");
+  }, []);
   const value: OnboardingStep = {
     id: "selfhost",
     title: "OpenBot for Business",
@@ -210,7 +214,15 @@ function useBookDemoStep(): OnboardingStep {
     ),
     demo: () => <BusinessReel />,
     primaryLabel: "Book a demo",
-    onPrimary: () => setCalendar(true),
+    /*
+     * The step's opening, counted from onboarding (`recordBusiness`): Book a demo puts the calendar
+     * on screen, as an entry to the dialog does. The step itself is shown to every local evaluator
+     * unasked, so it is not one.
+     */
+    onPrimary: () => {
+      setCalendar(true);
+      void recordBusiness("opened", "onboarding");
+    },
     secondary: { label: "Not now" },
   };
   if (!calendar) return value;

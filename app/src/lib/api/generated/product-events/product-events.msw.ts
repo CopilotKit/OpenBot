@@ -8,7 +8,12 @@ import type {
   RequestHandlerOptions,
 } from "msw";
 
-import type { AppError, NudgeEvent, ProductEvent } from "../model";
+import type {
+  AppError,
+  BusinessEvent,
+  NudgeEvent,
+  ProductEvent,
+} from "../model";
 
 export const getRecordProductEventMockHandler = (
   overrideResponse?:
@@ -111,9 +116,37 @@ export const getRecordNudgeEventMockHandler = (
     options,
   );
 };
+
+export const getRecordBusinessEventMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, BusinessEvent>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, BusinessEvent>(
+    "*/api/v2/organizations/:organizationId/business-events",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, BusinessEvent>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 export const getProductEventsMock = () => [
   getRecordProductEventMockHandler(),
   getRecordAppErrorMockHandler(),
   getRecordSignedOutAppErrorMockHandler(),
   getRecordNudgeEventMockHandler(),
+  getRecordBusinessEventMockHandler(),
 ];

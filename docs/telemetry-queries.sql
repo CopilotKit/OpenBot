@@ -167,3 +167,43 @@ WHERE event IN ('oss.runtime.openbot.nudge_shown',
            AND coalesce(properties.openbot_version,'unknown')!='unknown'))
   AND properties.event_id IS NOT NULL
 GROUP BY nudge, place, moment;
+
+-- G. OpenBot for Business in the web app, OpenBot Desktop's main window included:
+-- opening it and booking a call in its calendar, per place and surface. An
+-- event_id is one person, organization, action, place, surface and UTC day on
+-- one deployment: opening again, or booking again, from the same place, in the
+-- same organization and on the same surface that day sends the same id again.
+-- So distinct event_id counts person-days (one per organization a person used
+-- that day), added up over every organization and day in each place and
+-- surface; distinct deployment_id + user_id counts people, on known deployments
+-- only (an unknown deployment scope can't tell people apart); the same person on
+-- another deployment has another user_id pseudonym. Booked is Calendly's own message from the
+-- calendar and says where a call was booked: count the bookings themselves from
+-- Calendly's record, which carries the same place as utm_content. OpenBot
+-- Cloud's sign-in screen sends neither. Desktop's setup window counts its own
+-- booker (oss.desktop.business_opened and business_booked), which this leaves
+-- out; its events name the place `place`, so a funnel across both reads it as
+-- coalesce(properties.business_place, properties.place).
+SELECT properties.business_place AS place,
+       properties.business_surface AS surface,
+       count(DISTINCT if(event='oss.runtime.openbot.business_opened',
+                         properties.event_id, NULL)) AS opened_person_days,
+       count(DISTINCT if(event='oss.runtime.openbot.business_booked',
+                         properties.event_id, NULL)) AS booked_person_days,
+       count(DISTINCT if(event='oss.runtime.openbot.business_opened'
+                         AND properties.deployment_id!='unknown',
+                         concat(properties.deployment_id, ':',
+                                properties.user_id), NULL)) AS people_opened,
+       count(DISTINCT if(event='oss.runtime.openbot.business_booked'
+                         AND properties.deployment_id!='unknown',
+                         concat(properties.deployment_id, ':',
+                                properties.user_id), NULL)) AS people_booked
+FROM events
+WHERE event IN ('oss.runtime.openbot.business_opened',
+                'oss.runtime.openbot.business_booked')
+  AND properties.app_id='openbot'
+  AND (properties.environment='production'
+       OR (properties.environment='unknown'
+           AND coalesce(properties.openbot_version,'unknown')!='unknown'))
+  AND properties.event_id IS NOT NULL
+GROUP BY place, surface;

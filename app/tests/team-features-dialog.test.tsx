@@ -16,6 +16,7 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
+import { setupServer } from "msw/node";
 import {
   NavigationTarget,
   openTeamFeatures,
@@ -24,6 +25,7 @@ import {
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
 import { BOOKING_CALENDAR_TIMEOUT_MS } from "@/components/onboarding/booking-calendar";
+import { getRecordBusinessEventMockHandler } from "@/lib/api/generated/product-events/product-events.msw";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { navigationFor } from "@/lib/navigation";
@@ -31,14 +33,24 @@ import type { AppBusinessPlace } from "@/lib/openbot-for-business";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { settleReactWork } from "./settle-react-work";
 
+/*
+ * Opening the dialog counts the opening (`recordBusiness`). Here the count is answered by the
+ * handler generated from api/openapi.yaml, so it arrives and the console stays quiet; what is
+ * counted is business-events.test.tsx's to check. Any other request fails the test.
+ */
+const server = setupServer(getRecordBusinessEventMockHandler());
+
 // The booking calendar's frame keeps its address but never fetches it: no test reaches Calendly.
-beforeAll(() =>
+beforeAll(() => {
   GlobalRegistrator.register({
+    url: "http://openbot.invalid/",
     settings: { navigation: { disableChildFrameNavigation: true } },
-  }),
-);
+  });
+  server.listen({ onUnhandledRequest: "error" });
+});
 afterEach(cleanup);
 afterAll(async () => {
+  server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
 });
