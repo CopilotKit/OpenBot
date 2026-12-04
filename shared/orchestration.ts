@@ -424,32 +424,20 @@ export function readBrief(text: string): string | null {
   return null;
 }
 
-/** How much of an answer a task posts back, in characters: an answer, not a report of the work. */
-export const ANSWER_MAX = 8_000;
-
 /**
  * What a task's answer says in the conversation that asked for it: the answer whole, as the work
  * gave it after its last step, so its summary, its tables and the line under a chart all come back
- * with the components it drew. An answer longer than `ANSWER_MAX` is cut at a paragraph, and says
- * the rest is in the thread.
+ * with the components it drew.
  *
  * It used to be the opening sentence and any tables. A task that drew a chart and then said what it
  * showed came back as the chart and "Here's the chart", the summary dropped.
+ *
+ * NEVER CUT. It was cut at 8,000 characters, at a paragraph, with "The rest is in the task's
+ * thread.": a report of a dozen items came back with the first few, and the person never opens
+ * that thread. Claude Code hands a subagent's whole result back to the conversation that asked
+ * (code.claude.com, Subagents), and a Bot's own answer in a conversation is never cut, so neither
+ * is a task's. How long a report is, is the brief's to say (`BRIEF_CLOSE`), not a cut's.
  */
 export function resultForConversation(reply: string): string {
-  const answer = reply.trim();
-  if (Array.from(answer).length <= ANSWER_MAX) return answer;
-  const paragraphs = answer.split(/\n\s*\n/);
-  const kept: string[] = [];
-  let length = 0;
-  for (const paragraph of paragraphs) {
-    const size = Array.from(paragraph).length + 2;
-    if (length + size > ANSWER_MAX) break;
-    kept.push(paragraph);
-    length += size;
-  }
-  const head = kept.length
-    ? kept.join("\n\n")
-    : `${Array.from(answer).slice(0, ANSWER_MAX).join("").trimEnd()}…`;
-  return `${head}\n\nThe rest is in the task's thread.`;
+  return reply.trim();
 }

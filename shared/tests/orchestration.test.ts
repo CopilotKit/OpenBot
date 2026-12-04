@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { delegatingGuidance } from "../bot-prompt";
 import {
-  ANSWER_MAX,
   DELEGATING_GUIDANCE,
   frameBrief,
   readBrief,
@@ -20,13 +19,22 @@ describe("a task's answer in the conversation that asked", () => {
     expect(resultForConversation(answer)).toBe(answer);
   });
 
-  test("an answer far longer than an answer is cut at a paragraph and points at the thread", () => {
-    const paragraph = `${"Seed prices vary by supplier and season. ".repeat(40)}`;
-    const answer = Array.from({ length: 12 }, () => paragraph).join("\n\n");
+  test("a long answer reaches the person whole, never cut at 8,000 characters", () => {
+    // Twelve suppliers compared, a paragraph each: about 20,000 characters. Cut at 8,000, the person
+    // read the first few and "The rest is in the task's thread." Claude Code hands a subagent's
+    // whole result back to the conversation that asked; so does a task here, as a Bot's own
+    // answer in a conversation is never cut.
+    const suppliers = Array.from(
+      { length: 12 },
+      (_, index) =>
+        `Supplier ${index + 1}: ${"Seed prices vary by supplier and season. ".repeat(40).trim()}`,
+    );
+    const answer = suppliers.join("\n\n");
+    expect(Array.from(answer).length).toBeGreaterThan(8_000);
     const said = resultForConversation(answer);
-    expect(Array.from(said).length).toBeLessThanOrEqual(ANSWER_MAX + 40);
-    expect(said.endsWith("The rest is in the task's thread.")).toBe(true);
-    expect(said.startsWith(paragraph.trim())).toBe(true);
+    expect(said).toBe(answer);
+    expect(said).toContain("Supplier 12:");
+    expect(said).not.toContain("The rest is in the task's thread.");
   });
 });
 
