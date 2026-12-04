@@ -29,21 +29,24 @@ describe("artifacts first", () => {
     expect(said).toStartWith("<artifacts>");
     expect(said).toContain("decide where an answer goes");
     expect(said).toContain("artifact_create");
-    // An asked-for document, website or share, and work too big to take in here, is an artifact.
+    // A quick request is answered here, in text or drawn; "keep this" makes it an artifact.
     expect(said).toContain(
-      "when they ask for a document or a website, or mention sharing it",
+      "answer a quick request here in the conversation, in text or drawn when that is clearer: one view they take in at a glance",
     );
-    expect(said).toContain("large or complex enough to be easier to take in");
-    // A quicker request is answered here, with an artifact offered, and made on a yes or a "keep this".
-    expect(said).toContain(
-      "answer a quicker request here in the conversation, in text or drawn",
-    );
-    expect(said).toContain("one-line offer to make it an artifact");
-    expect(said).toContain("make the artifact only when they say yes");
     expect(said).toContain(
       "ask you to keep, save or share something you answered here, make it an artifact",
     );
+    // An asked-for document, website or share, and larger or more complex work, is an artifact,
+    // drawn interfaces included.
+    expect(said).toContain(
+      "when they ask for a document or a website, or mention sharing it",
+    );
+    expect(said).toContain(
+      "by default for larger or more complex work: an answer that needs several views or sections, or an analysis across many figures",
+    );
+    expect(said).toContain("that holds for an interface too");
     // Unclear: ask, with the two choices.
+    expect(said).toContain("neither clearly quick nor clearly larger work");
     expect(said).toContain(
       "two choices: here in the conversation, or as an artifact",
     );
@@ -196,9 +199,7 @@ describe("artifacts first", () => {
     expect(rules).toContain("make a page only for what none of them can hold");
     expect(kind).toContain("use page only for what the typed kinds can't");
     // The tool itself says when not to use it.
-    expect(create).toContain(
-      "not for a quicker answer they will use here and now",
-    );
+    expect(create).toContain("not for a quick answer they take in at a glance");
     expect(create).toContain("asks to keep or save something");
     // The native guidance's half of this, deferring to these rules, is app/tests/native-ui-guidance.
   });

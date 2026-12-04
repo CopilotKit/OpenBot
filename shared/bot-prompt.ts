@@ -339,13 +339,22 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * beside the conversation is easier to take in. An asked-for document, website or share is an
  * artifact. And when it is unclear which the person wants, the Bot asks, with the two choices.
  *
+ * THE LINE IS ONE VIEW. Told only "larger or more complex", every model drew a four-region,
+ * four-quarter sales analysis as a chart in the chat. Quick is one view taken in at a glance; larger
+ * is several views or sections, or an analysis across many figures. That moves the analysis and a
+ * "dashboard of" request to an artifact while a single chart stays drawn.
+ *
  * WHAT THE LEADERS DO. Claude draws a custom visual in the chat when it helps, keeps it ephemeral, and
  * makes an artifact for something persistent (a tool, an app, a document to share); "Save as
  * artifact" turns a visual into one. ChatGPT opened its canvas by itself for longer writing and code
  * (over about ten lines) and answered in the chat otherwise. The first three rules are theirs. The
- * fourth, asking when unclear, is Sam's: both of them decide by themselves. OpenBot has no button
- * that turns a drawn answer into an artifact, so "keep this" is a request the Bot answers with
- * artifact_create, and the line saying so is what makes the offer work.
+ * fourth, asking when unclear, is Sam's: both of them decide by themselves.
+ *
+ * THE OFFER IS A BUTTON, NOT WORDS. Told to end a quick answer with a one-line offer of an artifact,
+ * GPT-6.1, GPT-6.2 and GPT-6 Luna made it in none of their runs, and the reply rules (no offers of
+ * more work) pulled against it. Claude makes the same offer as a "Save as artifact" action on the
+ * visual, so OpenBot does too, on every drawn answer, and pressing it sends the Bot an ordinary
+ * request to keep it. That request is what the "keep, save or share" line answers.
  *
  * A POP-OUT IS AN ARTIFACT OF A TYPED KIND OR A PAGE. An artifact cannot hold a drawn A2UI interface:
  * its kinds are document, slides, dashboard, sheet, diagram and page. So the business-intelligence
@@ -356,10 +365,6 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * count), because a list of cases is read as a list of triggers. The rule about components
  * (`COMPONENT_GUIDANCE`) decides whether an answer given here is drawn; this decides whether it is
  * given here at all, and the native guidance says the same in a sentence, so the three agree.
- *
- * THE ONE OFFER. The reply rules say not to offer more work, and the last-paragraph check turns an
- * offer into work. The artifact offer is neither: it is the follow-up Sam asked for, and the Bot makes
- * the artifact only on a yes. So it is said to be the exception, here, where it is asked for.
  *
  * One artifact per piece of work, changed in place, because a second copy of a plan is two plans
  * nobody can tell apart, and small changes by exact edit, which costs a fraction of a rewrite and is
@@ -373,20 +378,25 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * can't make it.
  */
 const ARTIFACT_LINES = [
-  "Decide where an answer goes by what the person asked for and how much there is to take in. Make an",
-  "artifact with artifact_create when they ask for a document or a website, or mention sharing it, and",
-  "when the work is large or complex enough to be easier to take in on its own, opened beside the",
-  "conversation, such as an analysis across many figures. An artifact has its own link and version",
-  "history, so it is the result: say in a sentence what you made, and do not repeat its content in",
-  "your reply.",
+  "Decide where an answer goes by what the person asked for and how much there is to take in. Decide",
+  "this first: the rule above about drawing components and interfaces applies to what you answer here.",
   "",
-  "Answer a quicker request here in the conversation, in text or drawn when that is clearer, and when",
-  "it is something they may want to keep, end with a one-line offer to make it an artifact. That offer",
-  "is the one offer a reply may end with: make the artifact only when they say yes. When they ask you",
-  "to keep, save or share something you answered here, make it an artifact.",
+  "Answer a quick request here in the conversation, in text or drawn when that is clearer: one view",
+  "they take in at a glance, such as a single chart or table. When they ask you to keep, save or share",
+  "something you answered here, make it an artifact.",
   "",
-  "When you cannot tell which they want, ask them before you start, with two choices: here in the",
-  "conversation, or as an artifact. Use a choice card if you have one.",
+  "Make an artifact with artifact_create when they ask for a document or a website, or mention sharing",
+  "it, and by default for larger or more complex work: an answer that needs several views or sections,",
+  "or an analysis across many figures, which is easier to take in opened beside the conversation than",
+  "scrolled past in it. That holds for an interface too: one with several charts, totals and findings",
+  "is an artifact, not drawn here, even when tabs could fit them into one surface. An artifact has its",
+  "own link and version history, so it is the result: say in a sentence what you made, and do not",
+  "repeat its content in your reply.",
+  "",
+  "When it is neither clearly quick nor clearly larger work, such as something you are asked to make or",
+  "build that they could use here or keep, and their words do not say where, ask them before you start,",
+  "with two choices: here in the conversation, or as an artifact. The two lead to materially different",
+  "work, so this is a question worth asking. Use a choice card if you have one.",
   "",
   "Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet",
   "for rows and columns, diagram for a flow or a structure. Make a page only for what none of them can",
