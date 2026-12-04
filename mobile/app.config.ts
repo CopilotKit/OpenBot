@@ -16,6 +16,18 @@ const openbotRelease = (
   }
 ).version;
 /**
+ * How many critical updates there have been: raise it by one in the pull request that fixes something an installed app
+ * must not run a moment longer (a request loop, a crash at start). An app that finds an update with a higher number than
+ * its own downloads it and restarts into it at once, a fresh install's first start included, instead of running the
+ * code it was built with until the next start (src/critical-update.ts). It is in `extra`, which the runtime version
+ * leaves out (fingerprint.config.js), so raising it reaches every installed app.
+ */
+const criticalUpdate = (
+  JSON.parse(readFileSync(join(__dirname, "critical-update.json"), "utf8")) as {
+    index: number;
+  }
+).index;
+/**
  * The screen's background, light and dark (src/scheme.ts), and the orb's width on the splash (src/launch-orb.ts).
  * Written out because Expo reads this file without the app's modules; tests/launch-splash.test.ts holds them equal.
  */
@@ -102,6 +114,6 @@ const config: ExpoConfig = {
   // has to remember to raise it.
   updates: { url: `https://u.expo.dev/${projectId}` },
   runtimeVersion: { policy: "fingerprint" },
-  extra: { openbotRelease, eas: { projectId } },
+  extra: { openbotRelease, criticalUpdate, eas: { projectId } },
 };
 export default config;

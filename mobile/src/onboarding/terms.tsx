@@ -59,7 +59,8 @@ export function TermsStep({
       notice={
         error ||
         (terms.kind === "failed"
-          ? terms.status === 503
+          ? // The server's own sentence when it is down or asked the phone to wait: Try again now would only be refused.
+            terms.status === 503 || terms.status === 429
             ? terms.message
             : "Couldn't load the terms. Try again to continue."
           : "")
