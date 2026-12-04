@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The upload cannot take this: a part has not arrived yet, the upload is already completed, the message already holds as many files as it may, or the caller is holding too many unsent files. Or the Idempotency-Key was already used for a different request.
+ * The upload cannot take this: a part has not arrived yet (code ATTACHMENT_PARTS_MISSING, with each missing part in problems, as partNumber), the upload is already completed, the message already holds as many files as it may, or the caller is holding too many unsent files. Or the Idempotency-Key was already used for a different request.
  */
 export type AttachmentUploadConflictResponse = Problem;

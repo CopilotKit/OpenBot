@@ -4497,10 +4497,12 @@ components:
                 requestId: req_example
                 traceId: trace_example
     AttachmentUploadConflict:
-      description: 'The upload cannot take this: a part has not arrived yet, the
-        upload is already completed, the message already holds as many files as
-        it may, or the caller is holding too many unsent files. Or the
-        Idempotency-Key was already used for a different request.'
+      description: 'The upload cannot take this: a part has not arrived yet
+        (code ATTACHMENT_PARTS_MISSING, with each missing part in problems, as
+        partNumber), the upload is already completed, the message already holds
+        as many files as it may, or the caller is holding too many unsent
+        files. Or the Idempotency-Key was already used for a different
+        request.'
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -4511,10 +4513,24 @@ components:
           examples:
             missing:
               value:
+                type: https://open.bot/errors/attachment-parts-missing
+                title: Some parts of the file haven't arrived.
+                status: 409
+                detail: Part 3 of 'budget.xlsx' hasn't arrived yet. Send it, then finish the upload.
+                code: ATTACHMENT_PARTS_MISSING
+                category: conflict
+                retryable: false
+                problems:
+                  - partNumber: 3
+                    detail: Part 3 hasn't arrived yet.
+                requestId: req_example
+                traceId: trace_example
+            full:
+              value:
                 type: https://open.bot/errors/conflict
                 title: The request conflicts with the current state.
                 status: 409
-                detail: Part 3 of 'budget.xlsx' hasn't arrived yet. Send it, then finish the upload.
+                detail: You can attach 8 files to a message, and 8 are already waiting to send.
                 code: CONFLICT
                 category: conflict
                 retryable: false
