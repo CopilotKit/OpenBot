@@ -29575,6 +29575,216 @@ paths:
           $ref: '#/components/responses/BugReportsUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: createAttachmentUpload
+      summary: Start uploading a file in parts
+      description: Start an upload of one file to send with the caller's next message in the conversation, sent in parts so that no one request has to carry the whole file. Send each part with uploadAttachmentPart, in any order, then completeAttachmentUpload. The answer says how large each part is (partBytes) and how many there are; every part is exactly partBytes except the last, which holds what is left. An upload not completed by expiresAt is removed with its parts. A file larger than the largest the deployment takes (its attachmentLimits) is refused here (422), before any part is sent. The file is checked when the upload is completed, as uploadConversationAttachment checks it. Offered where the deployment's attachmentUploadsInParts is true.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttachmentUploadStart'
+            examples:
+              example:
+                $ref: '#/components/examples/AttachmentUploadStartExample'
+      responses:
+        '201':
+          description: The upload is ready for its parts.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentUploadSession'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentUploadSessionExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentConflict'
+        '422':
+          $ref: '#/components/responses/AttachmentTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+    delete:
+      tags:
+        - Conversations
+      operationId: cancelAttachmentUpload
+      summary: Stop an upload
+      description: Stop an upload the caller started and has not completed, and remove the parts already sent. Stopping one that is already stopped answers 204 again. A completed upload is a file now; remove it with deleteAttachment.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The upload is stopped and its parts are removed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/parts/{partNumber}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+      - $ref: '#/components/parameters/AttachmentPartNumber'
+    put:
+      tags:
+        - Conversations
+      operationId: uploadAttachmentPart
+      summary: Send one part of a file
+      description: Send one part of an upload started with createAttachmentUpload, as its bytes. Every part is exactly the upload's partBytes except the last, which holds what is left; a part of any other size is refused. Parts go in any order. Sending a part again replaces it, so after a dropped connection an app sends the part again, with the same Idempotency-Key.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: The part arrived.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentUploadPart'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentUploadPartExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AttachmentUploadNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+    post:
+      tags:
+        - Conversations
+      operationId: completeAttachmentUpload
+      summary: Finish an upload
+      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The file is held for the next message.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AttachmentUploadNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedFile'
+        '422':
+          $ref: '#/components/responses/AttachmentTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -30784,6 +30994,27 @@ components:
         type: string
         format: uuid
       example: 5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
+    AttachmentUploadId:
+      name: uploadId
+      in: path
+      required: true
+      description: The upload's id, as createAttachmentUpload gave it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+        pattern: \S
+      example: 4e2a9c1b-6f0e-4c1e-9d55-2f4a8c1b6e21
+    AttachmentPartNumber:
+      name: partNumber
+      in: path
+      required: true
+      description: Which part of the file, counted from 1.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+      example: 1
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -32314,6 +32545,9 @@ components:
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
+        attachmentUploadsInParts:
+          type: boolean
+          description: Whether a file can be uploaded in parts (createAttachmentUpload, uploadAttachmentPart and completeAttachmentUpload), so that no one request has to carry the whole file over a slow connection. Absent or false, as from an older OpenBot, send each file in one request with uploadConversationAttachment.
         attachmentsReadWhole:
           type: boolean
           description: Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.
@@ -51759,6 +51993,63 @@ components:
           items:
             type: string
             format: binary
+    AttachmentUploadStart:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - sizeBytes
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The file's name.
+        sizeBytes:
+          type: integer
+          minimum: 1
+          description: The file's size, in bytes. The parts must add up to it.
+        uploadGroup:
+          type: string
+          description: Names the message being written, so the files of two windows are counted apart.
+          maxLength: 200
+    AttachmentUploadSession:
+      type: object
+      description: An upload waiting for its parts.
+      required:
+        - id
+        - partBytes
+        - partCount
+        - expiresAt
+      properties:
+        id:
+          type: string
+          description: The upload's id.
+        partBytes:
+          type: integer
+          minimum: 1
+          description: The size of every part but the last, in bytes. Chosen by OpenBot so that a part reaches it even over a slow connection.
+        partCount:
+          type: integer
+          minimum: 1
+          description: How many parts the file is sent in.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an upload not yet completed is removed with its parts.
+    AttachmentUploadPart:
+      type: object
+      description: A part that arrived.
+      required:
+        - partNumber
+        - sizeBytes
+      properties:
+        partNumber:
+          type: integer
+          minimum: 1
+        sizeBytes:
+          type: integer
+          minimum: 1
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -60433,6 +60724,80 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    AttachmentTooLarge:
+      description: The file is larger than this OpenBot takes for a file of its kind (the deployment's attachmentLimits). Nothing was kept.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            tooLarge:
+              value:
+                type: https://open.bot/errors/attachment-too-large
+                title: The file is larger than OpenBot takes.
+                status: 422
+                detail: '''budget.xlsx'' is larger than the 8MB limit for spreadsheets.'
+                code: ATTACHMENT_TOO_LARGE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AttachmentUploadConflict:
+      description: 'The upload cannot take this: a part has not arrived yet, the upload is already completed, the message already holds as many files as it may, or the caller is holding too many unsent files. Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: Part 3 of 'budget.xlsx' hasn't arrived yet. Send it, then finish the upload.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AttachmentUploadNotFound:
+      description: The upload does not exist, is another person's, was stopped or has expired, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: That upload isn't here anymore. Attach the file again.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -60846,6 +61211,7 @@ components:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
+        attachmentUploadsInParts: true
         attachmentsReadWhole: true
         api:
           - v2
@@ -66356,3 +66722,21 @@ components:
             url: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f/attachments/5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
         createdAt: '2026-12-02T18:04:11.000Z'
         updatedAt: '2026-12-02T18:04:11.000Z'
+    AttachmentUploadStartExample:
+      summary: A 10MB workbook to send in parts.
+      value:
+        name: budget.xlsx
+        sizeBytes: 10485760
+        uploadGroup: 5d1f0a3e-2c4b-4e6f-8a9d-1b2c3d4e5f60
+    AttachmentUploadSessionExample:
+      summary: Ten parts of 1MB.
+      value:
+        id: 4e2a9c1b-6f0e-4c1e-9d55-2f4a8c1b6e21
+        partBytes: 1048576
+        partCount: 10
+        expiresAt: '2026-12-05T12:00:00.000Z'
+    AttachmentUploadPartExample:
+      summary: The third part arrived.
+      value:
+        partNumber: 3
+        sizeBytes: 1048576
