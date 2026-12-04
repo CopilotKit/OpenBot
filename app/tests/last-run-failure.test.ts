@@ -1,0 +1,116 @@
+import { expect, test } from "bun:test";
+import {
+  type LastRun,
+  lastRunFailure,
+  RUN_ENDED_UNHEARD,
+} from "@/lib/copilot/quiet-run";
+
+/**
+ * How the last run of a conversation opened without hearing its end is said (`lastRunFailure`),
+ * from what the server answers on the join token. The browser journey is
+ * stopped-turn-return-browser.test.tsx; these are the rules it rests on, one answer each.
+ */
+
+const DROPPED = "The connection to OpenAI dropped. Ask the Bot to carry on.";
+const ENDED = "2026-12-04T10:38:33.690Z";
+
+function asked(
+  lastRun: LastRun,
+  over: Partial<Parameters<typeof lastRunFailure>[0]> = {},
+  liveness: "live" | "over" | "unreachable" = "over",
+) {
+  const endings: string[] = [];
+  return {
+    endings,
+    said: lastRunFailure({
+      conversationId: "c1",
+      heardByKeptAgent: false,
+      heardRun: null,
+      heardFailure: null,
+      refusedAt: async () => [],
+      ask: async () => ({ liveness, runId: null, lastRun }),
+      ending: async (_conversation, runId) => {
+        endings.push(runId);
+        return "stopped";
+      },
+      ...over,
+    }),
+  };
+}
+
+test("a last run that failed, heard by nobody here, is said as a turn that stopped part way", async () => {
+  expect(
+    await asked({ id: "r2", outcome: "failed", endedAt: ENDED }).said,
+  ).toEqual({ message: RUN_ENDED_UNHEARD });
+});
+
+test("a last run that failed and was heard here is said in its own words, with its code", async () => {
+  expect(
+    await asked(
+      { id: "r2", outcome: "failed", endedAt: ENDED },
+      { heardRun: "r2", heardFailure: DROPPED, heardCode: "BOT_KEY_REFUSED" },
+    ).said,
+  ).toEqual({ message: DROPPED, code: "BOT_KEY_REFUSED" });
+});
+
+test("a failure heard of an older run is not said when the last run is another", async () => {
+  // Carried on elsewhere and answered: the last run finished.
+  expect(
+    await asked(
+      { id: "r3", outcome: "succeeded", endedAt: ENDED },
+      { heardRun: "r2", heardFailure: DROPPED, heardByKeptAgent: true },
+    ).said,
+  ).toBeNull();
+});
+
+test("a last run that finished, was stopped, stopped to ask, is going, or doesn't exist says nothing", async () => {
+  for (const outcome of ["succeeded", "cancelled", "interrupted", null])
+    expect(
+      await asked({ id: "r2", outcome, endedAt: outcome ? ENDED : null }).said,
+    ).toBeNull();
+  expect(await asked(null).said).toBeNull();
+  expect(
+    await asked({ id: "r2", outcome: "failed", endedAt: ENDED }, {}, "live")
+      .said,
+  ).toBeNull();
+  expect(
+    await asked(
+      { id: "r2", outcome: "failed", endedAt: ENDED },
+      {},
+      "unreachable",
+    ).said,
+  ).toBeNull();
+});
+
+test("a turn the server refused is drawn under its own message, so its failed run is not said again", async () => {
+  // The refused turn is kept as its run starts; the run ends a moment later.
+  expect(
+    await asked(
+      { id: "r2", outcome: "failed", endedAt: ENDED },
+      { refusedAt: async () => ["2026-12-04T10:38:33.100Z"] },
+    ).said,
+  ).toBeNull();
+  // One refused long before is another turn's.
+  expect(
+    await asked(
+      { id: "r2", outcome: "failed", endedAt: ENDED },
+      { refusedAt: async () => ["2026-12-03T09:00:00.000Z"] },
+    ).said,
+  ).toEqual({ message: RUN_ENDED_UNHEARD });
+});
+
+test("from a server that doesn't name the last run, only a failure the kept agent heard is said, once the server says that run didn't finish", async () => {
+  const kept = asked(undefined, {
+    heardByKeptAgent: true,
+    heardRun: "r2",
+    heardFailure: DROPPED,
+  });
+  expect(await kept.said).toEqual({ message: DROPPED });
+  expect(kept.endings).toEqual(["r2"]);
+  // Heard by this join, which may have stopped short of a later run: not said.
+  expect(
+    await asked(undefined, { heardRun: "r2", heardFailure: DROPPED }).said,
+  ).toBeNull();
+  // Nothing heard: nothing to say.
+  expect(await asked(undefined, { heardByKeptAgent: true }).said).toBeNull();
+});

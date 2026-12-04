@@ -6,6 +6,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
@@ -27,7 +28,9 @@ import { test } from "./renderer-crash";
  * The RUN_ERROR is not in the thread's stored messages, only in the run's events. The agent kept for
  * the conversation heard it, but a failure was said again only from a join that finished, and the
  * join that resumed the thread took longer than its deadline (1.5 s, on a phone), so the
- * conversation came back with nothing said.
+ * conversation came back with nothing said. A reload on a slow link was the same, with no agent
+ * kept to have heard anything: the server now names the thread's last run and how it ended on the
+ * join token (`lastRun`), so a last run that failed is said there too.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/stopped-turn-return-browser.test.tsx
  *
@@ -80,9 +83,14 @@ type Scene = {
   runs: number;
   recorded: unknown[];
   stored: unknown[];
-  ending: string;
+  /** The sentence the run fails with, or null for a run the person stopped. */
+  ending: string | null;
   replayAfterMs: number;
   breaksAfterMs: number;
+  /** Whether the server names the thread's last run on a join token (`lastRun`), as one from 1.2.12 does. */
+  saysLastRun: boolean;
+  /** The last run, as the server keeps it. */
+  last: { id: string; outcome: "failed" | "cancelled" } | null;
 };
 const fresh = (over: Partial<Scene> = {}): Scene => ({
   runs: 0,
@@ -91,6 +99,8 @@ const fresh = (over: Partial<Scene> = {}): Scene => ({
   ending: DROPPED,
   replayAfterMs: 0,
   breaksAfterMs: 0,
+  saysLastRun: true,
+  last: null,
   ...over,
 });
 let scene: Scene = fresh();
@@ -180,9 +190,20 @@ function run(input: {
       toolCallId: next,
       content: "Free 10:00-10:30 and 13:00-13:30.",
     },
-    { type: "RUN_ERROR", message: scene.ending },
+    scene.ending === null
+      ? {
+          type: "RUN_FINISHED",
+          threadId,
+          runId,
+          outcome: { type: "cancelled" },
+        }
+      : { type: "RUN_ERROR", message: scene.ending },
   ];
   scene.recorded.push(...events);
+  scene.last = {
+    id: runId,
+    outcome: scene.ending === null ? "cancelled" : "failed",
+  };
   const known = new Set(
     scene.stored.map((message) => (message as { id: string }).id),
   );
@@ -302,11 +323,19 @@ async function answer(request: Request): Promise<Response | undefined> {
         expiresAt: new Date(Date.now() + 30_000).toISOString(),
         threadId: "launch-thread",
         runId: null,
+        // The thread's last run and how it ended, from a server that says it.
+        ...(scene.saysLastRun
+          ? {
+              lastRun: scene.last
+                ? { ...scene.last, endedAt: new Date().toISOString() }
+                : null,
+            }
+          : {}),
         realtime: { clientUrl: "ws://127.0.0.1/client", topic: "thread" },
       },
       201,
     );
-  // How each run ended, as the server keeps it: failed.
+  // How each run ended, as the server keeps it.
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );
@@ -314,7 +343,7 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({
       run: {
         id: decodeURIComponent(ran[1] ?? ""),
-        outcome: "failed",
+        outcome: scene.last?.outcome ?? "failed",
         endedAt: new Date().toISOString(),
       },
     });
@@ -554,8 +583,84 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
               said: DROPPED,
               carryOn: 1,
             });
+
+            // Opened again from nothing on a slow link, the replay past the join's deadline: the
+            // server says the last run failed, and the turn says it stopped part way.
+            scene.replayAfterMs = 2_500;
+            await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
+            await settled(page);
+            await shoot(page, name("3-reloaded-slow"));
+            expect(await notice(page)).toEqual({
+              count: 1,
+              said: RUN_ENDED_UNHEARD,
+              carryOn: 1,
+            });
           } finally {
             await page.close();
           }
         }, 120_000);
+
+  /** A page for the checks below, which hold at any size: phone width, light. */
+  async function phone(engine: string) {
+    const browser = browsers.get(engine);
+    if (!browser) throw new Error(`no ${engine}`);
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      colorScheme: "light",
+      reducedMotion: "reduce",
+    });
+    page.on("pageerror", (error) => console.error(error));
+    return page;
+  }
+
+  for (const engine of engines)
+    test(`a run that was stopped says nothing after a slow reload, in ${engine}`, async () => {
+      scene = fresh({ ending: null });
+      const page = await phone(engine);
+      try {
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await send(page, ASKED);
+        await settled(page);
+        expect((await notice(page)).count).toBe(0);
+        scene.replayAfterMs = 2_500;
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await settled(page);
+        await shoot(page, `stopped-turn-return-stopped-slow-${engine}`);
+        expect((await notice(page)).count).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
+
+  /*
+   * A server from before `lastRun` (an app is often newer than its server): coming back to the
+   * conversation in the same page still says the failure the page heard, and a slow reload, which
+   * nothing can tell about the last run, opens on the history as before.
+   */
+  for (const engine of engines)
+    test(`against a server that doesn't name the last run, coming back still says so, in ${engine}`, async () => {
+      scene = fresh({ breaksAfterMs: 3_000, saysLastRun: false });
+      const page = await phone(engine);
+      try {
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await send(page, ASKED);
+        await page.getByText(PROMISE).waitFor({ timeout: 15_000 });
+        await go(page, "/channel/new");
+        await page.getByText("Somewhere else in OpenBot").waitFor();
+        await sleep(4_500);
+        scene.replayAfterMs = 2_500;
+        await go(page, HERE);
+        await settled(page);
+        expect(await notice(page)).toEqual({
+          count: 1,
+          said: DROPPED,
+          carryOn: 1,
+        });
+        await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
+        await settled(page);
+        expect((await notice(page)).count).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }, 120_000);
 });
