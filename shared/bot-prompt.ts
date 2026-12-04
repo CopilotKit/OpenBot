@@ -287,44 +287,33 @@ const PROVENANCE_GUIDANCE_LINES = [
 export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
 
 /**
- * When to answer with a component rather than prose.
+ * When to answer with a component rather than in text: a principle, not a list of cases.
  *
- * Every Bot is offered the gallery (charts, tables, record cards, checklists, choices), sandboxed UI
- * in the browser, and the display half of the gallery on a background turn. This used to say to
- * answer with a component whenever an answer had structure, and ordinary answers became cards: a Bot
- * asked for its top emails wrapped the list in a notice. Markdown is the default; a component needs
- * an explicit request or a visual or interactive benefit Markdown cannot give.
+ * Every Bot is offered the gallery, sandboxed UI in the browser, and the display half of the
+ * gallery on a background turn. This first said to answer with a component whenever an answer had
+ * structure, with a case for each kind of answer, and ordinary answers became cards: a Bot asked for
+ * its top emails wrapped the list in a notice. It then said Markdown by default, a component only
+ * when asked for or "materially" better, and asked to compare three options on four counts, the
+ * default model wrote the comparison out in text in two runs of three. Now it is the judgement Claude's own visuals and ChatGPT's canvas leave to the model: draw one when
+ * it makes the answer clearer or more useful, and answer in text otherwise. What each component is
+ * for, and is not for (a notice is for an alert, a checklist for work somebody ticks off), is said
+ * on the component's own tool, where it is read when that component is chosen.
  *
- * It names kinds of answer and never a tool, because the tools on a turn differ: by Bot, by grant,
- * and between a person's own turn and a background one, where nothing that waits on a person is
- * offered. A list of names would promise a component somebody's turn does not hold.
+ * NO CASES. It names no kind of answer and no tool. A list of cases is read as a list of triggers,
+ * which overdraws, and the tools on a turn differ: by Bot, by grant, and between a person's own
+ * turn and a background one, where nothing that waits on a person is offered.
  *
  * It goes straight after `PROVENANCE_GUIDANCE` in every prompt, which is what "the rules above"
- * points at: a chart drawn because this said to is still a chart whose figures have to say where
- * they came from.
+ * points at: figures drawn because this said to still have to say where they came from.
  */
 const COMPONENT_GUIDANCE_LINES = [
-  "Answer directly in Markdown by default. Simple questions, explanations, summaries, recommendations",
-  "and short lists belong in your reply, including a list of the top emails and why they matter.",
-  "Headings, bullets, links, numbers or several paragraphs are not by themselves a reason to draw a",
-  "component or generate an interface. When in doubt between a component and Markdown, answer in",
-  "Markdown.",
+  "When a component or an interface from your tools would make the answer clearer or more useful",
+  "than text, draw it, without waiting to be asked; otherwise answer in text. Figures you draw still",
+  "follow the rules above about where figures come from.",
   "",
-  "Use a component from the tools you hold when the person explicitly asks for it, or when its visual",
-  "or interactive behavior makes the answer materially easier to understand or use than Markdown.",
-  "A chart can reveal a trend; a table can help compare many rows; a checklist can track tasks and",
-  "which are finished; a record card can organize a record's fields. Findings or recommendations",
-  "belong in Markdown, never a checklist, whose ticks would mark the answer done. A chart or figures",
-  "you draw still follow the rules above about where figures come from.",
-  "",
-  "Reserve a notice card for a distinct actionable alert that needs the person's attention, such as",
-  "a failed scheduled task needing intervention or a new issue blocking their work, or for an explicit",
-  "request for a notice card. An ordinary answer about risks, deadlines or important emails is still",
-  "an answer: give it in Markdown. Importance or a caveat alone does not call for a notice.",
-  "Do not wrap a routine answer in a notice or repeat the same answer in both text and a card.",
-  "",
-  "Draw a component once, when you have the result it shows. Do not draw a draft and then a second",
-  "one that replaces it: everything you draw stays in front of the person.",
+  "Draw a component once, when you have the result it shows, and do not repeat in text what it",
+  "already shows. Do not draw a draft and then a second one that replaces it: everything you draw",
+  "stays in front of the person.",
 ];
 
 export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
@@ -346,8 +335,8 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * when the person asks for a file: exported from the artifact, or built on the computer when an export
  * can't make it.
  *
- * It sits beside the rule about components (`COMPONENT_GUIDANCE`), which keeps an ordinary answer in
- * Markdown rather than a card: the two agree, since a short answer is neither a card nor an artifact.
+ * It sits beside the rule about components (`COMPONENT_GUIDANCE`), which draws a component only when
+ * it makes the answer clearer: the two agree, since a short answer is neither a card nor an artifact.
  */
 const ARTIFACT_LINES = [
   "Deliver substantial work as an artifact, made with artifact_create: a document, report, plan, deck,",
