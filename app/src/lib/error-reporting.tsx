@@ -15,6 +15,7 @@ import { idempotencyKey } from "@/lib/api/request";
 import { heldOutBySso } from "@/lib/auth/held-out";
 import { recordProblem } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
+import { deviceContext, pageContext } from "@/lib/error-context";
 import { appVersion } from "@/lib/error-details";
 import { askAgainAfterMs, unavailableSaid } from "@/lib/load-failure";
 import { currentOrganizationId } from "@/lib/organizations/current";
@@ -35,6 +36,10 @@ import { inNoOrganization } from "@/lib/organizations/in-no-organization";
  * the person's organization is known (signing in, the sign-in page) the report goes to the address
  * that names no organization (recordSignedOutAppError), under the same bounds: signing in can break
  * too, and the server attaches nobody to it.
+ *
+ * Each report also says where it happened, without saying who or what was on the page: the route's
+ * pattern, the page's and the browser's languages, whether a translator had rewritten the page, and
+ * the browser's and operating system's names and major versions (`lib/error-context.ts`).
  */
 
 const MAX_REPORTS = 10;
@@ -285,22 +290,33 @@ export function reportAppError(
   seenKinds.add(kind);
   sentCount += 1;
   const version = appVersion();
+  // The page as it is now, and where the report goes now: both can change while the browser is read.
+  let page: ReturnType<typeof pageContext> = {};
+  try {
+    page = pageContext();
+  } catch {
+    // Reading the page went wrong: the error is told without it.
+  }
   const appError: AppError = {
     source,
     ...report,
     surface: desktopShell() ? "desktop" : "web",
     ...(version ? { appVersion: version } : {}),
+    ...page,
   };
   const headers = { "Idempotency-Key": idempotencyKey() };
   const organization = currentOrganizationId();
-  // Before an organization is known (signing in), to the address that names none.
-  const sent =
-    organization === undefined
-      ? recordSignedOutAppError(appError, headers, { keepalive: true })
-      : recordAppError(organization, appError, headers, { keepalive: true });
-  sent.catch(() => {
-    // A report that could not be delivered is not the person's problem, and is not retried.
-  });
+  void deviceContext()
+    .then((device) => {
+      const told = { ...appError, ...device };
+      // Before an organization is known (signing in), to the address that names none.
+      return organization === undefined
+        ? recordSignedOutAppError(told, headers, { keepalive: true })
+        : recordAppError(organization, told, headers, { keepalive: true });
+    })
+    .catch(() => {
+      // A report that could not be delivered is not the person's problem, and is not retried.
+    });
 }
 
 /** Stops the listening `installAppErrorReporting` started, or null while it has not. */
@@ -309,6 +325,8 @@ let uninstall: (() => void) | null = null;
 /** Listens, once per page, for errors the page threw and promises nobody handled. */
 export function installAppErrorReporting(): void {
   if (uninstall || typeof window === "undefined") return;
+  // The browser is read once, ahead of any error, so a report waits on nothing.
+  void deviceContext();
   const onError = (event: ErrorEvent) =>
     reportAppError(
       "window_error",
