@@ -336,8 +336,14 @@ describe.skipIf(!asked)("the update banner's height", () => {
         if (shots) mkdirSync(shots, { recursive: true });
         await shot("before");
         await update.click();
-        // The app's dialog is up and its call hasn't answered; the poll asks again meanwhile.
-        await page.waitForTimeout(700);
+        // The press has reached the app, whose dialog is up and hasn't answered. Then the banner
+        // reads the app's offer once more, as its poll does, and has drawn what that said.
+        await page.waitForFunction(
+          () =>
+            (window as unknown as { __installAsked?: boolean }).__installAsked ===
+            true,
+        );
+        await show(page, offer, "is available");
         await shot("asking");
         expect(await update.isVisible()).toBe(true);
         expect(
