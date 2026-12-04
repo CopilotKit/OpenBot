@@ -239,7 +239,31 @@ choose confidently, a unique app holder may receive the message instead of the d
 different named apps point to different unique holders, that fallback is ambiguous and the default
 stays selected; roster order does not decide which Bot owns the conversation.
 
-A group conversation holds several Bots. An Intelligence thread admits exactly one agent, so each Bot gets a thread of its own in the group (`group_bot_threads`), and what the people in it read is a shared transcript (`group_messages`) with every reply attributed to its speaker. A Bot that names a peer as `@Name` hands the conversation to it under the same grant, caps and audit rows as any other hop.
+A group conversation holds several Bots. An Intelligence thread admits exactly one agent, so each Bot gets a thread of its own in the group (`group_bot_threads`), and what the people in it read is a shared transcript (`group_messages`) with every reply attributed to its speaker. A message that names no Bot goes to one of them, which OpenBot picks with one model call from what each Bot does and what was said lately (`pickResponder`), never to every Bot. A Bot that names a peer as `@Name` hands the conversation to it under the same grant, caps and audit rows as any other hop.
+
+A shared conversation (`shared` on the conversation) holds people and one or more Bots that work
+for the conversation, not for whoever asks. Each Bot has one thread there, shared by every member,
+which belongs to the conversation in Intelligence rather than to a person; the person who asked a
+turn stays its actor. A run there reaches nothing that belongs to one person (their connected
+accounts, memory, saved logins, their own conversations), so every member reads every reply as it
+is written. Only the Bots a message names answer, side by side, one turn per Bot at a time. An app
+that does not name the `shared-conversations` capability is never shown one. See the design in
+`docs/superpowers/specs/2026-12-02-shared-conversations-design.md`.
+
+Every member who has a shared conversation open sees it live. The conversation events socket sends
+three frames there, only to a socket that reads `shared-conversations` and never with a `channelId`:
+a Bot's turn changing state (`conversationTurn`), who has it open (`conversationPresence`) and who is
+typing (`conversationTyping`). A turn frame reads the transcript again; while a line is running, the
+app asks a join token for that Bot (`createConversationJoinToken` with `botId`) and follows that one
+run on the gateway from its line's `runId` (`app/src/lib/live/run-stream.ts`), at most four at once.
+The gateway replays a run from its start on every join, compacted, so after a drop the app joins
+again with a new token and builds that connection's reply from nothing, drawing it once it has caught
+up. A line it does not follow, or whose connection is down, grows by the transcript's 1.5-second
+refresh, as before; after three joins in a row that hear nothing it stops asking. Presence is said on open and every 20 seconds and
+dropped on close (`joinConversationPresence`, `leaveConversationPresence`), behind the same switch as
+artifact presence; typing is said at most every 3 seconds and shown for 6. A message naming no Bot is
+stored first, then one model call picks the Bot that answers it; with other people in the
+conversation the pick may also be no Bot, when they are talking to each other. It is not a setting.
 
 Who may reach one is decided by membership: every channel route resolves the caller in
 `channel_memberships` and refuses without a row. `channels.allowed_groups` is declared in the

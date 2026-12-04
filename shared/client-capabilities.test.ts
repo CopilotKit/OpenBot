@@ -3,6 +3,8 @@ import {
   CAPABILITIES_HEADER,
   COMPUTER_STEP_TAKEN,
   capabilitiesValue,
+  KNOWN_CAPABILITIES,
+  SHARED_CONVERSATIONS,
   hasCapability,
   parseCapabilities,
 } from "./client-capabilities";
@@ -51,4 +53,13 @@ test("a list is written as the header reads it", () => {
   ]);
   expect(value).toBe("computer-step-taken conversation-work-turn");
   expect(hasCapability(value, COMPUTER_STEP_TAKEN)).toBe(true);
+});
+
+test("an app can say it understands shared conversations", () => {
+  expect(SHARED_CONVERSATIONS).toBe("shared-conversations");
+  expect(KNOWN_CAPABILITIES).toContain(SHARED_CONVERSATIONS);
+  expect(
+    hasCapability("data-changed shared-conversations", SHARED_CONVERSATIONS),
+  ).toBe(true);
+  expect(hasCapability("data-changed", SHARED_CONVERSATIONS)).toBe(false);
 });

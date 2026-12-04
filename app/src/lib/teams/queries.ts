@@ -267,6 +267,8 @@ export function peopleSearchText(typed: string): string {
  * first: the server's search (listOrganizationMembers with search), which finds only this
  * organization's current members. One page of {@link PEOPLE_OFFERED}, for choosing who to add to a
  * team. A search that is typed past is cancelled, through the signal, before its answer arrives.
+ * With nothing typed (`""`) it is the organization's first members, for a list that offers people
+ * before anyone types.
  */
 export function peopleSearchQueryOptions(search: string) {
   return queryOptions({
@@ -275,7 +277,7 @@ export function peopleSearchQueryOptions(search: string) {
       (
         await listOrganizationMembers(
           organizationId(),
-          { search, limit: PEOPLE_OFFERED },
+          { ...(search ? { search } : {}), limit: PEOPLE_OFFERED },
           { signal, fallback: SEARCH_FALLBACK },
         )
       ).members,

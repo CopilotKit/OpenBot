@@ -29,7 +29,8 @@ You write to your Bot:
 
 A **conversation** is where you give a Bot work and where it reports back. You can write, talk, or
 send a file. A conversation can hold more than one Bot, and each takes the part of the work that is
-its job.
+its job. A conversation can also be shared with other people: then its Bots work for the conversation,
+everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
 ### 2. It becomes a routine
 
@@ -101,6 +102,15 @@ A Bot has a name and instructions that say what its job is. That is its **Setup*
 Bot, the Personal Assistant, which can do a bit of everything. Make another Bot when a job has its own
 sources, its own schedule or its own rules. A Bot with one job builds memory and skills for that job,
 so you explain it once.
+
+## Working with other people
+
+A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
+the conversation, so they reach nothing that is only yours. Name a Bot with @ to ask it, and everyone
+watches its answer arrive word by word, with the tools it uses as it uses them. The faces in the
+header are the people who have it open now, and a line above the box says who is typing. A message
+that names no Bot goes to the one Bot that fits, which OpenBot picks. When the people are talking to
+each other, no Bot answers. In a conversation with only Bots, OpenBot always picks one of them.
 
 ## Your vault
 

@@ -110,7 +110,10 @@ info:
     conversation's work can name the person's own turn that the server is
     carrying on (kind turn); and, on the conversation events socket only,
     `data-changed`, the socket is sent dataChanged, and `artifact-activity`,
-    the socket is sent artifactActivity (api/asyncapi.yaml). A
+    the socket is sent artifactActivity (api/asyncapi.yaml); and
+    `shared-conversations`, shared conversations are sent: listed, read by
+    their id, and told about on the conversation events socket, where
+    without it none is listed and one read by its id is not found. A
     request without a token is answered as before its shape existed. A
     program of your own need not send the header.
 
@@ -249,6 +252,14 @@ paths:
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/signal-busy: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1signal-busy' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/members: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1members' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/members/{memberId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1members~1{memberId}' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/approvals/{approvalId}/decide: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1approvals~1{approvalId}~1decide' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/questions/{questionId}/respond: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1questions~1{questionId}~1respond' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/presence: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1presence' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/typing: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1typing' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/waits: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1waits' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots/{botId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1bots~1{botId}' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1bots' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages/{messageId}/stop: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1messages~1{messageId}~1stop' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1messages' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/refused-turns: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1refused-turns' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachments: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1attachments' }
@@ -1087,6 +1098,19 @@ components:
           type: string
           format: date-time
           description: When it happened.
+        conversation:
+          type: object
+          description: The shared conversation a Bot's run worked for, when it worked for
+            one. Absent for every other event.
+          required:
+            - id
+            - name
+          properties:
+            id:
+              type: string
+            name:
+              type: [string, 'null']
+              description: The conversation's name, or null when it has none.
     AuditEventPage: { $ref: './audit-events.yaml#/components/schemas/AuditEventPage' }
     AuditVocabulary: { $ref: './audit-events.yaml#/components/schemas/AuditVocabulary' }
     AuditQuestion: { $ref: './audit-events.yaml#/components/schemas/AuditQuestion' }

@@ -1,4 +1,5 @@
 import { CAPABILITIES_QUERY } from "@openbot/shared/client-capabilities";
+import { groupKeys } from "@/lib/groups";
 import {
   type Query,
   type QueryClient,
@@ -23,6 +24,7 @@ import {
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -773,6 +775,8 @@ export function useChannelEvents() {
       readTimer = undefined;
       applyEveryHint(queryClient);
       readLists();
+      // An open shared transcript too: a turn frame sent while the socket was down was never heard.
+      void queryClient.invalidateQueries({ queryKey: ["groups"] });
     };
     /**
      * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
@@ -827,6 +831,20 @@ export function useChannelEvents() {
           applyHint(queryClient, hint);
           return;
         }
+        /*
+         * A shared conversation's turn, who has it open, who is typing (lib/live/shared-live.ts): the
+         * conversation on screen takes it, and a turn changing state reads the conversation again.
+         * It names no `channelId`, so it is never conversation activity.
+         */
+        const shared = parseSharedLive(message.data);
+        if (shared) {
+          deliverSharedLive(shared);
+          if (shared.kind === "turn")
+            void queryClient.invalidateQueries({
+              queryKey: groupKeys.detail(shared.conversationId),
+            });
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
@@ -841,7 +859,7 @@ export function useChannelEvents() {
         const activity = parsed;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
-          queryKey: ["groups", activity.channelId],
+          queryKey: groupKeys.detail(activity.channelId),
         });
 
         applyToRoster(queryClient, activity);

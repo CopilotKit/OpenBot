@@ -144,6 +144,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask.",
       ),
+    sharedConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot offers shared conversations: several people and one or more Bots that work for the conversation. Absent or false, it offers none and an app shows nothing of them.",
+      ),
     attachmentLimits: zod
       .object({
         imageBytes: zod.int().min(1).describe("The largest image."),

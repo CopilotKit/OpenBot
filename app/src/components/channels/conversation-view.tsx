@@ -51,6 +51,7 @@ export function ConversationView({
   commands,
   channelId,
   holdsFilesUntilSent = false,
+  severalAgents = false,
   attachmentLimits,
   disabled = false,
   onSendHeld,
@@ -108,6 +109,8 @@ export function ConversationView({
    * creates the conversation. See `Composer`.
    */
   holdsFilesUntilSent?: boolean;
+  /** One message may name several Bots, each answering in turn: a shared conversation's first one. */
+  severalAgents?: boolean;
   /** How large a picked file may be, forwarded to the composer (`useAttachmentLimits`). */
   attachmentLimits?: ComposerAttachmentLimits;
   disabled?: boolean;
@@ -718,6 +721,7 @@ export function ConversationView({
           autoFocus={autoFocus}
           {...(channelId ? { channelId } : {})}
           holdsFilesUntilSent={holdsFilesUntilSent}
+          severalAgents={severalAgents}
           {...(attachmentLimits ? { attachmentLimits } : {})}
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"

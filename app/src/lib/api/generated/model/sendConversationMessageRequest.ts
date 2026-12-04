@@ -17,10 +17,19 @@ export interface SendConversationMessageRequest {
    */
   text: string;
   /**
-   * The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for every Bot or the ones the message names.
+   * The one Bot to answer. Needed in a conversation that is not a group; in a group, leave it out for the ones the message names, or, naming none, the one OpenBot picks.
    * @minLength 1
    * @maxLength 200
    * @nullable
    */
   botId?: string | null;
+  /**
+   * In a shared conversation, the Bots the message names. They answer, together with any Bot its text names with @. Not read in any other conversation.
+   * @minItems 1
+   * @maxItems 20
+   * @items.minLength 1
+   * @items.maxLength 200
+   * @items.pattern \S
+   */
+  botIds?: string[];
 }

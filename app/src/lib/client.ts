@@ -19,6 +19,7 @@ import {
   CONVERSATION_WORK_TURN,
   capabilitiesValue,
   DATA_CHANGED,
+  SHARED_CONVERSATIONS,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
 import {
@@ -65,12 +66,15 @@ export const CLIENT_NAME = clientToken("web");
  * - `data-changed`: the conversation events socket says when something the person sees outside their
  *   conversations changed (`dataChanged`), and the reads of that kind are read again
  *   (lib/live/apply-hints.ts) instead of on a timer. No REST answer reads it.
+ * - `shared-conversations`: shared conversations are listed and opened, on the group screen whatever
+ *   their number of Bots (lib/channels/kind.ts), and the conversation events socket tells about them.
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
   ARTIFACT_ACTIVITY,
   DATA_CHANGED,
+  SHARED_CONVERSATIONS,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */

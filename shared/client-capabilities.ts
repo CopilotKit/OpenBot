@@ -47,12 +47,22 @@ export const DATA_CHANGED = "data-changed";
  */
 export const ARTIFACT_ACTIVITY = "artifact-activity";
 
+/**
+ * Shared conversations may be sent: a list holds them, one is read by its id, and the conversation
+ * events socket says when one changes. Without it, none is listed and one read by id is not found,
+ * because releases before it tell a group from a one-to-one conversation by counting its Bots, run a
+ * one-to-one turn from the browser as the person, and expect every Bot to answer a message that names
+ * none.
+ */
+export const SHARED_CONVERSATIONS = "shared-conversations";
+
 /** Every token this release knows, for a server reading a request. */
 export const KNOWN_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
   DATA_CHANGED,
   ARTIFACT_ACTIVITY,
+  SHARED_CONVERSATIONS,
 ];
 
 /** The most tokens read from one value: a list longer than this is cut, never refused. */

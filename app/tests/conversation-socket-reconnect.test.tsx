@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { groupKeys } from "@/lib/groups";
 import {
   RECOVERY_READ_SPREAD_MS,
   reconnectDelayMs,
@@ -284,6 +285,51 @@ test("a reconnect or a resync reads every hint-fed list again but a Bot's grants
   });
   missed(heard[1]);
   stop();
+}, 10_000);
+
+/**
+ * An open shared transcript is read again after a reconnect too: with "OpenBot picks", the picked
+ * Bot's line is told to the others only by turn frames, and one sent while the socket was down was
+ * never heard.
+ */
+test("a reconnect reads an open shared transcript again, within the spread", async () => {
+  ServerSocket.opened = [];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(groupKeys.detail("shared-1"), { messages: [] });
+  render(
+    <RouterProvider
+      router={createRouter({
+        routeTree: createRootRoute({
+          component: () => (
+            <QueryClientProvider client={client}>
+              <Tab />
+            </QueryClientProvider>
+          ),
+        }),
+        history: createMemoryHistory({ initialEntries: ["/"] }),
+      })}
+    />,
+  );
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(1));
+  const first = ServerSocket.opened[0] as ServerSocket;
+  act(() => first.onopen?.(new Event("open")));
+  await act(settleReactWork);
+  const transcript = () =>
+    client.getQueryState(groupKeys.detail("shared-1"))?.isInvalidated;
+  expect(transcript()).toBe(false);
+
+  act(() => first.onclose?.(new CloseEvent("close", { code: 1006 })));
+  await waitFor(() => expect(ServerSocket.opened).toHaveLength(2), {
+    timeout: 2_000,
+  });
+  act(() =>
+    (ServerSocket.opened[1] as ServerSocket).onopen?.(new Event("open")),
+  );
+  await waitFor(() => expect(transcript()).toBe(true), {
+    timeout: RECOVERY_READ_SPREAD_MS + 1_000,
+  });
 }, 10_000);
 
 test("the wait before reconnecting grows with each try, up to thirty seconds, and is drawn anywhere below that", () => {

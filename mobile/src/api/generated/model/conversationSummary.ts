@@ -59,4 +59,6 @@ export interface ConversationSummary {
   work: ConversationWork[];
   /** Present and true while a Bot is working in it. */
   busy?: boolean;
+  /** Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability. */
+  shared?: boolean;
 }

@@ -122,6 +122,8 @@ export type DeploymentCapabilities = {
    * operations answer 404: a screen shows nothing about them and doesn't ask.
    */
   managedWindowsComputers?: boolean;
+  /** Whether this OpenBot offers shared conversations. Absent or false, the app shows none. */
+  sharedConversations?: boolean;
 };
 
 /**
@@ -393,6 +395,7 @@ export function deploymentCapabilitiesQueryOptions() {
         runStateByReference: body.runStateByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowConnections: body.windowConnections === true,
+        sharedConversations: body.sharedConversations === true,
       };
     },
   });

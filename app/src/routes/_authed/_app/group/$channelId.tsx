@@ -11,6 +11,7 @@ import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
+import { HereNow } from "@/components/channels/here-now";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
@@ -72,6 +73,7 @@ function RouteComponent() {
         channelId={channelId}
         name={channel.data?.name}
         agentIds={channel.data?.agentIds ?? []}
+        shared={channel.data?.shared === true}
       />
     </DetailPanel>
   );
@@ -81,10 +83,12 @@ function GroupBody({
   channelId,
   name,
   agentIds,
+  shared,
 }: {
   channelId: string;
   name: string | undefined;
   agentIds: string[];
+  shared: boolean;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -97,13 +101,17 @@ function GroupBody({
         <span className="min-w-0 truncate text-sm tracking-tight">
           {name ?? "Group"}
         </span>
-        <GroupPeopleButton channelId={channelId} />
+        <div className="ml-auto flex items-center gap-1.5">
+          {/* Who else has it open: a shared conversation's people only. */}
+          <HereNow channelId={channelId} enabled={shared} />
+          <GroupPeopleButton channelId={channelId} shared={shared} />
+        </div>
       </div>
       {agentIds.map((agentId) => (
         <BotPausedBanner agentId={agentId} key={agentId} />
       ))}
       {/* Remounted per channel so one group's transcript never flashes in another. */}
-      <GroupChat channelId={channelId} key={channelId} />
+      <GroupChat channelId={channelId} key={channelId} shared={shared} />
     </div>
   );
 }

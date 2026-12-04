@@ -438,7 +438,10 @@ const PICKERS: Picker[] = [
     ready: (page) => page.getByRole("button", { name: "2 people" }).waitFor(),
     openBox: async (page) => {
       await page.getByRole("button", { name: "2 people" }).click();
-      return page.getByRole("combobox", { name: "Name or email", exact: true });
+      return page.getByRole("combobox", {
+        name: "Add a person or a Bot",
+        exact: true,
+      });
     },
     already: SARAH.name,
     choose: SARA.name,
@@ -514,6 +517,9 @@ describe.skipIf(!asked)("a person is picked from the organization only", () => {
         if (picker.name === "who a Bot is published to") {
           await page.getByRole("button", { name: "Update" }).click();
         }
+        if (picker.name === "a group conversation's people") {
+          await page.getByRole("button", { name: "Invite" }).click();
+        }
         await until(() => picker.sent(sent), picker.expected);
         await page.close();
       }, 60_000);
@@ -576,9 +582,10 @@ const LOOKS: {
     act: async (page) => {
       await page.getByRole("button", { name: "2 people" }).click();
       await restyle(page);
-      const box = page
-        .getByRole("combobox", { name: "Name or email", exact: true })
-        .or(page.getByRole("textbox", { name: "Their email" }));
+      const box = page.getByRole("combobox", {
+        name: "Add a person or a Bot",
+        exact: true,
+      });
       await box.pressSequentially("sar");
       await page.waitForTimeout(600);
     },

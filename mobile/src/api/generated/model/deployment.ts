@@ -52,6 +52,8 @@ export interface Deployment {
   runStateByReference?: boolean;
   /** Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask. */
   managedWindowsComputers?: boolean;
+  /** Whether this OpenBot offers shared conversations: several people and one or more Bots that work for the conversation. Absent or false, it offers none and an app shows nothing of them. */
+  sharedConversations?: boolean;
   attachmentLimits?: AttachmentLimits;
   /** Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters. */
   attachmentsReadWhole?: boolean;

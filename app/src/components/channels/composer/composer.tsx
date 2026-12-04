@@ -183,6 +183,8 @@ export type ComposerProps = {
    * `text-lg`) goes through here, where tailwind-merge lets it beat the built-in `text-sm`.
    */
   editorClassName?: string;
+  /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
+  severalAgents?: boolean;
   compact?: boolean;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /**
@@ -356,6 +358,8 @@ export type ComposerProps = {
    * as the words wrap (Routines). Only the full-size box has it; a compact box keeps its two rows.
    */
   oneLine?: boolean;
+  /** The person's words changed: a shared conversation tells the others they are typing. */
+  onTyping?: () => void;
 };
 
 /**
@@ -440,9 +444,11 @@ export function Composer({
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
+  onTyping,
   className,
   editorClassName,
   compact = false,
+  severalAgents = false,
   voiceCall,
   modelPicker,
   agents = [],
@@ -1514,23 +1520,32 @@ export function Composer({
    */
   const tooManyStaged = overCap(draft);
 
+  // The words last seen, so a change that only moves the caret or a chip is not typing.
+  const typedText = useRef(toDraft(value).text);
+  const typingRef = useRef(onTyping);
+  typingRef.current = onTyping;
   const handleChange = useCallback(
     (next: Segment[]) => {
       // Typing while live dictation listens stops it at once and keeps the box as it is: the
       // recognizer's later words would otherwise write over what was just typed.
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
-        enforceSingleAgent(next),
+        enforceSingleAgent(next, { several: severalAgents }),
         commands,
       );
       setValue(segments);
+      const typed = toDraft(segments).text;
+      if (typed !== typedText.current) {
+        typedText.current = typed;
+        if (typed.trim() !== "") typingRef.current?.();
+      }
       // Run after the commit so an action that navigates or opens a panel is not fighting the
       // editor's own state update for the same tick.
       for (const action of actions) {
         action();
       }
     },
-    [commands, dictation.live.session],
+    [commands, dictation.live.session, severalAgents],
   );
 
   /**
