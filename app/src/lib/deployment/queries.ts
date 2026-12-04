@@ -287,6 +287,7 @@ export function attachmentLimitsQueryOptions() {
       return {
         limits: attachmentLimitsFrom(body.attachmentLimits),
         readsWhole: body.attachmentsReadWhole === true,
+        inParts: body.attachmentUploadsInParts === true,
       };
     },
   });
@@ -321,6 +322,12 @@ export type AttachmentReading = {
   limits: AttachmentLimits;
   /** Whether a Bot can read the whole of a text file past the part it is first shown. */
   readsWhole: boolean;
+  /**
+   * Whether a large file can be sent in parts (`attachmentUploadsInParts`), so a slow connection can
+   * still attach it. Read with the limits because it too changes when the server is upgraded.
+   * Absent is no: an older server takes each file in one request.
+   */
+  inParts?: boolean;
 };
 
 /** The limits a composer screens a pick against, and how it asks for them again. */
@@ -341,6 +348,7 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
     () => ({
       limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
       readsWhole: query.data?.readsWhole ?? false,
+      inParts: query.data?.inParts ?? false,
       refresh: () => void refetch(),
     }),
     [query.data, refetch],

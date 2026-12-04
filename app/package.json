@@ -48,6 +48,8 @@
     "lru-cache": "11.5.3",
     "mermaid": "12.3.0",
     "motion": "^13.1.0",
+    "p-limit": "7.3.3",
+    "p-retry": "9.0.0",
     "prompt-area": "^0.6.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

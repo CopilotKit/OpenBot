@@ -41,6 +41,7 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -73,6 +74,7 @@ import {
 } from "./draft";
 import { MESSAGE_BOX_FRAME } from "./frame";
 import { screenPickedFiles } from "./picked-files";
+import { usePlaceholderFiles } from "./placeholder-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import {
   loadHeldFiles,
@@ -558,6 +560,8 @@ export function Composer({
    * would never arrive. Every upload refusal in the app comes through here.
    */
   const limits = attachmentLimits?.limits ?? DEFAULT_ATTACHMENT_LIMITS;
+  // Whether this OpenBot takes a large file in parts, so a slow connection can still send it.
+  const inParts = attachmentLimits?.inParts === true;
   // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
   const readsWhole = attachmentLimits?.readsWhole === true;
   /*
@@ -568,6 +572,8 @@ export function Composer({
   refreshLimits.current = attachmentLimits?.refresh;
 
   const recordRejection = useCallback((failure: UploadFailure) => {
+    // Stopped because the person removed it: what they asked for, so nothing to say.
+    if (wasCancelled(failure.file)) return;
     setRejected((current) => [
       ...current,
       {
@@ -667,6 +673,7 @@ export function Composer({
             recordUpload,
             limits,
             recordHeld,
+            inParts,
           )
         : holdsFilesUntilSent
           ? heldAttachmentsConfig(recordRejection, recordHeld, limits)
@@ -679,6 +686,7 @@ export function Composer({
       recordUpload,
       recordHeld,
       limits,
+      inParts,
     ],
   );
 
@@ -725,6 +733,20 @@ export function Composer({
     handleDragLeave,
     removeAttachment,
   } = useAttachments({ config: attachmentsConfig });
+
+  /*
+   * Which `File` each uploading tile is, so a file sent in parts shows how far it has got and stops
+   * when it is removed. Every file reaches `processFiles` through `processNoted`, which notes it
+   * first; see `usePlaceholderFiles`.
+   */
+  const { willProcess, fileOf } = usePlaceholderFiles(attachments);
+  const processNoted = useCallback(
+    (files: File[]) => {
+      willProcess(files);
+      return processFiles(files);
+    },
+    [willProcess, processFiles],
+  );
 
   /**
    * THERE IS A CHANNEL TO UPLOAD TO **AND** THIS CONVERSATION CAN STILL TAKE A MESSAGE.
@@ -795,8 +817,20 @@ export function Composer({
   const discardAttachment = useCallback(
     // Unconditional: the person asked for the chip to be gone, and nothing here is allowed to make
     // that wait on a round trip.
-    (id: string) => removeAttachment(id),
-    [removeAttachment],
+    (id: string) => {
+      /*
+       * A file still going up in parts stops, so it no longer holds the line every file's parts
+       * share. Its tile is the one being removed, so nothing is said about it (`recordRejection`).
+       */
+      const uploading = attachments.find(
+        (attachment) =>
+          attachment.id === id && attachment.status === "uploading",
+      );
+      const file = uploading ? fileOf(uploading) : undefined;
+      if (file) cancelUpload(file);
+      removeAttachment(id);
+    },
+    [attachments, fileOf, removeAttachment],
   );
 
   /**
@@ -968,12 +1002,12 @@ export function Composer({
       stagedCount.current += screened.accepted.length;
       staging.current += screened.accepted.length;
       try {
-        await processFiles(screened.accepted.map(withMediaTypeOnly));
+        await processNoted(screened.accepted.map(withMediaTypeOnly));
       } finally {
         staging.current -= screened.accepted.length;
       }
     },
-    [disabled, processFiles, queuedAttachmentCount, limits],
+    [disabled, processNoted, queuedAttachmentCount, limits],
   );
 
   /** `initialFiles` has been put back once, and is not owed again for the life of this composer. */
@@ -1028,7 +1062,7 @@ export function Composer({
           stagedCount.current += restorable.length;
           staging.current += restorable.length;
           try {
-            await processFiles(restorable.map(restoringFile));
+            await processNoted(restorable.map(restoringFile));
           } finally {
             staging.current -= restorable.length;
           }
@@ -1047,7 +1081,7 @@ export function Composer({
     canAttach,
     channelId,
     holdsFilesUntilSent,
-    processFiles,
+    processNoted,
     savedKey,
     stageFiles,
   ]);
@@ -1377,6 +1411,18 @@ export function Composer({
     [stageFiles],
   );
 
+  /*
+   * The `File` behind each uploading tile, read for every attachment in the order the SDK added
+   * them (which is what `fileOf` matches on), so a tile sent in parts shows how far it has got.
+   */
+  const uploadingFiles = useMemo(
+    () =>
+      new Map(
+        attachments.map((attachment) => [attachment.id, fileOf(attachment)]),
+      ),
+    [attachments, fileOf],
+  );
+
   /**
    * PromptArea already draws an attachment strip, so these map onto its props rather than adding a
    * second one. An upload in flight has no preview to show — its placeholder source is an empty
@@ -1410,6 +1456,7 @@ export function Composer({
         .filter((attachment) => stagedModality(attachment) === "image")
         .map((attachment) => ({
           id: attachment.id,
+          uploadingFile: uploadingFiles.get(attachment.id),
           // Where the tile loads the picture from. While it uploads that is the browser's own
           // preview; once the server has it, the upload answers with the form a sent message
           // stores, and the file is read from the API's address for it.
@@ -1426,7 +1473,7 @@ export function Composer({
             ? { mimeType: attachment.source.mimeType }
             : {}),
         })),
-    [staged],
+    [staged, uploadingFiles],
   );
 
   /**
@@ -1448,6 +1495,7 @@ export function Composer({
           size: attachment.size,
           mimeType: stagedMimeType(attachment),
           loading: attachment.status === "uploading",
+          uploadingFile: uploadingFiles.get(attachment.id),
           /*
            * Warned, never refused. The server accepts the whole file and the
            * model reads its first MAX_EXTRACTED_CHARACTERS; mayBeTruncatedForModel
@@ -1480,7 +1528,7 @@ export function Composer({
             !stagedIsDocument(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
-    [staged, readsWhole],
+    [staged, readsWhole, uploadingFiles],
   );
 
   const isBusy = pending || isSubmitting;

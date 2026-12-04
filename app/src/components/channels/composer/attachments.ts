@@ -1,8 +1,5 @@
 import type { Attachment, AttachmentsConfig } from "@copilotkit/react-core/v2";
-import {
-  deleteAttachment,
-  uploadConversationAttachment,
-} from "@/lib/api/generated/conversations/conversations";
+import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   ACCEPTED_FILE_TYPES,
@@ -11,6 +8,8 @@ import {
   classifyAttachment,
   largestAttachmentBytes,
 } from "@/lib/channels/attachments";
+import { mayPass, uploadAttachment } from "@/lib/channels/upload";
+import { wasCancelled } from "@/lib/channels/upload-progress";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";
 
@@ -41,8 +40,10 @@ type UploadedAttachment = {
 /**
  * The SDK's `onUpload`, scoped to one channel.
  *
- * `fetch` directly rather than `client()` from `@/lib/client`: `client()` JSON-stringifies its
- * body and sets a JSON content type, neither of which can carry a multipart upload.
+ * The file goes through `uploadAttachment` (`lib/channels/upload.ts`): in parts where this OpenBot
+ * takes them (`inParts`, the deployment's `attachmentUploadsInParts`) and the file is larger than
+ * one part, so a slow connection can still send it; in one request otherwise. Each request is tried
+ * again by itself while its failure may pass, so nobody is asked to try again.
  *
  * Supplying this is what keeps the bytes out of browser state: with `onUpload` set, the SDK never
  * calls its own `readFileAsBase64` and never retains the `File` it was handed, so no copy of the
@@ -53,6 +54,7 @@ type UploadedAttachment = {
 export function uploadToChannel(
   channelId: string,
   uploadGroup: string,
+  inParts = false,
 ): (file: File) => Promise<AttachmentUploadResult> {
   return async (file: File): Promise<AttachmentUploadResult> => {
     // Named after the file rather than left empty, for every way this can go wrong. It is the only
@@ -64,15 +66,25 @@ export function uploadToChannel(
     );
     let body: unknown;
     try {
-      body = await uploadConversationAttachment(
-        organizationId(),
+      body = await uploadAttachment({
         channelId,
-        { file, uploadGroup },
-        { "Idempotency-Key": idempotencyKey() },
+        file,
+        uploadGroup,
+        inParts,
         // What is said when the server sent no sentence of its own, a proxy's error page included.
-        { fallback: couldNotUpload.message },
-      );
+        fallback: couldNotUpload.message,
+      });
     } catch (error) {
+      // Taken off the composer by the person: the composer says nothing for it (`wasCancelled`).
+      if (wasCancelled(file)) throw error;
+      /*
+       * Tried again until it was no use: the connection, or OpenBot, never let it through. Trying
+       * once more by hand would only do the same, so the sentence doesn't ask for that.
+       */
+      if (mayPass(error))
+        throw new Error(
+          `'${file.name}' couldn't be uploaded. Check your connection, then attach it again.`,
+        );
       // The server phrases refusals in the product's voice — naming the mime type or the limit
       // that was actually hit — so its sentence is preferred whenever it has really sent one.
       throw (
@@ -226,8 +238,10 @@ export function attachmentsConfigFor(
    * gone. See {@link previewUrlOf}.
    */
   onPreview: (previewUrl: string) => void = () => {},
+  /** Whether this OpenBot takes a large file in parts (the deployment's `attachmentUploadsInParts`). */
+  inParts = false,
 ): AttachmentsConfig {
-  const upload = uploadToChannel(channelId, uploadGroup);
+  const upload = uploadToChannel(channelId, uploadGroup, inParts);
   return {
     enabled: true,
     accept: "*/*",
@@ -392,9 +406,11 @@ export function heldFileOf(
 export async function uploadHeldFiles(
   channelId: string,
   attachments: readonly Attachment[],
+  /** Whether this OpenBot takes a large file in parts (the deployment's `attachmentUploadsInParts`). */
+  inParts = false,
 ): Promise<Attachment[]> {
   // One group for one message: the set the server's per-message cap counts.
-  const upload = uploadToChannel(channelId, newId());
+  const upload = uploadToChannel(channelId, newId(), inParts);
   const created: string[] = [];
   const settled = await Promise.allSettled(
     attachments.map(async (attachment): Promise<Attachment> => {

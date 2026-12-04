@@ -10,6 +10,7 @@ import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { attachmentLimitsQueryOptions } from "@/lib/deployment/queries";
 import {
   createGroupMutationOptions,
   groupQueryOptions,
@@ -207,7 +208,14 @@ export function useStartChannel(
       ...(files.length > 0
         ? {
             upload: async (channelId: string) => {
-              attachments = await uploadHeldFiles(channelId, files);
+              attachments = await uploadHeldFiles(
+                channelId,
+                files,
+                // As the screen's composer read it (`useAttachmentLimits`): in parts where offered.
+                queryClient.getQueryData(
+                  attachmentLimitsQueryOptions().queryKey,
+                )?.inParts === true,
+              );
             },
           }
         : {}),
