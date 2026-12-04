@@ -146,13 +146,15 @@ describe("artifacts first", () => {
 
   /*
    * THE MARKDOWN LINE. "When in doubt, answer in Markdown" sat beside the artifact rule and read as
-   * the opposite of it. It is about components, and says so.
+   * the opposite of it. It is about components, and says so: it now says only when a component
+   * helps, and nothing about Markdown at all.
    */
   test("the rule about components no longer reads as a rule against artifacts", () => {
     const said = flat(COMPONENT_GUIDANCE);
-    expect(said).not.toContain("when in doubt, answer in markdown.");
-    expect(said).toContain(
-      "when in doubt between a component and markdown, answer in markdown.",
+    expect(said).not.toContain("markdown");
+    expect(said).not.toContain("artifact");
+    expect(said).toStartWith(
+      "when a component or an interface from your tools",
     );
   });
 });

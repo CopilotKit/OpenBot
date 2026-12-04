@@ -9,6 +9,11 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  * interface delegated it, drew an HTML iframe, or followed the iframe's grey chart rules on native
  * charts. Builds on #1764, which gave it to the starter Personal Assistant alone.
  *
+ * WHEN IS THE STANDING RULE'S, NOT A LIST. Its first line used to name cases (alternatives, a plan,
+ * adjusting assumptions; a quick answer, a fact, a confirmation). It now says only the principle the
+ * answer-format rule says (`COMPONENT_GUIDANCE` in `shared/bot-prompt.ts`): draw an interface when
+ * it makes the answer clearer or more useful. The rest is how to make one worth using.
+ *
  * EVERY BOT, OVER AG-UI. It travels as an ordinary entry of the run's AG-UI `context`, beside the
  * `render_ui` guide it qualifies, so a built-in Bot and any Bot a person connects are told the same
  * thing the same way. Nothing here asks which Bot the run belongs to, and nothing may: a built-in Bot
@@ -19,7 +24,7 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  *
  * This is a prompt, written for a model, not copy a person reads.
  */
-export const NATIVE_UI_GUIDANCE = `Choose the presentation that makes the answer easier to understand or use, without waiting for the person to ask for particular components. Use an interface when exploring alternatives, following a plan or adjusting assumptions benefits from it. Keep a quick answer, a single fact or a confirmation in ordinary prose. Do not ask permission just to choose the format.
+export const NATIVE_UI_GUIDANCE = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose the format.
 
 When an interface is useful, draw native A2UI in this conversation with render_ui and target chat. Use only the components, functions and schemas in the supplied catalog. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render the requested interface here; research with your tools when needed rather than delegating its presentation to another Bot.
 
