@@ -599,6 +599,10 @@ jobs:
   # to be unavailable.
   # And an artifact a sign-in may not see said as the sign-in's on its card and on the Artifacts
   # page, never as deleted, which only an artifact not found is.
+  # And going back to a conversation sent only what is new of its thread, against a gateway that
+  # resumes, one that replays it all and one that cannot find the place; and back in one whose Bot
+  # is still running a command, the command reading as running from the first frame, never
+  # interrupted.
   # And that what is already drawn does not move: Home's heading and box when the page finishes
   # loading, and the app's frame drawn while the sign-in checks run when the page behind it
   # arrives.
@@ -725,6 +729,8 @@ jobs:
             app/tests/conversation-kept-browser.test.tsx
             app/tests/conversation-reopen-end.test.tsx
             app/tests/conversation-reply-toolbar-layout.test.tsx
+            app/tests/conversation-resume.test.tsx
+            app/tests/conversation-return-running.test.tsx
             app/tests/conversation-switch.test.tsx
             app/tests/delete-account-layout.test.tsx
             app/tests/desktop-versions.test.tsx
@@ -763,6 +769,7 @@ jobs:
             app/tests/queue-send-now-layout.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
+            app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
