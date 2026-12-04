@@ -46,6 +46,7 @@ import {
   RequestAccountDeletionHeader,
   RequestAccountDeletionResponse,
 } from "@/lib/api/generated/people/people.zod";
+import { adminGate } from "@/lib/auth/admin-gate";
 import { signedInUser } from "@/lib/auth/queries";
 import { ReportedErrorComponent } from "@/lib/error-reporting";
 import {
@@ -337,7 +338,8 @@ async function answer(
           name: "Dana Fresh",
           needsName: false,
           image: null,
-          role: "owner",
+          // As the server answers it: the role they have in the organization asked about.
+          role: server.roles[organization] ?? "owner",
           onboarding: null,
           providers: server.signedInWith,
           lastSignedInAt: null,
@@ -435,7 +437,13 @@ async function open(start = "/settings") {
       at("/", () => <p>Home</p>),
       at("/sign", () => <p>Sign in</p>),
       at("/settings/organization", () => <p>Organization settings</p>),
-      at("/admin/computers", () => <p>Computers</p>),
+      createRoute({
+        getParentRoute: () => rootRoute,
+        path: "/admin/computers",
+        // Admin's own gate, which sends anybody who isn't an admin where they work home.
+        beforeLoad: () => adminGate(queryClient),
+        component: () => <p>Computers</p>,
+      }),
       at("/settings", () => (
         <PageShell title="General">
           <DeleteAccountSection />
@@ -587,6 +595,24 @@ describe("deleting your account", () => {
     );
     expect(server.active).toBe("org_acme");
     expect(currentOrganizationId()).toBe("org_acme");
+  });
+
+  test("Open Computers takes an admin of the computer's organization who is only a member where she works there, not home", async () => {
+    server.blockers = [WINDOWS];
+    server.roles = { org_dana: "member", org_acme: "admin" };
+    const app = await open();
+    const acme = (await app.view.findByText("Acme")).closest(
+      "[data-slot=item]",
+    ) as HTMLElement;
+    await app.person.click(
+      await within(acme).findByRole("button", { name: "Open Computers" }),
+    );
+    // Admin's gate reads her as she is in Acme, after the switch, never as a member where she was.
+    await waitFor(() => expect(currentOrganizationId()).toBe("org_acme"));
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/admin/computers"),
+    );
+    expect(await app.view.findByText("Computers")).toBeTruthy();
   });
 
   test("a Windows computer where the person isn't an admin offers nothing to open, which would send them home", async () => {

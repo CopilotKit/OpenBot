@@ -246,6 +246,10 @@ function useAdminOf(organizationId: string): boolean {
  * A page of an organization: its settings, where its owner makes someone else an owner or deletes
  * it, or Computers, where its admin removes or forgets a Windows computer. Both are the one the
  * person works in, so another one is switched to first, as the account menu switches.
+ *
+ * The page is opened once the switch has finished, never as the switch's `leave`: that runs before
+ * the app changes over, so Admin's gate would read the person as they are in the organization being
+ * left, and send somebody who is only a member there home.
  */
 function OpenInOrganization({
   label,
@@ -259,11 +263,7 @@ function OpenInOrganization({
   const navigate = useNavigate();
   const current = useCurrentOrganizationId();
   const open = () => navigate({ to });
-  const switching = useMutation(
-    switchOrganizationMutationOptions(queryClient, async () => {
-      await open();
-    }),
-  );
+  const switching = useMutation(switchOrganizationMutationOptions(queryClient));
   return (
     <div className="flex flex-col items-end gap-1 max-sm:items-start">
       <Button
@@ -271,7 +271,9 @@ function OpenInOrganization({
         onClick={() =>
           organizationId === current
             ? void open()
-            : switching.mutate(organizationId)
+            : void switching.mutateAsync(organizationId).then(open, () => {
+                // Said under the button, from the mutation's error.
+              })
         }
         size="sm"
         variant="outline"
