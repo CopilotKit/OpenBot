@@ -41,5 +41,10 @@ export interface BoundaryReplayChange {
    * @nullable
    */
   rule: string | null;
+  /**
+   * The id of the rule that decides it, as in `rules`. Null when no rule permits the action, or the rule has no id.
+   * @nullable
+   */
+  ruleId?: string | null;
   reason: string;
 }

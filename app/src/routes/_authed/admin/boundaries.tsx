@@ -9,6 +9,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -19,7 +20,15 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { ruleLabel } from "@/lib/boundaries/rules";
+import {
+  boundariesInput,
+  forbidRules,
+  needsRewrite,
+  permitsEverything,
+  ruleKey,
+  ruleLabel,
+  rulesOf,
+} from "@/lib/boundaries/rules";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
 import { actionPolicyQueryOptions } from "@/lib/computers/queries";
 import { failureSaid } from "@/lib/load-failure";
@@ -31,13 +40,22 @@ export const Route = createFileRoute("/_authed/admin/boundaries")({
 const DESCRIPTION =
   "Define actions that Bots must never take. OpenBot checks these rules before a Bot acts on its computer or in a connected app.";
 
+/** Under the list when some rules still use the old rule language: how many, and what to do. */
+function rewriteSaid(count: number): string {
+  return count === 1
+    ? "1 rule uses the old rule language. Open it to rewrite it."
+    : `${count} rules use the old rule language. Open one to rewrite it.`;
+}
+
 /**
  * The deployment's boundaries, read as a list of things Bots may never do.
  *
  * It used to be one screen that was also the editor: the rule language explained in a paragraph of
  * attribute names, rules shown as raw CEL, and ready-made rules drawn as buttons. Nobody could tell
- * from it what the page was for. Now each rule is a row with a name, adding one is its own screen
- * (`boundaries_.new.tsx`) and a rule opens to what it has stopped (`boundaries_.$index.tsx`).
+ * from it what the page was for. Now each rule is a row in words (its name, or the English it was
+ * written from, never its Cedar), adding one is its own screen (`boundaries_.new.tsx`) and a rule
+ * opens to what it is made of and what it has stopped (`boundaries_.$index.tsx`). A rule OpenBot
+ * couldn't move to Cedar with the same result is marked on its row, so it is found from here.
  */
 function BoundariesPage() {
   const queryClient = useQueryClient();
@@ -66,13 +84,19 @@ function BoundariesPage() {
   }
 
   const trial = policy.mode === "dry-run";
+  const rules = forbidRules(policy);
+  const toRewrite = rules.filter(needsRewrite).length;
+  const permits = rulesOf(policy).filter((rule) => rule.effect === "permit");
   const allowsEverythingElse =
-    policy.allow.length === 1 && policy.allow[0] === "true";
+    permits.length === 1 && permits.every(permitsEverything);
 
   return (
     <PageShell action={addRule} description={DESCRIPTION} title="Boundaries">
-      <PageSection title="Bots may never">
-        {policy.deny.length === 0 ? (
+      <PageSection
+        description={toRewrite > 0 ? rewriteSaid(toRewrite) : undefined}
+        title="Bots may never"
+      >
+        {rules.length === 0 ? (
           <PageEmpty
             action={
               <Button
@@ -93,15 +117,16 @@ function BoundariesPage() {
           </PageEmpty>
         ) : (
           <PageRows>
-            {policy.deny.map((rule, index) => {
-              const label = ruleLabel(policy, rule);
+            {rules.map((rule, index) => {
+              const label = ruleLabel(rule);
+              const key = ruleKey(rule, index);
               return (
-                <StaggerItem index={index} key={rule}>
+                <StaggerItem index={index} key={key}>
                   <Item
                     render={(props) => (
                       <Link
                         {...props}
-                        params={{ index: String(index) }}
+                        params={{ index: key }}
                         to="/admin/boundaries/$index"
                       />
                     )}
@@ -111,16 +136,21 @@ function BoundariesPage() {
                       <ItemTitle>{label.name}</ItemTitle>
                       {label.description ? (
                         <ItemDescription>{label.description}</ItemDescription>
-                      ) : (
-                        // A rule nobody named is still told apart from the next by what it says.
+                      ) : label.code ? (
+                        // A rule with no words at all is still told apart from the next by what it says.
                         <ItemDescription className="line-clamp-1 font-mono">
-                          {rule}
+                          {label.code}
                         </ItemDescription>
-                      )}
+                      ) : null}
                     </ItemContent>
-                    <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                    <ItemActions>
+                      {needsRewrite(rule) ? (
+                        <Badge variant="warning">Rewrite this</Badge>
+                      ) : null}
+                      <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                    </ItemActions>
                   </Item>
-                  {index !== policy.deny.length - 1 && <Separator />}
+                  {index !== rules.length - 1 && <Separator />}
                 </StaggerItem>
               );
             })}
@@ -145,10 +175,12 @@ function BoundariesPage() {
                 checked={trial}
                 disabled={savePolicy.isPending}
                 onCheckedChange={(checked) =>
-                  savePolicy.mutate({
-                    ...policy,
-                    mode: checked ? "dry-run" : "enforce",
-                  })
+                  savePolicy.mutate(
+                    boundariesInput({
+                      ...policy,
+                      mode: checked ? "dry-run" : "enforce",
+                    }),
+                  )
                 }
               />
             </ItemActions>
@@ -169,21 +201,25 @@ function BoundariesPage() {
           </Item>
           <Separator />
           {/*
-           * Read-only, and only interesting when it is not the default. Allow rules are checked after
-           * the list above and an empty list refuses everything, so a deployment that narrowed them
-           * in configuration needs to see that here rather than wonder why every action is refused.
+           * Read-only, and only interesting when it is not the default. Permit rules are checked
+           * after the list above and none refuses everything, so a deployment that narrowed them in
+           * configuration needs to see that here rather than wonder why every action is refused.
+           * Each is said in its words where it has some.
            */}
           <Item size="sm">
             <ItemContent className="min-w-0">
               <ItemTitle>Everything else</ItemTitle>
-              <ItemDescription
-                className={allowsEverythingElse ? undefined : "font-mono"}
-              >
+              <ItemDescription>
                 {allowsEverythingElse
                   ? "Allowed. A Bot can do anything no rule above stops, within its own permissions."
-                  : policy.allow.length === 0
+                  : permits.length === 0
                     ? "Nothing else is allowed. Every action is refused."
-                    : `Only what these allow: ${policy.allow.join(" · ")}`}
+                    : `Only what these allow: ${permits
+                        .map((rule) => {
+                          const label = ruleLabel(rule);
+                          return label.code ?? label.name;
+                        })
+                        .join(" · ")}`}
               </ItemDescription>
             </ItemContent>
           </Item>
