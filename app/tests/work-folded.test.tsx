@@ -267,7 +267,8 @@ test("a command still running shimmers on its line, and goes still when it is do
   const view = render(transcript(conversation([ranCommand("run-3")]), true));
   const running = await foldOf(view, "Ran a command");
   expect(running.open).toBe(false);
-  expect(lineOf(running)).toBe(`Running a command${COMMAND}`);
+  // A screen reader, which hears no shimmer, is told it is under way.
+  expect(lineOf(running)).toBe(`Running a command${COMMAND}In progress`);
   expect(
     running.querySelector("summary .tool-line-running")?.textContent,
   ).toContain("Running a command");

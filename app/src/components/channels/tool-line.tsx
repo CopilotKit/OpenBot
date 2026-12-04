@@ -242,6 +242,11 @@ export function ToolLine({
           {detail}
         </span>
       ) : null}
+      {/*
+       * Said to a screen reader, which hears no shimmer: the same "In progress" a step in a list
+       * says beside its label (`StepStatus`), on every line still running, whatever it does.
+       */}
+      {running ? <span className="sr-only">In progress</span> : null}
     </span>
   );
 

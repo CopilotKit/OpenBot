@@ -17,6 +17,7 @@ import {
 import {
   stepsUnderWay,
   type TranscriptItem,
+  useAppName,
   WorkAppIcons,
   WorkingNow,
 } from "@/components/channels/tool-activity";
@@ -225,10 +226,12 @@ function WorkLine({
    * the step it is on and how many it has taken. Opened, the rows inside say the same and more.
    */
   const folders = useContext(FolderNamesContext);
+  const appName = useAppName();
   const underWay = running
     ? stepsUnderWay(
         work.rows.map((row) => row.item),
         folders,
+        appName,
       )
     : [];
   const apps = work.rows.flatMap(({ item }) => {

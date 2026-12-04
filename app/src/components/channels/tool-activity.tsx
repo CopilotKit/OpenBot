@@ -50,7 +50,6 @@ import {
   IconFilePlus,
   IconFileText,
   IconFolder,
-  IconLoader2,
   IconPlug,
   IconSearch,
   IconSend,
@@ -541,21 +540,37 @@ export function stepDetails(step: ToolItem): StepDetails {
   return detailsOf(step, new Map());
 }
 
+/** An app's name from its key: as it was added here (`useAppName`), or its key in words. */
+export type AppName = (appId: string) => string;
+
 /**
  * `stepDetails`, naming a folder step's folder from the conversation's folder names. `live`: the
  * steps' turn is still going. Once it is over, a command with no answer was stopped under way.
+ * `appName`: an app step's app, by the name it was added under (`useAppName`).
  */
 export function stepDetailsIn(
   folders: FolderNames,
   live = true,
+  appName: AppName = connectorName,
 ): (step: ToolItem) => StepDetails {
-  return (step) => detailsOf(step, folders, live);
+  return (step) => detailsOf(step, folders, live, appName);
+}
+
+/**
+ * The words beside an app's action, with the app said by its name: `readToolName` names it from its
+ * key ("Googlecalendar"), which only the apps added here know as "Google Calendar".
+ */
+function appDetail(detail: string, appId: string, appName: AppName): string {
+  return detail === appId || detail === connectorName(appId)
+    ? appName(appId)
+    : detail;
 }
 
 function detailsOf(
   step: ToolItem,
   folders: FolderNames,
   live = true,
+  appName: AppName = connectorName,
 ): StepDetails {
   if (cutOffStep(step.result)) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
@@ -565,7 +580,7 @@ function detailsOf(
       subtask: _subtask,
       terminal: _terminal,
       ...details
-    } = detailsOf(underWay, folders);
+    } = detailsOf(underWay, folders, true, appName);
     return {
       ...details,
       // A subtask's own row reads its result; a cut-off one has none, so it is an ordinary step.
@@ -654,7 +669,7 @@ function detailsOf(
   if (name === READ_RESULT_PART) {
     // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
     const app = appOfRead(args);
-    const detail = partRead(args, part);
+    const detail = partRead(args, part, appName);
     return {
       ...outcome,
       label: readToolName(name, outcome.pending).label,
@@ -663,7 +678,7 @@ function detailsOf(
       inputs: [],
       pages: 0,
       ...(app
-        ? { kind: "connector", connector: connectorName(app), appId: app }
+        ? { kind: "connector", connector: appName(app), appId: app }
         : { kind: "tool" }),
     };
   }
@@ -741,11 +756,9 @@ function detailsOf(
   return {
     ...base,
     kind: "connector",
-    ...(detail
-      ? { detail: detail === server ? connectorName(server) : detail }
-      : {}),
+    ...(detail ? { detail: appDetail(detail, server, appName) } : {}),
     pages: 0,
-    connector: connectorName(server),
+    connector: appName(server),
     appId: server,
   };
 }
@@ -787,14 +800,17 @@ function appOfRead(args: Record<string, unknown>): string | undefined {
 function partRead(
   args: Record<string, unknown>,
   part: { part?: number; parts?: number } | undefined,
+  appName: AppName,
 ): string | undefined {
   const whole = readOf(args);
   const read = whole ? readToolName(whole) : undefined;
-  const named = read
-    ? read.detail
-      ? `${read.label} on ${read.detail}`
-      : read.label
+  const app = appOfRead(args);
+  const on = read?.detail
+    ? app
+      ? appDetail(read.detail, app, appName)
+      : read.detail
     : undefined;
+  const named = read ? (on ? `${read.label} on ${on}` : read.label) : undefined;
   const number =
     part?.part ??
     (typeof args.part === "number"
@@ -1225,35 +1241,20 @@ const ActivityApps = createContext<readonly ActivityApp[] | undefined>(
   undefined,
 );
 
-export function LiveConnectorStep({
-  appId,
-  label,
-}: {
-  appId: string;
-  label: string;
-}) {
+/**
+ * An app's name as it was added here ("Google Calendar"), read from the apps the transcript looked
+ * up for its icons (`ActivityAppMarks`), or its key in words until they are in.
+ *
+ * ONE NAME FOR AN APP ON EVERY ROW. An app's step was named from its key, so Google Calendar's
+ * finished steps read "Googlecalendar", while its step still running, drawn by a component of its
+ * own, read "Google Calendar". Every step now names its app here, running or done.
+ */
+export function useAppName(): AppName {
   const apps = useContext(ActivityApps);
-  const title =
-    apps?.find((app) => app.id === appId)?.title ?? connectorName(appId);
-  return (
-    <span
-      className="inline-flex min-w-0 items-center gap-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-sm leading-snug"
-      data-slot="live-connector-step"
-    >
-      <StepIcon appId={appId} kind="connector" />
-      <span className="min-w-0 break-words">
-        <span className="font-medium text-foreground">{title}</span>
-        <span aria-hidden className="mx-1.5 text-muted-foreground">
-          ·
-        </span>
-        <span className="text-muted-foreground">{label}</span>
-      </span>
-      <IconLoader2
-        aria-hidden
-        className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin"
-      />
-      <span className="sr-only">In progress</span>
-    </span>
+  return useCallback(
+    (appId: string) =>
+      apps?.find((app) => app.id === appId)?.title ?? connectorName(appId),
+    [apps],
   );
 }
 
@@ -1367,11 +1368,9 @@ export function StepStatus({
 export function StepRow({
   step,
   active,
-  liveConnector,
 }: {
   step: StepDetails;
   active: boolean;
-  liveConnector?: boolean;
 }) {
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
@@ -1379,32 +1378,34 @@ export function StepRow({
    * The step still working shimmers, as the group's own line does while it runs. "In progress" in
    * muted text beside a label drawn exactly like the finished steps above it read as one more static
    * row: a person watching four "Fetch emails" lines and a fifth with no result took the Bot for dead.
+   *
+   * ONE ROW, RUNNING OR DONE. An app's step still running was drawn as a box of its own, the app
+   * first and the action after it, where every other row, its own finished steps beside it, says the
+   * action first and the app after, plain. Nothing on the box said more than the row does: it is the
+   * row, shimmering, with "In progress" where "Blocked" or "Didn't work" would be.
    */
   const running = active && step.pending;
-  const line =
-    running && liveConnector && step.appId ? (
-      <LiveConnectorStep appId={step.appId} label={step.label} />
-    ) : (
-      <span className="flex min-w-0 items-center gap-2">
-        <StepIcon appId={step.appId} kind={step.kind} />
-        <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
-          {step.label}
-        </span>
-        {step.href ? (
-          <a
-            href={step.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
-          >
-            {step.detail ?? step.href}
-          </a>
-        ) : step.detail ? (
-          <span className="truncate text-muted-foreground">{step.detail}</span>
-        ) : null}
-        <StepStatus step={step} active={active} />
+  const line = (
+    <span className="flex min-w-0 items-center gap-2">
+      <StepIcon appId={step.appId} kind={step.kind} />
+      <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
+        {step.label}
       </span>
-    );
+      {step.href ? (
+        <a
+          href={step.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
+        >
+          {step.detail ?? step.href}
+        </a>
+      ) : step.detail ? (
+        <span className="truncate text-muted-foreground">{step.detail}</span>
+      ) : null}
+      <StepStatus step={step} active={active} />
+    </span>
+  );
   const reason =
     step.failed && step.kind === "browser" ? (
       <p className="mt-0.5 pl-6 text-destructive">
@@ -1609,8 +1610,9 @@ export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
 export function stepsUnderWay(
   items: readonly TranscriptItem[],
   folders: FolderNames,
+  appName?: AppName,
 ): StepDetails[] {
-  const details = stepDetailsIn(folders);
+  const details = stepDetailsIn(folders, true, appName);
   return items.flatMap((item) =>
     item.kind === "tools"
       ? foldRereads(item.steps.map(details)).filter(
@@ -1637,7 +1639,10 @@ export function ToolActivity({
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
   const inFlight = useContext(TurnInFlightContext);
-  const steps = group.steps.map(stepDetailsIn(folders, active || inFlight));
+  const appName = useAppName();
+  const steps = group.steps.map(
+    stepDetailsIn(folders, active || inFlight, appName),
+  );
   // What the line opens to: a run of rereads is one row. See `foldRereads`.
   const rows = foldRereads(steps);
   const running = active && steps.some((step) => step.pending);
@@ -1672,12 +1677,7 @@ export function ToolActivity({
   const list = (
     <ol className="space-y-2 py-1" aria-label="Tool steps">
       {rows.map((step) => (
-        <StepRow
-          key={step.id}
-          step={step}
-          active={active || showLiveSteps}
-          liveConnector={showLiveSteps}
-        />
+        <StepRow key={step.id} step={step} active={active || showLiveSteps} />
       ))}
     </ol>
   );

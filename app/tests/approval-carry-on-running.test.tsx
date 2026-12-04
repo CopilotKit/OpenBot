@@ -280,7 +280,7 @@ function mounting() {
 }
 
 const STOP = '[data-testid="composer-stop"]';
-const WORKING = '.tool-line-running, [data-slot="live-connector-step"]';
+const WORKING = ".tool-line-running";
 
 test("after Allow once, the conversation shows the Bot working until the server's turn ends", async () => {
   const view = mounting();

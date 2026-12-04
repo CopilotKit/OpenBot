@@ -200,11 +200,11 @@ import {
   attachmentReadName,
   dropRepeatedAppCards,
   groupToolSteps,
-  LiveConnectorStep,
   ServerStepIcon,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
+  useAppName,
   useDrawnTool,
   useReportsDesktopActivity,
 } from "./tool-activity";
@@ -1898,7 +1898,6 @@ const ToolCallBody = memo(function ToolCallBody({
   result,
   latest,
   spokeAfter,
-  liveConnector,
 }: {
   toolCallId: string;
   name: string;
@@ -1908,7 +1907,6 @@ const ToolCallBody = memo(function ToolCallBody({
   latest: boolean;
   /** The Bot said something after this call in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
-  liveConnector?: boolean;
 }) {
   const renderToolCall = useRenderToolCall();
   const toolCall = useMemo(
@@ -1978,7 +1976,6 @@ const ToolCallBody = memo(function ToolCallBody({
               ) : (
                 <ServerToolLine
                   args={args}
-                  liveConnector={liveConnector}
                   name={name}
                   place={{ toolCallId, latest }}
                   result={result}
@@ -2090,7 +2087,6 @@ const ToolRow = memo(function ToolRow({
             <ToolCallBody
               args={only.toolCall.function.arguments}
               latest={latest}
-              liveConnector={conversation && inFlight}
               name={only.toolCall.function.name}
               result={only.result}
               spokeAfter={spokeAfter}
@@ -2123,7 +2119,6 @@ export function ServerToolLine({
   args,
   result,
   place,
-  liveConnector,
 }: {
   name: string;
   /** What the call was given, as the model wrote it. Read only for what a step acted on. */
@@ -2131,7 +2126,6 @@ export function ServerToolLine({
   result?: string;
   /** Where this call sits in the conversation, for an app card that may carry the task on. */
   place?: CardPlace;
-  liveConnector?: boolean;
 }) {
   const running = result === undefined;
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
@@ -2141,10 +2135,14 @@ export function ServerToolLine({
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
+  const appName = useAppName();
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
-  // on the person's computer names the folder too ("todo.txt in share").
+  // on the person's computer names the folder too ("todo.txt in share"). An app's step names the
+  // app as it was added here, "Google Calendar", as its steps folded together do (`useAppName`).
   const detail =
-    (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
+    (appId && (named.detail === appId || named.detail === connectorName(appId))
+      ? appName(appId)
+      : named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args) ??
     // The attached file a read was of, by the name its answer carries.
@@ -2203,12 +2201,6 @@ export function ServerToolLine({
       ? readAnotherAccountPrompt(answer)
       : null;
   if (another) return <AnotherAccountCard prompt={another} />;
-  if (running && liveConnector && appId)
-    return (
-      <div className="my-1.5">
-        <LiveConnectorStep appId={appId} label={label} />
-      </div>
-    );
   /*
    * THAT TOOL'S OTHER ANSWERS ARE FOR THE MODEL. An app nobody can name comes back as plain text
    * telling the Bot to say so plainly and not to browse to it — an instruction, which read by the

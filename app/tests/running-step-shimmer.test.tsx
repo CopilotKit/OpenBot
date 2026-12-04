@@ -130,19 +130,29 @@ function transcript(messages: Message[], busy: boolean) {
 
 const SHIMMER = "tool-line-running";
 
-test("the running app step shows one progress indicator until it has an answer", async () => {
+/** What a row says, as read: its icon is drawn, not read. */
+function said(row: HTMLElement): string {
+  const copy = row.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll("[aria-hidden]")) hidden.remove();
+  return copy.textContent ?? "";
+}
+
+test("the running app step shimmers, beside the steps already done, until it has an answer", async () => {
   const view = render(transcript(run(false), true));
 
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
   const running = await view.findByText("Fetch thread messages");
-  const indicator = running.closest('[data-slot="live-connector-step"]');
-  expect(indicator?.textContent).toContain("Gmail");
-  expect(indicator?.textContent).toContain("In progress");
+  expect(running.classList.contains(SHIMMER)).toBe(true);
+  // Its row says what the finished rows say, in the same order, and that it is under way.
+  const row = running.parentElement as HTMLElement;
+  expect(said(row)).toBe("Fetch thread messagesGmailIn progress");
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);
-  for (const step of finished)
+  for (const step of finished) {
     expect(step.classList.contains(SHIMMER)).toBe(false);
+    expect(step.parentElement?.className).toBe(row.className);
+  }
 
   // Answered: the step stays in the group and its progress indicator goes away.
   view.rerender(transcript(run(true), true));

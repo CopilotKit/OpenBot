@@ -360,7 +360,7 @@ function mounting(idle = false) {
   );
 }
 
-const WORKING = '.tool-line-running, [data-slot="live-connector-step"]';
+const WORKING = ".tool-line-running";
 
 test("Carry on pressed while the server still has the turn waits as a queued message, and is sent once when the turn ends", async () => {
   const view = mounting();

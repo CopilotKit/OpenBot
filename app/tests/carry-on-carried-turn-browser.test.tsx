@@ -643,7 +643,7 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
             // Allowed: the server carries the conversation on, and the Bot has the turn.
             await page.getByRole("button", { name: "Allow once" }).click();
             await page
-              .locator('.tool-line-running, [data-slot="live-connector-step"]')
+              .locator(".tool-line-running")
               .first()
               .waitFor({ timeout: 15_000 });
 
