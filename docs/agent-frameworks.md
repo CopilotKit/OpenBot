@@ -44,6 +44,14 @@ that declares nothing gets the system messages above, as it always has. A Mastra
 as **Mastra** serves its declaration at `GET <address>/<agent id>/capabilities`, which OpenBot reads
 through `@ag-ui/mastra` with the Bot's key.
 
+On a long job, OpenBot keeps what it sends your endpoint inside the model's context window by
+clearing old tool results to a short note your model can read back with `recall_earlier_results`.
+It doesn't know which model your endpoint runs, so it starts clearing at 100,000 input tokens. To
+have it clear later, as it does for its own Bots, declare your model's window in the same
+capabilities, in tokens: `custom["openbot.contextWindow"] = { "tokens": 1000000 }`. OpenBot then
+clears close to the window: at about 167,000 tokens on a 200,000-token window, and at about
+367,000 on anything larger.
+
 Every snippet below hands your model the system messages its caller sends, as instructions. Keep
 your endpoint for OpenBot alone: set an authorization header on the Bot's **Setup** and have your
 server check it.

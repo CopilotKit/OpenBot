@@ -22,6 +22,8 @@ export const WHOLE_FILES = [
   "mobile/src/scheme.ts",
   // The web app's manifest, whose colors a phone paints an added app's splash and bar with.
   "app/public/manifest.webmanifest",
+  // The same for OpenBot Cloud's staging copy, naming its grey icons (app/src/lib/page-icon.ts).
+  "app/public/manifest-staging.webmanifest",
   // The page a Bot builds as an artifact, which runs in a sandboxed frame with none of the app's
   // stylesheets. The artifacts kit (app/scripts/build-artifacts-kit.ts) hands it to every page.
   "app/src/lib/artifacts/tokens.css",

@@ -69,6 +69,7 @@ import {
   START,
   StateGraph,
 } from "@langchain/langgraph";
+import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
   clearsOnServer,
   LAST_STAGE,
@@ -76,6 +77,7 @@ import {
   recall,
   refusesContextEditing,
   roomFor,
+  runContextWindow,
   stopContextEditing,
   tooLong,
   withRecall,
@@ -169,7 +171,11 @@ export type RunContext = {
    * How hard this run clears what it sends (`STAGES` in context-room.ts). A stage that got a
    * too-long request through is where every later step starts, so it is not refused again first.
    */
-  room: { stage: number };
+  room: {
+    stage: number;
+    /** Where stage 0 clears: late on the run's model's window, where the server said it. */
+    trigger: number;
+  };
   /**
    * The run asked Claude for its progress updates, so a thinking block with text is a line for the
    * person (progress-updates.ts). Otherwise thinking is never shown.
@@ -615,6 +621,7 @@ async function answer(state: StateType, config: RunnableConfig) {
       stage: run.room.stage,
       clearsOnServer: clearsOnServer(run.model),
       extraChars: toolChars,
+      trigger: run.room.trigger,
     });
     const sent = run.reminder
       ? withReminders(room, places, run.reminder)
@@ -918,6 +925,9 @@ export async function runAgent(
     botId: botIdOf(input.messages ?? []),
     route: runRoute(props),
     threadId: input.threadId,
+    ...(runContextWindow(props)
+      ? { contextWindow: runContextWindow(props) }
+      : {}),
     ...(typeof props.openbotOrganization === "string" &&
     props.openbotOrganization
       ? { organization: props.openbotOrganization }
@@ -944,7 +954,10 @@ export async function runAgent(
       brokeMidCall: false,
       log,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
-      room: { stage: startingStage(input) },
+      room: {
+        stage: startingStage(input),
+        trigger: clearTriggerFor(choice.contextWindow),
+      },
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
     };

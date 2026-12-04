@@ -14,9 +14,14 @@
  * - `apple-touch-icon.png`: 180 pixels, as the maskable ones. iOS fills a clear pixel with black, so
  *   an icon added to the home screen is square and solid.
  *
- * `manifest.webmanifest` beside them names them; `bun run tokens:generate` writes it, since it
- * carries the scheme's colors. Run this again when the desktop's icon or the light background
- * changes:
+ * Each again with `-staging` in its name, the same orb in grey: no color, nothing else changed. They
+ * are OpenBot Cloud's staging copy's (`my-staging.open.bot`), so a tab or an added app there is never
+ * taken for OpenBot Cloud's own, as Chrome Canary or VS Code Insiders is a variant of the same icon
+ * (src/lib/page-icon.ts). Only the orb is grey: a square icon's ground is the same background.
+ *
+ * `manifest.webmanifest` and `manifest-staging.webmanifest` beside them name them;
+ * `bun run tokens:generate` writes both, since they carry the scheme's colors. Run this again when
+ * the desktop's icon or the light background changes:
  *
  *   bun app/scripts/web-icons.ts
  *
@@ -44,9 +49,11 @@ type Icon = {
   size: number;
   /** A solid square on the background, or the orb on a clear ground. */
   solid: boolean;
+  /** The orb in grey, for the staging copy. */
+  grey?: boolean;
 };
 
-const PNGS: Record<string, Icon> = {
+const PNGS: Record<string, Omit<Icon, "grey">> = {
   "icon-192.png": { size: 192, solid: false },
   "icon-512.png": { size: 512, solid: false },
   "icon-maskable-192.png": { size: 192, solid: true },
@@ -54,6 +61,12 @@ const PNGS: Record<string, Icon> = {
   "apple-touch-icon.png": { size: 180, solid: true },
 };
 const FAVICON_SIZES = [16, 32, 48];
+
+/** `icon-192.png` as the staging copy's file: `icon-192-staging.png`. */
+function stagingName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return `${name.slice(0, dot)}-staging${name.slice(dot)}`;
+}
 
 /**
  * An ICO file holding each PNG as it is, which every browser reads: a 6-byte header, a 16-byte
@@ -91,9 +104,9 @@ if (import.meta.main) {
     const page = await browser.newPage();
     await page.route("**/*", (route) => route.abort());
     await page.setContent("<!doctype html><title>icons</title>");
-    const render = async ({ size, solid }: Icon): Promise<Buffer> => {
+    const render = async ({ size, solid, grey }: Icon): Promise<Buffer> => {
       const url = await page.evaluate(
-        async ({ master, size, solid, background, safeZone }) => {
+        async ({ master, size, solid, grey, background, safeZone }) => {
           const image = new Image();
           image.src = master;
           await image.decode();
@@ -122,6 +135,8 @@ if (import.meta.main) {
             context.fillRect(0, 0, size, size);
           }
           context.imageSmoothingQuality = "high";
+          // The orb's own luminance, its color taken out: the filter only, the ground untouched.
+          if (grey) context.filter = "grayscale(1)";
           const inset = (size - drawn) / 2;
           context.drawImage(source, inset, inset, drawn, drawn);
           return canvas.toDataURL("image/png");
@@ -130,6 +145,7 @@ if (import.meta.main) {
           master,
           size,
           solid,
+          grey: grey === true,
           background: ICON_BACKGROUND,
           safeZone: SAFE_ZONE,
         },
@@ -137,15 +153,21 @@ if (import.meta.main) {
       return Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
     };
 
-    for (const [name, icon] of Object.entries(PNGS)) {
-      writeFileSync(join(PUBLIC, name), await render(icon));
-      console.log(`wrote app/public/${name}`);
+    for (const grey of [false, true]) {
+      const named = (name: string) => (grey ? stagingName(name) : name);
+      for (const [name, icon] of Object.entries(PNGS)) {
+        writeFileSync(
+          join(PUBLIC, named(name)),
+          await render({ ...icon, grey }),
+        );
+        console.log(`wrote app/public/${named(name)}`);
+      }
+      const frames = [];
+      for (const size of FAVICON_SIZES)
+        frames.push({ size, png: await render({ size, solid: false, grey }) });
+      writeFileSync(join(PUBLIC, named("favicon.ico")), ico(frames));
+      console.log(`wrote app/public/${named("favicon.ico")}`);
     }
-    const frames = [];
-    for (const size of FAVICON_SIZES)
-      frames.push({ size, png: await render({ size, solid: false }) });
-    writeFileSync(join(PUBLIC, "favicon.ico"), ico(frames));
-    console.log("wrote app/public/favicon.ico");
   } finally {
     await browser.close();
   }

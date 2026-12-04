@@ -371,7 +371,9 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain(
       "look in the app first and redo only what is missing",
     );
-    expect(said).toContain("stop and say briefly what failed");
+    expect(said).toContain(
+      "say briefly what failed, what you tried and what you got done",
+    );
   });
 
   test("nothing is made up in a call, and an empty search is tried another way", () => {
@@ -787,7 +789,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     }
   });
 
-  test("how to work: reuse, batch a few reads, act instead of announcing, retry once, deliver", () => {
+  test("how to work: reuse, batch a few reads, act instead of announcing, change approach, deliver", () => {
     const said = flat(HOW_TO_WORK_GUIDANCE);
     expect(said).toContain("use what you already have first");
     expect(said).toContain(
@@ -806,11 +808,81 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain(
       "take it in the same reply instead of saying you will",
     );
-    expect(said).toContain("try once more or another way");
+    // One retry for what is temporary, then the next route, never "try once more, then stop".
+    expect(said).not.toContain("try once more or another way");
+    expect(said).toContain("change your approach, by the next route you have");
+    expect(said).toContain(
+      "only after two or three genuinely different approaches to it have failed",
+    );
     expect(said).toContain(
       "deliver what was asked even when part of it is missing",
     );
   });
+
+  /*
+   * Found in the side by side with Claude on Opus 5.5 (2026-12-04): a Bot handed the last step of an
+   * image-to-Drive job and a deck job back to the person ("use the Download button", "add them
+   * yourself"), booked over an event it never read, and left a half-done call close-out with no note
+   * to paste. Each rule reaches a built-in Bot and a connected one alike, through the same working
+   * rules (a connected Bot's standing message is `workingGuidance({ brought: true })`).
+   */
+  test.each([
+    ["a built-in Bot", workingGuidance({ untrusted: "x" }).join("\n\n")],
+    [
+      "a connected Bot",
+      workingGuidance({ brought: true, untrusted: "x" }).join("\n\n"),
+    ],
+  ])(
+    "%s finishes with its own routes, looks before acting and leaves the ready piece",
+    (_, prompt) => {
+      const said = flat(prompt);
+      // Finish with the routes it has: never a hand-back while one is untried.
+      expect(said).toContain(
+        "finish the job with the routes you have before you hand any of it back",
+      );
+      expect(said).toContain(
+        "one action failing shows that action cannot do it, not that the step cannot be done",
+      );
+      expect(said).toContain("while a route you hold is untried");
+      expect(said).toContain(
+        "a sign-in, a code, a decision only they can make, an approval",
+      );
+      // A different route is never a way around a refusal.
+      expect(said).toContain("a different route is never a way around a rule");
+      // Look before acting, and Anthropic's multi-app sentence.
+      expect(said).toContain(
+        "read that day in their calendar before you book time on it",
+      );
+      expect(said).toContain(
+        "explore broadly with tool calls before taking any action",
+      );
+      // The last paragraph on every turn, not only a routine's.
+      expect(said).toContain("before you end a turn, read your last paragraph");
+      expect(said).toContain("hands the person a step you could take yourself");
+      // A progress line rides with the next tool call.
+      expect(said).toContain(
+        "in the same message as your next tool call, never in a message of its own",
+      );
+      // A partial job leaves the ready piece, and sources are linked.
+      expect(said).toContain(
+        "the note ready to paste into the system you could not reach",
+      );
+      expect(said).toContain("with a link to it when it has one");
+      // A list that may be one page is read to its end or the range asked about, never asked about.
+      expect(said).toContain(
+        "the same goes for a list that may be one page of more, from any app, search or site",
+      );
+      expect(said).toContain(
+        "until a page comes back short or empty or the whole range is covered",
+      );
+      expect(said).toContain(
+        "that is your work, never a question for the person",
+      );
+      expect(said).toContain(
+        "when an answer rests on a list you gathered, say in a few words what it covers",
+      );
+    },
+  );
 
   /*
    * Found on OpenBot Cloud: a Bot with 21 independent parts started one to three subagents a step,

@@ -164,6 +164,25 @@ test("drawing an interface reads as what the Bot did, not the tool's identifier"
 });
 
 /*
+ * READING HOW TO DRAW IS A STEP TOO. A run carries an index of what it can draw rather than the
+ * whole guide, and a Bot reads the guide with `read_ui_guide` just before it draws. Offered by the
+ * server beside `render_ui`, no OpenBot registration names it either, and its line would read
+ * "read_ui_guide" above the interface. What it asked and read was written for the model.
+ */
+test("reading the drawing guide reads as getting ready to draw, not the tool's identifier", async () => {
+  const view = draw([
+    { id: "u1", role: "user", content: "Make me a moving checklist." },
+    ...step("read_ui_guide", "## Generative UI\nCall `render_ui` to show UI."),
+    ...step("render_ui", '{"status":"rendered","applied":2,"rejected":[]}'),
+  ]);
+  expect(await lineSays(view, "Got ready to draw")).toBeTruthy();
+  expect(await lineSays(view, "Drew an interface")).toBeTruthy();
+  expect(view.queryByText("read_ui_guide")).toBeNull();
+  // The guide it read is the model's, never shown to the person.
+  expect(view.queryByText(/Call `render_ui` to show UI/)).toBeNull();
+});
+
+/*
  * A NAME NOBODY LABELLED IS STILL A STEP. Seen on a live install: a Bot asked to search the web
  * first called `web_search`, a name it was never offered, and for its first seconds the line read
  * "web_search" and then "▸ web_search" before the real search joined it as "Search the web…". The

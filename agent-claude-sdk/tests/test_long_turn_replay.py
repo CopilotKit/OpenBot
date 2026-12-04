@@ -9,14 +9,25 @@ results whole, and only then are its oldest steps left out.
 Real replay functions on real AG-UI messages, with results the size of an app's listing.
 """
 
+import asyncio
 import json
 import sys
 from pathlib import Path
 
+import pytest
 from ag_ui.core import RunAgentInput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.replay import REPLAY_BUDGET_TOKENS, conversation_content, estimated_tokens
+
+
+@pytest.fixture
+def sdk_client(sdk):
+    """The controlled SDK client of test_thread_history: it records each query's prompt."""
+    return sdk
+
+
+from test_thread_history import sdk  # noqa: E402,F401  The fixture, shared.
 
 # The newest results a replay keeps whole, as OpenBot's other engines do.
 KEEP_WHOLE_RESULTS = 10
@@ -199,6 +210,55 @@ def test_a_plan_written_early_in_a_long_turn_survives_a_replay_past_the_budget()
         < text.index(PLAN)
         < text.index(f"RESULT_{total - 1:03d}_HEAD")
     )
+
+
+def test_a_model_with_a_1m_window_replays_far_more_whole(sdk_client):
+    """The replay's budget follows the window of the model the run is on, where the server says it.
+
+    100,000 tokens is sized for the smallest window Claude Code runs at, 200K. On a model with a 1M
+    window Claude Code keeps everything until about 367,000, so a thread of about 180,000 tokens as
+    the replay estimates it replays whole there: every result, the oldest included. With no window
+    said, as before.
+    """
+    from src.adapter import OpenBotClaudeAgentAdapter
+    from src.replay import replay_budget
+
+    assert replay_budget(None) == replay_budget(200_000) == REPLAY_BUDGET_TOKENS
+    steps = 15
+    messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(6_000)]
+    # The first 15 steps of the long turn: 45 results of 6,000 characters.
+    cut_at = next(index for index, message in enumerate(messages) if message["id"] == f"step-{steps}")
+    thread = messages[:cut_at]
+
+    def request(window):
+        return RunAgentInput.model_validate(
+            {
+                "threadId": "thread-a",
+                "runId": f"run-{window}",
+                "state": {},
+                "messages": thread,
+                "tools": [],
+                "context": [],
+                "forwardedProps": {} if window is None else {"openbotContextWindow": window},
+            }
+        )
+
+    async def replayed_prompt(window):
+        adapter = OpenBotClaudeAgentAdapter(name="test")
+        try:
+            async with asyncio.timeout(5):
+                [event async for event in adapter.run(request(window))]
+            return sdk_client[-1].prompts[-1]
+        finally:
+            await adapter.shutdown()
+
+    unknown = asyncio.run(replayed_prompt(None))
+    assert "RESULT_000_TAIL" not in unknown, "on an unknown window the oldest results are cut"
+
+    large = asyncio.run(replayed_prompt(1_000_000))
+    for number in range(steps * BATCH):
+        assert f"RESULT_{number:03d}_TAIL" in large, f"result {number} whole on a 1M window"
+    assert "cut to make room" not in large and "were left out" not in large
 
 
 def test_a_long_turn_of_large_results_fits_on_the_too_long_retry():

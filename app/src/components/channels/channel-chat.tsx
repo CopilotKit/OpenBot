@@ -131,6 +131,7 @@ import {
 } from "@/lib/copilot/kept-transcripts";
 import {
   askRunEnding,
+  endedWhole,
   askRunGoing,
   askRunLiveness,
   askTimes,
@@ -1278,10 +1279,11 @@ export function ChannelChat({
         turnsRef.current === 0
       ) {
         setRestoring(false);
+        // Finished, or waiting on the person's answer on a card: neither stopped (`endedWhole`).
         const finished =
           keptEnded === "over" &&
           keptRunId !== null &&
-          (await askRunEnding(channel.id, keptRunId)) === "finished";
+          endedWhole(await askRunEnding(channel.id, keptRunId));
         // Not a turn the server says it is still carrying on: see `carriedByServer`.
         if (
           !finished &&
@@ -1503,7 +1505,7 @@ export function ChannelChat({
           followed !== null &&
           saidStopped !== null &&
           current &&
-          (await askRunEnding(channel.id, followed)) === "finished"
+          endedWhole(await askRunEnding(channel.id, followed))
         ) {
           const said = saidStopped;
           setRunError((shown) => (shown === said ? null : shown));
@@ -2124,7 +2126,7 @@ export function ChannelChat({
     if (last === null) return;
     let current = true;
     void askRunEnding(channel.id, last).then((ending) => {
-      if (current && ending === "finished")
+      if (current && endedWhole(ending))
         setRunError((shown) =>
           shown !== null && carriesOn(shown.message) ? null : shown,
         );
@@ -2678,6 +2680,12 @@ export function ChannelChat({
              * about, keeps the notice and its Carry on. See `askRunEnding`.
              */
             if (ending === "finished" && !unrun) break;
+            /*
+             * A RUN THAT ENDED TO ASK THE PERSON IS WAITING, NOT STOPPED: its card is on the screen,
+             * and their answer carries the turn on (on the server, or in this browser for a card the
+             * browser answers). No notice and no Carry on, and its waiting step is not answered here.
+             */
+            if (ending === "waiting") break;
             /*
              * A RUN THAT FINISHED ON A STEP THIS BROWSER NEVER HEARD IS CARRIED ON, ONCE. Found on
              * OpenBot Cloud, in a phone's web view, on a long task at the highest reasoning level:

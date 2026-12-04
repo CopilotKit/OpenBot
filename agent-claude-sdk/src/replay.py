@@ -85,6 +85,55 @@ REPLAY_BUDGET_TOKENS = 100_000
 # under 145,000 tokens for everything measured, which leaves the rest of a 200K window for the
 # instructions, the tools and the turn's own work.
 CHARS_PER_TOKEN = 1.5
+# The most real tokens one estimated token was, of everything measured above: 145,000 for 100,000.
+WORST_TOKENS_PER_ESTIMATE = 1.45
+
+# WHERE A LONG RUN CLEARS, AS EVERY OPENBOT ENGINE SETS IT (shared/context-window.ts): late, close
+# to the window of the model the run is on, as Claude Code compacts (about 167,000 on a 200K window,
+# about 367,000 on its 400K `auto` window of a 1M model), and 100,000 where nobody says the window.
+UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000
+AUTO_WINDOW_TOKENS = 400_000
+WINDOW_RESERVE_TOKENS = 33_000
+# How the server says the window of the model it chose for the run, beside `openbotModel`.
+CONTEXT_WINDOW_PROP = "openbotContextWindow"
+# Below that point, the room this harness keeps for Claude Code's own prompt and tools, the Bot's
+# tool schemas, its role and context, and the turn's own work: what the budget left on a 200K window.
+REPLAY_HEADROOM_TOKENS = 22_000
+
+
+def context_window_of(value):
+    """A context window in tokens, or None for anything that is not one."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return None
+    if isinstance(value, (int, float)) and math.isfinite(value) and 1_000 <= value <= 100_000_000:
+        return int(value)
+    return None
+
+
+def clear_trigger_for(window):
+    """Past how many input tokens a run on a model with this window makes room."""
+    tokens = context_window_of(window)
+    if tokens is None:
+        return UNKNOWN_WINDOW_TRIGGER_TOKENS
+    filled = min(tokens, AUTO_WINDOW_TOKENS)
+    return max(filled - WINDOW_RESERVE_TOKENS, filled // 2)
+
+
+def replay_budget(window):
+    """How much of the thread a query replays, in estimated tokens, on a model with this window.
+
+    The most the replay may really be, at the worst ratio measured, is what is left below the point
+    every engine makes room at once the headroom is kept: 100,000 on a 200K window, as before, and
+    on a 1M window about 238,000, which is never past where Claude Code itself would compact. Never
+    less than `REPLAY_BUDGET_TOKENS`, which every window this harness runs at holds.
+    """
+    room = (clear_trigger_for(window) - REPLAY_HEADROOM_TOKENS) / WORST_TOKENS_PER_ESTIMATE
+    return max(REPLAY_BUDGET_TOKENS, int(room))
 # The most visual tokens one image costs on any current model: a 2,576 px long edge on Claude 4.7
 # and later (https://platform.claude.com/docs/en/build-with-claude/vision).
 IMAGE_TOKENS = 4_784
@@ -203,7 +252,9 @@ def as_sent_to_model(input_data):
     )
 
 
-def conversation_content(messages, model_only=True, fit_results=False, recall=False):
+def conversation_content(
+    messages, model_only=True, fit_results=False, recall=False, budget=REPLAY_BUDGET_TOKENS
+):
     """Replay completed history as labelled data; keep attached images as images.
 
     ClaudeSDKClient.query accepts user input, not an arbitrary assistant history.
@@ -231,6 +282,8 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
     it was smaller than the budget assumes.
 
     `recall` says the run offers `recall_earlier_results`, which a cleared result then names.
+
+    `budget` is the run's (`replay_budget`): larger on a model the server says has a larger window.
     """
     kept = [
         message
@@ -242,6 +295,7 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
     entries = fit_to_budget(
         kept,
         [_entry_blocks(_cut_result(message, RESULT_CHARS), strict=model_only) for message in kept],
+        budget=budget,
         cut_all=fit_results,
         recall=recall,
     )
@@ -253,13 +307,13 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
     ]
     first = _first_request(kept)
     costs = [estimated_tokens(blocks) for blocks in entries]
-    start, skipped = replay_plan(kept, costs, pinned=first)
+    start, skipped = replay_plan(kept, costs, budget=budget, pinned=first)
     if start or skipped:
         # Over the budget even with results cleared: room is kept for what is condensed, and for
         # the lines that open and may close the replay.
         frame = estimated_tokens([*content, {"type": "text", "text": HISTORY_ENDS}])
         start, skipped = replay_plan(
-            kept, costs, budget=REPLAY_BUDGET_TOKENS - DIGEST_TOKENS - frame, pinned=first
+            kept, costs, budget=budget - DIGEST_TOKENS - frame, pinned=first
         )
     pinned = first is not None and first < start
     earlier = [index for index in range(start) if not (pinned and index == first)]
@@ -816,6 +870,12 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
                     model_only=model_only,
                     fit_results=fit_results,
                     recall=any(tool.name == RECALL for tool in input_data.tools or []),
+                    # Larger on a model the server says has a larger window (`replay_budget`).
+                    budget=replay_budget(
+                        (input_data.forwarded_props or {}).get(CONTEXT_WINDOW_PROP)
+                        if isinstance(input_data.forwarded_props, dict)
+                        else None
+                    ),
                 ),
             },
             "parent_tool_use_id": None,

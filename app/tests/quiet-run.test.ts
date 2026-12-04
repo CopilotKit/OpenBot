@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
   askRunEnding,
   askRunLiveness,
+  endedWhole,
   type RunLiveness,
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
@@ -600,10 +601,20 @@ test("how a run ended is read from the server, and only a run that finished coun
   expect(asked[0]?.path).toBe(RUN);
   expect(asked[0]?.method).toBe("GET");
 
-  for (const outcome of ["failed", "cancelled", "interrupted"]) {
+  for (const outcome of ["failed", "cancelled"]) {
     server(async () => ended(outcome));
     expect(await askRunEnding("channel_1", "run-7")).toBe("stopped");
   }
+  /*
+   * A run that ended to ask the person (an approval card, a question) waits on them: it never stopped.
+   * FOUND IN THE SIDE BY SIDE WITH CLAUDE: read as stopped, the conversation said "The Bot stopped
+   * before it finished", with Carry on, above the card that was waiting for the person.
+   */
+  server(async () => ended("interrupted"));
+  const waiting = await askRunEnding("channel_1", "run-7");
+  expect(waiting).toBe("waiting");
+  expect(endedWhole(waiting)).toBe(true);
+  expect(endedWhole("stopped")).toBe(false);
   // A word this app doesn't know yet says nothing it can act on.
   server(async () => ended("paused"));
   expect(await askRunEnding("channel_1", "run-7")).toBe("unknown");
