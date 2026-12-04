@@ -22,6 +22,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { parsesAsUrl } from "@/lib/older-browsers";
 import { ControlsSection } from "./controls-section";
 
 /**
@@ -30,7 +31,7 @@ import { ControlsSection } from "./controls-section";
  * id rather than an address.
  */
 export function listedAddress(entry: string): string | null {
-  if (!URL.canParse(entry.trim())) return null;
+  if (!parsesAsUrl(entry.trim())) return null;
   const url = new URL(entry.trim());
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   return `${url.protocol}//${url.host.toLowerCase()}${url.pathname.replace(/\/+$/, "")}`;

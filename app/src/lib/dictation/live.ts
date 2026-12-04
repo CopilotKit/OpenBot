@@ -32,6 +32,7 @@ import {
 } from "@/lib/browser/narration";
 import { desktopShell } from "@/lib/desktop/shell";
 import { desktopRecognition } from "@/lib/desktop/speech";
+import { type Deferred, deferred } from "@/lib/older-browsers";
 
 /** Where the words come from, which decides what to say when something is refused. */
 export type LivePlatform = "mac" | "windows" | "browser";
@@ -242,7 +243,7 @@ export class LiveDictation {
   private recognition?: Recognition;
   private grace?: ReturnType<typeof setTimeout>;
   /** Stop was asked for: settles once the last words are in, or listening ended some other way. */
-  private stopped?: ReturnType<typeof Promise.withResolvers<boolean>>;
+  private stopped?: Deferred<boolean>;
 
   constructor(
     private readonly deps: {
@@ -342,7 +343,7 @@ export class LiveDictation {
       return this.stopped.promise;
     if (this.state.phase !== "listening" || !this.recognition)
       return Promise.resolve(this.state.phase === "idle");
-    const stopped = Promise.withResolvers<boolean>();
+    const stopped = deferred<boolean>();
     this.stopped = stopped;
     this.update({ phase: "stopping" });
     const generation = this.generation;
