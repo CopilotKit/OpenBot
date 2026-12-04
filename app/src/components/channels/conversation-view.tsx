@@ -543,6 +543,44 @@ export function ConversationView({
         };
 
   /**
+   * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
+   *
+   * The ask goes to the Bot as an ordinary message from the person, which any Bot answers by making
+   * the artifact with the `artifact_create` it already holds: a Bot connected over plain AG-UI gets
+   * exactly what a built-in one does. Like Carry on, it goes at once while the conversation is free
+   * and waits as queued while a turn is in flight. Pressed again while the same ask is waiting or
+   * still being sent, it does nothing, so two presses never become two artifacts.
+   */
+  const [artifactAskSending, setArtifactAskSending] = useState<string | null>(
+    null,
+  );
+  const pressMakeArtifact = (ask: string) => {
+    if (artifactAskSending === ask) return;
+    if (queuedRef.current.some((message) => message.text === ask)) return;
+    if (stopIfNeedsCard()) return;
+    const started = submit(
+      {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text: ask,
+      },
+      inFlight,
+    );
+    if (!started) return;
+    setArtifactAskSending(ask);
+    void started
+      .catch((error: unknown) => {
+        restoreFailedRun(
+          [{ attachments: [], commandIds: [], id: newId(), text: ask }],
+          error,
+        );
+      })
+      .finally(() => setArtifactAskSending(null));
+  };
+
+  /**
    * The turn ended. Whatever was waiting for it goes now, as one message.
    *
    * KEYED ON THE TURN BEING OVER AND NOT ON HOW IT ENDED, which is what makes Stop useful rather
@@ -653,6 +691,7 @@ export function ConversationView({
           {...(stopped && pressCarryOn && !disabled
             ? { onCarryOn: pressCarryOn }
             : {})}
+          {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}

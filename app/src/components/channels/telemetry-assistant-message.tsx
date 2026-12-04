@@ -4,6 +4,7 @@ import {
   useCopilotChatConfiguration,
 } from "@copilotkit/react-core/v2";
 import { type ComponentProps, createContext, useContext, useMemo } from "react";
+import { IconLayoutCollage } from "@/components/icons";
 import {
   type ResultReference,
   recordResultAction,
@@ -125,6 +126,29 @@ export function ReplyToolbar({
         </CopilotChatAssistantMessage.Toolbar>
       </div>
     </ResultContext.Provider>
+  );
+}
+
+/**
+ * The toolbar under an answer a Bot drew: "Make this an artifact", as Claude offers "Save as
+ * artifact" on each of its visuals. The SDK's own toolbar and toolbar button, so it is drawn exactly
+ * as Copy is under a reply: an icon, its name in a tooltip and to a screen reader.
+ */
+export function MakeArtifactToolbar({ onPress }: { onPress: () => void }) {
+  return (
+    <div data-copilotkit="" style={{ display: "contents" }}>
+      <CopilotChatAssistantMessage.Toolbar>
+        <div className="cpk:flex cpk:w-full cpk:items-center cpk:gap-1">
+          <CopilotChatAssistantMessage.ToolbarButton
+            data-testid="make-artifact"
+            onClick={onPress}
+            title="Make this an artifact"
+          >
+            <IconLayoutCollage className="cpk:size-[18px]" />
+          </CopilotChatAssistantMessage.ToolbarButton>
+        </div>
+      </CopilotChatAssistantMessage.Toolbar>
+    </div>
   );
 }
 

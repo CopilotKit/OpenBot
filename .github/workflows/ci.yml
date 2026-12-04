@@ -756,6 +756,7 @@ jobs:
             app/tests/home-screen-connect-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
+            app/tests/make-artifact-browser.test.tsx
             app/tests/member-rows-long-names.test.tsx
             app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
