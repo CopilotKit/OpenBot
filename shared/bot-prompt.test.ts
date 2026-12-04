@@ -783,8 +783,14 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
     expect(said).toContain("if the model they ask for is not listed");
     expect(said).toContain("settings under ai providers");
-    // Another of the person's Bots, where one fits.
-    expect(said).toContain("when you hold message_bot");
+    // Another of the person's Bots, where one fits: delegate and return, as a subagent.
+    expect(said).toContain(
+      "when another of the person's bots, listed in the subagent's bot, has the role a part of the work needs",
+    );
+    expect(said).toContain("only its answer comes back to you");
+    expect(said).toContain(
+      "use message_bot instead only when that bot should answer the person itself",
+    );
     // Never another app's agent or model to get around it.
     expect(said).toContain(
       "never hand the person's work to an agent, assistant or model that runs in another app",

@@ -56,6 +56,19 @@ test("a result that answered without calling a tool carries no count, and is rea
   ).toBeNull();
 });
 
+test("a result names the Bot a subagent ran as, and a malformed one is not read", () => {
+  expect(
+    readSubagentResult(
+      JSON.stringify({ answer: "Done.", threadId: "t", bot: "Designer" }),
+    ),
+  ).toEqual({ answer: "Done.", threadId: "t", bot: "Designer" });
+  expect(
+    readSubagentResult(
+      JSON.stringify({ answer: "Done.", threadId: "t", bot: 1 }),
+    ),
+  ).toBeNull();
+});
+
 test("a result names the model a subagent was given, and an older result without one still reads", () => {
   expect(
     readSubagentResult(

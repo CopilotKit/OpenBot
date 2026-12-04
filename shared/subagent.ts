@@ -51,6 +51,11 @@ export type SubagentResult =
        * before a subagent could be given one.
        */
       model?: string;
+      /**
+       * The Bot it ran as, by name, when the Bot that asked gave the part to another of the person's
+       * Bots. Absent when it was the asking Bot again.
+       */
+      bot?: string;
     }
   /**
    * It stopped before an action that needs the person's yes. Nothing was done and nobody was asked;
@@ -69,9 +74,16 @@ export type SubagentResult =
       next: string;
       threadId: string;
       steps?: number;
+      bot?: string;
     }
   /** It ran and did not finish. */
-  | { error: string; threadId: string; steps?: number; model?: string };
+  | {
+      error: string;
+      threadId: string;
+      steps?: number;
+      model?: string;
+      bot?: string;
+    };
 
 /** The result, read back from the text a tool call carries, or null when it is not one. */
 export function readSubagentResult(text: string): SubagentResult | null {
@@ -89,7 +101,8 @@ export function readSubagentResult(text: string): SubagentResult | null {
   if (
     typeof result.threadId !== "string" ||
     (result.steps !== undefined && typeof result.steps !== "number") ||
-    (result.model !== undefined && typeof result.model !== "string")
+    (result.model !== undefined && typeof result.model !== "string") ||
+    (result.bot !== undefined && typeof result.bot !== "string")
   )
     return null;
   if (typeof result.answer === "string") return result as SubagentResult;

@@ -487,6 +487,14 @@ export function artifactsGuidance(
  * connected models, a model that isn't listed is said to be not connected, and another app's agent is
  * used only when the person asks for that app.
  *
+ * ANOTHER BOT AS A SUBAGENT. Asked for subagents that "can be other Bots ... hand off work to a bot,
+ * then get a response back to your original bot". The leading frameworks make that their default for
+ * a manager agent: OpenAI's Agents SDK calls an agent as a tool and the manager "keeps ownership of
+ * the reply", Claude Code runs a named subagent with its own prompt and tools, LangGraph wraps each
+ * worker as a tool, Google ADK's `AgentTool` hands the answer back. Handing over the conversation is
+ * their exception, kept for a specialist that should answer the person itself, which is
+ * `message_bot` here.
+ *
  * Conditional on holding the tool, because a subagent reads this prompt too and holds no such tool,
  * and a check-in is offered none.
  */
@@ -517,8 +525,11 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "plainly, say it can be connected in Settings under AI providers, and ask whether to go on with one",
   "that is listed.",
   "",
-  "When you hold message_bot and one of the Bots it lists has the role a part of the work needs, hand",
-  "that part to that Bot rather than to a subagent.",
+  "When another of the person's Bots, listed in the subagent's bot, has the role a part of the work",
+  "needs, give that part to it there: it works as that Bot, with its own apps, for the same person,",
+  "and only its answer comes back to you, so you still write the reply. When the person asks for a part",
+  "to be done by one of their Bots, that is how. Use message_bot instead only when that Bot should",
+  "answer the person itself, later, in this conversation.",
   "",
   "Never hand the person's work to an agent, assistant or model that runs in another app, such as an",
   "app tool that runs an agent task or a chat completion, to get another model or another worker,",
