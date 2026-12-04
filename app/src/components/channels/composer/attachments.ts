@@ -8,7 +8,8 @@ import {
   classifyAttachment,
   largestAttachmentBytes,
 } from "@/lib/channels/attachments";
-import { mayPass, uploadAttachment } from "@/lib/channels/upload";
+import { mayPass } from "@/lib/api/may-pass";
+import { uploadAttachment } from "@/lib/channels/upload";
 import { wasCancelled } from "@/lib/channels/upload-progress";
 import { ClientError } from "@/lib/client";
 import { newId } from "@/lib/new-id";

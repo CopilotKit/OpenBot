@@ -720,16 +720,24 @@ async function attach(
   await page.locator('input[type="file"]').setInputFiles(files);
 }
 
-/** Until no tile says it is uploading, or a refusal is shown: whichever happens first. */
-async function settled(page: Page) {
+/**
+ * Until each of these files is on the strip or refused, and then no tile says it is uploading or an
+ * upload is refused: whichever happens first. Waiting for the files first is what keeps an empty
+ * strip, read before a pick has been drawn, from passing for one that has finished.
+ */
+async function settled(page: Page, files: { name: string }[]) {
   await page.waitForFunction(
-    () => {
+    (names) => {
       const text = document.body.innerText;
+      const shown = (name: string) =>
+        document.querySelector(`[aria-label="Remove ${name}"]`) !== null ||
+        text.split("\n").some((line) => line.startsWith(`${name}:`));
       return (
-        text.includes("couldn't be uploaded") || !text.includes("Uploading")
+        names.every(shown) &&
+        (text.includes("couldn't be uploaded") || !text.includes("Uploading"))
       );
     },
-    undefined,
+    files.map((file) => file.name),
     { timeout: 110_000 },
   );
 }
@@ -798,7 +806,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
           uploadThroughput: UPLOAD_BYTES_PER_SECOND,
         });
         await attach(page, [DOCUMENT]);
-        await settled(page);
+        await settled(page, [DOCUMENT]);
 
         // The edge never had to give up on a request: every one arrived inside its limit.
         expect(server.log.filter((entry) => entry.status === 524)).toEqual([]);
@@ -849,7 +857,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
         expect(percent).toBeGreaterThanOrEqual(40);
         expect(percent).toBeLessThan(100);
         release();
-        await settled(page);
+        await settled(page, [DOCUMENT]);
         expect(await refusalShown(page)).toBeNull();
         expect(await bar.count()).toBe(0);
         expect(storedBytes(DOCUMENT.name)?.equals(DOCUMENT.buffer)).toBe(true);
@@ -937,13 +945,38 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       }
     }, 60_000);
 
+    /*
+     * Screening a pick waited a microtask once the box learned to wait for the server's limits, so
+     * in WebKit the tile was drawn a task after the pick, and a strip read straight after the pick
+     * was empty: CI read it as an upload already finished. A pick that has nothing to wait for is
+     * drawn in the event that brought it, as before.
+     */
+    test(`a picked file's tile is on the strip as soon as it is picked, in ${engine}`, async () => {
+      server = freshServer(true);
+      const page = await open(engine);
+      try {
+        await attach(page, [DOCUMENT]);
+        // Read at once, with no waiting: the pick's own event drew it.
+        expect(
+          await page.evaluate(
+            (name) =>
+              document.querySelector(`[aria-label="Remove ${name}"]`) !== null,
+            DOCUMENT.name,
+          ),
+        ).toBe(true);
+        await settled(page, [DOCUMENT]);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
     test(`a part the server failed is sent again by itself, and the file arrives, in ${engine}`, async () => {
       server = freshServer(true);
       server.failPartOnce = 3;
       const page = await open(engine);
       try {
         await attach(page, [DOCUMENT]);
-        await settled(page);
+        await settled(page, [DOCUMENT]);
         expect(await refusalShown(page)).toBeNull();
         const third = server.log.filter(
           (entry) => entry.what === "PUT parts/3",
@@ -966,7 +999,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       const page = await open("chromium");
       try {
         await attach(page, [DOCUMENT]);
-        await settled(page);
+        await settled(page, [DOCUMENT]);
         expect(await refusalShown(page)).toBeNull();
         const finishes = server.log.filter(
           (entry) => entry.what === "POST complete",
@@ -989,7 +1022,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       const page = await open("chromium");
       try {
         await attach(page, [NOTES]);
-        await settled(page);
+        await settled(page, [NOTES]);
         expect(await refusalShown(page)).toBeNull();
         expect(server.log.map((entry) => entry.what)).toEqual([
           "POST attachments",
@@ -1006,7 +1039,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       const page = await open("chromium");
       try {
         await attach(page, [DOCUMENT]);
-        await settled(page);
+        await settled(page, [DOCUMENT]);
         expect(await refusalShown(page)).toBeNull();
         expect(server.log.map((entry) => entry.what)).toEqual([
           "POST attachments",
@@ -1161,7 +1194,7 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
                 release();
               }
               releaseWhole();
-              await settled(page);
+              await settled(page, [DOCUMENT, PICTURE]);
               await page
                 .getByRole("button", { name: `Remove ${PICTURE.name}` })
                 .waitFor();

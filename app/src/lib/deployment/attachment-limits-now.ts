@@ -1,3 +1,4 @@
+import { mayPass } from "@/lib/api/may-pass";
 import { DEFAULT_ATTACHMENT_LIMITS } from "@/lib/channels/attachments";
 import { queryClient } from "@/query-client";
 import {
@@ -16,14 +17,16 @@ import {
  * large file sent in one request that the edge cuts off. So this waits for the answer itself: the
  * one already held, or the one on its way.
  *
- * Asked once, with none of the query client's retries: a file is waiting on it. When the deployment
- * can't be read, the defaults, which every OpenBot takes.
+ * Asked again, up to three more times, only while its failure may pass (no answer, a timeout, a busy
+ * or broken server: `mayPass`), so one dropped read on a slow connection doesn't send a large file
+ * the way that connection can't carry. A refusal is the answer at once: a file is waiting on it.
+ * When the deployment can't be read, the defaults, which every OpenBot takes.
  */
 export async function attachmentLimitsNow(): Promise<AttachmentReading> {
   try {
     return await queryClient.ensureQueryData({
       ...attachmentLimitsQueryOptions(),
-      retry: false,
+      retry: (failures, error) => failures < 3 && mayPass(error),
     });
   } catch {
     return { limits: DEFAULT_ATTACHMENT_LIMITS, readsWhole: false };
