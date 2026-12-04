@@ -222,8 +222,10 @@ verify one.
 
 ### The updater
 
-A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and every six
-hours while it runs. When that address does not answer, it reads
+A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and then every
+12 to 18 minutes while it runs: 15 minutes give or take a fifth, drawn afresh for each wait, so apps
+launched together do not keep reading the feed at the same moment. When that address does not
+answer, it reads
 `https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json`, the file
 [Downloads sync](#downloadscopilotkitai) copies there. Both addresses are `plugins.updater.endpoints`
 in `tauri.macos-signing.conf.json` and `tauri.windows-signing.conf.json`, in that order, and the
@@ -973,7 +975,8 @@ Mobile and the Recorder connected to a company's server ignore the floor, and so
   lower one, so a replayed old floor can't lift a block. Each new floor's serial is the published
   one's plus one, and a floor raised by mistake is undone by signing a newer one with a lower floor
   (`lower`).
-- **When apps check.** At launch and every six hours, with the update check. Offline, the floor the
+- **When apps check.** At launch, then OpenBot Desktop every 12 to 18 minutes, on the update
+  check's schedule, and the phone app and the Recorder every six hours. Offline, the floor the
   app kept still holds. An app that has never verified a floor runs as normal.
 - **OpenBot Cloud.** Cloud's server reads the same signed floor and raises its oldest supported app
   releases with it, so an app below the floor is refused with the update screen even if it has not

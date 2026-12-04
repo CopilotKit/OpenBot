@@ -50,8 +50,8 @@ export type IntelligenceReadiness =
 
 /**
  * A newer OpenBot Desktop, as the desktop app last read it from its update feed. The app reads the
- * feed itself, at launch and every six hours; this page only asks the app, so a browser showing a
- * self-hosted OpenBot (no desktop app around it) never asks anybody.
+ * feed itself, at launch and about every 15 minutes; this page only asks the app, so a browser
+ * showing a self-hosted OpenBot (no desktop app around it) never asks anybody.
  */
 export type DesktopAppUpdate = {
   /** The version to offer; null when there is none, or this person closed the banner on it. */

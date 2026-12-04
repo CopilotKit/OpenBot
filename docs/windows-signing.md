@@ -77,7 +77,7 @@ is the attach step.
 ## Updates
 
 A signed Windows app updates itself the way a signed Mac app does: it reads the same `latest.json`
-at launch and every six hours, shows **OpenBot X is available** with **Update and restart** in
+at launch and about every 15 minutes, shows **OpenBot X is available** with **Update and restart** in
 OpenBot's window and the setup window, and installs only on that click. See
 [The updater](releasing.md#the-updater). `tauri.windows-signing.conf.json` carries the same
 `plugins.updater` block as the Mac overlay (public key and endpoints), plus
