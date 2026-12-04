@@ -16,7 +16,9 @@ import { useSidebarPanelAvailable } from "./sidebar-shell";
  * ⌘ on Apple platforms, Ctrl everywhere else. The primitive's listener accepts either modifier, so
  * this only decides which of the two to name.
  */
-const SHORTCUT_LABEL = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
+export const SIDEBAR_SHORTCUT_LABEL = /Mac|iPhone|iPad|iPod/.test(
+  navigator.userAgent,
+)
   ? "⌘B"
   : "Ctrl+B";
 
@@ -24,7 +26,7 @@ const SHORTCUT_LABEL = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
  * Whether {@link SidebarToggle} will actually draw anything.
  *
  * Exported because a caller that reserves space for this control has to agree with it about when it
- * exists. `PageShell` draws a 56px bar to hold it, and deciding that on "is there a sidebar" while
+ * exists. `PageShell` draws a 48px bar to hold it, and deciding that on "is there a sidebar" while
  * the toggle decides on something narrower leaves an empty band on every configuration screen —
  * which is the layout bug that file's own comment warns against.
  */
@@ -106,7 +108,7 @@ export function SidebarToggle({ className }: { className?: string }) {
       {/* An accelerator nobody is told about is not a feature. */}
       <TooltipContent side="bottom">
         {label}
-        <span className="text-background/60">{SHORTCUT_LABEL}</span>
+        <span className="text-background/60">{SIDEBAR_SHORTCUT_LABEL}</span>
       </TooltipContent>
     </Tooltip>
   );

@@ -1,7 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import type { JSX } from "react";
 import { SectionPanel } from "@/components/layout/section-panel";
-import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { SIDEBAR_SLAB, SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip } from "@/components/layout/strip";
 import {
   Sidebar,
@@ -64,45 +64,38 @@ function outsideTheFrame(pathname: string): boolean {
   );
 }
 
-/** A circle where the orb or the person's avatar will be: 28px in a 36px square, as theirs are. */
+/** A circle where the orb or the person's avatar will be: 28px in a 40px square, as theirs are. */
 function RoundMark() {
   return (
-    <div className="flex size-9 shrink-0 items-center justify-center">
+    <div className="flex size-10 shrink-0 items-center justify-center">
       <Skeleton className={cn("size-7 rounded-full", BAR)} />
     </div>
   );
 }
 
 /**
- * One section on the strip with neither icon nor name yet. The classes are `StripItem`'s (strip.tsx),
- * whose icon and name are the person's menu, so each placeholder is as tall as the section it holds.
+ * One section on the strip with no icon yet. As tall as `StripItem` (strip.tsx), whose icon is the
+ * person's menu, with a mark the size of its icon, so each placeholder holds its section's place.
  */
 function StripRow() {
   return (
-    <div className="flex w-full shrink-0 flex-col items-center gap-1 px-0.5 py-1">
-      <Skeleton className={cn("size-9 rounded-lg", BAR)} />
-      <Skeleton className={cn("h-3 w-8", BAR)} />
+    <div className="flex h-10 w-full shrink-0 items-center justify-center">
+      <Skeleton className={cn("size-5 rounded-full", BAR)} />
     </div>
   );
 }
 
 /**
- * One conversation that hasn't loaded. The classes are `ChannelRow`'s (conversations-panel.tsx) and
- * `ChannelItemContent`'s, which need the conversation itself: a 32px avatar beside two lines.
+ * One conversation that hasn't loaded. The classes are `ChannelRow`'s (channel.tsx) and
+ * `ChannelItemContent`'s compact row, the list's own unless somebody chose two lines, which need the
+ * conversation itself: a 24px avatar beside one line.
  */
 function ConversationRow({ index }: { index: number }) {
   return (
-    <div className="flex w-full flex-row items-center gap-2 rounded-lg px-2.5 py-2">
-      <Skeleton className={cn("size-8 shrink-0 rounded-full", BAR)} />
-      <div className="min-w-0 flex-1">
-        <div className="flex h-5 items-center">
-          <Skeleton
-            className={cn("h-3.5", WIDTHS[index % WIDTHS.length], BAR)}
-          />
-        </div>
-        <div className="mt-px flex h-4 items-center">
-          <Skeleton className={cn("h-3 w-2/5", BAR)} />
-        </div>
+    <div className="flex w-full flex-row items-center gap-2 rounded-md py-1.5 pr-3 pl-1.5">
+      <Skeleton className={cn("size-6 shrink-0 rounded-full", BAR)} />
+      <div className="flex h-5 min-w-0 flex-1 items-center">
+        <Skeleton className={cn("h-3.5", WIDTHS[index % WIDTHS.length], BAR)} />
       </div>
     </div>
   );
@@ -143,7 +136,7 @@ export function AppFrameSkeleton({
       {/* The classes are `AppSidebar`'s (app-sidebar.tsx), which needs the person's sections. */}
       <Sidebar
         aria-hidden="true"
-        className="overflow-hidden"
+        className={cn("overflow-hidden", SIDEBAR_SLAB)}
         collapsible="icon"
         variant="inset"
       >
@@ -160,12 +153,13 @@ export function AppFrameSkeleton({
               className="group-data-[collapsible=icon]:hidden"
               title={PANEL_TITLES[section]}
             >
-              <SidebarContent className="overflow-hidden">
+              <SidebarContent className="overflow-hidden px-3 pb-2">
                 <SidebarMenu>
                   {/* The classes are `ConversationsPanel`'s, with its search box's height. */}
-                  <SidebarGroup className="gap-px pt-0">
-                    <Skeleton className={cn("h-9 rounded-lg", BAR)} />
-                    <div className="h-2 w-full" />
+                  <SidebarGroup className="gap-px px-0 pt-2 pb-3">
+                    <Skeleton className={cn("h-8 rounded-md", BAR)} />
+                  </SidebarGroup>
+                  <SidebarGroup className="gap-1 px-0 pt-0">
                     {Array.from({ length: PANEL_ROWS }, (_, index) => (
                       // biome-ignore lint/suspicious/noArrayIndexKey: placeholders have no identity of their own.
                       <ConversationRow index={index} key={index} />

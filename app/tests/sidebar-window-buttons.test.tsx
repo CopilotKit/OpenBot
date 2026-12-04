@@ -986,12 +986,15 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     // Measured on main without the mark, so a sidebar that moves outside the desktop fails. Measured
     // again after the strip was redrawn wider (#2124), which moved its pieces on purpose, and again
     // when this test first ran in CI: the strip's orb is an `AgentOrb` now, whose sphere sits a pixel
-    // inside its box, and the panel's heading had come to sit a pixel higher on main by then.
+    // inside its box, and the panel's heading had come to sit a pixel higher on main by then. And
+    // again when the sidebar was redrawn to the design (icons alone in 40px circles, the panel laid
+    // into the sidebar's slab with no edge of its own, a 36px title row and a 12px gutter), which
+    // moved them on purpose.
     const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
-        orb: { x: 23, y: 23 },
-        firstSection: { x: 8, y: 64 },
-        heading: { x: 80, y: 20 },
+        orb: { x: 23, y: 21 },
+        firstSection: { x: 8, y: 66 },
+        heading: { x: 76, y: 20 },
         back: null,
       },
       admin: {

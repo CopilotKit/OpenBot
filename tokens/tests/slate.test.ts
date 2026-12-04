@@ -11,10 +11,12 @@ function lch(value: string): [number, number, number] {
 /**
  * The grays: every color with a faint tint. White has none, and the accents (the ring, the
  * selected sidebar row, the empty pattern) and the status colors are far more saturated. The chart
- * colors are not grays at all; chart.test.ts holds them.
+ * colors are not grays at all; chart.test.ts holds them. Dark's window is the design's violet-gray
+ * (#4A4E66), lifted above the slabs, and held on its own below.
  */
 function grays(mode: "light" | "dark") {
   return TOKENS.filter((token) => !token.startsWith("chart-"))
+    .filter((token) => !(mode === "dark" && token === "window"))
     .map((token) => [token, lch(scheme[mode][token])] as const)
     .filter(([, [, c]]) => c > 0 && c < 0.05);
 }
@@ -30,6 +32,12 @@ describe("the grays are slate", () => {
       ([, [, c, h]]) => Math.abs(h - 252) > 0.5 || c > 0.02,
     );
     expect(off).toEqual([]);
+  });
+
+  test("in dark, the window is the design's violet-gray, a quiet tint and no accent", () => {
+    const [, c, h] = lch(scheme.dark.window);
+    expect(c).toBeLessThan(0.05);
+    expect(h).toBeGreaterThan(270);
   });
 
   test("the lavender accents stay", () => {

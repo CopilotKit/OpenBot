@@ -2,6 +2,11 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { botKeyLink } from "@/lib/agents/key-link";
 import { stillToSetKey, useMovedBotKeys } from "@/lib/moves/bot-keys";
+import {
+  bannerClassName,
+  bannerLinkClassName,
+} from "@/components/layout/banner";
+import { cn } from "@/lib/utils";
 
 /**
  * A slim bar over every page, beside the apps-to-reconnect bar (`MovedAppsBanner`) and built the
@@ -18,13 +23,12 @@ export function MovedBotKeysBanner() {
   return (
     <aside
       aria-label="Bots that need their key"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-wrap items-center gap-x-2", bannerClassName)}
     >
       <p className="text-foreground">{stillToSetKey(bots.length)}.</p>
       {bots.map((bot) => (
         <Button
-          // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
-          className="px-0 text-foreground underline"
+          className={bannerLinkClassName}
           key={bot.id}
           render={<Link {...botKeyLink(bot.id)} />}
           size="sm"

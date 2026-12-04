@@ -209,9 +209,9 @@ test.each(["user", "admin"] as const)(
     ].map(
       (item) => item.querySelector('[data-slot="strip-label"]')?.textContent,
     );
-    // The strip's one short name, Chats for Conversations; the rest as listed, Apps included.
+    // Conversations, then the rest as listed, Apps included.
     expect(names).toEqual([
-      "Chats",
+      "Conversations",
       ...expected(role, "primary").map((item) => item.label),
     ]);
     expect(names).toContain("Apps");

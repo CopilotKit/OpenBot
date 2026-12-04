@@ -51,9 +51,9 @@ function AppFrame() {
   const { section, show } = useOpenSection();
   return (
     /*
-     * The content sits in a panel inset from the window, on the sidebar's tint, so the sidebar and
-     * the window's edge read as one frame and the page as the thing inside it. Before, the sidebar,
-     * the page and the cards on it were three near-identical whites told apart only by hairlines.
+     * The sidebar and the page are two slabs on the window (`SidebarShell`), which shows at the
+     * window's edges and in the seam between them. Before, the sidebar, the page and the cards on it
+     * were three near-identical whites told apart only by hairlines.
      *
      * One viewport, never scrolls: panes scroll inside the panel, which is also what keeps its
      * rounded corners on screen. A growable shell lets the transcript's scroller size against the

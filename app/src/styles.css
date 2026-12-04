@@ -240,8 +240,9 @@
  * desktop marks the page (`data-desktop-titlebar`) and makes the sidebar's header the drag handle.
  * It draws the buttons 20px in, on the middle of the header's row (`TRAFFIC_LIGHTS` in the
  * desktop's main.rs), so in Admin and Settings the row starts to their right: Back to app shares
- * one line with them. The app's sidebar has no such header: its strip and panel start below the
- * buttons instead (`Strip`, `SectionPanel`). With the sidebar collapsed, or in a window too narrow
+ * one line with them. The app's sidebar has no such header: the buttons have a row of their own
+ * across its top, which its strip and panel start below (`Strip`, `SectionPanel`). With the sidebar
+ * collapsed, or in a window too narrow
  * for one beside the page (where it is a sheet over the page), the buttons are over the main column,
  * so that moves down below them. The main column is the shell's own `<main>`; the primitive's
  * `SidebarInset`, which an earlier rule aimed at, is used by no shell. Outside the desktop nothing
@@ -660,6 +661,36 @@
 }
 .dark .orb-pattern {
   opacity: calc(var(--empty-pattern-opacity) * 0.6);
+}
+
+/*
+ * The window the shells (the app's, Settings', Admin's) lay the sidebar and the page on, under
+ * `SidebarShell`: `--window`, set by its class there, with dots over it. The dots are read entirely
+ * from the `--window-pattern*` tokens in theme.css, as the empty-state pattern is: the tile is a
+ * mask over a flat fill of `--window-foreground`, at `--window-pattern-opacity`. They sit under
+ * everything in the shell, and show at the window's edges and in the seam between the two.
+ */
+.window-pattern {
+  position: relative;
+  isolation: isolate;
+}
+.window-pattern::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--window-foreground);
+  opacity: var(--window-pattern-opacity);
+  mask-image: var(--window-pattern);
+  mask-repeat: repeat;
+}
+/*
+ * On the window each slab is told apart by its level, as the design draws them: the page keeps no
+ * edge of its own (the primitive gives an inset page one), as the sidebar's slab has none.
+ */
+.window-pattern > [data-slot="sidebar-inset"] {
+  border-width: 0;
 }
 
 /*

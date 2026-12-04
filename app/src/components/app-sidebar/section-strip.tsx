@@ -52,20 +52,12 @@ import {
 import { HelpMenu } from "./help-menu";
 import { useSignOut } from "./use-sign-out";
 
-/**
- * The strip's own short names, where a section's name is too long to sit under its icon in a narrow
- * strip. Only the strip says them: the panel or page each opens keeps its full name.
- */
-const STRIP_NAMES: Partial<Record<string, string>> = {
-  [CONVERSATIONS]: "Chats",
-};
-
 /** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */
 function HomeOrb() {
   return (
     <Link
       aria-label={appConfig.brand.productName}
-      className="flex size-9 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
+      className="flex size-10 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
       to="/"
     >
       <div aria-hidden="true">
@@ -129,7 +121,7 @@ function PageItem({ item }: { item: NavigationLink }) {
       aria-current={page === item.id ? "page" : undefined}
       end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
       icon={item.icon}
-      label={STRIP_NAMES[item.id] ?? item.label}
+      label={item.label}
       /*
        * Already on its page, the link goes nowhere, so the page cannot hand the strip back: a
        * panel opened over it (Bots on Routines) kept its icon lit and Routines could not be chosen.
@@ -279,11 +271,7 @@ export function SectionStrip() {
       }
       header={<HomeOrb />}
     >
-      <PanelItem
-        icon={IconMessages}
-        id={CONVERSATIONS}
-        label={STRIP_NAMES[CONVERSATIONS] ?? "Conversations"}
-      />
+      <PanelItem icon={IconMessages} id={CONVERSATIONS} label="Conversations" />
       {navigation
         .filter(isNavigationLink)
         .filter((item) => item.section === "primary")
@@ -295,7 +283,7 @@ export function SectionStrip() {
               icon={item.icon}
               id={item.id}
               key={item.id}
-              label={STRIP_NAMES[item.id] ?? item.label}
+              label={item.label}
             />
           ) : (
             <PageItem item={item} key={item.id} />

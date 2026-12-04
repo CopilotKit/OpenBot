@@ -44,6 +44,8 @@ export const THEME_TOKENS = [
   "chart-4",
   "chart-5",
   "empty-pattern-color",
+  "window",
+  "window-foreground",
   "sidebar",
   "sidebar-foreground",
   "sidebar-primary",

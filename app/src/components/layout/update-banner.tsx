@@ -11,6 +11,11 @@ import {
   desktopAppUpdateQueryOptions,
 } from "@/lib/desktop/queries";
 import { queryClient } from "@/query-client";
+import {
+  bannerClassName,
+  bannerLinkClassName,
+} from "@/components/layout/banner";
+import { cn } from "@/lib/utils";
 
 /**
  * A slim bar saying a newer OpenBot Desktop is out, with Update and restart, until this person
@@ -40,7 +45,7 @@ export function UpdateBanner() {
   return (
     <aside
       aria-label="OpenBot update"
-      className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-col justify-center", bannerClassName)}
     >
       {/* One line, as tall as its buttons, in every state, so the page under it never moves as
           the new version downloads and gets ready. A sentence too long for a narrow window is cut
@@ -56,8 +61,7 @@ export function UpdateBanner() {
         ) : (
           <span className="flex shrink-0 items-center gap-2">
             <Button
-              // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
-              className="px-0 text-foreground underline"
+              className={bannerLinkClassName}
               onClick={() => install.mutate()}
               size="sm"
               variant="link"

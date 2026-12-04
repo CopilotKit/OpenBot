@@ -18,12 +18,14 @@ one of the rules below is not merged.
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
 `secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `border`, `input` and `ring`,
-and the chart and sidebar sets.
+the `window` the sidebar and the page lie on, and the chart and sidebar sets.
 
 The grays are Tailwind's slate. In light each gray is slate at its own lightness; in dark, slate's
 hue moves from 265 to 252 with 40% of its tint, since slate's own dark leans indigo and reads purple.
+The one exception is the dark window, the design's violet-gray, lifted above the slabs on it.
 CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
-(`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
+(`sidebar-accent`, and half of it on a row the pointer is on, on its way to being chosen) and the
+empty pattern. `tokens/tests/slate.test.ts` holds both.
 
 - **Only the tokens.** No color value in a screen or a component: no hex, no `rgb()`, no `oklch()`.
   No class from Tailwind's palette either (`bg-blue-500`, `text-amber-600`). Write `bg-background`,
@@ -365,8 +367,9 @@ changes, for every screen at once, in a change agreed first.
    (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
    `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
    step and no corner of its own (`rounded-[20px]`).
-4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
-   (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
+4. **Surfaces.** The window the sidebar and the page lie on (`window`, with its dots: dark in light,
+   a violet-gray above the slabs in dark), the frame (`sidebar`), the panel the page sits in
+   (`background`), cards on it (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
    about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
    another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.

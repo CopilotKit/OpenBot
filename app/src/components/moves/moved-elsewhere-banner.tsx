@@ -12,6 +12,11 @@ import {
   useUserPreferences,
 } from "@/lib/settings/message-list";
 import { queryClient } from "@/query-client";
+import {
+  bannerClassName,
+  bannerLinkClassName,
+} from "@/components/layout/banner";
+import { cn } from "@/lib/utils";
 
 /**
  * A slim bar, beside the plan and update bars, when the person's moved Bots are in another of their
@@ -77,7 +82,7 @@ export function MovedElsewhereBanner() {
   return (
     <aside
       aria-label="Your moved Bots"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-wrap items-center gap-x-2", bannerClassName)}
     >
       <p className="text-foreground">{movedElsewhereSaid(moved)}</p>
       {moving.error && !underway ? (
@@ -87,8 +92,7 @@ export function MovedElsewhereBanner() {
       ) : null}
       <span className="flex items-center gap-2">
         <Button
-          // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
-          className="px-0 text-foreground underline"
+          className={bannerLinkClassName}
           disabled={switching.pending || underway}
           onClick={() => switching.run(moved.organizationId)}
           size="sm"
@@ -98,7 +102,7 @@ export function MovedElsewhereBanner() {
         </Button>
         {moved.here.canMoveIn ? (
           <Button
-            className="px-0 text-foreground underline"
+            className={bannerLinkClassName}
             disabled={underway || switching.pending}
             onClick={moveHere}
             size="sm"

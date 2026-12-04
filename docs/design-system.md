@@ -45,7 +45,8 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 
 | Level | Token | What it is | Edge and shadow |
 | --- | --- | --- | --- |
-| Frame | `sidebar` | The sidebar and the window's edge. The darkest. | None |
+| Window | `window` | What the sidebar and the page lie on, with its dots: the window's edges and the seam between the two. The darkest in light; in dark lifted above the slabs, as the design draws it. | None |
+| Frame | `sidebar` | The sidebar's slab: the strip, and the row of the window's buttons. | None |
 | Panel | `background` | What the page sits in. | None |
 | Card | `card` | A group on the panel: a form, a table, one thing such as a Bot's tile. The lightest. | A hairline border, no shadow |
 | Beside | `popover` | What opens beside what opened it: menus, selects, popovers. | A border and `shadow-lg` |
@@ -62,7 +63,7 @@ line is fainter than another.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
   has a shadow, and a shadow never decorates: it says how far something floats.
 - **Neighbors never match.** The frame is darker than the panel and the panel darker than a card,
-  in light and in dark. In dark, a fill on a card is lighter than the card, so a button never reads
+  in light and in dark. The window is below all three in light and above them in dark. In dark, a fill on a card is lighter than the card, so a button never reads
   as a hole. A menu's highlight differs from the menu and from the panel.
 - **No level in between.** A surface that needs a shade or a shadow the levels don't have is a
   change to the system (below), not a `bg-card/80`, a `color-mix()` or a `shadow-md` in a screen.
@@ -122,7 +123,8 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   and as a shadcn user expects. Moving `sm` by 4px, or making every button a pill, redraws every
   screen at once. A new look is a new variant, agreed first. A size of our own goes beside
   shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is for a page's own menu,
-  Settings and Admin, and the app's main sidebar keeps `default` (32px).
+  Settings and Admin, and the rows of the app's sidebar panels are as tall, while `default` keeps
+  shadcn's 32px.
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
   between two looks. A skin keeps its own layout and wears the scheme's colors: it sets none of
   them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means

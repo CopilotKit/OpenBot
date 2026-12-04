@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { IconMessagePlus, IconSearch } from "@/components/icons";
+import { IconPlus, IconSearch } from "@/components/icons";
 import { SectionPanel } from "@/components/layout/section-panel";
 import {
   InputGroup,
@@ -303,8 +303,8 @@ function SearchResults({
   }
   if (results.data.length === 0) {
     return (
-      <div className="py-4">
-        <Empty className="border border-dashed min-h-[40dvh] px-2">
+      <div className="-mx-1.5 py-4">
+        <Empty className="border border-dashed min-h-[40dvh] px-1">
           <EmptyHeader>
             <EmptyTitle>No conversations match your search</EmptyTitle>
             <EmptyDescription className="text-pretty">
@@ -318,18 +318,20 @@ function SearchResults({
   return (
     <>
       {/* Mounted with its first rows, so they appear without the entrance a new channel gets. */}
-      <AnimatePresence initial={false}>
-        {results.data.map((channel) => (
-          <ChannelRow
-            view={view}
-            emphasis={emphasis}
-            key={channel.id}
-            animateOrder={false}
-            channel={channel}
-            delegating={delegating}
-          />
-        ))}
-      </AnimatePresence>
+      <div className="flex flex-col gap-1">
+        <AnimatePresence initial={false}>
+          {results.data.map((channel) => (
+            <ChannelRow
+              view={view}
+              emphasis={emphasis}
+              key={channel.id}
+              animateOrder={false}
+              channel={channel}
+              delegating={delegating}
+            />
+          ))}
+        </AnimatePresence>
+      </div>
       {results.hasNextPage ? (
         <div className="px-2 py-3 text-center">
           {results.isFetchNextPageError ? (
@@ -378,8 +380,8 @@ function RosterGroup({
   children?: ReactNode;
 }) {
   return (
-    <SidebarGroup className="gap-px pt-0">
-      <SidebarGroupLabel className="px-2.5">{label}</SidebarGroupLabel>
+    <SidebarGroup className="gap-1 px-0 pt-0">
+      <SidebarGroupLabel className="px-1.5">{label}</SidebarGroupLabel>
       <AnimatePresence initial={false}>
         {channels.map((channel) => (
           <ChannelRow
@@ -447,12 +449,12 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       hidden={hidden}
       title="Conversations"
       actions={
-        // The sidebar's hover rather than `muted`, which is nearly the sidebar's own colour.
+        // The sidebar's own hover, half of a chosen row's tint, as everything in it hovers.
         <Button
           aria-label="New conversation"
           aria-keyshortcuts="Shift+N"
           title="New conversation (Shift+N)"
-          className="hover:bg-foreground/5"
+          className="hover:bg-sidebar-accent/50"
           size="icon"
           variant="ghost"
           render={(props) => (
@@ -460,20 +462,21 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
               {...props}
               to="/channel/new"
               activeProps={{
-                className: "bg-foreground/5",
+                className: "bg-sidebar-accent/50",
               }}
             />
           )}
         >
-          <IconMessagePlus />
+          <IconPlus />
         </Button>
       }
     >
-      <SidebarContent ref={scrollRoot} className="scroll-fade-b">
+      {/* The panel's 12px gutter, which its title, its search and its rows all keep. */}
+      <SidebarContent ref={scrollRoot} className="scroll-fade-b px-3 pb-2">
         <SidebarMenu>
-          <SidebarGroup className="gap-px pt-0">
+          <SidebarGroup className="gap-px px-0 pt-2 pb-3">
             <SidebarMenuItem>
-              <InputGroup className="bg-background text-sm rounded-lg h-9">
+              <InputGroup className="h-8 text-sm">
                 <InputGroupInput
                   aria-label="Search conversations"
                   aria-describedby={
@@ -496,7 +499,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
             {searching ? (
               <p
                 id="conversation-search-scope"
-                className="px-2 pt-1.5 text-xs text-muted-foreground"
+                className="px-1.5 pt-1.5 text-xs text-muted-foreground"
               >
                 {searchable ? SEARCH_SCOPE : SEARCH_HINT}
               </p>
@@ -522,12 +525,13 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
              * holding a typo, a person reads their conversations as gone.
              */}
             {channels.data?.length === 0 ? (
-              <div className="py-4">
+              <div className="-mx-1.5 py-4">
                 {/*
-                 * Narrow at the sides (`px-2`, where `Empty` has 24px), so the panel at its
-                 * floor still reads "No conversations yet" on one line, not a word a line.
+                 * Narrow at the sides (`px-1`, where `Empty` has 24px), and reaching into the
+                 * panel's gutter, so the panel at its floor still reads "No conversations yet"
+                 * on one line, not a word a line.
                  */}
-                <Empty className="border border-dashed min-h-[40dvh] px-2">
+                <Empty className="border border-dashed min-h-[40dvh] px-1">
                   <EmptyHeader>
                     <EmptyTitle>No conversations yet</EmptyTitle>
                     <EmptyDescription className="text-pretty">

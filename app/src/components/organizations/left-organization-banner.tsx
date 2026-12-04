@@ -5,6 +5,8 @@ import {
   leftOrganizationSaid,
   useLeftOrganization,
 } from "@/lib/organizations/left";
+import { bannerClassName } from "@/components/layout/banner";
+import { cn } from "@/lib/utils";
 
 /**
  * A slim bar, beside the plan and update bars, after the person was removed from the organization
@@ -18,7 +20,7 @@ export function LeftOrganizationBanner() {
   return (
     <aside
       aria-label="Organization"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-wrap items-center gap-x-2", bannerClassName)}
     >
       <p className="min-w-0 flex-1 text-foreground" role="status">
         {leftOrganizationSaid(left)}

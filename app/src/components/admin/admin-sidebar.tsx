@@ -1,8 +1,17 @@
-import { IconArrowLeft } from "@/components/icons";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
 import { useAdminSections } from "@/components/admin/admin-sections";
 import { usePendingRequestCounts } from "@/components/plugins/access-requests";
+import {
+  MenuSidebarBack,
+  MenuSidebarNotch,
+  MenuSidebarPanel,
+  menuSidebarActiveProps,
+  menuSidebarButtonClassName,
+  menuSidebarGroupClassName,
+  menuSidebarLabelClassName,
+} from "@/components/layout/menu-sidebar";
+import { SIDEBAR_SLAB } from "@/components/layout/sidebar-shell";
 import {
   Sidebar,
   SidebarContent,
@@ -37,95 +46,105 @@ export function AdminSidebar({
    */
   const waiting = usePendingRequestCounts()?.total ?? 0;
   return (
-    <Sidebar variant="inset" {...props}>
+    // A slab on the window, as the app's sidebar is.
+    <Sidebar className={SIDEBAR_SLAB} variant="inset" {...props}>
       {/*
-       * Pinned to the same height as the app sidebar's header. Left to itself this one is 60px
-       * against the app's 45px — `p-2` around a `size="lg"` button rather than a fixed height — so
-       * the nav list started lower here and the sidebar appeared to shift on the way into Admin.
-       *
-       * The button takes its default height rather than `h-full`. `h-full` resolves against the
-       * parent, which in the app sidebar is a flex row holding a second control and here is not, so
-       * the same class produces two different heights.
+       * On the slab's top row, beside the window's buttons in OpenBot Desktop on macOS, at the same
+       * height as Settings'. The button takes its default height rather than `h-full`, which
+       * resolves against the parent and so drew two different heights in two shells.
        */}
       <SidebarHeader className="h-12 p-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
+              className="hover:bg-sidebar-accent/50"
               render={(props) => (
                 <Link {...appLinkOptions} {...props}>
-                  <IconArrowLeft className="mr-2 h-4 w-4" />
-                  Back to app
+                  <MenuSidebarBack />
                 </Link>
               )}
             />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              {/*
-               * `activeOptions.exact`, because /admin is a prefix of every other route here and
-               * would otherwise light up on all of them.
-               */}
-              <SidebarMenuButton
-                size="page"
-                render={(props) => (
-                  <Link
-                    {...adminLinkOptions}
-                    activeOptions={{ exact: true }}
-                    activeProps={{ className: "bg-foreground/5" }}
-                    {...props}
-                  >
-                    Overview
-                  </Link>
-                )}
-              />
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>
-        {sections.map((group) => (
-          <SidebarGroup key={group.title}>
-            <SidebarGroupLabel>{group.title}</SidebarGroupLabel>
-            <SidebarMenu className="gap-px">
-              {group.items.map((item) => {
-                const count = item.linkOptions.to === APPS_TO ? waiting : 0;
-                return (
-                  <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton
-                      size="page"
-                      render={(props) => (
-                        <Link
-                          {...item.linkOptions}
-                          activeProps={{ className: "bg-foreground/5" }}
-                          {...props}
-                        >
-                          <item.icon className="mr-2 h-4 w-4" />
-                          {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
-                          <span className="min-w-0 truncate">{item.title}</span>
-                          {count > 0 ? (
-                            <span className="sr-only">
-                              , {count} {count === 1 ? "request" : "requests"}{" "}
-                              waiting
-                            </span>
-                          ) : null}
-                        </Link>
-                      )}
-                    />
-                    {/* As Settings badges Setup: the count beside the name, read out once in the link. */}
-                    {count > 0 ? (
-                      <SidebarMenuBadge aria-hidden="true">
-                        {count}
-                      </SidebarMenuBadge>
-                    ) : null}
-                  </SidebarMenuItem>
-                );
-              })}
+      <MenuSidebarPanel title="Admin">
+        <SidebarContent>
+          <SidebarGroup className={menuSidebarGroupClassName}>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <MenuSidebarNotch />
+                {/*
+                 * `activeOptions.exact`, because /admin is a prefix of every other route here and
+                 * would otherwise light up on all of them.
+                 */}
+                <SidebarMenuButton
+                  className={menuSidebarButtonClassName}
+                  size="page"
+                  render={(props) => (
+                    <Link
+                      {...adminLinkOptions}
+                      activeOptions={{ exact: true }}
+                      activeProps={menuSidebarActiveProps}
+                      {...props}
+                    >
+                      Overview
+                    </Link>
+                  )}
+                />
+              </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroup>
-        ))}
-      </SidebarContent>
+          {sections.map((group) => (
+            <SidebarGroup
+              className={menuSidebarGroupClassName}
+              key={group.title}
+            >
+              <SidebarGroupLabel className={menuSidebarLabelClassName}>
+                {group.title}
+              </SidebarGroupLabel>
+              <SidebarMenu className="gap-1">
+                {group.items.map((item) => {
+                  const count = item.linkOptions.to === APPS_TO ? waiting : 0;
+                  return (
+                    <SidebarMenuItem key={item.title}>
+                      <MenuSidebarNotch />
+                      <SidebarMenuButton
+                        className={menuSidebarButtonClassName}
+                        size="page"
+                        render={(props) => (
+                          <Link
+                            {...item.linkOptions}
+                            activeProps={menuSidebarActiveProps}
+                            {...props}
+                          >
+                            <item.icon />
+                            {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
+                            <span className="min-w-0 truncate">
+                              {item.title}
+                            </span>
+                            {count > 0 ? (
+                              <span className="sr-only">
+                                , {count} {count === 1 ? "request" : "requests"}{" "}
+                                waiting
+                              </span>
+                            ) : null}
+                          </Link>
+                        )}
+                      />
+                      {/* As Settings badges Setup: the count beside the name, read out once in the link. */}
+                      {count > 0 ? (
+                        <SidebarMenuBadge aria-hidden="true">
+                          {count}
+                        </SidebarMenuBadge>
+                      ) : null}
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroup>
+          ))}
+        </SidebarContent>
+      </MenuSidebarPanel>
       <SidebarRail />
     </Sidebar>
   );
