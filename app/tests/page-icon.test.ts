@@ -24,6 +24,12 @@ import { scheme } from "../../tokens/src/scheme";
 
 const APP = join(import.meta.dir, "..");
 const BACKGROUND = oklchToHex(scheme.light.background);
+/** The icons OpenBot Cloud's staging copy names in their place (src/lib/page-icon.ts). */
+const STAGING = {
+  icon: "/favicon-staging.ico",
+  "apple-touch-icon": "/apple-touch-icon-staging.png",
+  manifest: "/manifest-staging.webmanifest",
+};
 
 let out = "";
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -276,7 +282,108 @@ describe("the built page's icons", () => {
       "icon-512.png",
       "icon-maskable-192.png",
       "icon-maskable-512.png",
+      ...Object.values(STAGING).map((path) => path.slice(1)),
+      "icon-192-staging.png",
+      "icon-512-staging.png",
+      "icon-maskable-192-staging.png",
+      "icon-maskable-512-staging.png",
     ])
       expect(`${name} ${existsSync(join(out, name))}`).toBe(`${name} true`);
+  });
+});
+
+/** The ICO's frames, as PNGs. */
+function icoFrames(ico: Buffer) {
+  expect([ico.readUInt16LE(0), ico.readUInt16LE(2)]).toEqual([0, 1]);
+  const frames: ReturnType<typeof decodePng>[] = [];
+  for (let entry = 0; entry < ico.readUInt16LE(4); entry++) {
+    const at = 6 + entry * 16;
+    const length = ico.readUInt32LE(at + 8);
+    const offset = ico.readUInt32LE(at + 12);
+    frames.push(decodePng(ico.subarray(offset, offset + length)));
+  }
+  return frames;
+}
+
+/**
+ * Every pixel of the orb grey: within a circle 60% across, where nothing but the orb is drawn on
+ * any of them, its red, green and blue the same, give or take the rounding of a pixel the ground
+ * shows through.
+ */
+function expectGreyOrb(png: ReturnType<typeof decodePng>) {
+  expectOrbInTheMiddle(png);
+  const middle = png.width / 2;
+  const within = png.width * 0.3;
+  for (let y = 0; y < png.height; y++)
+    for (let x = 0; x < png.width; x++) {
+      if (Math.hypot(x + 0.5 - middle, y + 0.5 - middle) > within) continue;
+      const { r, g, b } = png.pixel(x, y);
+      if (Math.max(r, g, b) - Math.min(r, g, b) > 2)
+        throw new Error(`a pixel with color at ${x},${y}: ${hex({ r, g, b })}`);
+    }
+}
+
+/** The usual orb has color in its middle: what the staging copy's is told apart from. */
+function expectColoredOrb(png: ReturnType<typeof decodePng>) {
+  const { r, g, b } = png.pixel(png.width >> 1, png.height >> 1);
+  expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeGreaterThan(20);
+}
+
+describe("OpenBot Cloud's staging copy: the same icons in grey", () => {
+  test("its tab's icon: favicon-staging.ico, the same sizes, the orb in grey", async () => {
+    const file = await served(STAGING.icon);
+    expect(`${file.status} ${file.type}`).toBe("200 image/x-icon");
+    const usual = icoFrames((await served(link("icon").href)).body);
+    const grey = icoFrames(file.body);
+    expect(grey.map((png) => png.width)).toEqual(usual.map((png) => png.width));
+    for (const png of usual) expectColoredOrb(png);
+    for (const png of grey) {
+      expectGreyOrb(png);
+      expect(png.pixel(0, 0).alpha).toBe(0);
+    }
+  });
+
+  test("its Home Screen icon: apple-touch-icon-staging.png, solid, the orb in grey", async () => {
+    const file = await served(STAGING["apple-touch-icon"]);
+    expect(`${file.status} ${file.type}`).toBe("200 image/png");
+    const png = decodePng(file.body);
+    expect([png.width, png.height]).toEqual([180, 180]);
+    expectSolidOnBackground(png);
+    expectGreyOrb(png);
+  });
+
+  test("its manifest is OpenBot's, naming the grey icons in the same sizes", async () => {
+    const file = await served(STAGING.manifest);
+    expect(`${file.status} ${file.type}`).toBe("200 application/manifest+json");
+    const staging = JSON.parse(file.body.toString("utf8"));
+    const usual = JSON.parse(
+      (await served(link("manifest").href)).body.toString("utf8"),
+    );
+    // Everything but the icons' files is the same.
+    expect({ ...staging, icons: undefined }).toEqual({
+      ...usual,
+      icons: undefined,
+    });
+    expect(
+      staging.icons.map((icon: { src: string }) => ({
+        ...icon,
+        src: icon.src.replace("-staging.png", ".png"),
+      })),
+    ).toEqual(usual.icons);
+    for (const icon of staging.icons as {
+      src: string;
+      sizes: string;
+      purpose?: string;
+    }[]) {
+      const image = await served(icon.src);
+      expect(`${icon.src} ${image.status} ${image.type}`).toBe(
+        `${icon.src} 200 image/png`,
+      );
+      const png = decodePng(image.body);
+      expect(`${png.width}x${png.height}`).toBe(icon.sizes);
+      expectGreyOrb(png);
+      if (icon.purpose === "maskable") expectSolidOnBackground(png);
+      else expect(png.pixel(0, 0).alpha).toBe(0);
+    }
   });
 });

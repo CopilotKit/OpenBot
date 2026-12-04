@@ -121,10 +121,10 @@ export type Token = keyof typeof scheme.light;
  * phone's home screen or an installed app, and the light page's ground for the colors a phone
  * paints around it. JSON has no comments, so it is written whole rather than as a region.
  */
-function webManifest() {
+function webManifest(staging = false) {
   const background = oklchToHex(scheme.light.background);
   const icon = (size: number, maskable: boolean) => ({
-    src: `/icon-${maskable ? "maskable-" : ""}${size}.png`,
+    src: `/icon-${maskable ? "maskable-" : ""}${size}${staging ? "-staging" : ""}.png`,
     sizes: `${size}x${size}`,
     type: "image/png",
     ...(maskable ? { purpose: "maskable" } : {}),
@@ -181,7 +181,9 @@ ${block(".dark", "dark", [])}
 
 const WHOLE: Record<(typeof WHOLE_FILES)[number], (root: string) => string> = {
   "mobile/src/scheme.ts": mobileScheme,
-  "app/public/manifest.webmanifest": webManifest,
+  "app/public/manifest.webmanifest": () => webManifest(),
+  // OpenBot Cloud's staging copy: the same app, its icons in grey (app/scripts/web-icons.ts).
+  "app/public/manifest-staging.webmanifest": () => webManifest(true),
   "app/src/lib/artifacts/tokens.css": artifactTokens,
 };
 

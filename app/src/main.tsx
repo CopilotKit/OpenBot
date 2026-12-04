@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { settleFromSetup } from "./lib/desktop/from-setup";
 import { installAppErrorReporting } from "./lib/error-reporting";
+import { markStagingIcons } from "./lib/page-icon";
 import { queryClient } from "./query-client";
 import { router } from "./router";
 import "@copilotkit/react-core/v2/styles.css";
@@ -13,6 +14,9 @@ import "./styles.css";
 
 // Before anything draws, so an error the first screen throws is told to OpenBot too.
 installAppErrorReporting();
+
+// OpenBot Cloud's staging copy shows its icon in grey, so it is never taken for OpenBot Cloud.
+markStagingIcons();
 
 // Opened by OpenBot Desktop's setup: the first paint fades up from the window's ground, and only
 // in the Desktop window (lib/desktop/from-setup.ts).
