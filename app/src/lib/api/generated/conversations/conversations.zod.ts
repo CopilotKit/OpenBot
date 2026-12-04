@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live.
+ * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread's last run and how it ended (lastRun), as a thread's status says whether its last run failed.
  * @summary Get a token to watch a conversation live
  */
 
@@ -63,6 +63,32 @@ export const CreateConversationJoinTokenResponse = zod
       .nullable()
       .describe(
         "The run in progress in the thread, or null when the Bot is not working.",
+      ),
+    lastRun: zod
+      .union([
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(1)
+              .describe("The run's id, as its events carry it."),
+            outcome: zod
+              .string()
+              .nullable()
+              .describe(
+                "How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.",
+              ),
+            endedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When the run ended, or null while outcome is null."),
+          })
+          .describe("One of a Bot's runs in a conversation, and how it ended."),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run's RUN_ERROR.",
       ),
     realtime: zod
       .object({
