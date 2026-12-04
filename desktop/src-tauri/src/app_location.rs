@@ -492,33 +492,74 @@ mod tests {
         app
     }
 
+    /// One disk image at a time. `hdiutil create -srcfolder` attaches an image of its own while it
+    /// copies, and several at once from this suite's threads left one waiting for good (seen on
+    /// 2026-12-04: `hdiutil create` idle for 16 minutes with its image attached).
+    static ONE_IMAGE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// `hdiutil` with `args`, given two minutes: one that takes longer is stopped and the test
+    /// fails, saying which, never left waiting.
+    fn hdiutil(args: &[&std::ffi::OsStr]) {
+        let mut running = std::process::Command::new("/usr/bin/hdiutil")
+            .args(args)
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        loop {
+            if let Some(status) = running.try_wait().unwrap() {
+                assert!(status.success(), "hdiutil {args:?}: {status}");
+                return;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = running.kill();
+                let _ = running.wait();
+                panic!("hdiutil {args:?} took over two minutes");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
     /// A real disk image holding `app`, mounted read-only as Finder mounts a downloaded one, and
     /// ejected when the test ends.
     struct DiskImage {
         volume: PathBuf,
+        _one_at_a_time: std::sync::MutexGuard<'static, ()>,
     }
 
     impl DiskImage {
         fn holding(scratch: &Path, app_folder: &Path) -> Self {
+            // A test that failed while holding it still lets the others make theirs.
+            let one_at_a_time = ONE_IMAGE_AT_A_TIME
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let image = scratch.join("OpenBot.dmg");
-            let made = std::process::Command::new("/usr/bin/hdiutil")
-                .args(["create", "-quiet", "-fs", "HFS+", "-volname", "OpenBot"])
-                .arg("-srcfolder")
-                .arg(app_folder)
-                .arg(&image)
-                .status()
-                .unwrap();
-            assert!(made.success(), "hdiutil create");
             let volume = scratch.join("mounted");
             std::fs::create_dir_all(&volume).unwrap();
-            let attached = std::process::Command::new("/usr/bin/hdiutil")
-                .args(["attach", "-quiet", "-readonly", "-nobrowse", "-mountpoint"])
-                .arg(&volume)
-                .arg(&image)
-                .status()
-                .unwrap();
-            assert!(attached.success(), "hdiutil attach");
-            Self { volume }
+            let os = std::ffi::OsStr::new;
+            hdiutil(&[
+                os("create"),
+                os("-quiet"),
+                os("-fs"),
+                os("HFS+"),
+                os("-volname"),
+                os("OpenBot"),
+                os("-srcfolder"),
+                app_folder.as_os_str(),
+                image.as_os_str(),
+            ]);
+            hdiutil(&[
+                os("attach"),
+                os("-quiet"),
+                os("-readonly"),
+                os("-nobrowse"),
+                os("-mountpoint"),
+                volume.as_os_str(),
+                image.as_os_str(),
+            ]);
+            Self {
+                volume,
+                _one_at_a_time: one_at_a_time,
+            }
         }
     }
 

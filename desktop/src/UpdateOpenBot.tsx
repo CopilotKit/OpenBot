@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { DOESNT_UPDATE_ITSELF } from "../../shared/desktop-updates";
+import {
+  DOESNT_UPDATE_ITSELF,
+  saysInstallFailure,
+  updateUnderWay,
+} from "../../shared/desktop-updates";
 import type { Checked } from "./CheckForUpdates";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { type AppUpdate, describe } from "./UpdateOffer";
@@ -77,6 +81,7 @@ export function UpdateOpenBot({ said }: { said?: string } = {}) {
   const [found, setFound] = useState<Checked | null>(null);
   const [failure, setFailure] = useState<Problem | null>(null);
   const [installFailure, setInstallFailure] = useState<string | null>(null);
+  const [movesFirst, setMovesFirst] = useState<boolean | undefined>();
 
   useEffect(() => {
     showing += 1;
@@ -91,7 +96,9 @@ export function UpdateOpenBot({ said }: { said?: string } = {}) {
     let current = true;
     invoke<AppUpdate>("app_update_offer")
       .then((offer) => {
-        if (current) setUpdatesItself(offer.updatesItself !== false);
+        if (!current) return;
+        setUpdatesItself(offer.updatesItself !== false);
+        setMovesFirst(offer.movesFirst);
       })
       // A shell that doesn't say still offers the update: the install says what it can't do.
       .catch(() => {
@@ -142,11 +149,14 @@ export function UpdateOpenBot({ said }: { said?: string } = {}) {
       // Returns only when it failed: on success the app restarts into the new version.
       await invoke("install_app_update");
     } catch (error) {
-      setInstallFailure(asProblem(error).said);
+      if (saysInstallFailure(movesFirst))
+        setInstallFailure(asProblem(error).said);
       setPhase("idle");
       setProgress(null);
     }
   }
+
+  const underWay = updateUnderWay(phase === "installing", progress, movesFirst);
 
   const doesntUpdate = updatesItself === false || found?.found === "notOffered";
   const line = doesntUpdate && <p role="status">{DOESNT_UPDATE_ITSELF}</p>;
@@ -165,12 +175,12 @@ export function UpdateOpenBot({ said }: { said?: string } = {}) {
       <div className="row">
         <button
           type="button"
-          disabled={updatesItself === null || phase !== "idle"}
+          disabled={updatesItself === null || phase === "checking" || underWay}
           onClick={() => void update()}
         >
           {phase === "checking"
             ? "Checking…"
-            : phase === "installing"
+            : underWay
               ? describe(progress)
               : "Update and restart"}
         </button>

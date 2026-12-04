@@ -1,7 +1,9 @@
 import {
   DOESNT_UPDATE_ITSELF,
+  saysInstallFailure,
   type UpdateReadiness,
   updateOffered,
+  updateUnderWay,
 } from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import * as React from "react";
@@ -388,7 +390,8 @@ export function VersionRow({ status }: { status: DesktopStatus }) {
           : false,
   });
   const progress = offer.data?.installing ?? null;
-  const installing = install.isPending || progress !== null;
+  const movesFirst = offer.data?.movesFirst;
+  const installing = updateUnderWay(install.isPending, progress, movesFirst);
   const found = check.data;
   // An older desktop app doesn't say, and its check answers for itself. No button until the first
   // answer, so a build that doesn't update itself never shows one for a moment.
@@ -419,7 +422,7 @@ export function VersionRow({ status }: { status: DesktopStatus }) {
             {reason(check.error)}
           </ItemDescription>
         )}
-        {install.error && !installing && (
+        {install.error && !installing && saysInstallFailure(movesFirst) && (
           <ItemDescription
             className="line-clamp-none text-destructive"
             role="alert"

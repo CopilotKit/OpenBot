@@ -1,6 +1,10 @@
-import { updateOffered } from "@openbot/shared/desktop-updates";
-import { IconX } from "@/components/icons";
+import {
+  saysInstallFailure,
+  updateOffered,
+  updateUnderWay,
+} from "@openbot/shared/desktop-updates";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   dismissAppUpdateMutationOptions,
@@ -32,7 +36,8 @@ export function UpdateBanner() {
   const version = offer.data?.version;
   if (!version) return null;
   const progress = offer.data?.installing ?? null;
-  const busy = install.isPending || progress !== null;
+  const movesFirst = offer.data?.movesFirst;
+  const busy = updateUnderWay(install.isPending, progress, movesFirst);
 
   // Named for the app it updates: the page above can be an OpenBot elsewhere, on its own release.
   const said = updateOffered(version, offer.data?.ready, "OpenBot Desktop");
@@ -76,7 +81,7 @@ export function UpdateBanner() {
           </span>
         )}
       </div>
-      {install.error && !busy ? (
+      {install.error && !busy && saysInstallFailure(movesFirst) ? (
         <p className="text-destructive" role="alert">
           Couldn't install the update: {reason(install.error)}
         </p>
