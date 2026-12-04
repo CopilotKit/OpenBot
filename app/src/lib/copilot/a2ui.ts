@@ -29,6 +29,33 @@ export const OMITTED_STANDARD_COMPONENTS = [
 ] as const;
 
 /**
+ * What a Bot is told a Card is for, in place of the standard words.
+ *
+ * WHY. The conversation draws every interface inside a card of its own (the SDK's chat card), and
+ * the standard Card is "only for an interactive panel", so a Bot wrapped every interactive answer
+ * in one: a frame inside a frame. Measured on the trip budget, GPT-5.6 Terra did 10 times in 10 and
+ * Claude Sonnet 5.5 5 in 5. Told the conversation already frames the interface, neither does, and
+ * cards side by side in a Grid stay cards. The native guidance says the same (`a2ui-guidance.ts`).
+ *
+ * This is a prompt, written for a model, not copy a person reads.
+ */
+export const CARD_DESCRIPTION =
+  'A bordered panel for one of several panels side by side, such as cards in a Grid or a Row. The conversation already draws every interface inside a card of its own, so a Card around the whole interface is a frame inside a frame: start the surface with a Column instead, also for an interactive panel. Give a Card a Title and a Caption. Separate groups with a Divider or the gap, never a nested Card or bordered Box. Variant "section": no box; "outline": always a box.';
+
+/**
+ * The standard Card, everything as the SDK declares it but its description: the same React
+ * component, props, slots, events and order of parameters, so what a Bot writes draws exactly as
+ * before. `overrides` can replace only the component, never the words, hence the Card is omitted from
+ * the standard catalog and declared again here.
+ */
+const STANDARD_CARD = (() => {
+  const card = standardUI.components.get("Card");
+  if (!card) throw new Error("The standard catalog has no Card.");
+  const { component, props, events, slots, parameterOrder } = card;
+  return { component, props, events, slots, parameterOrder };
+})();
+
+/**
  * The components a Bot can draw an interface from: CopilotKit's standard catalog, which carries the
  * A2UI 1.0 basic components under their A2UI names, less the ones above. These are declarative
  * primitives, not the separately granted OpenBot gallery components.
@@ -46,13 +73,14 @@ export const OMITTED_STANDARD_COMPONENTS = [
  */
 export const OPENBOT_UI = createGenerativeUI({
   id: "openbot/ui@1",
-  extends: [standardUI.omit([...OMITTED_STANDARD_COMPONENTS])],
+  extends: [standardUI.omit([...OMITTED_STANDARD_COMPONENTS, "Card"])],
   overrides: {
     Code: { component: A2UICode },
     Markdown: { component: A2UIMarkdown },
     TextField: { component: A2UITextField },
   },
   components: {
+    Card: { ...STANDARD_CARD, description: CARD_DESCRIPTION },
     Breakdown: {
       description: BREAKDOWN_DESCRIPTION,
       component: A2UIBreakdown,

@@ -10,11 +10,13 @@ import { cleanup, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import {
+  CARD_DESCRIPTION,
   generativeUiProviderOptions,
   OMITTED_STANDARD_COMPONENTS,
   OPENBOT_UI,
   OPENBOT_UI_THEME,
 } from "@/lib/copilot/a2ui";
+import { NATIVE_UI_GUIDANCE } from "@/lib/copilot/a2ui-guidance";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -137,6 +139,35 @@ test("the catalog is the standard one, less the omitted components, plus Breakdo
   // The gallery components keep their separate per-Bot tool and grant path.
   expect(OPENBOT_UI.components.has("showTable")).toBe(false);
   expect(OPENBOT_UI.components.has("askForm")).toBe(false);
+});
+
+/*
+ * ONE FRAME, NOT A FRAME INSIDE A FRAME. The conversation draws every interface inside a card of its
+ * own, and the standard Card is "only for an interactive panel", so a Bot wrapped an interactive
+ * answer in a Card: two borders, one inset in the other. Measured on the trip budget, GPT-5.6 Terra
+ * did 10 times in 10 and Claude Sonnet 5.5 5 in 5. The Card a Bot is offered now says the
+ * conversation frames the interface already, and draws exactly as the standard one does.
+ */
+test("a Card is the standard one but for its words, which say the conversation already frames an interface", () => {
+  const theirs = standardUI.manifestComponents.Card;
+  const ours = OPENBOT_UI.manifestComponents.Card;
+  if (!theirs || !ours) throw new Error("No Card in the catalog.");
+  expect({ ...ours, description: undefined }).toEqual({
+    ...theirs,
+    description: undefined,
+  });
+  expect(OPENBOT_UI.components.get("Card")?.component).toBe(
+    standardUI.components.get("Card")?.component,
+  );
+  expect(ours.description).toBe(CARD_DESCRIPTION);
+  expect(CARD_DESCRIPTION).toContain(
+    "The conversation already draws every interface inside a card of its own",
+  );
+  expect(CARD_DESCRIPTION).toContain("such as cards in a Grid");
+  // And every Bot is told the same in its context, beside the catalog.
+  expect(NATIVE_UI_GUIDANCE).toContain(
+    "The conversation already shows every interface you draw inside a card of its own, so the top level of a surface needs no Card",
+  );
 });
 
 /** The trip budget a starter task asks for: three number fields and a total the Bot computes. */
