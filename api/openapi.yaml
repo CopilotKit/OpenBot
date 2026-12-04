@@ -43079,7 +43079,7 @@ components:
     BoundaryRuleInput:
       type: object
       additionalProperties: false
-      description: One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused.
+      description: 'One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused. A rule exactly as a read answers it (`BoundaryRule`) is accepted too, so a client can send back what it read: a null field is one left out, and the fields only OpenBot sets (`language`, `englishFrom`, `conversion`) are ignored.'
       required:
         - effect
       properties:
@@ -43091,29 +43091,52 @@ components:
         effect:
           $ref: '#/components/schemas/BoundaryRuleEffect'
         cedar:
-          type: string
+          type:
+            - string
+            - 'null'
           minLength: 1
-          description: The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema.
+          description: 'The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema. Null, as a read answers it for a rule still in CEL, is the same as leaving it out: the rule is saved from its `cel`.'
         cel:
-          type: string
+          type:
+            - string
+            - 'null'
           minLength: 1
-          description: The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same.
+          description: 'The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored: the CEL form of a rule in Cedar is OpenBot''s own. Null is the same as leaving it out.'
         name:
-          type: string
+          type:
+            - string
+            - 'null'
           minLength: 1
           maxLength: 80
           pattern: ^[^\x00]*[^\s\x00][^\x00]*$
-          description: 1 to 80 characters once trimmed.
+          description: 1 to 80 characters once trimmed. Null or left out, the rule has no name.
         description:
-          type: string
+          type:
+            - string
+            - 'null'
           maxLength: 300
           pattern: ^[^\x00]*$
-          description: At most 300 characters once trimmed.
+          description: At most 300 characters once trimmed. Null or left out, the rule has no description.
         english:
-          type: string
+          type:
+            - string
+            - 'null'
           maxLength: 1000
           pattern: ^[^\x00]*$
-          description: The English the rule was written from.
+          description: The English the rule was written from. Left out, a rule kept by its id keeps the English it has. Null, like an empty string, says it has none.
+        language:
+          type: string
+          description: 'Read-only: the language a read says decides the rule. Accepted so a rule read can be sent back as it is, and ignored; OpenBot works it out from `cedar` and `cel`.'
+        englishFrom:
+          type:
+            - string
+            - 'null'
+          description: 'Read-only: where a read says the rule''s English came from. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.'
+        conversion:
+          type:
+            - object
+            - 'null'
+          description: 'Read-only: how a read says the rule was moved from CEL. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.'
     BoundaryRuleLabelInput:
       type: object
       additionalProperties: false
