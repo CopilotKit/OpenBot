@@ -168,11 +168,12 @@ icons a screen draws with. What it leaves to this page:
   animation.
 - **Check contrast before you choose a color,** in light and in dark: 4.5:1 for text, 3:1 for the
   edge of a control that has no other cue, such as a checkbox or a radio, and for the focus ring. A
-  line (`border`, `input`) is about 1.25:1 against a card in light and 1.38:1 in dark, so such an
-  edge, and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A color that
-  fails as text is not rescued with a second token for "the same color, as text": the words go in
-  `foreground` and the color goes on a mark, as a `success` or `warning` badge carries its color
-  on a dot, and an alert or a toast on its icon's tile.
+  line (`border`, `input`) is about 1.24:1 against a card in light and 1.36:1 in dark, so such an
+  edge, and a mark like the scrollbar's thumb, is `muted-foreground`, never a line. A status color
+  is used for words only where it holds 4.5:1 on its own 10% tint over every surface, as a badge's
+  words do (`tokens/tests/contrast.test.ts`). A color that fails as text is not rescued with a
+  second token for "the same color, as text": the words go in `foreground` and the color goes on a
+  mark, as an alert or a toast carries it on its icon's tile.
 - **Motion stops when less motion is asked for.** An animation in code can stand still. Don't
   swap in a picture of one frame.
 

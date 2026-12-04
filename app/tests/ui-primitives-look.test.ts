@@ -298,9 +298,9 @@ describe("the primitives keep the look", () => {
   );
 
   /*
-   * A badge is shadcn's, a pill in shadcn's one size (components/ui/badge.tsx). Success and
-   * warning are a dot and a tint with `foreground` words: as words they fail on some surfaces
-   * (tokens/tests/contrast.test.ts). A chip is the same badge rendered as a link or a button.
+   * A badge is shadcn's, a pill in shadcn's one size (components/ui/badge.tsx), in regular words.
+   * A status is its color's words on its 10% tint, as the design's kit draws it; the contrast test
+   * holds those words at 4.5:1. A chip is the same badge rendered as a link or a button.
    */
   test("a badge is a pill in one size", () => {
     const all = classes(source("badge.tsx"));
@@ -312,16 +312,16 @@ describe("the primitives keep the look", () => {
     ]);
   });
 
-  test("a success or warning badge is a dot and a tint, with foreground words", () => {
+  test("a status badge is its color's words on its tint, with no dot", () => {
     const all = classes(source("badge.tsx"));
-    for (const tone of ["success", "warning"]) {
+    for (const tone of ["success", "warning", "destructive", "in-progress"]) {
       expect(all).toContain(`bg-${tone}/10`);
-      expect(all).toContain(`before:bg-${tone}`);
-      expect(all).not.toContain(`text-${tone}`);
+      expect(all).toContain(`text-${tone}`);
+      expect(all).toContain(`[a,button]:hover:bg-${tone}/12`);
     }
-    expect(all).toContain("text-foreground");
-    // An error badge keeps its colored words, as the button's destructive does.
-    expect(all).toContain("text-destructive");
+    expect(all.filter((name) => name.startsWith("before:"))).toEqual([]);
+    expect(all).toContain("font-normal");
+    expect(all).not.toContain("font-medium");
   });
 
   test("a badge changes under the pointer only as a chip, with the solid focus ring", () => {

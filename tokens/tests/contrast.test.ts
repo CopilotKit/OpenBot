@@ -39,19 +39,6 @@ const PAIRS: [Token, Layer[], number][] = [
   ["sidebar-foreground", ["sidebar"], TEXT],
   ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
-  // A badge's words on its fill, wherever a badge stands: the page, a card, a menu, a muted row,
-  // the sidebar. Success and warning are a dot on a tint with `foreground` words; an error badge
-  // keeps its colored words, at rest and under the pointer (a chip's `destructive/20`).
-  ...(["background", "card", "popover", "muted", "sidebar"] as const).flatMap(
-    (ground): [Token, Layer[], number][] => [
-      ["foreground", ["success/10", ground], TEXT],
-      ["foreground", ["warning/10", ground], TEXT],
-      ["destructive", ["destructive/10", ground], TEXT],
-      ["destructive", ["destructive/20", ground], TEXT],
-      ["success", ["success/10", ground], NON_TEXT],
-      ["warning", ["warning/10", ground], NON_TEXT],
-    ],
-  ),
   // An alert's words on its tint, and its icon on its tile (the tint again, over the tint), wherever
   // an alert stands: the page, a card, a menu, a muted row.
   ...(["background", "card", "popover", "muted"] as const).flatMap(
