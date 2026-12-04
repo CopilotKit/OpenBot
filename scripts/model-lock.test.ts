@@ -62,7 +62,7 @@ test("every exact pin in a harness's requirements is a client the check records"
   for (const harness of harnesses) {
     let text = "";
     try {
-      text = readFileSync(join(ROOT, harness, "requirements.txt"), "utf8");
+      text = readFileSync(join(ROOT, harness, "requirements.in"), "utf8");
     } catch {
       continue;
     }
