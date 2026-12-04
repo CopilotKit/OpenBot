@@ -8,6 +8,7 @@ import {
   isSegmentsEmpty,
   mergeAdjacentTextSegments,
   type Segment,
+  segmentsToPlainText,
   text,
 } from "prompt-area/helpers";
 import {
@@ -62,7 +63,11 @@ import {
   DictationSurface,
   LiveDictationNotice,
 } from "./dictation-controls";
-import { appendDictation } from "./dictation-draft";
+import {
+  type DictationPoint,
+  dictationPointIn,
+  insertDictation,
+} from "./dictation-draft";
 import {
   applyCommandChips,
   type CommandOption,
@@ -514,21 +519,68 @@ export function Composer({
    * happened yet. Typing lets dictation go, so nothing else writes the box while this is in use.
    */
   const liveLatest = useRef<Segment[]>([]);
+  /**
+   * WHERE DICTATED WORDS GO: where the person left the caret in the box when they pressed the
+   * microphone, with the box's text at that moment, or null for the end of the box. Claude Code
+   * inserts its transcript at the caret, and Gemini's dictation types at it; the end is where a box
+   * nobody had put a caret in takes them. Kept with the text it was measured in, so a box that has
+   * changed since takes the words at its end rather than at an offset that no longer means anything.
+   */
+  const dictationPoint = useRef<DictationPoint | null>(null);
+  /** The point live dictation writes at, fixed when it began: each transcript replaces the last. */
+  const liveAt = useRef<number | null>(null);
+  /**
+   * THE CARET IS OWED RIGHT AFTER THE LAST DICTATED WORD, as Claude Code leaves it, so the person can
+   * carry on typing or press Enter. prompt-area redraws the box whenever its value is set
+   * from outside and puts the caret back at the offset it had before, which for dictation is the
+   * start of what was just written: at 0 in an empty box, the start of the line. Kept with the value
+   * dictation wrote, and paid only while the box still holds exactly that: by the effects below,
+   * which run after prompt-area's redraw.
+   */
+  const dictationCaret = useRef<{ at: number; value: Segment[] } | null>(null);
+  const pointIn = (segments: Segment[]) =>
+    dictationPointIn(dictationPoint.current, segments);
+  /** The microphone was pressed: note where the person's caret is in the box, if it is there. */
+  const markDictationPoint = useCallback(() => {
+    const selection = promptAreaRef.current?.getSelection() ?? null;
+    dictationPoint.current = selection
+      ? { at: selection.end, text: segmentsToPlainText(valueRef.current) }
+      : null;
+  }, []);
+  /** Put the caret after the words dictation just wrote, if `shown` is still them. True if it did. */
+  const payDictationCaret = useCallback((shown: Segment[]) => {
+    const owed = dictationCaret.current;
+    if (!owed) return false;
+    dictationCaret.current = null;
+    if (owed.value !== shown) return false;
+    promptAreaRef.current?.setCursorPosition(owed.at);
+    return true;
+  }, []);
   const dictation = useDictation(
     {
       onTranscript: (transcript, intent) => {
-        setValue((current) => appendDictation(current, transcript));
+        const current = valueRef.current;
+        const next = insertDictation(current, transcript, pointIn(current));
+        valueRef.current = next.segments;
+        setValue(next.segments);
+        dictationCaret.current = { at: next.caret, value: next.segments };
         sendDictatedDraft.current = intent === "send";
         wantsFocus.current = true;
       },
       onLiveStart: () => {
         liveBase.current = valueRef.current;
         liveLatest.current = valueRef.current;
+        liveAt.current = pointIn(valueRef.current);
       },
       onLiveText: (transcript) => {
-        const next = appendDictation(liveBase.current, transcript);
-        liveLatest.current = next;
-        setValue(next);
+        const next = insertDictation(
+          liveBase.current,
+          transcript,
+          liveAt.current,
+        );
+        liveLatest.current = next.segments;
+        setValue(next.segments);
+        dictationCaret.current = { at: next.caret, value: next.segments };
       },
     },
     disabled || voiceCall?.active === true,
@@ -1821,8 +1873,39 @@ export function Composer({
     }
     wantsFocus.current = false;
     claimedAutoFocus.current = true;
-    promptAreaRef.current?.focus();
-  }, [autoFocus, disabled, isBusy, dictation.busy, touchTyping]);
+    const editor = promptAreaRef.current;
+    if (!editor) return;
+    /*
+     * Focus alone puts the caret at the START of an editable element that has no selection in it, and
+     * a recording's words, or a draft kept from before, then had the caret in front of them. The
+     * caret goes after the words dictation just wrote, or else stays where the person left it in the
+     * box, or else goes to the end.
+     */
+    const placed = editor.getSelection() !== null;
+    editor.focus();
+    if (!payDictationCaret(valueRef.current) && !placed)
+      editor.setCursorToEnd();
+  }, [
+    autoFocus,
+    disabled,
+    isBusy,
+    dictation.busy,
+    touchTyping,
+    payDictationCaret,
+  ]);
+
+  /**
+   * Live dictation's words land while the box has the caret: each one leaves it after the last word.
+   * A box the person has left keeps its words and does not take the caret back.
+   */
+  useEffect(() => {
+    const active = document.activeElement;
+    const focused =
+      active instanceof HTMLElement &&
+      active.isContentEditable &&
+      containerRef.current?.contains(active) === true;
+    if (focused && !dictation.busy) payDictationCaret(value);
+  }, [value, dictation.busy, payDictationCaret]);
 
   /** The Send button: the one way into the form's submit. Enter goes to `submitDraft` directly. */
   const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -1881,10 +1964,17 @@ export function Composer({
    */
   const canSend =
     !disabled && !dictation.busy && sendable && (!isBusy || canQueue);
-  /** Live dictation began from the microphone: the caret goes to the end of the box, where Enter stops it. */
+  /**
+   * Live dictation began from the microphone: the caret goes to the box, where Enter stops it, at the
+   * point the words will be written (where the person left it, or the end).
+   */
   const focusForDictation = useCallback(() => {
-    promptAreaRef.current?.focus();
-    promptAreaRef.current?.setCursorToEnd();
+    const editor = promptAreaRef.current;
+    if (!editor) return;
+    editor.focus();
+    const at = dictationPointIn(dictationPoint.current, valueRef.current);
+    if (at === null) editor.setCursorToEnd();
+    else editor.setCursorPosition(at);
   }, []);
   const placeholder =
     dictation.live.state.phase === "listening"
@@ -2160,6 +2250,7 @@ export function Composer({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />
                 ) : null}
@@ -2260,6 +2351,7 @@ export function Composer({
                   <DictationButton
                     dictation={dictation}
                     disabled={disabled || voiceCall?.active === true}
+                    onPress={markDictationPoint}
                     onStarted={focusForDictation}
                   />
                 ) : null}
