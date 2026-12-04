@@ -299,6 +299,12 @@ type ChatTranscriptProps = {
    * answer will appear.
    */
   working?: React.ReactNode;
+  /**
+   * The Bot is waiting to try its model again after the connection dropped (`useReconnecting`).
+   * While `busy`, the turn's live line says "Reconnecting…" in place of "Thinking", under whatever
+   * the Bot said last.
+   */
+  reconnecting?: boolean;
 };
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
@@ -440,8 +446,13 @@ export function RestoringTranscript() {
  *
  * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
  * work is a tool call or a model that has not spoken yet.
+ *
+ * While the Bot waits to try its model again after the connection dropped, the same line says
+ * "Reconnecting…" (`reconnecting` on the transcript). Same line and same shimmer: the Bot is still
+ * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
+ * notice say so.
  */
-function Thinking() {
+function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
   return (
     <p
       className="tool-line-running text-muted-foreground text-sm"
@@ -449,7 +460,7 @@ function Thinking() {
       // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
       role="status"
     >
-      Thinking
+      {reconnecting ? "Reconnecting…" : "Thinking"}
     </p>
   );
 }
@@ -2620,6 +2631,7 @@ export function ChatTranscript({
   stoppedDismissed = false,
   onDismissStopped,
   working,
+  reconnecting = false,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -2766,6 +2778,12 @@ export function ChatTranscript({
        * the Thinking indicator.
        */
       lastItem?.kind === "attachments");
+  /*
+   * WAITING TO RECONNECT IS DRAWN WHEREVER THE TURN IS. The model's connection can drop after the
+   * Bot has already said something this turn, with its words the last thing on screen. Nothing else
+   * says it is still working then, so the live line comes back under them until the Bot carries on.
+   */
+  const reconnectingNow = busy && reconnecting;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
@@ -3320,8 +3338,8 @@ export function ChatTranscript({
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel ? (
-                        <Thinking />
+                      ) : waitingOnTheModel || reconnectingNow ? (
+                        <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}
                       {queued.map((message) => (
