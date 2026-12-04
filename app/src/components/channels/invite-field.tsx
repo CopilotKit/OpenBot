@@ -212,6 +212,18 @@ function InviteOption({
 }) {
   return (
     <ComboboxItem
+      aria-label={
+        choice.kind === "person"
+          ? [
+              choice.person.name ?? choice.person.email,
+              choice.person.name ? choice.person.email : null,
+              choice.person.deactivated ? DEACTIVATED.toLowerCase() : null,
+              why?.toLowerCase() ?? null,
+            ]
+              .filter(Boolean)
+              .join(", ")
+          : choice.bot.name
+      }
       className="gap-3 py-1.5"
       disabled={why !== null}
       value={choice}
