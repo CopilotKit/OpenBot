@@ -640,7 +640,9 @@ export function ComputerTools() {
   useFrontendTool({
     name: "computer_request_secret",
     description:
-      "Ask the person for a single value you must not be told: a password, a one-time code, a card number. " +
+      "Ask the person for a single value you must not be told: a one-time code, a card number. " +
+      "Not for a sign-in's password: on a sign-in page call computer_request_sign_in instead, if you " +
+      "hold it. " +
       `${SECRET_FIELD_BY_REF} Add a short label for what you need. ` +
       "They type it into a masked box that goes straight to the page. " +
       "You will never see the value, and you must not ask for it any other way. Prefer this over a " +
