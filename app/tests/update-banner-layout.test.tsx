@@ -340,8 +340,8 @@ describe.skipIf(!asked)("the update banner's height", () => {
         // reads the app's offer once more, as its poll does, and has drawn what that said.
         await page.waitForFunction(
           () =>
-            (window as unknown as { __installAsked?: boolean }).__installAsked ===
-            true,
+            (window as unknown as { __installAsked?: boolean })
+              .__installAsked === true,
         );
         await show(page, offer, "is available");
         await shot("asking");
