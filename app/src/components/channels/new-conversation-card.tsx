@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { IconCheck } from "@/components/icons";
+import { Keycaps } from "@/components/navigation/command-menu";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import {
   type Suggestion,
@@ -153,19 +154,10 @@ function SuggestionRow({
         <IconCheck aria-hidden className="size-4 shrink-0 text-foreground" />
       ) : null}
       {/* Keycaps only where there is a keyboard to press them with. */}
-      <span
-        aria-hidden="true"
-        className="hidden shrink-0 gap-0.5 sm:flex [@media(pointer:coarse)]:hidden"
-      >
-        {formatHotkey({ key: String(place), alt: true }).map((part) => (
-          <kbd
-            className="rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground leading-4"
-            key={part}
-          >
-            {part}
-          </kbd>
-        ))}
-      </span>
+      <Keycaps
+        className="hidden shrink-0 sm:flex [@media(pointer:coarse)]:hidden"
+        parts={formatHotkey({ key: String(place), alt: true })}
+      />
     </button>
   );
 }

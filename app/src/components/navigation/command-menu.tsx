@@ -97,8 +97,27 @@ export function HotkeyKeys({
   className?: string;
 }) {
   return (
+    <Keycaps
+      className={className}
+      parts={formatHotkey(getHotkey(hotkey).combo)}
+    />
+  );
+}
+
+/**
+ * Keys as keycaps, the one look every shortcut in the app is drawn with. Hidden from a screen reader,
+ * which reads the control's name; the shortcut goes in its `aria-keyshortcuts`.
+ */
+export function Keycaps({
+  parts,
+  className,
+}: {
+  parts: readonly string[];
+  className?: string;
+}) {
+  return (
     <span aria-hidden="true" className={cn("flex gap-0.5", className)}>
-      {formatHotkey(getHotkey(hotkey).combo).map((part) => (
+      {parts.map((part) => (
         <kbd
           className="rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground leading-4"
           key={part}

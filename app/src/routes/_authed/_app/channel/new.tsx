@@ -1,19 +1,21 @@
 import type { Message } from "@ag-ui/core";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { SharedPeopleField } from "@/components/channels/shared-people-field";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
-import AgentOrb from "@/components/agents/orb/agent-orb";
-import { ChannelAvatar } from "@/components/channels/avatar";
 import {
   canSend,
+  MAX_PEOPLE,
+  MAX_RECIPIENTS,
+  type PersonRecipient,
   type Recipient,
   startsGroup,
   startsShared,
-  type PersonRecipient,
-  toFieldChange,
 } from "@/components/channels/compose-state";
 import {
   type ComposerDraft,
@@ -26,27 +28,26 @@ import {
   sendingDraftLeftBehind,
 } from "@/components/channels/composer/saved-draft";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { NewConversationCard } from "@/components/channels/new-conversation-card";
+import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
-import {
-  Combobox,
-  ComboboxChip,
-  ComboboxChips,
-  ComboboxChipsInput,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxItem,
-  ComboboxList,
-  useComboboxAnchor,
-} from "@/components/ui/combobox";
 import {
   type AgentProfile,
   agentListQueryOptions,
   agentQueryOptions,
 } from "@/lib/agents/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import {
+  type Suggestion,
+  suggestionKey,
+  suggestionRows,
+} from "@/lib/channels/new-conversation-suggestions";
+import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
+import { suggestedPeopleQueryOptions } from "@/lib/channels/suggested-people";
 import { useAttachmentLimits } from "@/lib/deployment/queries";
 import {
   type Failure,
@@ -155,8 +156,14 @@ function NewConversation({ composition }: { composition: string }) {
   const [draftKey] = useState(
     () => sendingDraftLeftBehind(SENDING_FROM) ?? `new:${composition}`,
   );
-  const { startChosen, startGroup, startShared, startPicked, pending } =
-    useStartChannel(draftKey);
+  const {
+    startChosen,
+    startGroup,
+    startShared,
+    startPicked,
+    pickBot,
+    pending,
+  } = useStartChannel(draftKey);
   const {
     data: profiles,
     isError: rosterError,
@@ -229,7 +236,6 @@ function NewConversation({ composition }: { composition: string }) {
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
   const selected = picked ?? (chosen ? [chosen] : []);
-  const anchor = useComboboxAnchor();
   const recipients: Recipient[] = selected.map((profile) => ({
     id: profile.id,
     name: profile.name,
@@ -237,10 +243,44 @@ function NewConversation({ composition }: { composition: string }) {
   const group = startsGroup(recipients);
   /** People picked to start with, which makes it a shared conversation where that is offered. */
   const [people, setPeople] = useState<PersonRecipient[]>([]);
-  const offersShared =
-    useQuery(deploymentCapabilitiesQueryOptions()).data?.sharedConversations ===
-    true;
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  const offersShared = capabilities.data?.sharedConversations === true;
   const shared = offersShared && startsShared(recipients, people);
+  /*
+   * The card in the middle: who to start with. Its rows are decided once, when the Bots and the
+   * people to suggest have arrived, and never move while the page is open, so the digit on a row
+   * stays the digit the person read, whatever the sidebar does meanwhile.
+   */
+  const roster = useInfiniteQuery(channelListQueryOptions());
+  const meId = useQuery(currentUserQueryOptions()).data?.id;
+  const suggested = useQuery(
+    suggestedPeopleQueryOptions({
+      roster: roster.data ?? [],
+      meId,
+      enabled: offersShared && roster.isFetched,
+    }),
+  );
+  const [rows, setRows] = useState<Suggestion[] | null>(null);
+  const rowsReady =
+    rows === null &&
+    profiles !== undefined &&
+    (capabilities.isFetched || capabilities.isError) &&
+    (!offersShared || suggested.isFetched || suggested.isError);
+  useEffect(() => {
+    if (!rowsReady || !profiles) return;
+    setRows(
+      suggestionRows({
+        bots: profiles,
+        roster: roster.data ?? [],
+        people: suggested.data ?? [],
+        peopleOffered: offersShared,
+      }),
+    );
+  }, [rowsReady, profiles, roster.data, suggested.data, offersShared]);
+  const pickedKeys = new Set([
+    ...selected.map((bot) => `bot:${bot.id}`),
+    ...people.map((person) => `person:${person.email.toLowerCase()}`),
+  ]);
   /*
    * A model can be picked before the first message when the conversation is with one Bot that runs
    * on OpenBot's own model. The pick is saved with the conversation, before the message runs.
@@ -283,6 +323,76 @@ function NewConversation({ composition }: { composition: string }) {
   );
   const attachmentLimits = useAttachmentLimits();
 
+  /**
+   * The Bots in To: now. The first stays in the URL so a reload keeps the conversation's recipient;
+   * the rest of a group lives in the page. Not a separate navigation history entry.
+   */
+  const chooseBots = (kept: AgentProfile[]) => {
+    setPicked(kept);
+    setAskedForBot(false);
+    void navigate({
+      replace: true,
+      search: kept[0] ? { agent: kept[0].id } : {},
+      state: ownedBy(composition),
+    });
+  };
+  /** A row of the card: in To: if it was not, out of it if it was. */
+  const toggle = (row: Suggestion) => {
+    const inTo = pickedKeys.has(suggestionKey(row));
+    if (row.kind === "bot") {
+      chooseBots(
+        inTo
+          ? selected.filter((bot) => bot.id !== row.bot.id)
+          : [...selected, row.bot].slice(-MAX_RECIPIENTS),
+      );
+      return;
+    }
+    const email = row.person.email.toLowerCase();
+    setPeople(
+      inTo
+        ? people.filter((person) => person.email.toLowerCase() !== email)
+        : [...people, { email: row.person.email, name: row.person.name }].slice(
+            0,
+            MAX_PEOPLE,
+          ),
+    );
+  };
+
+  /**
+   * People and no Bot: OpenBot picks the Bot from the message (the one named with `@`, if any), as it
+   * does when To: is empty, and the shared conversation starts with that Bot and those people.
+   */
+  const submitSharedToPicked = async (draft: ComposerDraft) => {
+    if (draft.attachments.length > 0) {
+      setError({ message: GROUP_TAKES_NO_FILES });
+      throw new Error(GROUP_TAKES_NO_FILES);
+    }
+    if (!draft.text.trim()) return;
+    setError(null);
+    setSent(seedMessage(draft.text, newId()));
+    try {
+      const botId =
+        draft.agentId ??
+        (await pickBot({
+          text: draft.text,
+          skills: draft.commandIds,
+          roster: profiles,
+        }));
+      await startShared(
+        [botId],
+        people.map((person) => person.email),
+        draft.text,
+        draft.agentIds ?? [],
+      );
+    } catch (caught) {
+      setSent(null);
+      setError(
+        failureOf(caught, "Couldn't start the shared conversation. Try again."),
+      );
+      throw caught;
+    }
+  };
+
   /** Nobody in To:: OpenBot picks the Bot, or the one named with `@`, exactly as home does. */
   const submitToPicked = async (draft: ComposerDraft) => {
     if (!draft.text.trim() && draft.attachments.length === 0) return;
@@ -321,7 +431,8 @@ function NewConversation({ composition }: { composition: string }) {
   const submit = async (draft: ComposerDraft) => {
     const recipient = recipients[0];
     if (!recipient) {
-      if (fallback) await submitToPicked(draft);
+      if (shared && fallback) await submitSharedToPicked(draft);
+      else if (fallback) await submitToPicked(draft);
       return;
     }
     if (!canSend(recipients, draft.text, draft.attachments.length)) return;
@@ -412,95 +523,28 @@ function NewConversation({ composition }: { composition: string }) {
       >
         <SidebarToggle className="mr-1" />
         <span className="text-sm text-muted-foreground">To:</span>
-        <Combobox
-          // Never opens by itself: OpenBot picks unless the person opens it to choose.
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          autoHighlight
-          multiple
-          items={profiles ?? []}
-          isItemEqualToValue={(item: AgentProfile, value: AgentProfile) =>
-            item.id === value.id
-          }
-          itemToStringLabel={(item: AgentProfile) => item.name}
-          itemToStringValue={(item: AgentProfile) => item.id}
-          onValueChange={(next: AgentProfile[], details) => {
-            const kept = toFieldChange(selected, next, details.reason);
-            setPicked(kept);
-            setAskedForBot(false);
-            // The first Bot stays in the URL so a reload keeps the conversation's recipient; the
-            // rest of a group lives in the page. Not a separate navigation history entry.
-            void navigate({
-              replace: true,
-              search: kept[0] ? { agent: kept[0].id } : {},
-              state: ownedBy(composition),
-            });
+        <ToField
+          bots={selected}
+          hasFallback={Boolean(fallback)}
+          inputRef={pickerInput}
+          meId={meId}
+          onChange={(next) => {
+            chooseBots(next.bots);
+            setPeople(next.people);
           }}
-          value={selected}
-        >
-          <ComboboxChips
-            ref={anchor}
-            className="flex-1 border-none bg-transparent! focus-within:ring-0"
-          >
-            {selected.map((profile) => (
-              <ComboboxChip
-                className="gap-1.5 pl-1"
-                key={profile.id}
-                removeLabel={`Remove ${profile.name}`}
-              >
-                <ChannelAvatar participantIds={[profile.id]} size={16} />
-                {profile.name}
-              </ComboboxChip>
-            ))}
-            <ComboboxChipsInput
-              ref={pickerInput}
-              // Home's hint, said where the choice is made: nobody here means OpenBot picks.
-              placeholder={
-                selected.length
-                  ? "Add another Bot for a group…"
-                  : fallback
-                    ? "OpenBot picks the right Bot, or choose one…"
-                    : "Choose a Bot…"
-              }
-            />
-          </ComboboxChips>
-          {/* Allow max-w to constrain the popup even though its anchor is full-width. */}
-          <ComboboxContent
-            anchor={anchor}
-            className="flex min-w-0 max-w-lg flex-col"
-            sideOffset={12}
-          >
-            <div className="shrink-0 border-b p-1">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => {
-                  setPickerOpen(false);
-                  setCreatingBot(true);
-                }}
-              >
-                <AgentOrb size="24px" state="idle" />
-                <span className="font-medium">New Bot</span>
-                <span className="text-muted-foreground">Create a new Bot</span>
-              </button>
-            </div>
-            <ComboboxEmpty>No Bots found.</ComboboxEmpty>
-            <ComboboxList className="min-h-0">
-              {(item: AgentProfile) => (
-                <ComboboxItem key={item.id} value={item} className="h-10">
-                  <ChannelAvatar participantIds={[item.id]} size={24} />
-                  {item.name}
-                  <span className="truncate text-muted-foreground ml-1">
-                    {item.title}
-                  </span>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
+          onNewBot={() => setCreatingBot(true)}
+          onOpenChange={setPickerOpen}
+          open={pickerOpen}
+          people={offersShared ? people : []}
+          peopleOffered={offersShared}
+          roster={profiles ?? []}
+        />
       </div>
-      {offersShared && selected.length > 0 ? (
-        <SharedPeopleField onChange={setPeople} people={people} />
+      {shared ? (
+        <p className="border-b border-border px-4 py-2 text-muted-foreground text-xs">
+          Bots here work for the conversation. They can't use anyone's personal
+          accounts, and everyone here can ask them.
+        </p>
       ) : null}
       <NewBotSheet
         open={creatingBot}
@@ -595,6 +639,16 @@ function NewConversation({ composition }: { composition: string }) {
          * group's first message too: its transcript says "Thinking" under it once it opens.
          */
         busy={sent !== null}
+        blank={
+          sent ? undefined : (
+            <NewConversationCard
+              keys
+              onToggle={toggle}
+              picked={pickedKeys}
+              rows={rows ?? []}
+            />
+          )
+        }
         starterSuggestions={
           !group && !sent ? (
             <StarterSuggestions

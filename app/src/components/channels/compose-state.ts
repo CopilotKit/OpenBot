@@ -52,12 +52,15 @@ export type PersonRecipient = { email: string; name: string | null };
 /** The most people one start may add, as the API takes them. */
 export const MAX_PEOPLE = 50;
 
-/** People make a conversation shared, whatever its number of Bots. */
+/**
+ * People make a conversation shared, whatever its number of Bots. With none picked yet, OpenBot picks
+ * the Bot from the first message, as it does when To: is empty.
+ */
 export function startsShared(
-  recipients: readonly Recipient[],
+  _recipients: readonly Recipient[],
   people: readonly PersonRecipient[],
 ): boolean {
-  return recipients.length >= 1 && people.length >= 1;
+  return people.length >= 1;
 }
 
 /** Whether these recipients make a group rather than a conversation with one Bot. */

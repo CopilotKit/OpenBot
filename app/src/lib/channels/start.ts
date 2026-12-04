@@ -381,6 +381,19 @@ export function useStartChannel(
      * model pick for that Bot is settled (`pickFor`, when the composer offered one), then it starts.
      * Home and a new conversation with nobody in To: both start this way.
      */
+    /**
+     * The Bot OpenBot picks for a message nobody was named for, as `startPicked` picks it, for a
+     * start that goes on differently: a shared conversation with people and no Bot chosen.
+     */
+    pickBot: (input: {
+      text: string;
+      skills: readonly string[];
+      roster: readonly AgentProfile[] | undefined;
+    }) =>
+      pickBotFor({
+        ...input,
+        route: (text, skills) => routeMessage(text, undefined, skills),
+      }),
     startPicked: async (input: {
       text: string;
       skills: readonly string[];
