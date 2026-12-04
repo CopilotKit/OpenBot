@@ -695,6 +695,7 @@ jobs:
             app/tests/admin-notion-one-press-layout.test.tsx
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
+            app/tests/agent-orb-zoom.test.tsx
             app/tests/another-account-layout.test.tsx
             app/tests/app-error-reporting-browser.test.ts
             app/tests/app-frame-skeleton-still.test.tsx
