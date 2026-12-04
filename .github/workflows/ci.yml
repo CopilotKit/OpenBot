@@ -629,7 +629,10 @@ jobs:
   # and its Connect to an OpenBot opening Settings → Computer at Connection.
   # And an error made in a same-origin frame reported as itself, never "A object was thrown", and
   # on a page Cloudflare wrote its script into, Cloudflare's own errors left out while OpenBot's
-  # own Trusted Types refusals are still reported. In the image, as above:
+  # own Trusted Types refusals are still reported.
+  # And the booking calendar and a Mermaid diagram when WebKit can't read a canvas's pixel back
+  # (`getImageData` throwing `InvalidStateError`): the calendar in Calendly's own colours rather
+  # than the error screen, the diagram drawn in its default colours. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
@@ -718,6 +721,7 @@ jobs:
             app/tests/browse-apps-pages.test.tsx
             app/tests/browse-steps-layout.test.tsx
             app/tests/bug-reports-layout.test.tsx
+            app/tests/canvas-colour-read.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
