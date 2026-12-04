@@ -42,12 +42,27 @@ function onlySources(said: string): boolean {
 /** A table's rule under its heading: `| --- | :--: |`. */
 const TABLE_RULE = /^:?-{2,}:?$/;
 
+/**
+ * A table row cut at each `|` that is not escaped (`\|`), read character by character rather than
+ * with a lookbehind, which Safari reads only from 16.4 (app/tests/older-safari-build.test.ts).
+ */
+export function cellsOf(row: string): string[] {
+  const cells: string[] = [];
+  let start = 0;
+  for (let at = 0; at < row.length; at++) {
+    if (row[at] !== "|" || row[at - 1] === "\\") continue;
+    cells.push(row.slice(start, at));
+    start = at + 1;
+  }
+  cells.push(row.slice(start));
+  return cells;
+}
+
 /** One row of a Markdown table as a sentence would say it: "Begins: Columbia Lake". */
 function tableRow(line: string): string | null {
   const row = line.trim();
   if (!row.startsWith("|") && !row.endsWith("|")) return null;
-  const cells = row
-    .split(/(?<!\\)\|/)
+  const cells = cellsOf(row)
     .map((cell) => cell.trim())
     .filter(Boolean);
   if (cells.length === 0 || cells.every((cell) => TABLE_RULE.test(cell)))
@@ -55,6 +70,13 @@ function tableRow(line: string): string | null {
   const [first, ...rest] = cells;
   return rest.length ? `${first}: ${rest.join(", ")}` : (first ?? "");
 }
+
+/**
+ * Underscores that close emphasis: after a character that is not a space, before the end or a
+ * character that is not a letter or a number. The character before is matched and put back, rather
+ * than looked behind at, which Safari reads only from 16.4 (app/tests/older-safari-build.test.ts).
+ */
+export const CLOSING_UNDERSCORES = /(\S)_+(?=$|[^\p{L}\p{N}])/gu;
 
 /** Markdown's marks taken off one line, leaving the words. */
 function withoutMarks(line: string): string {
@@ -78,7 +100,7 @@ function withoutMarks(line: string): string {
       .replace(/`+/g, "")
       .replace(/\*+|~~/g, "")
       .replace(/(^|[^\p{L}\p{N}])_+(?=\S)/gu, "$1")
-      .replace(/(?<=\S)_+(?=$|[^\p{L}\p{N}])/gu, "")
+      .replace(CLOSING_UNDERSCORES, "$1")
       .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, "$1")
       .replace(/\s+/g, " ")
       .trim()

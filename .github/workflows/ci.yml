@@ -758,6 +758,7 @@ jobs:
             app/tests/name-the-admins-layout.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
             app/tests/offline-conversation-layout.test.tsx
+            app/tests/older-safari-build.test.ts
             app/tests/one-press-connect-layout.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx
