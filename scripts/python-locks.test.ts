@@ -146,3 +146,15 @@ test("every pip install in an image or a workflow installs a hashed lock and not
   // would pass anything.
   expect(installs).toBeGreaterThan(pythonBots.length);
 });
+
+test("every Python example has a uv.lock beside its pyproject.toml", () => {
+  const examples = readdirSync(join(ROOT, "examples")).filter((name) =>
+    existsSync(join(ROOT, "examples", name, "pyproject.toml")),
+  );
+  expect(examples).toContain("pydantic-ai-bot");
+  for (const example of examples)
+    expect(
+      existsSync(join(ROOT, "examples", example, "uv.lock")),
+      example,
+    ).toBe(true);
+});
