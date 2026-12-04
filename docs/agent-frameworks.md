@@ -279,6 +279,43 @@ app.include_router(router)
 
 Your flow then reads the role and the guidance in `self.state.messages`. Choose **CrewAI** in New Bot.
 
+### A conversational CrewAI Agent
+
+An `Agent(conversational=True)` served with `add_crewai_flow_fastapi_endpoint(..., conversational=True)`
+needs more than the route above. That path drops every system message of a run, not only the first.
+CrewAI also runs an Agent's tools itself, while the tools OpenBot gives a Bot are run by the server.
+The Bot asks for one and the run ends. Finally, the adapter gives each earlier message of the thread a
+new id in its snapshots, so the app shows the conversation twice.
+
+OpenBot's own CrewAI Bot is built this way, and
+[`agent-crewai/src/main.py`](../agent-crewai/src/main.py) handles all three. It keeps the run's system
+messages for the Agent, each where it was in the thread, and turns OpenBot's tools into tools that
+hand the call back. It also keeps each message's id. Read it as a reference rather than copying it
+whole: it imports modules from OpenBot's `shared/` folder (the model settings, the run's model key,
+Gemini's signatures and the progress reminder) that your server does not have. It also relies on
+parts of CrewAI and ag-ui-crewai that neither publishes, so pin both to exact versions, as
+`agent-crewai/requirements.txt` does. Tools you add to your Agent run in your process as usual.
+
+Handing a call back needs a few more things that the file also does:
+
+- **The tool's name.** CrewAI shows the model `sanitize_tool_name(name)`, so `showBarChart` reaches
+  it as `show_bar_chart`, and the model calls it by that. The call goes back under the server's name.
+- **Its schema.** CrewAI offers tools in strict mode, which closes every object, so an open-ended one
+  (an artifact's `content`, a patch's `value`) could only ever be sent `{}`. Offer OpenBot's tools
+  with their own schema and `strict` off, as the Bot did before. Don't build a Pydantic model from
+  the schema either: CrewAI's `create_model_from_schema` fails the run on a `format: email` field
+  unless `email-validator` is installed, and on tuple-style `items`.
+- **Its arguments.** A model may still send `null` for an optional property it means to leave out.
+  The `null`s the tool's own schema did not allow are taken out of the handed-back call.
+- **The words with it.** CrewAI keeps a step that called tools with no content. The words the model
+  streamed in that step are the reply's content, so a line on a long job reaches the person.
+- **The client.** Name the provider (`LLM(model=..., provider="openai")`). Given `openai/<model>`,
+  CrewAI sends a model it has not heard of (a Gemini model on a gateway, `qwen/qwen3-8b` on a local
+  server) to LiteLLM, which offers it no tools at all.
+
+A `developer` message is an instruction too: ag-ui-crewai seeds it into the session, whose messages
+have no such role, so the state's validator leaves it out there.
+
 ## Claude Agent SDK
 
 `ag-ui-claude-sdk` sends Claude only the last message of a run, so the system messages never reach

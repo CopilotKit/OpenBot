@@ -210,7 +210,10 @@ def run_job(monkeypatch, provider, model, steps, lines=(), earlier=()):
         events = _events(response.text)
         assert not [event for event in events if event["type"] == "RUN_ERROR"], events
         streams.append(response.text)
-        thread = _thread_after(events, messages)
+        # The server drops its own instructions from the thread that comes back and writes them
+        # anew on every run; the conversational CrewAI Bot's snapshots leave them out already.
+        own = [m for m in messages if m["id"].startswith("standing-role:")]
+        thread = [*own, *(m for m in _thread_after(events, messages) if m not in own)]
         answered = {m.get("toolCallId") for m in thread if m["role"] == "tool"}
         pending = [
             call for m in thread[len(messages):] if m["role"] == "assistant"
@@ -233,7 +236,12 @@ def run_job(monkeypatch, provider, model, steps, lines=(), earlier=()):
 def _words(content):
     if isinstance(content, str):
         return content
-    return "".join(part.get("text") or "" for part in content or [] if isinstance(part, dict))
+    # A text part's words, or an Anthropic tool result's, where this Bot puts the note.
+    return "".join(
+        part.get("text") or _words(part.get("content")) if part.get("type") == "tool_result" else part.get("text") or ""
+        for part in content or []
+        if isinstance(part, dict)
+    )
 
 
 def reminders_in(request):
@@ -242,12 +250,18 @@ def reminders_in(request):
 
 
 def _follows(request, at, call_id):
-    """Whether the reminder at `at` comes right after call `call_id`'s result."""
+    """Whether the reminder at `at` comes right after call `call_id`'s result.
+
+    In the person's turn, CrewAI would take a note of its own for the turn's request, so this Bot
+    adds it to the latest result: in the turn that holds it, after its words.
+    """
     message = request["messages"][at]
     if isinstance(message.get("content"), list):  # Anthropic: the result and the note in one turn
         blocks = message["content"]
         results = [b for b in blocks if b.get("type") == "tool_result"]
         return results and results[-1]["tool_use_id"] == call_id and REMINDER in _words(blocks[-1:])
+    if message.get("role") == "tool":  # the note added to the result
+        return message.get("tool_call_id") == call_id
     previous = request["messages"][at - 1]
     return previous.get("role") == "tool" and previous.get("tool_call_id") == call_id
 
@@ -318,12 +332,12 @@ def test_every_model_is_reminded_in_the_form_it_takes(monkeypatch, provider, mod
         assert len(reminders_in(request)) == 1
     [at] = reminders_in(requests[5])
     assert _follows(requests[5], at, "call_5")
-    expected = (
-        {"role": "system", "content": REMINDER}
-        if form == "system"
-        else {"role": "user", "content": REMINDER_IN_TURN}
-    )
-    assert requests[5]["messages"][at] == expected
+    if form == "system":
+        assert requests[5]["messages"][at] == {"role": "system", "content": REMINDER}
+    else:
+        # After the result's own words, in the result it follows.
+        message = requests[5]["messages"][at]
+        assert message["role"] == "tool" and message["content"].endswith("\n\n" + REMINDER_IN_TURN)
     assert_never_shown(streams)
 
 
