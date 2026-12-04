@@ -1015,6 +1015,12 @@ fn the_window_shown_anew_drops_a_waiting_trade() {
         },
     ];
     shown.extend(connect_through_the_window(&shell, &address, true));
+    // The trade's page loaded, so a load elsewhere would count, were the trade still waiting.
+    window_loaded(
+        &shell,
+        &address,
+        openbot_desktop_lib::connected::window::SIGNED_IN_PATH,
+    );
     shell
         .ask(SETUP, "show_connected")
         .expect("shown again at its own origin");
@@ -1222,6 +1228,7 @@ fn an_older_page_that_goes_on_without_saying_ends_setup_as_before() {
         assert_eq!(queued(&shell), shown, "named {named}: not before its page loaded");
         window_loads(&shell, &address, page);
         window_loaded(&shell, &address, page);
+        std::thread::sleep(Duration::from_millis(300));
         assert_eq!(queued(&shell), shown, "named {named}: not yet");
         window_loads(&shell, &address, "/channel/c_1");
         if named {
