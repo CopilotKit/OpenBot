@@ -175,7 +175,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cosign-curl"
           printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         env:
           CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:
@@ -253,40 +253,53 @@ jobs:
           echo "becomes_latest=$becomes_latest" >> "$GITHUB_OUTPUT"
           echo "$VERSION becomes the latest release: $becomes_latest."
 
-  # Whether the full CI suite runs again on the release commit (scripts/release-ci-gate.ts). A release
-  # PR that changes only the release files (the versions, CHANGELOG.md and release-policy.json),
-  # merged onto a commit main's CI passed, has a tree that has already been through every check, so
-  # `checks` below is skipped and that run stands in for it. Anything else in the diff, or a parent
-  # whose CI did not pass, runs the full suite as before. When the suite is skipped, the checks CI
-  # makes that read the release files run here instead, so a changelog or policy edited in the
-  # release PR is still held to them.
+  # What runs on the release commit (scripts/release-ci-gate.ts): no test runs again on a tree that
+  # already passed it. The gate looks for a commit whose CI passed (the release commit itself, its
+  # first parents, or main's) and whose tree differs from the release commit's in nothing a run
+  # would check differently, and runs only the difference:
+  #
+  # - `reuse`, the same tree, a revert back to a tree that passed included: nothing runs again, but
+  #   the support window, which counts from the day of the release.
+  # - `release-files`, only the versions, CHANGELOG.md and release-policy.json differ: the checks
+  #   that read them run here.
+  # - `tests`, only those and the suite's test files differ: the release-file checks and types run
+  #   here, and the changed tests, in each engine they run in, in `release tests`.
+  # - `full`, anything else, or anything it cannot read: `checks` below runs the full suite.
   gate:
     name: checks needed
     needs: [metadata, verify]
     if: needs.metadata.outputs.is_release == 'true'
     runs-on: ubuntu-latest
-    # The decision waits up to 10 minutes for main's CI on the parent while it is still running
+    # The decision waits up to 10 minutes for CI still running on a commit that would stand in
     # (MAX_WAIT_SECONDS in the script), then the release-file checks below run.
     timeout-minutes: 20
     permissions:
       contents: read
-      # To read main's CI runs.
+      # To read the CI runs that stand in.
       actions: read
     outputs:
       full_checks: ${{ steps.decide.outputs.full_checks }}
+      mode: ${{ steps.decide.outputs.mode }}
+      tests: ${{ steps.decide.outputs.tests }}
+      browser_tests: ${{ steps.decide.outputs.browser_tests }}
+      webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
+      desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
     steps:
-      # The release commit and its parent, which the decision compares.
+      # The release commit and the history it is compared with: its own first parents, and main's
+      # for a release branch. Without file contents, which the decision fetches for the few files it
+      # reads; the release commit's own tree is checked out whole.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
           no-cache: true
       - id: decide
-        name: Decide whether the full checks run again
+        name: Decide what runs again
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/release-ci-gate.ts "$GITHUB_SHA"
@@ -295,18 +308,22 @@ jobs:
       # CI's `format, lint, types` job formats and lints package.json and the policy, and checks the
       # versions the release moved still agree with each other.
       - name: Format and lint
-        if: steps.decide.outputs.full_checks == 'false'
+        if: steps.decide.outputs.mode == 'release-files' || steps.decide.outputs.mode == 'tests'
         run: |
           set -euo pipefail
           bun run format:check
           bun run lint
+      # The changed tests are type checked, as CI's `format, lint, types` would.
+      - name: Types
+        if: steps.decide.outputs.mode == 'tests'
+        run: bun run typecheck
       - name: Desktop version tracks the release version
-        if: steps.decide.outputs.full_checks == 'false'
+        if: steps.decide.outputs.mode == 'release-files' || steps.decide.outputs.mode == 'tests'
         run: bun desktop/scripts/desktop-version.ts check
       # Every test that reads the changelog or the policy, found by name so a new one is included
       # without anybody adding it here.
       - name: The tests that read CHANGELOG.md and release-policy.json
-        if: steps.decide.outputs.full_checks == 'false'
+        if: steps.decide.outputs.mode == 'release-files' || steps.decide.outputs.mode == 'tests'
         run: |
           set -euo pipefail
           tests=()
@@ -316,10 +333,63 @@ jobs:
           test "${#tests[@]}" -gt 0
           printf '%s\n' "${tests[@]}"
           bun test "${tests[@]}"
+      # CI's `API spec` holds every deprecation's sunset to 365 days after the release that first
+      # serves it, and for a deprecation no release has served yet that day is this one's, known only
+      # now. So it runs again here, on the day this release is published, before anything is tagged:
+      # v1.2.8 shipped two sunsets 364 days out, and main's checks failed from the moment it was out.
+      - name: The published releases
+        if: steps.decide.outputs.full_checks == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName,publishedAt,isPrerelease > "$RUNNER_TEMP/releases.json"
+      - name: The 12-month support window holds on the day this is published
+        if: steps.decide.outputs.full_checks == 'false'
+        run: bun scripts/support-window.ts check --releases "$RUNNER_TEMP/releases.json"
 
-  # The same checks CI runs, against the commit being published, unless `gate` found the release
-  # commit is the release files on a commit main's CI passed. This or that run is the gate: nothing is
-  # built or tagged unless one of them passed on this tree.
+  # The test files the release commit changed from the tree whose CI passed, with every test that
+  # names one, when `gate` found nothing else changed: each in the engines CI runs it in, as CI's
+  # `tests (changed files)` runs them (scripts/ci-run-tests.ts). A browser test runs in Chromium, and
+  # in WebKit too when it asks for it; the desktop setup window's from desktop/.
+  release-tests:
+    name: release tests
+    needs: [metadata, verify, gate]
+    if: needs.metadata.outputs.is_release == 'true' && needs.gate.outputs.mode == 'tests'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25 # installs the browsers it needs, then runs a few files
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      # The same installs as CI's, since a changed file can be anywhere the suite looks.
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: agent-mastra
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - name: Install Chromium
+        if: needs.gate.outputs.browser_tests != '[]' || needs.gate.outputs.desktop_browser_tests != '[]'
+        run: bunx playwright-core install --with-deps --no-shell chromium
+      - name: Install WebKit
+        if: needs.gate.outputs.webkit_tests != '[]'
+        run: bunx playwright-core install --with-deps webkit
+      - name: Run the changed tests
+        env:
+          TESTS: ${{ needs.gate.outputs.tests }}
+          BROWSER_TESTS: ${{ needs.gate.outputs.browser_tests }}
+          WEBKIT_TESTS: ${{ needs.gate.outputs.webkit_tests }}
+          DESKTOP_BROWSER_TESTS: ${{ needs.gate.outputs.desktop_browser_tests }}
+        run: bun scripts/ci-run-tests.ts
+
+  # The same checks CI runs, against the commit being published, unless `gate` found a tree whose CI
+  # passed that differs from this one only in the release files and tests. This or that run is the
+  # gate: nothing is built or tagged unless one of them passed on this tree.
   checks:
     needs: [metadata, verify, gate]
     if: needs.metadata.outputs.is_release == 'true' && needs.gate.outputs.full_checks == 'true'
@@ -342,15 +412,18 @@ jobs:
   # decision made in `verify`, the same one that marks the GitHub release Latest: whoever pulls
   # `latest` gets the newest stable release, never a candidate, a beta or an older patch.
   #
-  # After `checks` passed, or after `gate` passed having decided `checks` need not run. Nothing else:
-  # a `checks` skipped for any other reason, or a `gate` that failed, publishes nothing.
+  # After `checks` passed, or after `gate` passed having decided `checks` need not run, and the
+  # changed tests passed when it decided they run. Nothing else: a `checks` or `release tests`
+  # skipped for any other reason, or a `gate` that failed, publishes nothing.
   images:
-    needs: [metadata, verify, gate, checks]
+    needs: [metadata, verify, gate, release-tests, checks]
     if: >-
       !cancelled() && needs.metadata.outputs.is_release == 'true' &&
       needs.verify.result == 'success' && needs.gate.result == 'success' &&
       (needs.checks.result == 'success' ||
-       (needs.checks.result == 'skipped' && needs.gate.outputs.full_checks == 'false'))
+       (needs.checks.result == 'skipped' && needs.gate.outputs.full_checks == 'false' &&
+        (needs.release-tests.result == 'success' ||
+         (needs.release-tests.result == 'skipped' && needs.gate.outputs.mode != 'tests'))))
     uses: $/.github/workflows/images.yml
     with:
       ref: ${{ github.sha }}
@@ -463,7 +536,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cosign-curl"
           printf '%s\n' retry-all-errors 'retry-delay = 10' 'retry-max-time = 120' > "$RUNNER_TEMP/cosign-curl/.curlrc"
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         env:
           CURL_HOME: ${{ runner.temp }}/cosign-curl
         with:

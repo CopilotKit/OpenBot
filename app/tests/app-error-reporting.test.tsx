@@ -20,6 +20,7 @@ import {
   installAppErrorReporting,
   ReportedErrorComponent,
   resetAppErrorReports,
+  stackFiles,
 } from "@/lib/error-reporting";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { router as appRouter } from "@/router";
@@ -90,6 +91,31 @@ function renderBrokenScreen(message: string) {
   return render(<RouterProvider router={router} />);
 }
 
+test("a stack's addresses are read as Chromium and WebKit write them, top first", () => {
+  // Cloudflare's refusal on OpenBot Cloud, 3 December 2026, as each engine wrote it.
+  expect(
+    stackFiles(
+      "TypeError: This document requires 'TrustedHTML' assignment.\n    at HTMLDocument.c (https://my.open.bot/sign:291:154)",
+    ),
+  ).toEqual(["https://my.open.bot/sign"]);
+  expect(stackFiles("c@https://my.open.bot/sign:291:145")).toEqual([
+    "https://my.open.bot/sign",
+  ]);
+  // OpenBot's own files, on a port, a frame with no name, and a line the engine wrote no address for.
+  expect(
+    stackFiles(
+      "TypeError: x\n    at https://openbot.test/fixture.js:18441:15\n    at f (http://localhost:5173/src/lib/a.tsx?t=1:3:9)\n    at new Promise (<anonymous>)",
+    ),
+  ).toEqual([
+    "https://openbot.test/fixture.js",
+    "http://localhost:5173/src/lib/a.tsx?t=1",
+  ]);
+  expect(
+    stackFiles("parse@[native code]\n@https://openbot.test/fixture.js:1:2"),
+  ).toEqual(["https://openbot.test/fixture.js"]);
+  expect(stackFiles(undefined)).toEqual([]);
+});
+
 test("the app's error screen is the reporting one", () => {
   expect(appRouter.options.defaultErrorComponent).toBe(ReportedErrorComponent);
 });
@@ -102,7 +128,7 @@ test("a screen that throws shows the error screen and sends one report, through 
     );
     await waitFor(() =>
       expect(
-        view.getByRole("heading", { name: "Something went wrong" }),
+        view.getByRole("heading", { name: "This page couldn't be shown" }),
       ).toBeTruthy(),
     );
     await waitFor(() => expect(reports).toHaveLength(1));

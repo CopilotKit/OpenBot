@@ -14,7 +14,8 @@ import {
   resyncArtifacts,
 } from "@/lib/artifacts/activity";
 import { HELD_OUT_NOW, holdOut, SSO_REQUIRED_CLOSE } from "@/lib/auth/held-out";
-import { CAPABILITIES } from "@/lib/client";
+import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
+import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
 import {
@@ -666,11 +667,22 @@ export function recoveryReadDelayMs(random: number = Math.random()): number {
 /**
  * The socket names the newer messages this app understands in its query, as every request does in
  * its OpenBot-Capabilities header (`lib/client.ts`): a browser can't set a header on a WebSocket.
+ * It names this app too (`client`), as the OpenBot-Client header does, so a socket OpenBot refuses
+ * is logged with the app that asked.
  */
 function socketUrl() {
-  const query = new URLSearchParams({ [CAPABILITIES_QUERY]: CAPABILITIES });
+  const query = new URLSearchParams({
+    [CAPABILITIES_QUERY]: CAPABILITIES,
+    client: CLIENT_NAME,
+  });
   return `${buildSocketUrl(apiSocketPath("/conversation-events"))}?${query}`;
 }
+
+/**
+ * How seldom a socket that goes on being refused before it opens asks again who is signed in, once
+ * OpenBot said somebody is: as seldom as the slowest reconnect.
+ */
+const ASK_AGAIN_MS = MAX_RETRY_MS;
 
 export function useChannelEvents() {
   const queryClient = useQueryClient();
@@ -699,11 +711,51 @@ export function useChannelEvents() {
     let stopped = false;
     // Embedded, a socket refused for want of a session renews it once and opens again at once.
     const renewal = embedSocketRenewal();
+    /** When this socket last asked who is signed in, after being refused before it opened. */
+    let askedAt: number | undefined;
+    /** Waiting for somebody to be signed in again, after OpenBot said nobody is. */
+    let stopWaiting: (() => void) | undefined;
 
     const retryLater = () => {
       if (stopped) return;
       retryTimer = window.setTimeout(connect, reconnectDelayMs(attempts));
       attempts += 1;
+    };
+
+    /*
+     * Nobody signed in: not reconnected. The app runs its gate again (`SignedOutWatch`), which takes
+     * the tab to signing in, and this screen goes with it. Should the gate keep the tab (OpenBot
+     * Desktop renewed its sign-in), the socket opens again once somebody is signed in.
+     */
+    const waitForSignIn = () => {
+      if (stopped || stopWaiting) return;
+      const stop = queryClient.getQueryCache().subscribe(() => {
+        if (!signedInNow(queryClient)) return;
+        stop();
+        stopWaiting = undefined;
+        attempts = 0;
+        connect();
+      });
+      stopWaiting = stop;
+    };
+
+    /**
+     * Refused before it opened. A browser never shows the page why, so OpenBot is asked who is
+     * signed in (`askWhoIsSignedIn`): on the first refusal since the socket was last open, and then
+     * no more often than {@link ASK_AGAIN_MS}. Nobody: wait for a sign-in; anything else: as before.
+     */
+    const refusedBeforeOpening = () => {
+      const now = Date.now();
+      if (askedAt !== undefined && now - askedAt < ASK_AGAIN_MS) {
+        retryLater();
+        return;
+      }
+      askedAt = now;
+      askWhoIsSignedIn(queryClient).then((answer) => {
+        if (stopped) return;
+        if (answer === "signed-out") waitForSignIn();
+        else retryLater();
+      }, retryLater);
     };
 
     /** Read the lists, as nothing patched while the socket was not heard can be trusted. */
@@ -745,6 +797,7 @@ export function useChannelEvents() {
         opened = true;
         renewal.opened();
         attempts = 0;
+        askedAt = undefined;
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
          * let go of: the read below is the best word there is. This tab's own turns stay held.
@@ -894,8 +947,8 @@ export function useChannelEvents() {
           renewal.closedBeforeOpening().then((renewed) => {
             if (stopped) return;
             if (renewed) connect();
-            else retryLater();
-          }, retryLater);
+            else refusedBeforeOpening();
+          }, refusedBeforeOpening);
           return;
         }
         retryLater();
@@ -906,6 +959,7 @@ export function useChannelEvents() {
 
     return () => {
       stopped = true;
+      stopWaiting?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       if (readTimer !== undefined) window.clearTimeout(readTimer);
       // Cleared first: the close below must not schedule a reconnect for a screen that is gone.

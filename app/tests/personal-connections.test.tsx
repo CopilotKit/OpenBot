@@ -268,7 +268,7 @@ describe("Connections in the personal edition", () => {
       const { view, user } = draw(edition);
       await view.findByText("No connections yet");
       expect(view.queryByTestId("account-notion")).toBeNull();
-      await user.click(view.getByRole("link", { name: "Browse apps" }));
+      await user.click(view.getByRole("tab", { name: "Browse apps" }));
       await view.findByTestId("account-notion");
     });
 
@@ -295,12 +295,7 @@ describe("Connections in the personal edition", () => {
     pageSize = 2;
     servers = [server("notion"), server("google-drive"), server("exa")];
     const { view } = draw("personal", "/connections", { fetchApps: true });
-    const yours = (
-      await view.findByRole("heading", { name: "Your connections" })
-    ).parentElement?.parentElement as HTMLElement;
-    await waitFor(() =>
-      expect(within(yours).getByTestId("account-exa")).toBeTruthy(),
-    );
+    expect(await view.findByTestId("account-exa")).toBeTruthy();
     expect(within(tile(view, "exa")).getByText("On")).toBeTruthy();
     expect(view.queryByTestId("account-exa-authenticated")).toBeNull();
   });
@@ -404,16 +399,10 @@ test("with a broker set up, the navigation opens its directory of more apps", as
   expect(browse.getAttribute("href")).toBe("/connections/browse/composio");
 });
 
-/** The section a heading titles. */
-const sectionOf = (heading: HTMLElement) =>
-  heading.closest("section") as HTMLElement;
-
 test("the shared toolbar stays above the connections grid", async () => {
   connected = ["notion"];
   const { view } = draw("personal");
-  const yours = sectionOf(
-    await view.findByRole("heading", { name: "Your connections" }),
-  );
+  const yours = await view.findByTestId("account-notion");
   const search = view.getByRole("textbox", { name: "Search apps" });
   expect(search.closest(".sticky")).toBeTruthy();
   expect(
@@ -428,7 +417,9 @@ test("a search that matches nothing says No matches, with no sections and no dir
   await view.findByTestId("account-browse");
   await user.type(view.getByRole("textbox", { name: "Search apps" }), "zzzz");
   expect(await view.findByText("No matches")).toBeTruthy();
-  expect(view.getByText("Nothing matches “zzzz”.")).toBeTruthy();
+  expect(
+    view.getByText("Nothing matches “zzzz”. Clear the search to see them all."),
+  ).toBeTruthy();
   expect(
     view.container.querySelector(".icon-search:not([aria-hidden])"),
   ).not.toBeNull();

@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import type { Browser } from "playwright-core";
 import { marksPlugin } from "./marks-plugin";
+import { test } from "./renderer-crash";
 
 /**
  * AN OPEN ARTIFACT'S SOCKET STOPS ASKING AN ADDRESS THAT ISN'T THERE.

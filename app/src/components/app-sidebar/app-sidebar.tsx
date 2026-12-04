@@ -31,8 +31,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { section } = useOpenSection();
   /*
    * Both panels stay mounted once shown, the one not open out of sight: going back to a panel finds
-   * it as it was left (its search, its scroll, which Bots are open), and the Bots panel's top three
-   * are taken once a page, not again on every visit. The Bots panel waits to be first opened.
+   * it as it was left (its search, its scroll, which Bots are open). The Bots panel waits to be
+   * first opened.
    */
   const bots = section === "bots";
   const [botsShown, setBotsShown] = useState(bots);

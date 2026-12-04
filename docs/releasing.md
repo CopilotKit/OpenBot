@@ -222,8 +222,10 @@ verify one.
 
 ### The updater
 
-A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and every six
-hours while it runs. When that address does not answer, it reads
+A signed app reads `https://downloads.copilotkit.ai/latest/latest.json` at launch and then every
+12 to 18 minutes while it runs: 15 minutes give or take a fifth, drawn afresh for each wait, so apps
+launched together do not keep reading the feed at the same moment. When that address does not
+answer, it reads
 `https://github.com/CopilotKit/OpenBot/releases/latest/download/latest.json`, the file
 [Downloads sync](#downloadscopilotkitai) copies there. Both addresses are `plugins.updater.endpoints`
 in `tauri.macos-signing.conf.json` and `tauri.windows-signing.conf.json`, in that order, and the
@@ -945,15 +947,15 @@ behavior it is never reached, and on the default behavior it serves what `latest
 
 A forced update, for a release with a security problem and for nothing else. The security floor
 names the lowest safe release of OpenBot Desktop, the back end OpenBot Desktop runs on the computer,
-the phone app and the Recorder. An app below its floor shows one notice, "This version of OpenBot
+OpenBot Mobile and the Recorder. An app below its floor shows one notice, "This version of OpenBot
 has a security problem. Update to keep using it.", and nothing else until it is updated. OpenBot
 Desktop also stops the back end it runs on the computer: no Bot runs and routines pause, and nothing
 is deleted. Update and restart then upgrades the back end at the next start, as every update does.
 
 **Never for a company's own OpenBot.** OpenBot Desktop's own back end always follows the floor,
 because it ships with the app. Any other OpenBot follows it only when the floor lists its address
-under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, the phone
-app and the Recorder connected to a company's server ignore the floor, and so does that server.
+under `cloud`, which names OpenBot Cloud's addresses and nothing else. So OpenBot Desktop, OpenBot
+Mobile and the Recorder connected to a company's server ignore the floor, and so does that server.
 
 ### How it works
 
@@ -973,7 +975,8 @@ app and the Recorder connected to a company's server ignore the floor, and so do
   lower one, so a replayed old floor can't lift a block. Each new floor's serial is the published
   one's plus one, and a floor raised by mistake is undone by signing a newer one with a lower floor
   (`lower`).
-- **When apps check.** At launch and every six hours, with the update check. Offline, the floor the
+- **When apps check.** At launch, then OpenBot Desktop every 12 to 18 minutes, on the update
+  check's schedule, and the phone app and the Recorder every six hours. Offline, the floor the
   app kept still holds. An app that has never verified a floor runs as normal.
 - **OpenBot Cloud.** Cloud's server reads the same signed floor and raises its oldest supported app
   releases with it, so an app below the floor is refused with the update screen even if it has not
@@ -1026,8 +1029,9 @@ Then, in order:
 - the version in the tree is checked against the branch that is publishing it, and the changelog is
   checked for a section with that number
 - the commit is checked, as described under [What has to be green](#what-has-to-be-green): the full
-  CI suite, or, when the release PR changed only the release files on a commit main's CI passed,
-  that run and the checks that read the release files
+  CI suite, or, when a commit CI passed has a tree that differs from the release commit's only in
+  the release files and tests, that run and only what differs: nothing for the same tree, the checks
+  that read the release files, and the changed tests
 - the OpenBot images, `ghcr.io/copilotkit/openbot` (the server and every Bot's computer) and
   `openbot-supervisor`, are taken at the tag `backend-images.env` names, the release's version,
   and pinned by digest in `container-images.json`, where `openbot`, `server` and `agent-computer`
@@ -1140,29 +1144,59 @@ and refuses to publish without (see [What merging does](#what-merging-does)).
 These checks gate the publish rather than the proposal, which is why the release PR arriving
 without its own checks does not matter: a pull request opened by a workflow does not trigger them.
 When the release PR merges, the publish workflow's `checks needed` job
-([`scripts/release-ci-gate.ts`](../scripts/release-ci-gate.ts)) decides whether they run again on the
-release commit:
+([`scripts/release-ci-gate.ts`](../scripts/release-ci-gate.ts)) decides what runs again on the
+release commit. A test is never run again on code that already passed it: the job looks for a
+commit whose CI passed and whose tree differs from the release commit's in nothing a run would check
+differently, and runs only the difference.
 
-- When the release commit changes nothing but the release files from the commit it merged onto
-  (its first parent), and main's CI passed on that commit, they do not. That commit's tree has been
-  through all of them already. The release files are `CHANGELOG.md` and `release-policy.json`, which
-  may change freely, and the `version` in `package.json`, the `OPENBOT_BACKEND_TAG` line in
-  `backend-images.env` and the `openbot-desktop` version line in
-  `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, which may change nothing else. Only a run of `ci.yml` for a push to this repository's `main`, at
-  exactly that commit, counts; a pull request's run tests a merge of the PR, not the commit, and
-  skips the component dockerfile checks unless it was labelled `full-ci`. A run still in progress is waited for, up to 10 minutes; past that the full checks run. In
-  their place the job re-runs the checks that read the files the release did change: formatting and
-  lint, the desktop version against `package.json`, and every test that names
-  `CHANGELOG.md` or `release-policy.json`.
-- Otherwise they all run again, as before: when any other path is added, removed, renamed or
-  changed, when a version file changes more than its version, or when main's CI on that commit
-  failed, was cancelled, never ran, could not be read, or was still running after the wait.
+The commits it looks at are the release commit itself, its first parents (along `main`, or along the
+`release/X.Y` branch it publishes on) and `main`'s first parents, 50 of each. It compares trees, not
+history, so a revert back to a tree that passed is that tree, and a candidate that carries main's tree
+at a commit is that commit's tree. Of the commits that qualify, it uses the one that leaves the least
+to run, then the nearest:
 
-The diff is read with renames turned off, so a source file moved onto a release file's name is still
-seen as the source file it removed. Every commit on `main` keeps its own CI run for this (the
-`concurrency` group in `ci.yml` is per commit on `main`), so a commit pushed while another's run was
-in progress still gets a result. A final's parent is its candidate on `release/X.Y`, which main's CI
-never ran on, so a final always runs the full suite.
+- **Same tree.** CI already passed on exactly this tree, on the release commit itself (a second
+  attempt at the publish, once main's run of it passed, or the merge queue's run) or on any commit
+  with the same tree, such as the commit before a change that was then reverted. Nothing runs again
+  but the 12-month support window, which counts from the day of the release.
+- **Release files only.** The trees differ only in the release files: `CHANGELOG.md` and
+  `release-policy.json`, which may change freely, and the `version` in `package.json`, the
+  `OPENBOT_BACKEND_TAG` line in `backend-images.env` and the `openbot-desktop` version line in
+  `desktop/src-tauri/Cargo.toml` and `Cargo.lock`, which may change nothing else. The job runs the
+  checks that read them: formatting and lint, the desktop version against `package.json`, every
+  test that names `CHANGELOG.md` or `release-policy.json`, and the support window.
+- **Release files and tests.** The trees differ only in those and in the suite's test files, each
+  added or changed, none deleted. The job runs the release-file checks and type checks the tree, and
+  `release tests` runs the changed test files, with every test that names one, in each engine CI
+  runs them in: `bun test`, a real Chromium for a browser test, WebKit as well for one on the
+  WebKit job's list in `ci.yml` or that asks for it, and the desktop setup window's browser for one
+  under `desktop/` ([`scripts/ci-run-tests.ts`](../scripts/ci-run-tests.ts)).
+- **Anything else: the full suite.** Any other path added, removed, renamed or changed (the app,
+  `shared/`, `desktop/src-tauri`, the server-facing code, a workflow, a fixture, a Python harness's
+  or the TypeScript engine's test, the docs), a deleted test, a version file that changes more than
+  its version, a diff or a list of engines that could not be read, or no such commit whose CI passed.
+
+A commit's CI passed when one run that tested it finished with every job succeeded or skipped: a run
+of `ci.yml` for a push to this repository's `main` or main's merge queue at exactly that commit, or a
+Publish release run at that commit whose own `checks` ran and passed (`checks / verify`). A pull
+request's run tests a merge of the PR, not the commit, so it never counts, and neither does the
+publish deciding. A run still in progress on an older commit is waited for, up to 10 minutes, unless
+another commit that qualifies has already passed; past that the full suite runs. main's push run of the release
+commit itself is not waited for: it is the full suite on this tree, just started, and waiting would
+only start the same suite later. CI that cannot be read means the full suite.
+
+On v1.2.10 this would have run one changed test and the one test that names it. Its last release PR
+sat on a revert of a change taken back out of the release, and changed one browser test, so its tree
+differs from the last commit CI passed before that change only in the release files and that test.
+Each of its publishes ran the whole suite instead, and the same flaky WebKit crash failed each one.
+
+The diff is read with renames turned off, so a source file moved onto a release file's or a test's
+name is still seen as the source file it removed. Every commit on `main` keeps its own CI run for
+this (the `concurrency` group in `ci.yml` is per commit on `main`), so a commit pushed while another's
+run was in progress still gets a result. A final's parent is its candidate on `release/X.Y`, which
+main's CI never ran on; the candidate's own publish ran every check on it, so a final that changes
+only the release files runs only their checks, and the full suite when the candidate's publish relied
+on another run instead.
 
 The release PR's own CI run is as small, for the same reason
 ([`scripts/ci-changes.ts`](../scripts/ci-changes.ts)). A PR labelled `release`, from this repository's

@@ -89,8 +89,7 @@ export const connectWebRtc: ConnectVoice = async ({
     }
     channel = peer.createDataChannel("oai-events");
     channel.onopen = () => ready.resolve();
-    channel.onerror = () =>
-      fail("The voice connection failed. Please call again.");
+    channel.onerror = () => fail("The call dropped. Call again.");
     channel.onclose = () => fail("The voice call ended. You can call again.");
     channel.onmessage = ({ data }) => {
       if (closed) return;
@@ -105,9 +104,7 @@ export const connectWebRtc: ConnectVoice = async ({
           onEvent(event as VoiceEvent);
         }
       } catch {
-        fail(
-          "The voice service returned an unreadable event. Please call again.",
-        );
+        fail("The call dropped. Call again.");
       }
     };
     const offer = await peer.createOffer();
@@ -118,7 +115,7 @@ export const connectWebRtc: ConnectVoice = async ({
       { ...(offer.sdp === undefined ? {} : { sdp: offer.sdp }) },
       { "Idempotency-Key": idempotencyKey() },
       {
-        fallback: "Could not connect the voice call. Please try again.",
+        fallback: "Couldn't connect the call. Try again.",
         signal,
       },
     );
@@ -131,9 +128,7 @@ export const connectWebRtc: ConnectVoice = async ({
       !("sdp" in answer) ||
       typeof answer.sdp !== "string"
     ) {
-      throw new Error(
-        "The voice service returned an invalid connection. Please try again.",
-      );
+      throw new Error("Couldn't connect the call. Try again.");
     }
     await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
     await ready.promise;

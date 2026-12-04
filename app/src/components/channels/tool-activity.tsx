@@ -5,6 +5,7 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import {
   READ_RESULT_PART,
   withoutPartNote,
@@ -303,6 +304,20 @@ export function asksThePerson(result: string | undefined): boolean {
  * each of them, and those are different questions with different buttons.
  */
 function cardApp(item: ToolItem): string | null {
+  /*
+   * Read over every row on every render of the transcript, outside any row's boundary, so a throw
+   * here blanked the page (a Read of a picture did, its result a list of parts). A row it cannot
+   * read draws no card and is kept.
+   */
+  try {
+    return cardAppOf(item);
+  } catch (error) {
+    console.error("[transcript] a step's card could not be read", error);
+    return null;
+  }
+}
+
+function cardAppOf(item: ToolItem): string | null {
   if (item.result === undefined) return null;
   const answer = asText(item.result);
   const prompt = answer.startsWith(REFUSAL_MARKER)
@@ -416,6 +431,12 @@ export type StepDetails = {
    * has drawn a run of them as one row. Unset for every other step.
    */
   rereads?: number;
+  /**
+   * The attached file a step read part of, by its id, and how many parts: one for a single read,
+   * more once `foldRereads` has drawn a run of reads of the same file as one row. Unset for every
+   * other step.
+   */
+  attachment?: { id: string; name?: string; parts: number };
   /** A command's terminal block, which its row opens to. See `commandCall`. */
   terminal?: ReturnType<typeof commandCall>;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
@@ -424,6 +445,8 @@ export type StepDetails = {
     task?: string;
     /** Null while it works, after a turn that stopped before it answered, or when it was refused. */
     result: SubagentResult | null;
+    /** Another of the person's Bots it was given to, by name, as the call named it. */
+    bot?: string;
   };
 };
 
@@ -617,6 +640,22 @@ function detailsOf(
         : { kind: "tool" }),
     };
   }
+  if (name === READ_ATTACHMENT_TOOL) {
+    // A part of a file attached to the conversation, named by the file's name the answer carries.
+    const id =
+      typeof args.attachment_id === "string" ? args.attachment_id : step.id;
+    const fileName = attachmentReadName(answer);
+    return {
+      ...outcome,
+      kind: "file",
+      label:
+        (refused ? ownToolAttempt(name) : null) ??
+        readToolName(name, outcome.pending).label,
+      ...(fileName ? { detail: fileName } : {}),
+      attachment: { id, ...(fileName ? { name: fileName } : {}), parts: 1 },
+      pages: 0,
+    };
+  }
   if (!name.startsWith("mcp__"))
     return {
       ...outcome,
@@ -682,6 +721,20 @@ function detailsOf(
     connector: connectorName(server),
     appId: server,
   };
+}
+
+/**
+ * The name of the attached file a `read_attachment` step read part of, from the server's answer
+ * (`{ attachment_id, name, offset, text, next_offset, total_length }`), or undefined while it runs or
+ * when it was refused. One reading for a step on a line of its own and one folded with others.
+ */
+export function attachmentReadName(
+  answer: string | undefined,
+): string | undefined {
+  const read = objectOf(answer);
+  return typeof read.name === "string" && read.name.trim()
+    ? read.name.trim()
+    : undefined;
 }
 
 /**
@@ -780,6 +833,9 @@ function subtaskDetails(
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
       result,
+      ...(typeof args.bot === "string" && args.bot.trim()
+        ? { bot: args.bot.trim() }
+        : {}),
     },
   };
 }
@@ -907,6 +963,10 @@ function rereadsPhrase(count: number, running: boolean): string {
  * it read back was for the model), so the one row stands for all of them. Only rereads next to each
  * other join: any other step between them ends the run. One that was blocked, didn't work or was cut
  * off keeps its own row, so its status still reads beside it.
+ *
+ * A run of reads of one attached file is one row the same way: "Read an attached file", beside it
+ * "notes.txt, in 8 parts". A Bot reads a large file part by part, and each part is not news to the
+ * person, who attached the file.
  */
 export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
   const folded: StepDetails[] = [];
@@ -915,8 +975,31 @@ export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
     !step.failed &&
     !step.refused &&
     !step.interrupted;
+  const readsOfOneFile = (last: StepDetails, step: StepDetails) =>
+    last.attachment !== undefined &&
+    step.attachment?.id === last.attachment.id &&
+    [last, step].every(
+      (read) => !read.failed && !read.refused && !read.interrupted,
+    );
   for (const step of steps) {
     const last = folded.at(-1);
+    if (last && step.attachment && readsOfOneFile(last, step)) {
+      const parts = (last.attachment?.parts ?? 1) + step.attachment.parts;
+      const name = step.attachment.name ?? last.attachment?.name;
+      const pending = last.pending || step.pending;
+      folded[folded.length - 1] = {
+        ...last,
+        label: readToolName(READ_ATTACHMENT_TOOL, pending).label,
+        ...(name ? { detail: `${name}, in ${parts} parts` } : {}),
+        pending,
+        attachment: {
+          id: step.attachment.id,
+          ...(name ? { name } : {}),
+          parts,
+        },
+      };
+      continue;
+    }
     if (!last || !joins(step) || !joins(last)) {
       folded.push(step);
       continue;
@@ -951,7 +1034,10 @@ export function summarise(all: readonly StepDetails[]): string {
   const of = (kind: StepKind) => steps.filter((step) => step.kind === kind);
   const phrases: string[] = [];
   // Claude Code's own words for a run of reads and searches.
-  const files = of("file").length;
+  // An attached file read in parts is one file read, however many parts it took.
+  const files = new Set(
+    of("file").map((step) => step.attachment?.id ?? step.id),
+  ).size;
   if (files) phrases.push(`read ${plural(files, "file", "files")}`);
   const patterns = of("pattern").length;
   if (patterns)
@@ -990,9 +1076,7 @@ export function summarise(all: readonly StepDetails[]): string {
   ].filter(Boolean);
   if (connectors.length === 1) phrases.push(`used ${connectors[0]}`);
   else if (connectors.length > 1)
-    phrases.push(
-      `used ${plural(connectors.length, "connector", "connectors")}`,
-    );
+    phrases.push(`used ${plural(connectors.length, "app", "apps")}`);
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
@@ -1138,6 +1222,8 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
 
 /** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
 function serverStepKind(name: string): StepKind {
+  // A part of an attached file read: a file, as the folded row draws it.
+  if (name === READ_ATTACHMENT_TOOL) return "file";
   if (!name.startsWith("mcp__")) return "tool";
   const [, server = "", ...rest] = name.split("__");
   return researchRoleOfTool(server, rest.join("__")) ?? "connector";
@@ -1368,6 +1454,7 @@ export function StepOutput({
       </div>
       {long ? (
         <button
+          aria-expanded={open}
           className="mt-1 text-muted-foreground hover:text-foreground"
           onClick={() => setOpen(!open)}
           type="button"

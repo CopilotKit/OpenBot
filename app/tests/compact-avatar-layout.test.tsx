@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import { BotLookProvider } from "../src/components/agents/bot-look";
 import { ChannelItemContent } from "../src/components/app-sidebar/channel-item-content";
 import { agentListQueryOptions } from "../src/lib/agents/queries";
 import { deploymentKeys } from "../src/lib/deployment/queries";
+import { test } from "./renderer-crash";
 
 /**
  * A compact conversation row's orbs sit whole inside their avatar.
@@ -151,7 +152,7 @@ async function offsets(browser: Browser): Promise<Record<Row, number[]>> {
       const out: Record<string, number[]> = {};
       for (const row of rows) {
         const orbs = document.querySelectorAll<HTMLElement>(
-          `[data-row="${row}"] .bot-orb-still`,
+          `[data-row="${row}"] .bot-orb`,
         );
         out[row] = [...orbs].map((orb) => {
           const holder = orb.closest<HTMLElement>(

@@ -15,6 +15,7 @@ mod desktop_reload;
 mod desktop_stall;
 mod desktop_status;
 mod desktop_telemetry;
+mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
@@ -120,6 +121,8 @@ struct Shell {
     owned_app_origins: Mutex<Vec<String>>,
     /// The origins already given the window's controls (`allow_app_page`).
     app_page_grants: Mutex<Vec<String>>,
+    /// The files OpenBot's page downloaded in the main window (`downloads`).
+    downloads: downloads::Downloads,
     /// Whether the app was built with the permissions `allow_app_page` grants (`generate_context!`),
     /// so `trust_owned_app` can grant them ahead of the page. Tauri panics on a grant of a
     /// permission it does not know, as in a test app built from a mock context.
@@ -314,6 +317,8 @@ struct SavedModelSessions {
     google: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     xai: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cloudflare: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -1956,7 +1961,16 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
         }),
     ) = serde_json::from_value(event)
     {
-        desktop_telemetry::record(&app, event);
+        match event {
+            // Setup already ended with a connection: a step it shows is counted, and a quit there
+            // is not `setup_abandoned`.
+            telemetry::EventData::StepViewed { step }
+                if desktop_connected::setup_ended_with_connection(&app) =>
+            {
+                desktop_telemetry::record_step_after_setup(&app, step);
+            }
+            event => desktop_telemetry::record(&app, event),
+        }
     }
 }
 
@@ -2544,9 +2558,9 @@ async fn put_back_interrupted_upgrade(app: &tauri::AppHandle, root: &Path) -> Re
     .map_err(|e| Problem::from(e.to_string()))?
 }
 
-/// Read the update feed at launch and every six hours, on a thread of its own, when this build is
-/// offered updates at all: a stable, unpinned build with the updater (see `app_update`). Any other
-/// build never reads the feed.
+/// Read the update feed at launch and every 12 to 18 minutes after (`app_update::Schedule::new`),
+/// on a thread of its own, when this build is offered updates at all: a stable, unpinned build with
+/// the updater (see `app_update`). Any other build never reads the feed.
 fn watch_for_app_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(feed) = app_update_feed(app) else {
         let version = &app.package_info().version;
@@ -2766,9 +2780,10 @@ fn show_security_floor_notice<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// Read the security floor at launch and every six hours, on a thread of its own, keep a newer one
-/// that verifies, and hold OpenBot here below it. Every build reads it: a build that can't update
-/// itself is told how to get one that can.
+/// Read the security floor at launch and every 12 to 18 minutes after, on the update feed's schedule
+/// with draws of its own, on a thread of its own, keep a newer one that verifies, and hold OpenBot
+/// here below it. Every build reads it: a build that can't update itself is told how to get one
+/// that can.
 fn watch_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let handle = app.clone();
     let watching = std::thread::Builder::new()
@@ -3188,7 +3203,7 @@ fn watch_test_feed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, folder: PathBuf
             let current = handle.package_info().version.clone();
             let mut said: Option<String> = None;
             app_update::watch(
-                app_update::Schedule::new(app_update::TICK),
+                app_update::Schedule::fixed(app_update::TICK),
                 std::time::SystemTime::now,
                 |tick| {
                     std::thread::sleep(tick);
@@ -4712,7 +4727,7 @@ impl ChosenModel {
             ("google", "oauth") => Err(Problem::plain(
                 openbot_desktop_lib::provider_oauth::GOOGLE_SIGN_IN_ENDED,
             )),
-            ("xai", "oauth") => {
+            ("xai" | "cloudflare", "oauth") => {
                 let saved = openbot_desktop_lib::provider_oauth::read(root, &self.provider)
                     .map_err(Problem::plain)?;
                 let model = given(self.model);
@@ -8240,6 +8255,19 @@ fn outside_links_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 /// browser did not open it (`outside_links::described` names it).
 fn open_in_browser<R: tauri::Runtime>(app: &tauri::AppHandle<R>, destination: &tauri::Url) {
     use tauri_plugin_opener::OpenerExt;
+    // A debug build run by an end-to-end test writes the address where the test reads the person's
+    // browser, as the sign-in's browser does (`desktop_connected::open_in_browser`). A release
+    // binary never reads the variable.
+    #[cfg(debug_assertions)]
+    if let Some(file) = std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER") {
+        use std::io::Write;
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut opened| writeln!(opened, "{destination}"));
+        return;
+    }
     let connected = desktop_connected::connected_address(app);
     let shown = outside_links::described(destination, connected.as_deref());
     match app.opener().open_url(destination.as_str(), None::<&str>) {
@@ -8337,6 +8365,12 @@ fn build_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Res
             }
             tauri::webview::NewWindowResponse::Deny
         })
+        // A file the page downloads: saved in Downloads, and OpenBot's page told where
+        // (`downloads`). Without a handler the web view saved it there itself and told nobody.
+        .on_download(move |webview, event| {
+            save_download(&webview, event);
+            true
+        })
         .build()?;
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = window.hwnd() {
@@ -8362,6 +8396,82 @@ fn build_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Res
     // the fit above, whose own resize, on macOS, tao makes later, in the order asked.
     fit_setup_to_screen(&window);
     Ok(())
+}
+
+/**
+One step of a download in the main window (`downloads`). Every download goes ahead, as it did before
+there was a handler. Once it ends, OpenBot's own page is told (`downloads::tell_script`); any other
+page is not.
+*/
+fn save_download<R: tauri::Runtime>(
+    webview: &tauri::Webview<R>,
+    event: tauri::webview::DownloadEvent<'_>,
+) {
+    let app = webview.app_handle();
+    let shell = app.state::<Shell>();
+    match event {
+        tauri::webview::DownloadEvent::Requested { url, destination } => {
+            shell.downloads.started(
+                url.as_str(),
+                destination,
+                downloads::test_folder().as_deref(),
+            );
+            log::info!("[download] the page downloads a file; saving it in its folder");
+        }
+        tauri::webview::DownloadEvent::Finished { url, path, success } => {
+            let Some(told) = shell.downloads.finished(url.as_str(), path, success) else {
+                return;
+            };
+            if told.saved {
+                log::info!("[download] saved the page's file ({})", told.id);
+            } else {
+                log::warn!("[download] the page's file was not saved ({})", told.id);
+            }
+            let from_openbot = webview.url().is_ok_and(|current| {
+                matches!(
+                    window_page(app, &current),
+                    WindowPage::OwnedApp | WindowPage::LocalApp
+                )
+            });
+            if !from_openbot {
+                return;
+            }
+            if let Err(error) = webview.eval(downloads::tell_script(&told)) {
+                log::warn!("[download] could not tell the page: {error}");
+            }
+        }
+        _ => {}
+    }
+}
+
+/**
+The page's Show in Finder (or File Explorer) for a file it downloaded: the file this window saved as
+`id`, selected in its folder (`reveal_in_file_manager`), on the main thread on macOS for the reason
+`reveal_saved_logs` gives. Answers once the file manager was asked, or with a sentence for the page.
+*/
+async fn show_download_now<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: u64,
+) -> Result<(), String> {
+    let path = app.state::<Shell>().downloads.file(id)?;
+    let (answer, answered) = tokio::sync::oneshot::channel();
+    let reveal = move || {
+        let _ = answer.send(reveal_in_file_manager(&path));
+    };
+    if cfg!(target_os = "macos") {
+        app.run_on_main_thread(reveal)
+            .map_err(|_| downloads::NOT_SHOWN.to_owned())?;
+    } else {
+        tauri::async_runtime::spawn_blocking(reveal);
+    }
+    match answered.await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => {
+            log::warn!("[download] could not show the file: {error}");
+            Err(downloads::NOT_SHOWN.to_owned())
+        }
+        Err(_) => Err(downloads::NOT_SHOWN.to_owned()),
+    }
 }
 
 /// A window's state as `tauri_plugin_window_state` saves it (its `WindowState`): the outer
@@ -9123,9 +9233,22 @@ const APP_PAGE_NOTIFICATIONS: [&str; 3] = [
 ];
 
 /**
+A link the page opens outside the window: a `mailto:` or `tel:` link, a link meant for a new tab
+that the outside-links shim leaves alone (another address on this computer), and a link pressed
+with Control or Shift. The opener plugin's own script, which Tauri puts in every page, takes those
+clicks and asks `plugin:opener|open_url`; without this grant the page was refused ("Command
+plugin:opener|open_url not allowed by ACL") and the link did nothing.
+
+URLs only, and only `http:`, `https:`, `mailto:` and `tel:` (the plugin's `allow-default-urls`
+scope): never a path, a file, or another app's scheme.
+*/
+const APP_PAGE_LINKS: [&str; 2] = ["opener:allow-open-url", "opener:allow-default-urls"];
+
+/**
 Lets OpenBot's own page move and zoom the window from its drag handle, set the window's appearance
-to its own theme, use Settings → This computer (`desktop_page`), and show a Bot's notifications
-(`APP_PAGE_NOTIFICATIONS`), and nothing more.
+to its own theme, use Settings → This computer (`desktop_page`), show a Bot's notifications
+(`APP_PAGE_NOTIFICATIONS`), and open a link in the person's browser or mail app
+(`APP_PAGE_LINKS`), and nothing more.
 
 Only the origin this shell verified as its own OpenBot (`trust_owned_app`). A page on any other
 loopback port, which a link in a reply can open in this window, gets none of it: Settings → This
@@ -9151,6 +9274,7 @@ fn allow_app_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url
     for permission in desktop_page::PERMISSIONS
         .iter()
         .chain(&APP_PAGE_NOTIFICATIONS)
+        .chain(&APP_PAGE_LINKS)
     {
         capability = capability.permission(*permission);
     }
@@ -9257,6 +9381,142 @@ mod app_page_tests {
             );
             allow_app_page(app.handle(), &other);
             assert!(ask(&window, other.as_str(), STOP).is_err(), "{other}");
+        }
+    }
+
+    /**
+    A downloaded file's Show in Finder is the one thing the page needs to reveal a file, and Tauri's
+    ACL lets OpenBot's own page ask it and nothing else. No shell or opener permission is granted for
+    it: the page can only name a number the window gave it (`downloads`). The page's one opener grant
+    opens a URL (`APP_PAGE_LINKS`), never a path.
+    */
+    #[test]
+    fn only_openbots_own_page_can_show_a_file_it_downloaded() {
+        const SHOW: &str = "plugin:openbot-desktop|show_download";
+        assert!(desktop_page::PERMISSIONS.contains(&"openbot-desktop:allow-show-download"));
+        let (app, window) = app();
+        let foreign = "http://127.0.0.1:3011/";
+        allow_app_page(app.handle(), &foreign.parse().unwrap());
+        assert!(ask(&window, foreign, SHOW).is_err());
+        trust_owned_app(app.handle(), "http://127.0.0.1:3010");
+        let owned = "http://127.0.0.1:3010/artifacts";
+        allow_app_page(app.handle(), &owned.parse().unwrap());
+        assert_eq!(ask(&window, owned, SHOW), Ok(serde_json::Value::Null));
+        // The page's grants hold no way to open or reveal a path of its choosing.
+        assert!(desktop_page::PERMISSIONS
+            .iter()
+            .chain(&APP_PAGE_NOTIFICATIONS)
+            .all(|permission| !permission.starts_with("opener:")
+                && !permission.starts_with("shell:")));
+        assert_eq!(
+            APP_PAGE_LINKS,
+            ["opener:allow-open-url", "opener:allow-default-urls"]
+        );
+    }
+
+    /// The opener plugin's `open_url`, as a stand-in under the plugin's own name, so Tauri's real
+    /// ACL and the real `opener:` permissions guard it. It answers with the URLs the page may open,
+    /// read from the command's and the plugin's scopes as the real command reads them
+    /// (tauri-plugin-opener, `commands.rs`), instead of opening a browser.
+    fn opener_stand_in() -> tauri::plugin::TauriPlugin<tauri::test::MockRuntime> {
+        use tauri::ipc::{CommandArg, CommandItem, CommandScope, GlobalScope};
+        type Entry = serde_json::Value;
+        tauri::plugin::Builder::<tauri::test::MockRuntime>::new("opener")
+            .invoke_handler(|invoke| {
+                let item = |key| CommandItem {
+                    plugin: Some("opener"),
+                    name: "open_url",
+                    key,
+                    message: &invoke.message,
+                    acl: &invoke.acl,
+                };
+                let command = CommandScope::<Entry>::from_command(item("commandScope")).unwrap();
+                let global = GlobalScope::<Entry>::from_command(item("globalScope")).unwrap();
+                let urls = |a: &Vec<std::sync::Arc<Entry>>, b: &Vec<std::sync::Arc<Entry>>| {
+                    let mut urls: Vec<String> = a
+                        .iter()
+                        .chain(b)
+                        .filter_map(|entry| entry.get("url")?.as_str().map(String::from))
+                        .collect();
+                    urls.sort();
+                    urls.dedup();
+                    urls
+                };
+                let answer = serde_json::json!({
+                    "allowed": urls(command.allows(), global.allows()),
+                    "denied": urls(command.denies(), global.denies()),
+                });
+                invoke.resolver.resolve(answer);
+                true
+            })
+            .build()
+    }
+
+    /**
+    PostHog, Dec 3 2026: OpenBot's page in the Desktop window threw "Command plugin:opener|open_url
+    not allowed by ACL", and before that, from Desktop releases that still carried the shell plugin,
+    "Command plugin:shell|open not allowed by ACL". Tauri puts the opener plugin's link script in
+    every page; it takes a click on a `mailto:` link, a new-tab link the outside-links shim leaves
+    alone, or a link pressed with Control or Shift, and asks `plugin:opener|open_url`. OpenBot's own
+    page (on this computer, or the relay's for OpenBot Cloud) was granted no opener permission, so the
+    click was swallowed and the link opened nothing.
+
+    OpenBot's own page may now open `http:`, `https:`, `mailto:` and `tel:` links; a page on another
+    loopback port still may not.
+    */
+    #[test]
+    fn openbots_own_page_can_open_a_link_and_another_page_cannot() {
+        const OPEN_URL: &str = "plugin:opener|open_url";
+        let app = tauri::test::mock_builder()
+            .plugin(opener_stand_in())
+            .manage(Shell::default())
+            .build(side_by_side(tauri::generate_context!(test = true)))
+            .unwrap();
+        know_app_page_grants(app.handle());
+        let window = app.get_webview_window("main").unwrap_or_else(|| {
+            tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+                .build()
+                .unwrap()
+        });
+        let open = |from: &str| {
+            tauri::test::get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: OPEN_URL.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: from.parse().unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(
+                        serde_json::json!({ "url": "mailto:support@open.bot" }),
+                    ),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+            .map(|body| body.deserialize::<serde_json::Value>().unwrap())
+        };
+
+        // A page on another loopback port, which a link in a reply can open in this window.
+        let foreign = "http://127.0.0.1:3011/";
+        allow_app_page(app.handle(), &foreign.parse().unwrap());
+        let refused = open(foreign).unwrap_err();
+        assert!(refused.to_string().contains("not allowed"), "{refused}");
+
+        // OpenBot on this computer, and OpenBot Cloud through the relay.
+        for (address, page) in [
+            ("http://127.0.0.1:3010", "http://127.0.0.1:3010/channel/c1"),
+            ("http://127.0.0.1:4410", "http://127.0.0.1:4410/settings"),
+        ] {
+            trust_owned_app(app.handle(), address);
+            allow_app_page(app.handle(), &page.parse().unwrap());
+            assert_eq!(
+                open(page),
+                Ok(serde_json::json!({
+                    "allowed":["http://*", "https://*", "mailto:*", "tel:*"],
+                    "denied": [],
+                })),
+                "{page}"
+            );
         }
     }
 
@@ -11322,6 +11582,7 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
                 ),
                 google: hint(Category::GoogleOauth, false),
                 xai: hint(Category::XaiOauth, false),
+                cloudflare: hint(Category::CloudflareOauth, false),
             },
             model: intent.model,
             chatgpt_sign_in_changed: openbot_env::chatgpt_sign_in_changed(&root),
@@ -11451,9 +11712,57 @@ async fn cancel_chatgpt_sign_in(app: tauri::AppHandle) -> Result<(), String> {
 
 /// The model screen's rows. Independent of the Bot, and required to stay that way: no harness is
 /// tied to a vendor's models, so the Bot may not narrow this.
+///
+/// A sign-in this app runs is offered only where the OpenBot it will be used with says it serves it
+/// (`provider::SERVED_SIGN_INS`): the one this installation is running, asked now. Before anything
+/// runs here (a first setup, `root` not given) there is nobody to ask, and the row is left out: it
+/// is offered in Settings once OpenBot runs and serves it.
 #[tauri::command]
-fn providers() -> Vec<provider::Provider> {
-    provider::catalogue()
+async fn providers<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: Option<String>,
+) -> Vec<provider::Provider> {
+    let Some(root) = root.filter(|root| !root.trim().is_empty()) else {
+        return provider::offered(&[]);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut served = served_desktop_sign_ins(&app, &root);
+        // Already signed in here: the row stays, so a stopped OpenBot still shows the connection
+        // it was set up with and can be started on it again.
+        let folder = stack::root_from(&root);
+        for id in provider::SERVED_SIGN_INS {
+            if openbot_desktop_lib::provider_oauth::read(&folder, id).is_ok() {
+                served.push(id.to_string());
+            }
+        }
+        provider::offered(&served)
+    })
+    .await
+    .unwrap_or_else(|_| provider::offered(&[]))
+}
+
+/// The sign-ins this app runs that the OpenBot this installation is running serves, as its
+/// `deployment` names them. None when it runs none, or the one running does not say.
+fn served_desktop_sign_ins<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &str,
+) -> Vec<String> {
+    if desktop_connected::is_connected(app) {
+        return Vec::new();
+    }
+    let root = stack::root_from(root);
+    let shell = app.state::<Shell>();
+    let Ok(ports) = openbot_env::Ports::read(&root) else {
+        return Vec::new();
+    };
+    let Some((_, address)) = owned_app(&shell, &root, &ports) else {
+        return Vec::new();
+    };
+    let token = install_token_for(&shell, &root, &address);
+    openbot_desktop_lib::client_version::local_desktop_sign_ins(
+        &format!("http://127.0.0.1:{}", ports.server),
+        token.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -14288,12 +14597,22 @@ The build is the commit it was built from, marked `-dirty` when the tree had unc
 and when; see `build_identity` in build.rs. macOS shows the version and the build on one line and
 the credits under them; Windows and Linux show the comments. Where OpenBot runs goes first in both.
 */
-fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata<'static> {
+fn about_openbot(
+    version: String,
+    runs: &[String],
+    this_app: Option<&str>,
+) -> tauri::menu::AboutMetadata<'static> {
     let built = build_description(
         env!("OPENBOT_BUILD_COMMIT"),
         env!("OPENBOT_BUILD_BRANCH"),
         env!("OPENBOT_BUILD_TIME").parse().unwrap_or_default(),
     );
+    // Connected to an OpenBot elsewhere, the app's own version is named above its build, under
+    // the OpenBot's release (`desktop_about::this_app`).
+    let built = match this_app {
+        Some(this_app) => format!("{this_app}\n{built}"),
+        None => built,
+    };
     let said = if runs.is_empty() {
         built
     } else {
@@ -14313,7 +14632,9 @@ fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata
 fn about_openbot_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> tauri::menu::AboutMetadata<'static> {
-    about_openbot(desktop_version(app), &desktop_about::lines_now(app))
+    let version = desktop_version(app);
+    let (runs, this_app) = desktop_about::lines_now(app, &version);
+    about_openbot(version, &runs, this_app.as_deref())
 }
 
 /// The first entry of each launch in the log file: which build, on what, where the log's UTC times
@@ -15162,7 +15483,10 @@ fn main() {
         // The log file, before anything that logs. After the single-instance plugin, so a second
         // launch, which that plugin ends, never opens (or rotates) the file the first one writes.
         .plugin(logging::plugin())
-        .plugin(tauri_plugin_shell::init())
+        // No shell plugin: nothing here runs a program through it, and its script, put in every
+        // page, sent each press of a link to a new tab to its `open`, which no page is granted. On
+        // OpenBot's page that was an unhandled rejection ("Command plugin:shell|open not allowed by
+        // ACL") on every link to another site, which `outside-links.js` already opens.
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // A reopened window comes back with the size and place it had, not where Windows puts a
@@ -15299,6 +15623,13 @@ fn main() {
                 // A load on the window's own origin that never shows a page is never left on the
                 // webview's error page (`desktop_connected::watch_window_load`).
                 desktop_connected::watch_window_load(
+                    window.app_handle(),
+                    payload.url(),
+                    payload.event() == tauri::webview::PageLoadEvent::Finished,
+                );
+                // Nor on the relay's refusal of its page: it enters the relay again
+                // (`desktop_connected::watch_relay_load`).
+                desktop_connected::watch_relay_load(
                     window.app_handle(),
                     payload.url(),
                     payload.event() == tauri::webview::PageLoadEvent::Finished,
@@ -21917,7 +22248,7 @@ mod tests {
             build_description("397d98a", "", 0),
             "Built 1970-01-01 00:00 UTC from 397d98a"
         );
-        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[]);
+        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[], None);
         assert_eq!(
             about.short_version.as_deref(),
             Some("0.3.4-internal.892.g0c140734ecf0")
@@ -21977,7 +22308,11 @@ mod tests {
         .unwrap();
         let app = launched_at(&root, &config, "1.2.0");
         let credits = said(&app);
-        assert!(credits.starts_with("OpenBot Cloud\n\nBuilt "), "{credits}");
+        // Connected, the app's own version is named for what it is, above its build.
+        assert!(
+            credits.starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "),
+            "{credits}"
+        );
         assert!(!credits.contains("Self-Contained"));
 
         // Once it has said: the account too.
@@ -21985,24 +22320,30 @@ mod tests {
             app.handle(),
             "https://api.open.bot",
             "sam@example.com",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits.starts_with("OpenBot Cloud\nSigned in as sam@example.com\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
         // The sign-in ended: no account named.
         desktop_connected::session_ended(app.handle(), "api.open.bot");
-        assert!(said(&app).starts_with("OpenBot Cloud\n\nBuilt "));
+        assert!(said(&app).starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "));
 
-        // An account from another address than the one on record is never named here.
+        // An account from another address than the one on record is never named here, nor the
+        // release it said.
         desktop_connected::remember_account(
             app.handle(),
             "https://openbot.example.com",
             "sam@example.com",
+            Some("9.9.9"),
         );
         assert!(!said(&app).contains("sam@example.com"));
+        assert!(!said(&app).contains("9.9.9"));
 
         // OpenBot Cloud's staging copy: said to be staging, with its account.
         choice::write(
@@ -22020,11 +22361,13 @@ mod tests {
             app.handle(),
             "https://api-staging.open.bot",
             "sam@copilotkit.ai",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits
-                .starts_with("OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
@@ -22040,6 +22383,52 @@ mod tests {
         )
         .unwrap();
         assert!(said(&app).starts_with("OpenBot (Self-Contained)\n\nBuilt "));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /*
+    Reported from OpenBot Desktop 1.2.8 connected to OpenBot Cloud (2026-12-03): the page showed
+    Cloud's v1.2.10 and the app's banner offered OpenBot 1.2.9, which read as an update down to
+    1.2.9. About OpenBot now names both, each for what it is: the release OpenBot Cloud runs, as it
+    said with the account, and the app's own version.
+    */
+    #[test]
+    fn about_openbot_connected_names_clouds_release_and_the_apps_own() {
+        use openbot_desktop_lib::connected::choice;
+        let base = temp_root("about-openbot-versions");
+        let root = base.join("OpenBot");
+        let config = base.join("config");
+        choice::write(
+            &config,
+            &choice::Choice {
+                mode: choice::Mode::Connected,
+                address: Some("https://api.open.bot".into()),
+                organization_id: Some("org_mine".into()),
+                window: None,
+            },
+        )
+        .unwrap();
+        let app = launched_at(&root, &config, "1.2.8");
+        desktop_connected::remember_account(
+            app.handle(),
+            "https://api.open.bot",
+            "sam@example.com",
+            Some("1.2.10"),
+        );
+        let about = about_openbot_now(app.handle());
+        assert_eq!(about.short_version.as_deref(), Some("1.2.8"));
+        let credits = about.credits.unwrap();
+        assert!(
+            credits.starts_with(
+                "OpenBot Cloud v1.2.10\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.8\nBuilt "
+            ),
+            "{credits}"
+        );
+        assert_eq!(
+            Some(credits),
+            about.comments,
+            "macOS and Windows say the same"
+        );
         let _ = std::fs::remove_dir_all(base);
     }
 

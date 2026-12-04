@@ -69,6 +69,8 @@ export type AuditFilters = {
   actorUserId?: string;
   /** What started the run, any of them: `person`, `routine`, `handoff` and the rest. */
   initiatorKind?: string[];
+  /** What signed the call in, any of them: `session`, `api-key`, `app-token`. */
+  credentialKind?: string[];
   /** Apps, by {@link appKey}: an app's tool calls, whichever broker it came through. */
   app?: string[];
   /** Tools, by the name the trail records (`GMAIL_SEND_EMAIL`), any of them. */
@@ -90,6 +92,7 @@ export const AUDIT_FILTER_KEYS = [
   "bot",
   "actorUserId",
   "initiatorKind",
+  "credentialKind",
   "eventType",
   "app",
   "tool",
@@ -105,6 +108,7 @@ export type AuditFilterKey = (typeof AUDIT_FILTER_KEYS)[number];
 const LISTS = new Set<AuditFilterKey>([
   "eventType",
   "initiatorKind",
+  "credentialKind",
   "app",
   "tool",
   "intent",

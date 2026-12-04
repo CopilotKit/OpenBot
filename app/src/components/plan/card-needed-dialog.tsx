@@ -4,6 +4,7 @@ import sentry from "@/assets/sentry.webp";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconCheck, IconPlayerPause } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -74,7 +75,7 @@ import { queryClient } from "@/query-client";
 
 /**
  * Bots can't run until a card is added: the free trial is used up, or the last payment failed.
- * Top to bottom: the person's Bots, faded, marked Paused; the title, and a line with the size of
+ * Top to bottom: the person's Bots, marked Paused; the title, and a line with the size of
  * the trial the server sent, how many Bots that paused and that nothing is lost; the trial's bar,
  * full. An admin then gets a plan card (the price and what adding the card does) and the one way
  * on (`addCardUrl`, the server's verdict on who may add a card) with Not now beside it. A member gets the owners and admins to ask, as rows
@@ -217,8 +218,9 @@ export function CardNeededDialog() {
 const BOTS_SHOWN = 4;
 
 /**
- * The person's Bots, faded and overlapping, with a Paused pill: what the stop means, shown. Up to
- * four, and the rest counted.
+ * The person's Bots, overlapping, with a Paused badge: what the stop means, shown. Up to four, and
+ * the rest counted on a circle the size of an avatar. The badge says they are paused, so the
+ * avatars keep their own colors rather than a faded shade of their own.
  */
 function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
   const shown = bots.slice(0, BOTS_SHOWN);
@@ -229,7 +231,7 @@ function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
         {shown.map((bot, index) => (
           <span
             className={cn(
-              "inline-flex rounded-full opacity-90 ring-2 ring-popover saturate-50",
+              "inline-flex rounded-full ring-2 ring-popover",
               index > 0 && "-ml-2.5",
             )}
             key={bot.id}
@@ -243,10 +245,10 @@ function PausedBots({ bots }: { bots: readonly AgentProfile[] }) {
           </span>
         ) : null}
       </div>
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-muted py-0.5 pr-2.5 pl-2 font-medium text-muted-foreground text-sm">
-        <IconPlayerPause aria-hidden="true" className="size-3" />
+      <Badge variant="muted">
+        <IconPlayerPause aria-hidden="true" data-icon="inline-start" />
         Paused
-      </span>
+      </Badge>
     </div>
   );
 }
@@ -265,7 +267,7 @@ function PlanCard() {
       </ItemContent>
       <ItemActions className="whitespace-nowrap text-muted-foreground">
         <span>
-          <span className="font-medium text-base text-foreground tabular-nums">
+          <span className="font-medium text-foreground text-sm tabular-nums">
             {PRICE_AMOUNT}
           </span>{" "}
           {PRICE_PER}
@@ -316,14 +318,21 @@ function AdminsToAsk({
         {shown.map((admin, index) => (
           <Fragment key={admin.id}>
             {index > 0 ? <Separator /> : null}
+            {/*
+             * Flush with the label above and the dialog's title: every `Item` size pads 10px or more
+             * in from the sides, and none has no inset. These rows are read, not pressed, so there is
+             * no hover fill for the padding to make room for.
+             */}
             <Item className="px-0" role="listitem" size="xs">
               <ItemMedia>
                 <PersonAvatar className="size-7" person={admin} />
               </ItemMedia>
               <ItemContent className="min-w-0">
-                <ItemTitle>{admin.name?.trim() || admin.email}</ItemTitle>
+                <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
+                  {admin.name?.trim() || admin.email}
+                </ItemTitle>
                 {admin.name?.trim() ? (
-                  <ItemDescription className="truncate">
+                  <ItemDescription className="[overflow-wrap:anywhere]">
                     {admin.email}
                   </ItemDescription>
                 ) : null}

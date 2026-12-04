@@ -97,6 +97,7 @@ import type {
   ServerErrorResponse,
   ServiceUnavailableResponse,
   SignalConversationBusyHeaders,
+  StopConversationRunHeaders,
   StopConversationTurnHeaders,
   TooManyRequestsResponse,
   Transcription,
@@ -144,7 +145,7 @@ export const getCreateConversationJoinTokenUrl = (
 };
 
 /**
- * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. In a shared conversation, botId names the Bot whose turn to join, and any member may ask; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not read the body.
+ * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread's last run and how it ended (lastRun), as a thread's status says whether its last run failed. In a shared conversation, botId names the Bot whose turn to join, and any member may ask; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not read the body.
  * @summary Get a token to watch a conversation live
  */
 export const createConversationJoinToken = async (
@@ -5217,7 +5218,7 @@ export const getGetAttachmentUrl = (
 };
 
 /**
- * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF or a Word, Excel or PowerPoint file among them, is served as a download.
+ * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF, an HTML page or a Word, Excel or PowerPoint file among them, is served as a download, with X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page.
  * @summary Download an attachment
  */
 export const getAttachment = async (
@@ -6403,3 +6404,162 @@ export function useGetConversationRun<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getStopConversationRunUrl = (
+  organizationId: string,
+  conversationId: string,
+  runId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/runs/${encodeURIComponent(String(runId))}/stop`;
+};
+
+/**
+ * Stop one of a Bot's runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.
+ * @summary Stop a Bot's run in a conversation
+ */
+export const stopConversationRun = async (
+  organizationId: string,
+  conversationId: string,
+  runId: string,
+  headers: StopConversationRunHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationRunResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ConversationRunResponse>(
+    getStopConversationRunUrl(organizationId, conversationId, runId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getStopConversationRunMutationKey = () =>
+  ["stopConversationRun"] as const;
+
+export const getStopConversationRunMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopConversationRun>>,
+    TError,
+    StopConversationRunMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopConversationRun>>,
+  TError,
+  StopConversationRunMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStopConversationRunMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopConversationRun>>,
+    StopConversationRunMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, runId, headers } = props ?? {};
+
+    return stopConversationRun(
+      organizationId,
+      conversationId,
+      runId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopConversationRunMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopConversationRun>>
+>;
+
+export type StopConversationRunMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationRunNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type StopConversationRunMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  runId: string;
+  headers: StopConversationRunHeaders;
+};
+
+/**
+ * @summary Stop a Bot's run in a conversation
+ */
+export const useStopConversationRun = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof stopConversationRun>>,
+      TError,
+      StopConversationRunMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof stopConversationRun>>,
+  TError,
+  StopConversationRunMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getStopConversationRunMutationOptions(options),
+    queryClient,
+  );
+};

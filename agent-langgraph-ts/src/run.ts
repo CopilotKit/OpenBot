@@ -75,7 +75,9 @@ import {
   withRecall,
 } from "./context-room.ts";
 import {
+  droppedConnection,
   MessageTooLongError,
+  MODEL_REFUSED,
   ModelDeclinedError,
   runFailure,
 } from "./errors.ts";
@@ -739,7 +741,10 @@ export async function runAgent(
   } catch (error) {
     if (options.signal?.aborted) return;
     const failure = runFailure(error, failureContext(env, choice));
-    if (failure.code)
+    // Not a refusal: nobody said anything, and the error is what shows where it broke.
+    if (droppedConnection(error) && failure.code === MODEL_REFUSED)
+      log.warn("The connection to the model dropped part way", error);
+    else if (failure.code)
       log.warn(`The model provider refused the run: ${failure.message}`);
     else log.error("The run failed before it finished", error);
     emit({

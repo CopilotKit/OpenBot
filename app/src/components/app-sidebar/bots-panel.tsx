@@ -1,10 +1,4 @@
 import {
-  IconChevronDown,
-  IconMessagePlus,
-  IconPlus,
-  IconSearch,
-} from "@/components/icons";
-import {
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -20,8 +14,14 @@ import {
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
 import { attentionSummary } from "@/components/bot-profile/attention";
+import {
+  IconChevronDown,
+  IconMessagePlus,
+  IconPlus,
+  IconSearch,
+} from "@/components/icons";
 import { SectionPanel } from "@/components/layout/section-panel";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -66,16 +66,15 @@ const HeldReads = createContext<(botId: string, held: unknown) => void>(
   () => {},
 );
 
-/** The row under a Bot that is not a conversation: Show more, and New conversation. */
+/** The row under a Bot that is not a conversation: Show more. */
 const BOT_LIST_ACTION_ROW =
   "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm";
 
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
  * the server by Bot, drawn as the compact conversation row. Show more reads the next page in place.
- * A read that failed says so with Retry, never as no conversations. A conversation with the Bot
- * starts here too, as its page's Message does: "Start one" when it has none, and a New conversation
- * row first when it has some.
+ * A read that failed says so with Retry, never as no conversations. A Bot with none says so, with
+ * "Start one", as the + on its row does.
  */
 function BotConversations({
   botId,
@@ -157,18 +156,6 @@ function BotConversations({
     );
   return (
     <>
-      {/* A link drawn as Show more is, so it opens in a new tab like the rows under it. */}
-      <Link
-        aria-label={`New conversation with ${botName}`}
-        className={cn(
-          buttonVariants({ size: "sm", variant: "ghost" }),
-          BOT_LIST_ACTION_ROW,
-        )}
-        search={{ agent: botId }}
-        to="/channel/new"
-      >
-        New conversation
-      </Link>
       {/* Pinned first, as the Conversations panel draws them: a live patch reorders by time alone. */}
       {pinnedFirst(conversations.data).map((channel) => (
         <Channel
@@ -210,10 +197,15 @@ function BotConversations({
   );
 }
 
+/** The squares after a Bot's name: + for a new conversation, and the caret. */
+const BOT_ROW_SQUARE =
+  "flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
+
 /**
- * One Bot: its orb and name, a link to its page, and at the end a dot when something waits on the
- * person from it and the caret that opens and closes its conversations under it. Right-clicking the
- * Bot offers a new conversation with it, as a conversation's row offers its own actions.
+ * One Bot: its orb and name, a link to its page, with a dot when something waits on the person from
+ * it; then a + that starts a new conversation with it, and the caret that opens and closes its
+ * conversations under it. Right-clicking the Bot offers a new conversation with it too, as a
+ * conversation's row offers its own actions.
  */
 function BotRow({
   bot,
@@ -231,10 +223,11 @@ function BotRow({
   return (
     <li className="flex flex-col">
       {/*
-       * Two buttons side by side, each with its own hover, as in Guido's sketch: the Bot, which opens
-       * its page, and a square caret, transparent until hovered, which opens its conversations.
+       * Buttons side by side, each with its own hover, as in Guido's sketch: the Bot, which opens its
+       * page, then two squares, transparent until hovered: + for a new conversation with it, and the
+       * caret, which opens its conversations.
        */}
-      <div className="flex items-center gap-1" data-slot="bot-row">
+      <div className="flex items-center gap-0.5" data-slot="bot-row">
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
             <Link
@@ -247,7 +240,7 @@ function BotRow({
               {waiting ? (
                 <span
                   aria-label={waiting}
-                  className="size-2 shrink-0 rounded-full bg-primary"
+                  className="size-2 shrink-0 rounded-full bg-warning"
                   role="img"
                 />
               ) : null}
@@ -264,10 +257,19 @@ function BotRow({
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
+        {/* A link, as the Bot is, so it opens in a new tab too. */}
+        <Link
+          aria-label={`New conversation with ${bot.name}`}
+          className={BOT_ROW_SQUARE}
+          search={{ agent: bot.id }}
+          to="/channel/new"
+        >
+          <IconPlus aria-hidden="true" className="size-4" />
+        </Link>
         <button
           aria-expanded={expanded}
           aria-label={`${expanded ? "Hide" : "Show"} ${bot.name}'s conversations`}
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2"
+          className={BOT_ROW_SQUARE}
           onClick={onToggle}
           type="button"
         >
@@ -281,7 +283,8 @@ function BotRow({
         </button>
       </div>
       {expanded ? (
-        <div className="ml-[21px] border-sidebar-border border-l pl-1.5">
+        // The line stops short of the next Bot's orb, which sits right under it otherwise.
+        <div className="mb-2 ml-5 border-sidebar-border border-l pl-1.5">
           <BotConversations botId={bot.id} botName={bot.name} />
         </div>
       ) : null}
@@ -290,8 +293,9 @@ function BotRow({
 }
 
 /**
- * The Bots section's panel: every Bot, newest conversation first (`orderBots`), the top three open
- * with their latest conversations. The search narrows the Bots by name; New Bot is in the header.
+ * The Bots section's panel: every Bot, newest conversation first (`orderBots`), each closed until the
+ * person opens it to its latest conversations. The search narrows the Bots by name; New Bot is in the
+ * header.
  */
 export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
   const bots = useQuery(agentListQueryOptions());
@@ -303,9 +307,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
     () => orderBots(bots.data ?? [], roster.data ?? []),
     [bots.data, roster.data],
   );
-  const { isExpanded, toggle } = useExpandedBots(
-    useMemo(() => ordered.map((bot) => bot.id), [ordered]),
-  );
+  const { isExpanded, toggle } = useExpandedBots();
   const term = search.trim().toLowerCase();
   const shown = term
     ? ordered.filter((bot) => bot.name.toLowerCase().includes(term))

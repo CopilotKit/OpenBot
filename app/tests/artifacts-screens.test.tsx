@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type {
@@ -22,6 +22,7 @@ import {
 } from "./artifacts-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * The artifact screens, in a real browser: the card a Bot's artifact tool draws in a conversation,
@@ -39,7 +40,8 @@ import { still } from "./page-still";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/artifacts-screens.test.tsx
  *
- * Chromium by default, as CI has it. With OPENBOT_APP_SHOTS=<dir> every screen is saved as
+ * Chromium by default, as CI has it; OPENBOT_APP_ENGINE=webkit runs Safari's engine instead. With
+ * OPENBOT_APP_SHOTS=<dir> every screen is saved as
  * <screen>-<theme>-<width>.png, in light and dark, wide (1440), narrow (700, the panel a sheet) and
  * at a phone's width (390), beside one of the app's own pages (Teams) to compare them with.
  */
@@ -120,14 +122,47 @@ const scripts: Record<string, string> = {};
 /** A page version's still pictures, by SHA-256, as the server draws them: real JPEGs of the page. */
 const pictures = new Map<string, Buffer>();
 
+/** An exported file's bytes, as the server streams them. */
+const EXPORTED_PDF = "%PDF-1.7 Q3 launch plan";
+
+/**
+ * The server's file downloads, on a real socket. A download leaves the page's own network: the
+ * browser fetches it itself, past `page.route`, so a file fulfilled there never arrived (Chromium
+ * called the download cancelled, WebKit never started it) while the test still read the name off
+ * the link. The browser reaches the app's address through this, as a proxy, and it answers an
+ * export's file as `downloadArtifactExport` does.
+ */
+let files: ReturnType<typeof Bun.serve> | undefined;
+
 beforeAll(async () => {
   if (!asked) return;
   scripts.app = await bundle("artifacts-app.fixture.tsx");
   scripts.conversation = await bundle("artifacts-conversation.fixture.tsx");
+  files = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) =>
+      /\/exports\/[^/]+\/file$/.test(new URL(request.url).pathname)
+        ? new Response(EXPORTED_PDF, {
+            headers: {
+              "content-type": "application/pdf",
+              "content-disposition":
+                'attachment; filename="Q3 launch plan.pdf"',
+              "cache-control": "private, no-store",
+              "x-content-type-options": "nosniff",
+            },
+          })
+        : new Response("", { status: 404 }),
+  });
+  const proxy = { server: `http://127.0.0.1:${files.port}` };
   const playwright = await import("playwright-core");
   const chromium: BrowserType = playwright.chromium;
-  // The CI job installs full Chromium without the headless shell.
-  browser = await chromium.launch({ channel: "chromium" });
+  // OPENBOT_APP_ENGINE=webkit: Safari's engine. The CI job installs full Chromium without the
+  // headless shell.
+  browser =
+    process.env.OPENBOT_APP_ENGINE === "webkit"
+      ? await playwright.webkit.launch({ proxy })
+      : await chromium.launch({ channel: "chromium", proxy });
   // The page in light and dark, drawn at 1280 by 720 as the server's renderer draws it.
   for (const [sha, html] of [
     [THUMBNAIL_LIGHT_SHA, PAGE_CONTENT],
@@ -144,6 +179,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
+  files?.stop(true);
 });
 
 /** What a sandboxed page artifact's content looks like when the artifacts host serves it. */
@@ -176,6 +212,8 @@ async function open(options: {
    * may not see the artifact yet.
    */
   unnamed?: boolean;
+  /** Inside the OpenBot Desktop window (`installDesktopWindow`). */
+  desktop?: boolean;
   ready: (page: Page) => Promise<unknown>;
 }): Promise<Opened> {
   const page = await browser.newPage({
@@ -185,6 +223,7 @@ async function open(options: {
     acceptDownloads: true,
   });
   page.on("pageerror", (error) => console.error(error));
+  if (options.desktop) await page.addInitScript(installDesktopWindow);
   const inter = join(packageDir("@fontsource-variable/figtree"), "files");
   const script = scripts[options.entry] as string;
   const html = (meta: string) =>
@@ -203,16 +242,9 @@ async function open(options: {
       const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return route.fulfill({ path: font });
-      // A file the Download menu hands the browser to save: the export's own address.
-      if (/\/exports\/[^/]+\/file$/.test(path))
-        return route.fulfill({
-          status: 200,
-          body: "%PDF-1.7 fake",
-          headers: {
-            "content-type": "application/pdf",
-            "content-disposition": 'attachment; filename="Q3 launch plan.pdf"',
-          },
-        });
+      // A file the Download menu hands the browser to save: the export's own address, which
+      // the browser fetches itself, from the real server (`files`).
+      if (/\/exports\/[^/]+\/file$/.test(path)) return route.continue();
       // A page version's still picture, through the artifact's asset route.
       const asset = /\/artifacts\/[^/]+\/assets\/([0-9a-f]{64})$/.exec(path);
       if (asset) {
@@ -256,6 +288,68 @@ async function open(options: {
   await options.ready(page);
   await restyle(page);
   return { page, sockets };
+}
+
+/**
+ * THE OPENBOT DESKTOP WINDOW, AS THE PAGE SEES IT, for the page's downloads: Tauri's
+ * `__TAURI_INTERNALS__`, answering `show_download` as the desktop does once it has shown the file,
+ * and refusing every other command as a desktop app without it does (tauri/src/ipc/authority.rs),
+ * which every caller in the app already copes with. Every call is kept in `window.desktopCalls`.
+ * Run in the page before it loads, so it is serialised whole.
+ */
+function installDesktopWindow() {
+  const calls: { command: string; args?: unknown }[] = [];
+  (window as unknown as { desktopCalls: typeof calls }).desktopCalls = calls;
+  let callbacks = 0;
+  (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ =
+    {
+      transformCallback: () => {
+        callbacks += 1;
+        return callbacks;
+      },
+      unregisterCallback: () => {},
+      invoke: async (command: string, args?: unknown) => {
+        calls.push({ command, args });
+        if (command === "plugin:openbot-desktop|show_download") return null;
+        const name = command.split("|").pop();
+        throw `openbot-desktop.${name} not allowed. Command not found`;
+      },
+    };
+}
+
+/** What OpenBot Desktop dispatches once a download ends (`downloads::tell_script`). */
+function desktopSaid(
+  page: Page,
+  detail: {
+    id: number;
+    fileName: string;
+    folder: string;
+    saved: boolean;
+    system: string;
+  },
+) {
+  return page.evaluate(
+    (told) =>
+      window.dispatchEvent(
+        new CustomEvent("openbot:download", { detail: told, cancelable: true }),
+      ),
+    detail,
+  );
+}
+
+/** The arguments of each call the page made to one of the desktop's commands. */
+function desktopCalls(page: Page, command: string) {
+  return page.evaluate(
+    (name) =>
+      (
+        window as unknown as {
+          desktopCalls: { command: string; args?: unknown }[];
+        }
+      ).desktopCalls
+        .filter((call) => call.command === `plugin:openbot-desktop|${name}`)
+        .map((call) => call.args),
+    command,
+  );
 }
 
 /** Styles what the page draws now: a press drew things the last stylesheet was not built for. */
@@ -497,10 +591,17 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
         .getByRole("combobox", { name: "Role for Priya Nair" })
         .waitFor();
 
-      await dialog
-        .getByRole("combobox", { name: "Role for Sam Ortiz" })
-        .click();
+      const samsRole = dialog.getByRole("combobox", {
+        name: "Role for Sam Ortiz",
+      });
+      await samsRole.click();
       await page.getByRole("option", { name: "Viewer" }).click();
+      // The dialog greys out its controls while a change saves. Sam's role reads Viewer only once
+      // the server's answer is drawn, so from here they only turn back on, which a press waits for.
+      // Pressed straight after the choice, "Add a team" raced the save on a loaded runner:
+      // Playwright found it enabled, the save then greyed it out, and the press landed on a disabled
+      // button, which takes no mouse events. The list never opened, and "Finance" never came.
+      await samsRole.filter({ hasText: "Viewer" }).waitFor();
 
       await dialog.getByRole("combobox", { name: "Add a team" }).click();
       await page.getByRole("option", { name: "Finance" }).click();
@@ -587,6 +688,9 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       await page.getByRole("menuitem", { name: "PDF" }).click();
       const download = await saved;
       expect(download.suggestedFilename()).toBe("Q3 launch plan.pdf");
+      // The file itself arrived, not only its name.
+      expect(await download.failure()).toBeNull();
+      expect(readFileSync(await download.path(), "utf8")).toBe(EXPORTED_PDF);
       const exported = (await asks(page)).filter((one) =>
         one.path.includes("/exports"),
       );
@@ -598,6 +702,82 @@ describe.skipIf(!asked)("artifacts in a conversation", () => {
       expect(
         exported.filter((one) => one.method === "GET").length,
       ).toBeGreaterThanOrEqual(2);
+      // Handed to the browser, the file is the browser's to show: the spinner stops, and the
+      // menu can be opened again.
+      await page
+        .getByRole("button", { name: "Download", exact: true })
+        .waitFor();
+      expect(
+        await page.getByRole("button", { name: "Making the file" }).count(),
+      ).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  /*
+   * Seen on 2026-12-02 in OpenBot Desktop 1.2.8, connected to OpenBot Cloud: "click download on any
+   * options, spinner spins, nothing happens… oh wait, they DID download to my downloads folder…
+   * but it was silent". The window has no downloads of its own; once it has saved the file it now
+   * says so on the page (`openbot:download`, desktop/src-tauri/src/downloads.rs, whose real window
+   * is tested in window_e2e_tests.rs), and the page says where the file went.
+   */
+  test("in OpenBot Desktop, a download says where the file went and shows it in Finder", async () => {
+    const { page } = await open({
+      entry: "app",
+      path: `/artifacts?artifact=${PLAN_ID}`,
+      theme: "light",
+      window: WIDE,
+      desktop: true,
+      ready: (one) =>
+        one.getByRole("button", { name: "Download", exact: true }).waitFor(),
+    });
+    try {
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      const saved = page.waitForEvent("download");
+      await page.getByRole("menuitem", { name: "PDF" }).click();
+      const download = await saved;
+      expect(await download.failure()).toBeNull();
+      // As OpenBot Desktop does once the file is in Downloads (`downloads::tell_script`).
+      await desktopSaid(page, {
+        id: 7,
+        fileName: download.suggestedFilename(),
+        folder: "Downloads",
+        saved: true,
+        system: "macos",
+      });
+      await page.getByText("Downloaded Q3 launch plan.pdf").waitFor();
+      await page.getByText("It's in your Downloads folder.").waitFor();
+      // The spinner stopped.
+      await page
+        .getByRole("button", { name: "Download", exact: true })
+        .waitFor();
+      expect(
+        await page.getByRole("button", { name: "Making the file" }).count(),
+      ).toBe(0);
+      await restyle(page);
+      await shoot(page, "flow-download-desktop-saved");
+      await page.getByRole("button", { name: "Show in Finder" }).click();
+      await page.waitForFunction(() =>
+        (
+          window as unknown as { desktopCalls: { command: string }[] }
+        ).desktopCalls.some(
+          (call) => call.command === "plugin:openbot-desktop|show_download",
+        ),
+      );
+      expect(await desktopCalls(page, "show_download")).toEqual([{ id: 7 }]);
+
+      // A file the window couldn't save is said, never dropped.
+      await desktopSaid(page, {
+        id: 8,
+        fileName: "Q3 launch plan.pdf",
+        folder: "Downloads",
+        saved: false,
+        system: "macos",
+      });
+      await page.getByText("Couldn't download Q3 launch plan.pdf").waitFor();
+      await restyle(page);
+      await shoot(page, "flow-download-desktop-failed");
     } finally {
       await page.close();
     }
@@ -1192,7 +1372,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
       // The viewer reads the record again on its own; the next read is refused.
       await page
         .getByText(
-          "This artifact isn't there, or it hasn't been shared with you.",
+          "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
       expect(await page.getByText("Couldn't load").count()).toBe(0);
@@ -1220,7 +1400,7 @@ describe.skipIf(!asked)("the artifacts host", () => {
       });
       await page
         .getByText(
-          "This artifact isn't there, or it hasn't been shared with you.",
+          "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.",
         )
         .waitFor({ timeout: 20_000 });
     } finally {

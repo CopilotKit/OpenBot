@@ -435,3 +435,44 @@ test("Nothing answering at the model's address says where it was dialled, and no
     `OpenBot couldn't reach the AI model at 127.0.0.1:${port}. Check that it's running and the address is right.`,
   );
 });
+
+/*
+ * A provider's stream that breaks part way: the answer had begun, a line said and a call's
+ * arguments under way, and then the connection was reset. Not a refusal and not a model nothing
+ * answered at: the connection dropped, in the words the server tells as one, with Carry on. Before,
+ * every wire ended with "The Bot stopped before it finished answering. Try again."
+ */
+const CUT: { name: string; provider: Provider; who: string }[] = [
+  // An OpenAI-compatible base URL that is not OpenAI's names nobody.
+  {
+    name: "OpenAI Chat Completions",
+    provider: "openai",
+    who: "your model provider",
+  },
+  { name: "Anthropic Messages", provider: "anthropic", who: "Anthropic" },
+  { name: "Gemini", provider: "google", who: "Google" },
+];
+
+for (const each of CUT) {
+  test(`${each.name}: a connection reset part way through a call ends the run saying the connection dropped`, async () => {
+    const error = await runError(each.provider, {
+      text: "I'll make the deck now.",
+      calls: [
+        {
+          id: "call_deck",
+          name: "get_weather",
+          args: { city: "A long argument ".repeat(200) },
+        },
+      ],
+      cut: true,
+    });
+    assert.equal(error.code, "OPENBOT_MODEL_REFUSED");
+    assert.equal(error.metadata?.errorCategory, "unknown");
+    assert.match(
+      error.message,
+      new RegExp(
+        `^Connection dropped \\((ECONNRESET|terminated|other side closed|UND_ERR_SOCKET)\\) before ${each.who} finished answering\\.$`,
+      ),
+    );
+  });
+}

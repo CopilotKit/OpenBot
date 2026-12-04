@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. In a shared conversation, botId names the Bot whose turn to join, and any member may ask; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not read the body.
+ * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread's last run and how it ended (lastRun), as a thread's status says whether its last run failed. In a shared conversation, botId names the Bot whose turn to join, and any member may ask; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not read the body.
  * @summary Get a token to watch a conversation live
  */
 
@@ -77,6 +77,32 @@ export const CreateConversationJoinTokenResponse = zod
       .nullable()
       .describe(
         "The run in progress in the thread, or null when the Bot is not working.",
+      ),
+    lastRun: zod
+      .union([
+        zod
+          .object({
+            id: zod
+              .string()
+              .min(1)
+              .describe("The run's id, as its events carry it."),
+            outcome: zod
+              .string()
+              .nullable()
+              .describe(
+                "How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.",
+              ),
+            endedAt: zod.iso
+              .datetime({ offset: true })
+              .nullable()
+              .describe("When the run ended, or null while outcome is null."),
+          })
+          .describe("One of a Bot's runs in a conversation, and how it ended."),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The Bot's most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run's RUN_ERROR.",
       ),
     realtime: zod
       .object({
@@ -1986,6 +2012,10 @@ export const ListConversationMessagesQueryParams = zod.object({
 
 export const listConversationMessagesResponseMessagesItemToolCallsMin = 0;
 
+export const listConversationMessagesResponseMessagesItemComponentsItemNameMax = 200;
+
+export const listConversationMessagesResponseMessagesItemComponentsMax = 50;
+
 export const listConversationMessagesResponseMessagesItemFilesItemSizeBytesMin = 0;
 
 export const listConversationMessagesResponseMessagesItemFilesMax = 20;
@@ -2065,6 +2095,38 @@ export const ListConversationMessagesResponse = zod.object({
           .optional()
           .describe(
             "How many tools the Bot called in this message, when it called any.",
+          ),
+        components: zod
+          .array(
+            zod
+              .object({
+                toolCallId: zod
+                  .string()
+                  .min(1)
+                  .describe(
+                    "The tool call that drew it, as the run's TOOL_CALL events name it.",
+                  ),
+                name: zod
+                  .string()
+                  .min(1)
+                  .max(
+                    listConversationMessagesResponseMessagesItemComponentsItemNameMax,
+                  )
+                  .describe(
+                    "The component, as listComponents names it: showBarChart, showTable, askChoice and so on.",
+                  ),
+                arguments: zod
+                  .record(zod.string(), zod.unknown())
+                  .describe(
+                    "What the Bot gave the component, as it sent it. An object the Bot's arguments could not be read into is empty.",
+                  ),
+              })
+              .describe("One gallery component a Bot drew in a message."),
+          )
+          .max(listConversationMessagesResponseMessagesItemComponentsMax)
+          .optional()
+          .describe(
+            "The gallery components the Bot drew in this message (a chart, a table, a card, a question), in the order it drew them. Each is one of the Bot's tool calls, named as listComponents names a component, with the arguments the Bot gave it, so a client draws it again with its own renderer for that name. A client skips a name it does not know, and draws a component's arguments only as far as it can read them: they are the Bot's, and may be partial. Absent when the Bot drew none, and from a server older than this field.",
           ),
         files: zod
           .array(
@@ -2412,7 +2474,7 @@ export const UploadConversationAttachmentResponse = zod
   .describe("A file held for a message, or sent with one.");
 
 /**
- * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF or a Word, Excel or PowerPoint file among them, is served as a download.
+ * Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF, an HTML page or a Word, Excel or PowerPoint file among them, is served as a download, with X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page.
  * @summary Download an attachment
  */
 
@@ -2604,6 +2666,66 @@ export const GetConversationRunParams = zod.object({
 });
 
 export const GetConversationRunResponse = zod.object({
+  run: zod
+    .object({
+      id: zod.string().min(1).describe("The run's id, as its events carry it."),
+      outcome: zod
+        .string()
+        .nullable()
+        .describe(
+          "How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.",
+        ),
+      endedAt: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe("When the run ended, or null while outcome is null."),
+    })
+    .describe("One of a Bot's runs in a conversation, and how it ended."),
+});
+
+/**
+ * Stop one of a Bot's runs in the conversation, as Stop beside the message box does: the Bot stops writing, what it wrote so far stays, and the run ends as cancelled, which its last event on the threadStream channel of api/asyncapi.yaml says. The run is named by the runId its events carry. A run that is going answers 202 with outcome null, since it ends on the replica that runs it a moment later. A run that has ended already answers 200, saying how it ended, so asking twice is harmless. A run this server keeps no record of, or one of another conversation, is not found. Only a person in the conversation may stop a run in it. A client offers Stop only where getDeployment says runStop.
+ * @summary Stop a Bot's run in a conversation
+ */
+
+export const stopConversationRunPathConversationIdRegExp = new RegExp("\\S");
+export const stopConversationRunPathRunIdMax = 256;
+
+export const stopConversationRunPathRunIdRegExp = new RegExp("\\S");
+
+export const StopConversationRunParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  conversationId: zod
+    .string()
+    .min(1)
+    .regex(stopConversationRunPathConversationIdRegExp)
+    .describe("The conversation's id."),
+  runId: zod
+    .string()
+    .min(1)
+    .max(stopConversationRunPathRunIdMax)
+    .regex(stopConversationRunPathRunIdRegExp)
+    .describe("The run's id, as its events carry it."),
+});
+
+export const stopConversationRunHeaderIdempotencyKeyMax = 128;
+
+export const StopConversationRunHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(stopConversationRunHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const StopConversationRunResponse = zod.object({
   run: zod
     .object({
       id: zod.string().min(1).describe("The run's id, as its events carry it."),

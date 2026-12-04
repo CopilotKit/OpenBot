@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -27,6 +27,7 @@ import {
   sharedConnectionResponse,
 } from "./connections-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillPath, skillsResponse } from "./skills-api";
 
 /**
@@ -413,6 +414,9 @@ function answer(method: string, url: URL): Response | undefined {
   // This OpenBot has no Windows computers, so Admin, Computers draws no Windows allowlist.
   if (path === "/api/v2/organizations/default/settings/windows-allowlist")
     return json({ enabled: false, apps: [], available: false });
+  // Nor any Windows computers: the list is empty and creating one is unavailable.
+  if (path === "/api/v2/organizations/default/windows-computers")
+    return json({ machines: [], nextCursor: null, creation: "unavailable" });
   // Managed updates don't apply to this OpenBot, so Admin doesn't list them.
   if (path === "/api/v2/organizations/default/management")
     return Response.json(

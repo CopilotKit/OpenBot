@@ -19,10 +19,10 @@ permissions:
   contents: read
 
 # The newest push on a pull request wins. Every commit on main keeps its own run, for the badge and
-# for the release: publishing a release relies on main's CI having passed on the commit the release
-# PR merged onto (scripts/release-ci-gate.ts). In one group, a push landing while another commit's
-# run was in progress replaced the pending run of the commit before it, and that commit never got a
-# result.
+# for the release: publishing a release relies on main's CI having passed on a commit whose tree
+# differs from the release's only in what it runs again (scripts/release-ci-gate.ts). In one group,
+# a push landing while another commit's run was in progress replaced the pending run of the commit
+# before it, and that commit never got a result.
 #
 # `github.workflow` keeps the release's own call of these checks out of main's group. A called
 # workflow sees its caller's context, so without it Publish release's checks shared
@@ -160,8 +160,8 @@ jobs:
   #   collide, and api/openapi.yaml is the bundle of them, checked in so every consumer reads one file;
   # - it keeps OpenBot's API conventions (redocly.yaml, api/redocly/rules.mjs), which are Intelligence
   #   v2's, and takes no address Intelligence already serves (api/intelligence-reserved.yaml);
-  # - the clients generated from it are the ones committed (the app's app/src/lib/api/generated, the
-  #   phone app's mobile/src/api/generated and the Recorder's extension/src/shared/generated):
+  # - the clients generated from it are the ones committed (the app's app/src/lib/api/generated,
+  #   OpenBot Mobile's mobile/src/api/generated and the Recorder's extension/src/shared/generated):
   #   generated code is checked in, so each builds from what review saw, and this fails when somebody
   #   edited the spec without regenerating or edited the output by hand;
   # - on a pull request, it breaks nothing a client of the base branch relies on. oasdiff compares the
@@ -361,15 +361,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      # The native app is an isolated npm package; adding it to Bun workspaces would change the
+      # OpenBot Mobile is an isolated npm package; adding it to Bun workspaces would change the
       # existing desktop/server installation contract. CI installs its own reviewed lockfile.
       - run: npm ci --prefix mobile --ignore-scripts
       - run: npm run --prefix mobile typecheck
+      # The phone's tests that load what only its own install has (React, TanStack Query, Expo's
+      # modules); the root's `bun test` runs the rest without them (mobile/tests/with-packages/run.ts).
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+      - run: npm run --prefix mobile test:packages
+      # Expo's own checks of the project: its config, its lockfile, and one version of each native
+      # module. The comparison against Expo's live list of versions is left out: a patch Expo
+      # publishes would fail a pull request that changed nothing. `npm run doctor` on a laptop
+      # still makes it. The checks that remain ask Expo's API for a schema, so an outage there
+      # warns and does not fail.
+      - run: npm run --prefix mobile doctor
+        env:
+          EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK: "1"
+          EXPO_DOCTOR_WARN_ON_NETWORK_ERRORS: "1"
+      # The JavaScript both phones load, built the way a release builds it: an import that does not
+      # resolve fails here and not on a phone.
+      - run: npm run --prefix mobile bundle
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -416,7 +434,8 @@ jobs:
       - run: bun install --frozen-lockfile
       # The app's real-browser tests: a running step's words
       # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
-      # step's orb drawn whole under the step dashes, a conversation's rail of turns clear of the
+      # step's orb drawn whole under the step dashes, onboarding's reels playing each scene on their
+      # videos' clock, standing still under reduced motion and dark in dark, a conversation's rail of turns clear of the
       # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
       # holding still as an update gets ready, Home's message box holding still while the
       # microphone's notice shows, a reply staying where it was written once its turn is over,
@@ -464,9 +483,13 @@ jobs:
             app/tests/admin-people-remove-layout.test.tsx
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx
+            app/tests/audit-approval-trace-layout.test.tsx
+            app/tests/audit-bot-work-layout.test.tsx
+            app/tests/audit-change-outcome-layout.test.tsx
             app/tests/audit-computer-limit-layout.test.tsx
             app/tests/bot-orb-one-color.test.tsx
             app/tests/bot-screen-record-layout.test.tsx
+            app/tests/boundaries-screens-layout.test.tsx
             app/tests/checkbox-contrast.test.tsx
             app/tests/compact-avatar-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
@@ -479,9 +502,11 @@ jobs:
             app/tests/generated-image-browser.test.tsx
             app/tests/large-picture-tile.test.tsx
             app/tests/maths-rendering.test.tsx
+            app/tests/memory-card-layout.test.tsx
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx
+            app/tests/onboarding-reels.test.tsx
             app/tests/onboarding-window-buttons.test.tsx
             app/tests/opendots-rail-badge.test.tsx
             app/tests/organization-menu-names.test.tsx
@@ -562,6 +587,8 @@ jobs:
   # its own renderer under this job's load.
   # And Sign in with Apple's button white with its logo and title black, in both themes and every
   # state, lined up with the sign-in buttons beside it, and People naming Apple.
+  # And a select of names as long as a Bot's may be, in words, unbroken, Japanese and Cyrillic, in
+  # each way the app draws one: closed inside its form with an ellipsis, open with every name whole.
   # And a command the person stopped reading as stopped, not running, at once and when the
   # conversation is opened again.
   # And a long conversation, with pictures arriving after its words, opening at its newest message:
@@ -572,6 +599,10 @@ jobs:
   # to be unavailable.
   # And an artifact a sign-in may not see said as the sign-in's on its card and on the Artifacts
   # page, never as deleted, which only an artifact not found is.
+  # And going back to a conversation sent only what is new of its thread, against a gateway that
+  # resumes, one that replays it all and one that cannot find the place; and back in one whose Bot
+  # is still running a command, the command reading as running from the first frame, never
+  # interrupted.
   # And that what is already drawn does not move: Home's heading and box when the page finishes
   # loading, and the app's frame drawn while the sign-in checks run when the page behind it
   # arrives.
@@ -584,8 +615,21 @@ jobs:
   # And a Bot waiting on one question: the message box says "Type your answer…" and a screen reader
   # calls it that, the answer sent from it closes the question, and the box goes back to "Ask
   # anything", wide and on a phone, light and dark.
+  # And a name as long as a Bot's or a team's may be, in words, unbroken, Japanese and Cyrillic: a
+  # Bot's page's title, the Back link at the top of every page under it, the Bot each rule picks on
+  # Describe it in words, and a team's page and its parent team, inside the window on a phone.
   # And Audit's "Try a change" handing its action to What would happen by an all-digit handle: the
-  # link, the page, a reload, and the bare address an older tab kept. In the image, as above:
+  # link, the page, a reload, and the bare address an older tab kept.
+  # And Admin's page of an app added by its address and reached as the person asking: its "How this
+  # is reached" row, through the app OpenBot is part of (named by its token endpoint's host) and
+  # through Microsoft Entra, with no token to paste.
+  # And Report a bug, Your bug reports and Admin's Bug reports, wide and on a phone, light and dark,
+  # held against Add credential and the Vault: a file taken, one refused, the report saved.
+  # And the account menu with OpenBot on this computer saying so in place of the stand-in email,
+  # and its Connect to an OpenBot opening Settings → Computer at Connection.
+  # And an error made in a same-origin frame reported as itself, never "A object was thrown", and
+  # on a page Cloudflare wrote its script into, Cloudflare's own errors left out while OpenBot's
+  # own Trusted Types refusals are still reported. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
@@ -649,9 +693,11 @@ jobs:
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/app-error-reporting-browser.test.ts
             app/tests/app-frame-skeleton-still.test.tsx
             app/tests/approval-answered-layout.test.tsx
             app/tests/approval-left-carry-on-browser.test.tsx
+            app/tests/approval-rules-layout.test.tsx
             app/tests/artifact-bridge-browser.test.ts
             app/tests/artifact-collab-browser.test.tsx
             app/tests/artifact-error-notice-layout.test.tsx
@@ -663,41 +709,56 @@ jobs:
             app/tests/artifacts-kit.test.ts
             app/tests/artifacts-screens.test.tsx
             app/tests/board-row-layout.test.tsx
+            app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
+            app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/browse-apps-pages.test.tsx
             app/tests/browse-steps-layout.test.tsx
+            app/tests/bug-reports-layout.test.tsx
+            app/tests/carry-on-carried-turn-browser.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
+            app/tests/component-bots-layout.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/composer-send-while-dictating.test.tsx
             app/tests/composer-touch-return.test.tsx
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
             app/tests/connected-bot-mistakes-layout.test.tsx
             app/tests/conversation-access-ended.test.tsx
+            app/tests/conversation-allowances-layout.test.tsx
             app/tests/conversation-kept-browser.test.tsx
             app/tests/conversation-reopen-end.test.tsx
             app/tests/conversation-reply-toolbar-layout.test.tsx
+            app/tests/conversation-resume.test.tsx
+            app/tests/conversation-return-running.test.tsx
             app/tests/conversation-switch.test.tsx
             app/tests/delete-account-layout.test.tsx
+            app/tests/desktop-versions.test.tsx
             app/tests/desktop-window-sign-in.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx
             app/tests/first-message-thinking.test.tsx
+            app/tests/free-runs-heads-up-layout.test.tsx
             app/tests/group-conversation-gutter.test.tsx
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
+            app/tests/home-screen-connect-browser.test.tsx
+            app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
             app/tests/name-the-admins-layout.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
             app/tests/offline-conversation-layout.test.tsx
+            app/tests/older-safari-build.test.ts
             app/tests/one-press-connect-layout.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx
@@ -712,14 +773,19 @@ jobs:
             app/tests/plan-notices-layout.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/queue-send-now-layout.test.tsx
+            app/tests/reached-as-the-person-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
+            app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
+            app/tests/run-refused-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
+            app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
+            app/tests/self-contained-account-menu.test.tsx
             app/tests/service-terms.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
@@ -727,17 +793,21 @@ jobs:
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
             app/tests/sidebar-zoom-drag.test.tsx
+            app/tests/sign-in-app-disconnect-layout.test.tsx
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
+            app/tests/slider-look.test.tsx
             app/tests/stay-signed-in-browser.test.tsx
             app/tests/step-rows-layout.test.tsx
             app/tests/stopped-command-layout.test.tsx
             app/tests/stopped-turn-dismiss-browser.test.tsx
+            app/tests/stopped-turn-return-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
+            app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
             app/tests/web-push-browser.test.tsx
@@ -1018,7 +1088,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - run: npm ci

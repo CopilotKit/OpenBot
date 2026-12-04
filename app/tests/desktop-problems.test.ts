@@ -426,8 +426,9 @@ test("a run whose request the server refused is handed over with the request id 
     await bot.runAgent().catch(() => undefined);
     await waitFor(() => expect(recorded()).toHaveLength(1));
     stop();
+    // The backend answered (a 500 problem): it was reached, and is not said to be out of reach.
     const sentence =
-      "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+      "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
     expect(shown.at(-1)).toBe(sentence);
     expect(recorded()).toEqual([
       {
@@ -522,7 +523,7 @@ test("in a browser, the same failures are kept in the page for the troubleshooti
     {
       kind: "run",
       message:
-        "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.",
+        "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.",
       requestId: "req_run500",
       appVersion: VERSION,
     },

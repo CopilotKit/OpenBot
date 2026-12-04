@@ -16,6 +16,7 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { EXPANDED_BOTS_STORAGE_KEY } from "@/lib/bots/panel";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -105,6 +106,15 @@ queryClient.setQueryData(agentKeys.list(false), [
   bot("knowledge", "Knowledge"),
   bot("risk-analyst", "Risk Analyst"),
 ]);
+// Every Bot starts closed in the Bots panel: these three the person opened earlier.
+window.localStorage.setItem(
+  EXPANDED_BOTS_STORAGE_KEY,
+  JSON.stringify({
+    "general-assistant": true,
+    knowledge: true,
+    "risk-analyst": true,
+  }),
+);
 
 /*
  * The runtime client as `CopilotProvider` (lib/copilot/provider.tsx) sets it up, without the

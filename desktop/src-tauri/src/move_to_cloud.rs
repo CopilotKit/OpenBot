@@ -1198,9 +1198,20 @@ impl Api {
     result says it, so the person knows where everything went and as whom to sign in there.
     */
     pub fn account(&self) -> Result<CloudAccount, String> {
+        self.account_and_version().map(|(account, _)| account)
+    }
+
+    /**
+    `account`, with the release that OpenBot runs (`getPerson`'s `openbotVersion`, in the same
+    answer), for About to name beside the app's own. None when the server gives none, as a build
+    without one does.
+    */
+    pub fn account_and_version(&self) -> Result<(CloudAccount, Option<String>), String> {
         #[derive(Deserialize)]
         struct Answer {
             person: Person,
+            #[serde(default, rename = "openbotVersion")]
+            openbot_version: Option<String>,
         }
         #[derive(Deserialize)]
         struct Person {
@@ -1215,10 +1226,17 @@ impl Api {
         if email.is_empty() {
             return Err("OpenBot Cloud named no email address for the person".to_owned());
         }
-        Ok(CloudAccount {
-            email,
-            organization: self.organization_name.clone(),
-        })
+        let version = answer
+            .openbot_version
+            .map(|version| version.trim().to_owned())
+            .filter(|version| !version.is_empty());
+        Ok((
+            CloudAccount {
+                email,
+                organization: self.organization_name.clone(),
+            },
+            version,
+        ))
     }
 
     pub(crate) fn in_organization(&self, path: &str) -> String {

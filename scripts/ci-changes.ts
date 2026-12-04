@@ -20,7 +20,8 @@
  * - A release PR: labelled `release`, from this repository's `release/publish/v*` branch, changing
  *   only the release files, each version file only by its version (scripts/release-ci-gate.ts says
  *   which). Only the checks the release gate itself re-runs on such a commit run: `format, lint,
- *   types`, and the tests that read CHANGELOG.md or release-policy.json.
+ *   types`, the tests that read CHANGELOG.md or release-policy.json, and `API spec`, whose
+ *   support window counts a new deprecation's days from the release.
  *
  * main's own run of a commit the merge queue merged runs none of CI's checks again: the queue's run
  * tested that very commit, so it skips them and names that run (decideMainPush), keeping only the
@@ -670,18 +671,7 @@ function decideSuite(
     );
   }
 
-  for (const file of [...candidates].sort()) {
-    if (!isBrowserTest(file, deps)) {
-      decision.tests.push(file);
-    } else if (file.startsWith("desktop/")) {
-      decision.desktopBrowserTests.push(file);
-    } else {
-      decision.browserTests.push(file);
-      if (deps.read(file)?.includes("OPENBOT_APP_ENGINES")) {
-        decision.webkitTests.push(file);
-      }
-    }
-  }
+  Object.assign(decision, byEngine([...candidates], deps.read));
   run.partial =
     decision.tests.length +
       decision.browserTests.length +
@@ -706,6 +696,43 @@ function isBrowserTest(file: string, deps: Pick<Deps, "read">): boolean {
   );
 }
 
+/** The suite's test files to run on their own, sorted by the engines each runs in. */
+export type TestsByEngine = Pick<
+  Decision,
+  "tests" | "browserTests" | "webkitTests" | "desktopBrowserTests"
+>;
+
+/**
+ * Sorts test files by where each runs, as the jobs that run the whole suite run them: `bun test`;
+ * a real browser, Chromium, for one that drives it, and WebKit as well for one that asks for it
+ * (OPENBOT_APP_ENGINES), as `app (real browser)` and its WebKit job do; and the desktop setup
+ * window's browser, from desktop/.
+ */
+export function byEngine(
+  files: string[],
+  read: (path: string) => string | undefined,
+): TestsByEngine {
+  const sorted: TestsByEngine = {
+    tests: [],
+    browserTests: [],
+    webkitTests: [],
+    desktopBrowserTests: [],
+  };
+  for (const file of [...new Set(files)].sort()) {
+    if (!isBrowserTest(file, { read })) {
+      sorted.tests.push(file);
+    } else if (file.startsWith("desktop/")) {
+      sorted.desktopBrowserTests.push(file);
+    } else {
+      sorted.browserTests.push(file);
+      if (read(file)?.includes("OPENBOT_APP_ENGINES")) {
+        sorted.webkitTests.push(file);
+      }
+    }
+  }
+  return sorted;
+}
+
 function releaseDecision(
   workflow: Workflow,
   rules: Rule[],
@@ -720,11 +747,17 @@ function releaseDecision(
     webkitTests: [],
     desktopBrowserTests: [],
     reasons: [
-      "A release PR changing only the release files: only the checks publishing re-runs on it run.",
+      "A release PR changing only the release files: only the checks publishing re-runs on it run, and the API spec's support window, which counts from the release.",
     ],
   };
   if (workflow === "ci") {
     run.static = true;
+    // The 12-month support window (`API spec`, scripts/support-window.ts) depends on the version
+    // the release PR sets: once it is newer than every release, a deprecation no release has served
+    // yet is counted from today, the day this release is about to serve it. On any other PR such a
+    // deprecation is held only to having a sunset, so this is the first run that counts its days.
+    // v1.2.8's skipped it, and two sunsets 364 days after its release failed main once it was out.
+    run.api = true;
     decision.tests = deps
       .mentions(RELEASE_FILES_READ_BY_TESTS)
       .filter(isBunTest)
@@ -925,16 +958,7 @@ export function decideMergeGroup(
         .mentions(changed.filter((path) => !isIgnored(path)))
         .filter(isBunTest)
         .sort();
-      for (const file of named) {
-        if (!isBrowserTest(file, deps)) decision.tests.push(file);
-        else if (file.startsWith("desktop/"))
-          decision.desktopBrowserTests.push(file);
-        else {
-          decision.browserTests.push(file);
-          if (deps.read(file)?.includes("OPENBOT_APP_ENGINES"))
-            decision.webkitTests.push(file);
-        }
-      }
+      Object.assign(decision, byEngine(named, deps.read));
       run.partial = named.length > 0;
       decision.reasons.push(
         run.partial

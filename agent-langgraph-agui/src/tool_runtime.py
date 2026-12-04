@@ -292,7 +292,13 @@ def model_unreachable(error: BaseException) -> bool:
 
     The SDKs' own classes, and httpx's for an SDK that lets them through (Google's). A tool's call
     never raises one here: `_call_tool` answers its own transport errors.
+
+    Not a connection that broke part way: the OpenAI SDK raises the same `APIConnectionError`
+    ("Connection error.") for a stream reset while it reads, from httpx's `ReadError`, and the
+    person was told OpenBot couldn't reach a model that had already answered part way.
     """
+    if dropped_connection(error):
+        return False
     unreached = []
     for module, names in (
         ("openai", ("APIConnectionError",)),  # `APITimeoutError` is one.
@@ -330,6 +336,50 @@ def model_address(error: BaseException) -> str | None:
         port = getattr(url, "port", None)
         return f"{shown}:{port}" if port else shown
     return None
+
+
+def dropped_connection(error: BaseException) -> str | None:
+    """The code of a connection to the model that broke part way through its answer, or None.
+
+    The answer had begun, so somebody was there: not a model nothing answered at, and not a
+    provider's refusal, since nobody said anything. httpx raises `ReadError` ("[Errno 54] Connection
+    reset by peer") or `RemoteProtocolError` ("peer closed connection without sending complete
+    message body") from inside the stream the SDK is reading. Before, the run ended with
+    `RUN_FAILED`. Found on OpenBot Cloud with the TypeScript engine, 2026-12-03: OpenAI's stream
+    broke while a Bot was writing a Google Slides deck into a call, and the person read "The Bot
+    stopped before it finished answering" with no way on.
+
+    A tool's call never raises one here: `_call_tool` answers its own transport errors.
+    """
+    cut = []
+    for module, names in (
+        ("httpx", ("ReadError", "RemoteProtocolError", "WriteError")),
+        ("httpx2", ("ReadError", "RemoteProtocolError", "WriteError")),
+    ):
+        try:
+            loaded = __import__(module)
+        except ImportError:
+            continue
+        cut.extend(getattr(loaded, name) for name in names if hasattr(loaded, name))
+    links = list(_links(error))
+    broken = next((link for link in links if isinstance(link, tuple(cut))), None)
+    if broken is None:
+        return None
+    reset = any(isinstance(link, ConnectionResetError) for link in links) or (
+        "reset by peer" in str(broken).lower()
+    )
+    return "ECONNRESET" if reset else type(broken).__name__
+
+
+def dropped_message(code: str, provider: str) -> str:
+    """The words a dropped connection ends the run with.
+
+    The server reads "Connection dropped" as one (`connection_dropped` in provider-refusal.ts), as it
+    reads Claude Code's "API Error: Connection dropped (ECONNRESET)", and tells the person the
+    connection to their model dropped, with Carry on: the turn may already have done work.
+    """
+    who = "your model provider" if provider == "Your model provider" else provider
+    return f"Connection dropped ({code}) before {who} finished answering."
 
 
 # What the run ends with when nothing answered at the model's address, coded so the server can put
@@ -431,6 +481,17 @@ class ToolAwareAgent(WholeThreadAgent):
                     type=EventType.RUN_ERROR,
                     message=unreachable_message(address),
                     code=MODEL_UNREACHABLE,
+                )
+            elif dropped := dropped_connection(error):
+                # Coded as a refusal so the server reads the words, which say the connection
+                # dropped. Not `server_error`: behind OpenBot's sign-in proxy the server lets that
+                # category decide, and the person would read that the provider is having problems.
+                logger.warning("The connection to the model dropped part way: %r", error)
+                yield RunErrorEvent(
+                    type=EventType.RUN_ERROR,
+                    message=dropped_message(dropped, provider_name()),
+                    code="OPENBOT_MODEL_REFUSED",
+                    metadata={"errorCategory": "unknown"},
                 )
             elif provider_refusal(error):
                 # Raised, it ended the response stream after RUN_STARTED with no terminal event,

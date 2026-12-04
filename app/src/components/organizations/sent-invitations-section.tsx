@@ -184,7 +184,7 @@ export function SentInvitationsSection({
         </p>
       ) : rows.length === 0 && query ? (
         <PageEmpty icon={IconSearch} title="No matches">
-          {`No invitation matches "${query}".`}
+          {`No invitation matches "${query}". Clear the search to see them all.`}
         </PageEmpty>
       ) : rows.length === 0 ? (
         <PageEmpty icon={IconMail} title="No invitations">
@@ -250,8 +250,10 @@ function SentInvitationRow({
     <>
       <Item size="sm">
         <ItemContent className="min-w-0">
-          <ItemTitle>
-            <span className="truncate">{invitation.email}</span>
+          <ItemTitle className="line-clamp-none">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {invitation.email}
+            </span>
           </ItemTitle>
           <ItemDescription>{sentInvitationLine(invitation)}</ItemDescription>
         </ItemContent>

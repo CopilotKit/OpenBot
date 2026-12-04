@@ -1,4 +1,5 @@
 import { IconX } from "@/components/icons";
+import { refusalAfterName } from "@/lib/channels/attachments";
 
 import { Collapse } from "./collapse";
 
@@ -70,9 +71,14 @@ export function RejectedFiles({
           role="alert"
         >
           <div className="flex min-w-0 flex-1 flex-col gap-1">
+            {/*
+             * The name once, in front. A reason is a whole sentence that starts with the name in
+             * quotes (the composer's and the server's alike), so what follows the name is shown.
+             */}
             {rejected.map((file) => (
               <p className="text-destructive text-sm" key={file.id}>
-                <span className="font-medium">{file.name}</span>: {file.reason}
+                <span className="font-medium">{file.name}</span>:{" "}
+                {refusalAfterName(file.name, file.reason)}
               </p>
             ))}
           </div>

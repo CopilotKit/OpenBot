@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  test,
+} from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -12,6 +20,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { canChoose } from "@/lib/models/connections";
 import { type ModelPick, requestFor, shownPick } from "@/lib/models/effort";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { CatalogueConnection, ModelCatalogue } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
 import { queryClient } from "@/query-client";
@@ -91,6 +100,8 @@ function catalogueOf(connections: CatalogueConnection[]): ModelCatalogue {
 const TWO = catalogueOf([CLAUDE, CHATGPT]);
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(() => {
   cleanup();
   queryClient.clear();
@@ -346,6 +357,25 @@ test("a model on a connection that isn't the default is saved with its connectio
   ).toEqual({ model: OPUS.id, effort: "high", connection: "anthropic" });
   expect(
     shownPick({ model: OPUS.id, effort: "high", connection: "anthropic" }, TWO),
+  ).toEqual({ model: OPUS.id, effort: "high", connection: "anthropic" });
+});
+
+/*
+ * Reported from dogfooding: the read OpenBot Cloud answered for a pick of Claude Opus 5.5 at Extra
+ * high on a Claude plan beside a ChatGPT default. The server keeps a model that is its connection's
+ * own default as null, on that connection, and runs that default there; the picker showed the
+ * ChatGPT default instead.
+ */
+test("a pick on a connection that names no model shows that connection's default, which it runs on", () => {
+  const read = { model: null, effort: "high", connection: "anthropic" };
+  expect(shownPick(read, TWO)).toEqual({
+    model: OPUS.id,
+    effort: "high",
+    connection: "anthropic",
+  });
+  // Saved again as shown, it stays on that connection.
+  expect(
+    requestFor(shownPick(read, TWO) as NonNullable<ModelPick>, TWO),
   ).toEqual({ model: OPUS.id, effort: "high", connection: "anthropic" });
 });
 

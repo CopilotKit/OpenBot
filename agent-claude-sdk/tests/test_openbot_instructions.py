@@ -132,6 +132,20 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
     assert "then anything you could not confirm, a sentence each" not in system_prompt
     # The claims rule is kept, and an inference is still called unconfirmed.
     assert "call anything you could not check unconfirmed; an inference, however likely, is still unconfirmed." in system_prompt
+    # A result in parts is read to its end before it is summed up, or what was not read is said first.
+    flat = " ".join(system_prompt.split())
+    assert (
+        "When a result says it was cut, or that it is one part of several, read every part before you"
+        " summarize it or answer from it" in flat
+    )
+    assert "say what you did not read at the start of your reply" in flat
+    # Asked by the person, it uses its computer, also when an app could not be connected (found in
+    # dogfooding with Gusto: "I can't use the computer as a workaround for Gusto's app connection").
+    assert (
+        "When you have a computer and the person asks you to do something on it or in its browser, do it"
+        " that way, including when an app could not be connected or its connection did not work" in flat
+    )
+    assert "an app that is switched off or cannot be connected here is not a rule against its website" in flat
     # Told OpenBot asks before what it gives the Bot, so the Bot does not ask a second time.
     assert "When you use the apps and tools OpenBot gives you, OpenBot asks" in system_prompt
     # The server's instructions are the whole prompt, first: Claude Code's own is not added.

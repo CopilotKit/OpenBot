@@ -92,8 +92,29 @@ export const RUN_ENDED_UNHEARD =
 export const RUN_UNREACHABLE =
   "OpenBot lost touch with the Bot before it finished. Carry on once OpenBot is back.";
 
-/** What a join token says about the conversation it is for: the run in progress, or none. */
-type Joined = { runId: string | null };
+/**
+ * What a join token says about the conversation it is for: the run in progress, or none, and the
+ * thread's last run and how it ended, from a server that says it (`lastRun`).
+ */
+type Joined = {
+  runId: string | null;
+  lastRun?: {
+    id: string;
+    outcome: string | null;
+    endedAt: string | null;
+  } | null;
+};
+
+/**
+ * The thread's last run as the server keeps it: its id, how it ended (null while it is going, or
+ * when it ended without saying how) and when. Null when the server keeps no run of the thread.
+ * Undefined when the server did not say, as one from before `lastRun` does not, or when it was not
+ * reached.
+ */
+export type LastRun =
+  | { id: string; outcome: string | null; endedAt: string | null }
+  | null
+  | undefined;
 
 /**
  * Ask whether this conversation has a run going, by asking for a join token for it (the API's
@@ -123,7 +144,7 @@ export async function askRunGoing(
     join?: (conversationId: string, signal: AbortSignal) => Promise<Joined>;
     answerMs?: number;
   } = {},
-): Promise<{ liveness: RunLiveness; runId: string | null }> {
+): Promise<{ liveness: RunLiveness; runId: string | null; lastRun?: LastRun }> {
   const join =
     options.join ??
     ((id: string, signal: AbortSignal) =>
@@ -149,9 +170,24 @@ export async function askRunGoing(
       }),
     ]);
     if (joined === null) return { liveness: "unreachable", runId: null };
+    // Read only in the shape it is written: anything else is a server that didn't say.
+    const said = joined.lastRun;
+    const lastRun: LastRun =
+      said === null
+        ? null
+        : said &&
+            typeof said.id === "string" &&
+            said.id &&
+            (typeof said.outcome === "string" || said.outcome === null)
+          ? {
+              id: said.id,
+              outcome: said.outcome,
+              endedAt: typeof said.endedAt === "string" ? said.endedAt : null,
+            }
+          : undefined;
     return typeof joined.runId === "string"
-      ? { liveness: "live", runId: joined.runId || null }
-      : { liveness: "over", runId: null };
+      ? { liveness: "live", runId: joined.runId || null, lastRun }
+      : { liveness: "over", runId: null, lastRun };
   } catch (error) {
     return {
       liveness:
@@ -341,6 +377,74 @@ export async function askRunEnding(
       ),
     );
   }
+}
+
+/**
+ * How long apart a refused turn's record and its run's end may be and still be the same turn. The
+ * server keeps the refused turn as its run starts, and the run ends at once.
+ */
+const REFUSED_WITH_RUN_MS = 120_000;
+
+/**
+ * Why the thread's last run ended without finishing, for a conversation opened without hearing its
+ * end: the join that would have replayed it ran past its deadline (a reload on a slow link, a phone
+ * coming back to a conversation). Null when the last run finished, stopped to ask somebody, was
+ * stopped, or is still going, or when nothing can say.
+ *
+ * Read from the server (`lastRun` on the join token: the thread's last run and how it ended, as a
+ * thread's status in LangGraph's threads API says whether its last run failed). A failed run is
+ * said in its own words where this page heard them (`heardFailure`, for `heardRun`), and otherwise as
+ * a turn that stopped part way, with Carry on. A turn the server refused (`refusedAt`) is drawn under
+ * its own message, so its run is not said again here. From a server before `lastRun`, only a failure
+ * the kept agent heard itself is said, once the server says that run did not finish.
+ */
+export async function lastRunFailure({
+  conversationId,
+  heardByKeptAgent,
+  heardRun,
+  heardFailure,
+  heardCode,
+  refusedAt,
+  ask = askRunGoing,
+  ending = askRunEnding,
+}: {
+  conversationId: string;
+  /** Whether what was heard was heard by the agent kept from before, not by this join. */
+  heardByKeptAgent: boolean;
+  heardRun: string | null;
+  heardFailure: string | null;
+  heardCode?: string;
+  /** When each of the conversation's refused turns was kept. */
+  refusedAt: () => Promise<string[]>;
+  ask?: typeof askRunGoing;
+  ending?: (conversationId: string, runId: string) => Promise<RunEnding>;
+}): Promise<{ message: string; code?: string } | null> {
+  const heard =
+    heardFailure === null
+      ? null
+      : { message: heardFailure, ...(heardCode ? { code: heardCode } : {}) };
+  const going = await ask(conversationId);
+  if (going.liveness !== "over") return null;
+  const last = going.lastRun;
+  if (last === undefined) {
+    if (!heardByKeptAgent || heard === null || heardRun === null) return null;
+    return (await ending(conversationId, heardRun)) === "stopped"
+      ? heard
+      : null;
+  }
+  if (last === null || last.outcome !== "failed") return null;
+  if (last.id === heardRun && heard !== null) return heard;
+  const ended = last.endedAt === null ? Number.NaN : Date.parse(last.endedAt);
+  if (Number.isFinite(ended)) {
+    const refused = (await refusedAt()).some((at) => {
+      const kept = Date.parse(at);
+      return (
+        Number.isFinite(kept) && Math.abs(ended - kept) <= REFUSED_WITH_RUN_MS
+      );
+    });
+    if (refused) return null;
+  }
+  return { message: RUN_ENDED_UNHEARD };
 }
 
 /**

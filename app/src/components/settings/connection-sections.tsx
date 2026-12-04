@@ -182,7 +182,8 @@ export function ConnectInsteadSection({
   const change = useMutation(changeConnectionMutationOptions());
   const leaving = change.isPending || change.isSuccess;
   return (
-    <PageSection title="Connection">
+    // The account menu's Connect to an OpenBot opens the page here.
+    <PageSection id={COMPUTER_SECTION.connection} title="Connection">
       <PageRows>
         {moveToCloud ? (
           <>

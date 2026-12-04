@@ -1,9 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
+/*
+ * A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts). Found in CI on
+ * 2026-12-03: moved into another shard of the WebKit job by a file added before it, this file's
+ * first WebKit test failed twice running with "Target page, context or browser has been closed",
+ * for nothing it checks, and passed alone and on that shard at two workers.
+ */
+import { test } from "./renderer-crash";
 
 /**
  * The sidebar's strip says which section is open, and on a page no section owns it says no page is.

@@ -301,7 +301,7 @@ describe("a pull request push", () => {
     expect(decision.run.partial).toBe(false);
   });
 
-  test("an app change runs the app's jobs, not the native app, the TypeScript engine or the harnesses", () => {
+  test("an app change runs the app's jobs, not OpenBot Mobile, the TypeScript engine or the harnesses", () => {
     const decision = decide(
       "ci",
       PR,
@@ -321,7 +321,7 @@ describe("a pull request push", () => {
     ]);
   });
 
-  test("a Recorder change runs the code jobs, not the native app, the TypeScript engine or the harnesses", () => {
+  test("a Recorder change runs the code jobs, not OpenBot Mobile, the TypeScript engine or the harnesses", () => {
     const decision = decide(
       "ci",
       PR,
@@ -1107,7 +1107,7 @@ describe("a release PR", () => {
     "tests/release-policy.test.ts",
   ];
 
-  test("of only the release files runs the lint and the tests that read them", () => {
+  test("of only the release files runs the lint, the tests that read them, and the API spec's support window", () => {
     const decision = decide(
       "ci",
       RELEASE,
@@ -1120,7 +1120,10 @@ describe("a release PR", () => {
         },
       }),
     );
-    expect(running(decision)).toEqual(["partial", "static"]);
+    // `API spec` too: its support window counts a new deprecation from the release, so a sunset too
+    // close to it fails here rather than on main once it is published (v1.2.8 skipped it, and two
+    // sunsets 364 days after v1.2.8 failed main's checks after the release).
+    expect(running(decision)).toEqual(["api", "partial", "static"]);
     expect(decision.tests).toEqual(RELEASE_TESTS);
   });
 
@@ -1442,6 +1445,71 @@ describe("the rules name the jobs the workflows run", () => {
         (file) => !browserTests.includes(file) || named(file),
       ),
     ).toEqual([]);
+  });
+
+  test("ci.yml: every test file that runs in WebKit takes `test` from renderer-crash.ts, not bun's", () => {
+    // WebKit on Linux crashes its own renderer under CI's load, and the test that had a page open
+    // fails with "Target page, context or browser has been closed" for nothing it checks. On
+    // 3 December that failed the 1.2.10 release run three times, on a file still on bun's `test`,
+    // and failed other WebKit shards on pull requests. renderer-crash.ts's `test` runs a test the
+    // renderer crashed in again and fails on anything else, so every file WebKit runs takes it:
+    // the files a ci.yml step runs in WebKit, and every app browser test that reads
+    // OPENBOT_APP_ENGINES, which `tests (changed files)` runs in WebKit when it changes.
+    const EXEMPT = [
+      // Proves the retry itself, by crashing a renderer in a process of its own: retrying it would
+      // hide the failure it exists to catch.
+      "app/tests/renderer-crash.test.ts",
+      // The desktop's own jobs install only the desktop's dependencies and typecheck this file,
+      // and renderer-crash.ts is typed by the root's Playwright. Only one of its tests runs in
+      // WebKit (`-t`).
+      "desktop/src/setupLayout.browser.test.ts",
+    ];
+    const parsed = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
+    const inWebKit = Object.values(parsed.jobs)
+      .flatMap((job) => job.steps ?? [])
+      .map((step) => step.run ?? "")
+      .filter((run) => /OPENBOT_APP_ENGINES?=\S*\bwebkit\b/.test(run))
+      .flatMap((run) => {
+        const folder = run.match(
+          /--workdir "\$GITHUB_WORKSPACE\/([^"]+)"/,
+        )?.[1];
+        return (run.match(/\S+\.test\.tsx?\b/g) ?? []).map((file) =>
+          folder ? `${folder}/${file}` : file,
+        );
+      });
+    const askForEngines = ["app/tests", "extension/tests"].flatMap((dir) =>
+      readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" })
+        .filter((file) => /\.test\.tsx?$/.test(file))
+        .map((file) => `${dir}/${file}`)
+        .filter((file) => isBrowserFile(file))
+        .filter((file) => readTracked(file)?.includes("OPENBOT_APP_ENGINES")),
+    );
+    const files = [...new Set([...inWebKit, ...askForEngines])]
+      .filter((file) => !EXEMPT.includes(file))
+      .sort();
+    // The WebKit job's list alone is over a hundred files.
+    expect(files.length).toBeGreaterThan(100);
+    const names = (source: string, from: RegExp) =>
+      [...source.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"([^"]+)";/gm)]
+        .filter(([, , path]) => from.test(path ?? ""))
+        .flatMap(([, list]) => (list ?? "").split(","))
+        .map((name) => name.trim().split(/\s+as\s+/)[0]);
+    const onBunsTest = files.filter((file) => {
+      const source = readTracked(file);
+      if (source === undefined) return true;
+      const fromBun = names(source, /^bun:test$/);
+      const fromRetry = names(source, /(^|\/)renderer-crash$/);
+      return (
+        fromBun.includes("test") ||
+        fromBun.includes("it") ||
+        !fromRetry.includes("test")
+      );
+    });
+    expect(onBunsTest).toEqual([]);
+    // An exemption is for a file WebKit runs, kept off the retry on purpose.
+    expect(EXEMPT.filter((file) => !inWebKit.includes(file))).toEqual([]);
   });
 
   test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {

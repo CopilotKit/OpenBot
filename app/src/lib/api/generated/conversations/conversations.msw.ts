@@ -46,6 +46,11 @@ export const getCreateConversationJoinTokenResponseMock =
     expiresAt: "2026-11-14T12:00:30.000Z",
     threadId: "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a",
     runId: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    lastRun: {
+      id: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+      outcome: null,
+      endedAt: null,
+    },
     realtime: {
       clientUrl: "wss://realtime.example.com/client",
       topic: "thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a",
@@ -302,6 +307,14 @@ export const getGetConversationRunResponseMock =
       endedAt: "2026-11-14T12:04:10.000Z",
     },
   });
+
+export const getStopConversationRunResponseMock = () => ({
+  run: {
+    id: "0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21",
+    outcome: null,
+    endedAt: null,
+  },
+});
 
 export const getCreateConversationJoinTokenMockHandler = (
   overrideResponse?:
@@ -1444,6 +1457,48 @@ export const getGetConversationRunMockHandler = (
     options,
   );
 };
+
+export const getStopConversationRunMockHandler = (
+  overrideResponse?:
+    | ConversationRunResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            conversationId: string;
+            runId: string;
+          }>
+        >[0],
+      ) => Promise<ConversationRunResponse> | ConversationRunResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    conversationId: string;
+    runId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/runs/:runId/stop",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          conversationId: string;
+          runId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getStopConversationRunResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
 export const getConversationsMock = () => [
   getCreateConversationJoinTokenMockHandler(),
   getListConversationsMockHandler(),
@@ -1478,4 +1533,5 @@ export const getConversationsMock = () => [
   getGetConversationThreadMockHandler(),
   getCreateTranscriptionMockHandler(),
   getGetConversationRunMockHandler(),
+  getStopConversationRunMockHandler(),
 ];

@@ -1,7 +1,6 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { COMPUTER_START_WAIT_MS } from "@openbot/shared/computer-start";
-import { IconLock, IconWorld, IconX } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   type CSSProperties,
@@ -14,11 +13,26 @@ import {
   useFittedWidth,
   useFullWidthHeight,
 } from "@/components/browser/fitted-window";
+import { IconLock, IconWorld, IconX } from "@/components/icons";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   botBrowserKeys,
   botBrowserStateQueryOptions,
 } from "@/lib/bot-browser/queries";
 import type { ClientError } from "@/lib/client";
+import {
+  COMPUTER_REFUSED_LINE,
+  isComputerRefusal,
+} from "@/lib/computers/access";
 import {
   botsReason,
   passkeyNotice,
@@ -39,7 +53,7 @@ import { useComputerControl } from "@/lib/computers/use-control";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
 import { ChannelAvatar } from "../channels/avatar";
-import { BotBrowserBar, BotRecordPanel } from "./bot-browser";
+import { BotBrowserBar } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
 import { ComputerStarting, ComputerTrouble } from "./computer-starting";
@@ -302,6 +316,11 @@ function BrowserWindow({
   bar,
   aspectRatio,
   onNavigated,
+  start,
+  end,
+  actions,
+  notice,
+  offer,
   children,
 }: {
   live: boolean;
@@ -312,6 +331,17 @@ function BrowserWindow({
   aspectRatio: number;
   /** An address typed in the bar went: the keyboard goes back to the page. */
   onNavigated: () => void;
+  /**
+   * The Bot drives its browser, and the person may take over: a press or the wheel anywhere on the browser asks
+   * whether to. A layer over the window takes them, since its controls are disabled and a disabled button hears no
+   * press; the window's own controls that work without the wheel are drawn above it (`ABOVE_THE_OFFER`).
+   */
+  offer?: () => void;
+  /** The window's own controls, in the browser's frame (`BotBrowserBar`). */
+  start?: ReactNode;
+  end?: ReactNode;
+  actions?: ReactNode;
+  notice?: ReactNode;
   children: ReactNode;
 }) {
   const space = useRef<HTMLDivElement>(null);
@@ -337,7 +367,8 @@ function BrowserWindow({
     // window, the space is the column's height as before.
     <div
       ref={space}
-      className="flex min-w-0 flex-1 basis-0 items-start justify-center max-lg:max-h-(--page-room) max-lg:min-h-[min(var(--page-room,100svh),calc(var(--spacing)*80))] lg:min-h-80"
+      // Click-through around the window, so a click beside it reaches the dimmed app behind, which closes.
+      className="pointer-events-none flex min-w-0 flex-1 basis-0 items-start justify-center max-lg:max-h-(--page-room) max-lg:min-h-[min(var(--page-room,100svh),calc(var(--spacing)*80))] lg:min-h-80"
       style={
         tallest === undefined
           ? undefined
@@ -345,12 +376,33 @@ function BrowserWindow({
       }
     >
       {/* Clipped rather than hidden: a hidden overflow would let this shrink below the screen's own floor. */}
+      {/* The window over the app: the browser's frame, lifted off the dimmed page under it. */}
       <div
         ref={frame}
-        className="flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border"
+        className="pointer-events-auto relative flex w-full min-w-0 flex-col overflow-clip rounded-xl border border-border bg-background shadow-2xl"
         style={width === undefined ? undefined : { width }}
       >
-        <BotBrowserBar botId={botId} state={bar} onNavigated={onNavigated}>
+        {offer ? (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 z-10"
+            data-slot="offer-control"
+            onPointerDown={(event) => {
+              event.preventDefault();
+              offer();
+            }}
+            onWheel={offer}
+          />
+        ) : null}
+        <BotBrowserBar
+          actions={actions}
+          botId={botId}
+          end={end}
+          notice={notice}
+          onNavigated={onNavigated}
+          start={start}
+          state={bar}
+        >
           {/* The page flush under the bar, as in the person's own browser (browser-screen.tsx). */}
           <div className="bg-background">{children}</div>
         </BotBrowserBar>
@@ -359,27 +411,8 @@ function BrowserWindow({
   );
 }
 
-/**
- * Who has the wheel and Record, in a live full-size view: a column beside the Bot's browser in a wide window, so the
- * page takes the window's height, and under it in a narrow one, where the page takes the height they leave
- * (`BrowserWindow`), so Record is on screen without scrolling. A container, so Record lays itself out by the width
- * it is given here: one column beside the browser, two under it (`BotRecordPanel`). A turn that is over keeps them
- * where they always were.
- */
-function WheelColumn({
-  live,
-  children,
-}: {
-  live: boolean;
-  children: ReactNode;
-}) {
-  if (!live) return children;
-  return (
-    <div className="@container flex min-w-0 flex-col gap-4 lg:min-h-0 lg:w-96 lg:shrink-0 lg:overflow-y-auto lg:pt-10">
-      {children}
-    </div>
-  );
-}
+/** A control of the window's own that works without the wheel, drawn above the layer that offers it (`offer`). */
+export const ABOVE_THE_OFFER = "relative z-20";
 
 type Props = {
   /** Which computer to watch. One shared computer unless each Bot has been given its own. */
@@ -444,6 +477,10 @@ export function ComputerView({
   /** Set once a computer has gone `startupGraceMs` without a frame. */
   const [stalled, setStalled] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  /** Leaving while holding the wheel: asked first whether to hand it back (`leavePrompt`). */
+  const [leaving, setLeaving] = useState(false);
+  /** The browser touched while the Bot drives it: asked whether to take the wheel (`offerPrompt`). */
+  const [offering, setOffering] = useState(false);
   /** The full-size view's live screen, which the bar hands the keyboard back to once an address goes. */
   const screen = useRef<LiveScreenHandle>(null);
   const [streamProblem, setStreamProblem] = useState<string | null>(null);
@@ -485,8 +522,12 @@ export function ComputerView({
     busy: changingControl,
     change: changeControl,
     refresh: refreshControl,
+    problem: controlProblem,
     someoneElse,
+    refused: controlRefused,
   } = useComputerControl(computerId, !settled);
+  /** The screenshot was refused: this person may not see the Bot's computer (lib/computers/access.ts). */
+  const [screenRefused, setScreenRefused] = useState(false);
   /** Held only until it is sent. Never lifted into a URL, a log, or anything that outlives this form. */
   const [secret, setSecret] = useState("");
   // The refusal kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
@@ -527,7 +568,9 @@ export function ComputerView({
     expanded &&
     !settled &&
     (driving || (shot !== null && !isBlankBrowser(shot)));
-  const polling = visualVisible && !liveStreamOpen;
+  // Never for a computer this person may not see: asking again gets the same refusal.
+  const polling =
+    visualVisible && !liveStreamOpen && !screenRefused && !controlRefused;
 
   /*
    * The frame this turn's page was showing, fetched once and then kept.
@@ -589,9 +632,21 @@ export function ComputerView({
     // Always fetch at least one frame; only repeated refreshes are conditional.
     const tick = async () => {
       try {
-        const { frame, error, notReady } = await readScreenshot(computerId);
+        const { frame, error, notReady, refused } =
+          await readScreenshot(computerId);
         if (generation.current !== mine) return;
 
+        if (refused) {
+          /*
+           * Not this person's to see. It used to be held as a failed screenshot, which a computer not known to be
+           * ready reads as one still coming up: "Starting the Bot's computer…" for ever. Asked again it says the
+           * same, so it is not asked again.
+           */
+          setScreenRefused(true);
+          setProblem(null);
+          setShot(null);
+          return;
+        }
         if (notReady) {
           /*
            * Asleep or starting, said by the server without waking the computer. Not a problem:
@@ -648,10 +703,24 @@ export function ComputerView({
    */
   const status = useQuery({
     ...computerStatusQueryOptions(computerId),
-    enabled: !settled && visualVisible && shot === null && polledState === null,
-    refetchInterval: STATUS_POLL_MS,
+    enabled:
+      !settled &&
+      visualVisible &&
+      shot === null &&
+      polledState === null &&
+      !screenRefused &&
+      !controlRefused,
+    refetchInterval: (query) =>
+      isComputerRefusal(query.state.error) ? false : STATUS_POLL_MS,
     retry: false,
   });
+  /**
+   * This person may not see the Bot's computer: any of the reads said so (lib/computers/access.ts). Nothing is read
+   * again, nothing is started, and the screen says so in place of a computer starting or a wheel being checked.
+   */
+  const refused =
+    !settled &&
+    (screenRefused || controlRefused || isComputerRefusal(status.error));
   /**
    * The fresher of the two answers: the poll that just ran, else the status read. A state a newer
    * server sends that this app doesn't know is none of the ones below: the screen waits for a frame.
@@ -677,7 +746,7 @@ export function ComputerView({
   // A picture is a computer that is up, whatever the state reads have or have not said yet.
   const hasFrame = shot !== null;
   useEffect(() => {
-    if (toolCallId || settled || !visualVisible) return;
+    if (toolCallId || settled || !visualVisible || refused) return;
     if (!computerState && !hasFrame) return;
     if (openedOn.current === computerId) return;
     openedOn.current = computerId;
@@ -690,7 +759,15 @@ export function ComputerView({
       if (state === "starting" || state === "ready") setStartAsked(true);
       if (refused) setStartBlocked(refused);
     });
-  }, [computerId, computerState, hasFrame, settled, toolCallId, visualVisible]);
+  }, [
+    computerId,
+    computerState,
+    hasFrame,
+    refused,
+    settled,
+    toolCallId,
+    visualVisible,
+  ]);
   useEffect(() => {
     // Up, or on its way: what the server says is the news again, and a later "off" is one.
     if (computerState && computerState !== "absent") {
@@ -704,7 +781,8 @@ export function ComputerView({
    */
   const asleep = computerState === "absent" && !toolCallId && !startAsked;
   /** Waiting for a first frame, for a reason that can end. A computer that is off waits for the Bot. */
-  const waitingForFrame = !settled && visualVisible && shot === null && !asleep;
+  const waitingForFrame =
+    !settled && visualVisible && shot === null && !asleep && !refused;
 
   /** Each Try again starts the wait for a first frame over. */
   const [attempt, setAttempt] = useState(0);
@@ -769,7 +847,7 @@ export function ComputerView({
   const botBrowser = useQuery({
     ...botBrowserStateQueryOptions(computerId),
     // Not for a computer refused a start, which has no browser to read.
-    enabled: expanded && !settled && !startBlocked,
+    enabled: expanded && !settled && !startBlocked && !refused,
   });
   /*
    * Read again the moment the wheel changes hands, rather than up to a second later: the bar and Record go live, or
@@ -886,6 +964,182 @@ export function ComputerView({
   /** Said to the person holding the wheel: the passkey's way through when there is one, else the Bot's reason. */
   const drivingReason = passkey ?? botsReason(control);
 
+  /**
+   * Leaving the Bot's screen: Close, Escape, or a click on the dimmed app around it. While the person holds the wheel,
+   * leaving asks first (`leavePrompt`): the Bot can't carry on until it has the wheel back, and a person who closed
+   * the window may not think to come back to hand it over.
+   */
+  const close = () => {
+    if (wheelHere) setLeaving(true);
+    else setExpanded(false);
+  };
+
+  /**
+   * Asked as the person leaves while holding the wheel: hand it back and close (the usual answer, so the button that
+   * does it is the main one), close and keep it (to come back to the page, the wheel still theirs), or stay.
+   */
+  const leavePrompt = (
+    <Dialog open={leaving} onOpenChange={setLeaving}>
+      <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
+        <DialogHeader>
+          <DialogTitle>You still have control</DialogTitle>
+          <DialogDescription>
+            {`Hand control back to ${name ?? "the Bot"} so it can carry on, or keep it and come back later.`}
+          </DialogDescription>
+        </DialogHeader>
+        {controlProblem ? (
+          <DialogBody className="mt-4">
+            <p className="text-destructive text-sm" role="alert">
+              {controlProblem}
+            </p>
+          </DialogBody>
+        ) : null}
+        <DialogFooter className="mt-4">
+          <Button onClick={() => setLeaving(false)} size="sm" variant="ghost">
+            Stay
+          </Button>
+          <Button
+            onClick={() => {
+              setLeaving(false);
+              setExpanded(false);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            Keep control
+          </Button>
+          <Button
+            disabled={changingControl}
+            onClick={async () => {
+              if (await changeControl?.("release")) {
+                setLeaving(false);
+                setExpanded(false);
+              }
+            }}
+            size="sm"
+          >
+            Hand back
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+
+  /**
+   * Touching the Bot's browser while the Bot drives it: a press anywhere on it (its page, its address, back, forward, a
+   * tab, +) or the wheel turned over it. Nothing there can act, and a person who tried took it for broken, so it asks
+   * whether to take the wheel instead (`offerPrompt`, through `BrowserWindow`'s `offer`). Not while someone else holds
+   * it (theirs to hand back), nor while it changes hands. The window's own controls that work without the wheel
+   * (Close, Record, Take control) are above it and keep doing what they do.
+   */
+  const canOffer =
+    !settled &&
+    !startBlocked &&
+    !wheelHere &&
+    !someoneElse &&
+    Boolean(control) &&
+    !control?.transitioning;
+  const offer = canOffer ? () => setOffering(true) : undefined;
+
+  /** Asked when the browser is touched while the Bot drives it: take the wheel, or leave it with the Bot. */
+  const offerPrompt = (
+    <Dialog open={offering && canOffer} onOpenChange={setOffering}>
+      <DialogContent overlayClassName="bg-black/20 supports-backdrop-filter:backdrop-blur-sm">
+        <DialogHeader>
+          <DialogTitle>Take control?</DialogTitle>
+          <DialogDescription>
+            {`${name ?? "The Bot"} has control of its browser right now. Take control to click, type and scroll in it. ${name ?? "The Bot"} waits until you hand it back.`}
+          </DialogDescription>
+        </DialogHeader>
+        {controlProblem ? (
+          <DialogBody className="mt-4">
+            <p className="text-destructive text-sm" role="alert">
+              {controlProblem}
+            </p>
+          </DialogBody>
+        ) : null}
+        <DialogFooter className="mt-4">
+          <Button
+            onClick={() => setOffering(false)}
+            size="sm"
+            variant="outline"
+          >
+            Not now
+          </Button>
+          <Button
+            disabled={changingControl}
+            onClick={async () => {
+              if (await changeControl?.("take")) setOffering(false);
+            }}
+            size="sm"
+          >
+            Take control
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+
+  /**
+   * The way back to the conversation: at the far end of the browser's tabs, where a window keeps its own, in a live
+   * view; over the picture of a turn that is over. The backdrop around a live view does nothing while the person is
+   * driving, and without this, Escape was the only way out and nothing on screen said so.
+   */
+  const closeControl = (
+    <Button
+      ref={closeButton}
+      onClick={close}
+      aria-label="Close the Bot's screen"
+      title="Close (Esc)"
+      size="sm"
+      variant="ghost"
+    >
+      <IconX data-icon="inline-start" aria-hidden />
+      Close
+    </Button>
+  );
+
+  /**
+   * A line under the browser's toolbar saying who has the wheel: the person, someone else, the Bot asking for them, the
+   * wheel changing hands, or the Bot simply using its browser. That last says what the person can't do yet and how to:
+   * watching, the address, the tabs and the page take nothing, and without a word a person clicking + or scrolling the
+   * page took it for broken. Wrapped, never cut short: on a phone the sentence was "Click and type on t…", and the
+   * reason after it, the one thing the person was handed the wheel to do, was not shown. Or why the Bot's browser could
+   * not be read.
+   */
+  const wheelNotice = control?.transitioning ? (
+    <span className="text-muted-foreground">
+      {someoneElse
+        ? "Finishing the current action…"
+        : "Finishing the current action before giving you control…"}
+    </span>
+  ) : driving ? (
+    <span className="text-muted-foreground">
+      You have control. Click and type on the page.
+      {drivingReason ? ` ${drivingReason}` : null}
+    </span>
+  ) : someoneElse ? (
+    <span className="text-muted-foreground">Someone else has control.</span>
+  ) : control?.requested ? (
+    <span className="text-muted-foreground">
+      <strong className="font-medium text-foreground">
+        The Bot needs you.
+      </strong>{" "}
+      {reason}
+    </span>
+  ) : botBrowser.error && !botBrowser.data ? (
+    <span className="text-destructive" role="alert">
+      {loadFailure(
+        botBrowser.error,
+        "Couldn't load the Bot's browser. Close this and open it again.",
+      )}
+    </span>
+  ) : startBlocked || !control ? null : (
+    <span className="text-muted-foreground">
+      {`${name ?? "The Bot"} has control. Take control to click, type or scroll.`}
+    </span>
+  );
+
   const polledScreen = showScreen ? (
     <img
       src={`data:image/png;base64,${drawn.base64}`}
@@ -967,118 +1221,133 @@ export function ComputerView({
           thing a person watching may want to do, on the thing they are watching. A sibling of the picture's button
           rather than inside it, because a control cannot sit inside another control.
         */}
-        <div className="relative">
-          {/* Inline preview remains in transcript; click opens a readable full-size view. */}
-          <button
-            type="button"
-            onClick={openExpanded}
-            ref={expandButton}
-            /*
-             * Opens whether or not there is a picture in it. It used to be disabled without one, and
-             * the wheel is down there: a blank browser, a screen that had not arrived yet, or a
-             * computer that could not be reached left a person with no way to take control at all —
-             * the states where they most want it. With nothing to draw the full-size view shows these
-             * same words, and the wheel below them.
-             */
-            className="relative block w-full cursor-pointer bg-muted"
-            style={frameStyle}
-            aria-label="Open the Bot's screen full size"
-          >
-            {polledScreen}
+        {/*
+          A COMPUTER THIS PERSON MAY NOT SEE: the frame, at the screen's shape, and the one sentence that says so. No
+          picture to open full size, no wheel to take, nothing starting (lib/computers/access.ts).
+        */}
+        {refused ? (
+          <div className="relative bg-muted" style={frameStyle}>
+            <span
+              className="absolute inset-0 flex items-center justify-center p-4 text-center text-muted-foreground text-sm"
+              role="status"
+            >
+              {COMPUTER_REFUSED_LINE}
+            </span>
+          </div>
+        ) : (
+          <div className="relative">
+            {/* Inline preview remains in transcript; click opens a readable full-size view. */}
+            <button
+              type="button"
+              onClick={openExpanded}
+              ref={expandButton}
+              /*
+               * Opens whether or not there is a picture in it. It used to be disabled without one, and
+               * the wheel is down there: a blank browser, a screen that had not arrived yet, or a
+               * computer that could not be reached left a person with no way to take control at all —
+               * the states where they most want it. With nothing to draw the full-size view shows these
+               * same words, and the wheel below them.
+               */
+              className="relative block w-full cursor-pointer bg-muted"
+              style={frameStyle}
+              aria-label="Open the Bot's screen full size"
+            >
+              {polledScreen}
 
-            {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
-            {wheelHere ? (
-              <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
-                You have control
-              </span>
-            ) : null}
+              {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
+              {wheelHere ? (
+                <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
+                  You have control
+                </span>
+              ) : null}
 
-            {showScreen ? null : (
-              <NothingToSee
-                blankBrowser={blankBrowser}
-                blocked={startBlocked}
-                inButton
-                onRetry={retry}
-                owner={owner}
-                page={knownPage}
-                problem={shownProblem}
-                settled={settled}
-                waiting={waiting}
-              />
-            )}
-          </button>
-          {/*
+              {showScreen ? null : (
+                <NothingToSee
+                  blankBrowser={blankBrowser}
+                  blocked={startBlocked}
+                  inButton
+                  onRetry={retry}
+                  owner={owner}
+                  page={knownPage}
+                  problem={shownProblem}
+                  settled={settled}
+                  waiting={waiting}
+                />
+              )}
+            </button>
+            {/*
             A computer on its way up: said over the tile, beside its button, so its status and bar reach a screen reader.
             It lets a press through to the button under it, which opens the full-size view, and sits clear of the wheel's
             strip at the tile's foot.
           */}
-          {!showScreen &&
-          !settled &&
-          !startBlocked &&
-          !shownProblem &&
-          waiting === "starting" ? (
-            <ComputerStarting
-              className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
-              owner={owner}
-            />
-          ) : null}
-          {/*
+            {!showScreen &&
+            !settled &&
+            !startBlocked &&
+            !shownProblem &&
+            waiting === "starting" ? (
+              <ComputerStarting
+                className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
+                owner={owner}
+              />
+            ) : null}
+            {/*
             A computer that can't be reached, or has gone past the wait: said over the tile with Try again, a button of its
             own, so beside the tile's button rather than in it. There is no screen to drive, so no wheel under it either.
           */}
-          {troubleShown && shownProblem ? (
-            <ComputerTrouble
-              className="absolute inset-0"
-              onRetry={retry}
-              retrying={retrying}
-              said={shownProblem.said}
-              title={shownProblem.title}
-            />
-          ) : null}
-          {/*
+            {troubleShown && shownProblem ? (
+              <ComputerTrouble
+                className="absolute inset-0"
+                onRetry={retry}
+                retrying={retrying}
+                said={shownProblem.said}
+                title={shownProblem.title}
+              />
+            ) : null}
+            {/*
             A computer refused a start: said over the tile, beside its button rather than in it, so the admin's way to
             Computers is a link that can be pressed. Compact, so the whole sentence and the link fit the tile.
           */}
-          {!settled && startBlocked ? (
-            <ComputerBlocked
-              className="absolute inset-0 bg-background"
-              compact
-              refusal={startBlocked}
-              title={`Can't start ${owner} computer`}
-            />
-          ) : null}
-          {/* Nothing to take on a computer that was refused a start, or can't be reached: there is no screen to drive. */}
-          {stripShown ? (
-            // Solid, not frosted: a blur over a screen that keeps changing is redrawn with every frame of it.
-            <div
-              className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg"
-              data-slot="control-strip"
-            >
-              <span className="flex min-w-0 items-center gap-2 text-xs @sm:text-sm">
-                {control && !control.transitioning && !someoneElse ? (
-                  <span className="hidden shrink-0 @sm:flex">
-                    <ChannelAvatar participantIds={[computerId]} size={18} />
-                  </span>
-                ) : null}
-                <span className="min-w-0 truncate">
-                  {!control
-                    ? "Checking who has control…"
-                    : control.transitioning
-                      ? "Finishing the current action…"
-                      : someoneElse
-                        ? "Someone else has control."
-                        : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
-                          `${name ?? "The Bot"} has control`}
-                </span>
-              </span>
-              <ComputerControlButton
-                computerId={computerId}
-                onTakeControl={openExpanded}
-                prominent
+            {!settled && startBlocked ? (
+              <ComputerBlocked
+                className="absolute inset-0 bg-background"
+                compact
+                refusal={startBlocked}
+                title={`Can't start ${owner} computer`}
               />
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+            {/* Nothing to take on a computer that was refused a start, or can't be reached: there is no screen to drive. */}
+            {stripShown ? (
+              // Solid, not frosted: a blur over a screen that keeps changing is redrawn with every frame of it.
+              <div
+                className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg"
+                data-slot="control-strip"
+              >
+                <span className="flex min-w-0 items-center gap-2 text-xs @sm:text-sm">
+                  {control && !control.transitioning && !someoneElse ? (
+                    <span className="hidden shrink-0 @sm:flex">
+                      <ChannelAvatar participantIds={[computerId]} size={18} />
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 truncate">
+                    {!control
+                      ? "Checking who has control…"
+                      : control.transitioning
+                        ? "Finishing the current action…"
+                        : someoneElse
+                          ? "Someone else has control."
+                          : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
+                            `${name ?? "The Bot"} has control`}
+                  </span>
+                </span>
+                <ComputerControlButton
+                  computerId={computerId}
+                  onTakeControl={openExpanded}
+                  prominent
+                />
+              </div>
+            ) : null}
+          </div>
+        )}
 
         {/* The request reason appears above the always-available ownership controls. */}
         {!driving && !settled && control?.requested ? (
@@ -1222,7 +1491,7 @@ export function ComputerView({
       <DialogPrimitive.Root
         open={expanded}
         onOpenChange={(next) => {
-          if (!next) setExpanded(false);
+          if (!next) close();
         }}
       >
         <DialogPrimitive.Portal>
@@ -1241,60 +1510,69 @@ export function ComputerView({
             className={`fixed inset-0 z-50 flex flex-col overflow-y-auto outline-none ${settled ? "p-2 sm:p-8" : "p-2 sm:p-4"}`}
           >
             {/*
-                Backdrop closes only while read-only, so a click that misses the page while driving
-                does not throw the person out of it. A turn that is over is always read-only, whoever
-                is holding the live browser. It is a mouse shortcut only: the close button in the
-                card is the way out a person can see and reach from the keyboard, as Escape is.
+                The dimmed app around the window: a click on it closes, as Close and Escape do, and
+                while driving asks first whether to hand the wheel back, so a click that misses the
+                page never throws the person out of it with the Bot left waiting. A turn that is over
+                is always read-only, whoever is holding the live browser. It is a mouse shortcut only:
+                Close is the way out a person can see and reach from the keyboard, as Escape is.
               */}
             <button
               type="button"
-              onClick={() => !wheelHere && setExpanded(false)}
+              onClick={close}
               aria-hidden
               tabIndex={-1}
               className={`fixed inset-0 bg-black/80 ${wheelHere ? "cursor-default" : "cursor-zoom-out"}`}
             />
             {/*
-                A card holding the screen, with who and the wheel beneath it. A turn that is over is
-                only a picture, sized to its width. On a phone it takes the whole width but an 8px
-                gutter: capped at 70vw inside the padding it was a thumbnail on a 390px screen.
+                A turn that is over is a card holding its picture, sized to its width. On a phone it
+                takes the whole width but an 8px gutter: capped at 70vw inside the padding it was a
+                thumbnail on a 390px screen.
 
-                A live view fills the window, because the Bot's browser is what it is for: the bar and
-                the page take everything but a column beside them for the wheel and Record (under them
-                in a narrow window), and the page is as large as that space allows at its own shape, so
-                Record is on screen with it. Never less than a screen a person can work in: in a short
-                window the card grows past it and the view scrolls, so Record is always reachable.
+                A live view is the Bot's browser itself, as a window over the app: no card around it.
+                Its own frame carries whose browser it is, Take control, Record and Close
+                (`BrowserWindow`, `BotBrowserBar`), and its page is as large as the window allows at its
+                own shape. Never less than a screen a person can work in: in a short window it grows past
+                it and the view scrolls.
               */}
             <div
-              className={`relative m-auto flex w-full min-w-0 shrink-0 flex-col rounded-2xl bg-background shadow-2xl ring-1 ring-black/5 dark:ring-white/10 ${settled ? "p-3 sm:max-w-[70vw] sm:p-4" : "min-h-[calc(100svh-1rem)] gap-4 p-3 sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)] lg:flex-row"}`}
+              className={`relative m-auto flex w-full min-w-0 shrink-0 flex-col ${settled ? "rounded-2xl bg-background p-3 shadow-2xl ring-1 ring-black/5 sm:max-w-[70vw] sm:p-4 dark:ring-white/10" : "pointer-events-none min-h-[calc(100svh-1rem)] sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)]"}`}
             >
               {/*
-                  The way back to the conversation. A live view fills the window, so the backdrop
-                  around it is a thin strip, and it does nothing while the person is driving: without
-                  this, Escape was the only way out and nothing on screen said so. Closing is what
-                  Escape does: it never hands the wheel back. In a wide live view it sits over the
-                  top of the wheel's column, which leaves it the room; otherwise it is a row of its
-                  own above the screen.
+                  The way back to the conversation, over a turn that is over. A live view has it in the
+                  browser's own frame. Closing is what Escape does: it never hands the wheel back.
                 */}
-              <div
-                className={`flex justify-end ${settled ? "mb-2" : "lg:absolute lg:top-3 lg:right-3 lg:z-10"}`}
-              >
-                <button
-                  type="button"
-                  ref={closeButton}
-                  onClick={() => setExpanded(false)}
-                  aria-label="Close the Bot's screen"
-                  title="Close (Esc)"
-                  className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <IconX className="size-5" aria-hidden />
-                </button>
-              </div>
+              {settled ? (
+                <div className="mb-2 flex justify-end">{closeControl}</div>
+              ) : null}
               <BrowserWindow
                 live={!settled}
                 botId={computerId}
                 bar={barState}
                 aspectRatio={aspectRatio}
                 onNavigated={() => screen.current?.focus()}
+                start={
+                  name ? (
+                    // `px-1` on the strip's 8px: the avatar starts 12px in, where the line under the toolbar does.
+                    <span className="flex max-w-48 shrink-0 items-center gap-1.5 px-1 font-medium text-sm">
+                      <ChannelAvatar participantIds={[computerId]} size={18} />
+                      <span className="truncate">{name}</span>
+                    </span>
+                  ) : null
+                }
+                // `mr-1` on the strip's 8px: Close ends 12px in, where Take control and Hand back do under it.
+                end={
+                  <span className={`${ABOVE_THE_OFFER} mr-1`}>
+                    {closeControl}
+                  </span>
+                }
+                // A computer refused a start has no screen to take, and so nothing to record either.
+                actions={
+                  startBlocked ? null : (
+                    <ComputerControlButton computerId={computerId} />
+                  )
+                }
+                notice={wheelNotice}
+                offer={offer}
               >
                 {/*
                   Overlay uses the live socket; the inline card keeps low-cost polling. With no page
@@ -1390,78 +1668,20 @@ export function ComputerView({
                 </div>
               </BrowserWindow>
               {/*
-                  NOT ON A TURN THAT IS OVER. Every past turn used to carry the wheel and the
-                  standing "who is driving" prose under a picture of a page it opened an hour ago,
-                  offering control of whatever the Bot has open now. Those sentences are about the
-                  present and this view is a record; a record does not get a steering wheel.
+                  A turn that is over: the wheel finishing an action is said under its picture. Nothing
+                  else of the present is: a record does not get a steering wheel.
                 */}
-              <WheelColumn live={!settled}>
-                {control?.transitioning ? (
-                  <p
-                    className={settled ? "mt-3 text-center text-sm" : "text-sm"}
-                  >
-                    {someoneElse
-                      ? "Finishing the current action…"
-                      : "Finishing the current action before giving you control…"}
-                  </p>
-                ) : null}
-                {settled ? null : (
-                  <div className="flex items-center justify-center gap-4 lg:flex-col lg:items-start lg:gap-3">
-                    <span className="flex min-w-0 items-center gap-2 text-sm lg:flex-col lg:items-start lg:gap-1">
-                      {name ? (
-                        <span className="flex shrink-0 items-center gap-1.5 font-medium">
-                          <ChannelAvatar
-                            participantIds={[computerId]}
-                            size={20}
-                          />
-                          {name}
-                        </span>
-                      ) : null}
-                      {/*
-                        Wrapped, never cut short: under the screen on a phone the sentence was "Click and type
-                        on t…", and the reason after it, the one thing the person was handed the wheel to do,
-                        was not shown at all.
-                      */}
-                      {driving ? (
-                        <span className="text-muted-foreground">
-                          You have control. Click and type on the page.
-                          {drivingReason ? ` ${drivingReason}` : null}
-                        </span>
-                      ) : someoneElse ? (
-                        <span className="text-muted-foreground">
-                          Someone else has control.
-                        </span>
-                      ) : control?.requested ? (
-                        <span className="text-muted-foreground">
-                          <strong className="font-medium text-foreground">
-                            The Bot needs you.
-                          </strong>{" "}
-                          {reason}
-                        </span>
-                      ) : null}
-                    </span>
-                    {/* A computer refused a start has no screen to take, and so nothing to record either. */}
-                    {startBlocked ? null : (
-                      <ComputerControlButton computerId={computerId} />
-                    )}
-                  </div>
-                )}
-                {/*
-                  Record, under the wheel, because it is only for the person holding it. Branched on
-                  the data first, so a read that fails after one has answered keeps what it showed.
-                */}
-                {settled || startBlocked ? null : botBrowser.data ? (
-                  <BotRecordPanel botId={computerId} state={botBrowser.data} />
-                ) : botBrowser.error ? (
-                  <p className="text-destructive text-sm" role="alert">
-                    {loadFailure(
-                      botBrowser.error,
-                      "Couldn't load the Bot's browser. Close this and open it again.",
-                    )}
-                  </p>
-                ) : null}
-              </WheelColumn>
+              {settled && control?.transitioning ? (
+                <p className="mt-3 text-center text-sm">
+                  {someoneElse
+                    ? "Finishing the current action…"
+                    : "Finishing the current action before giving you control…"}
+                </p>
+              ) : null}
             </div>
+            {/* Over the Bot's screen, which is a dialog itself. */}
+            {leavePrompt}
+            {offerPrompt}
           </DialogPrimitive.Popup>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>

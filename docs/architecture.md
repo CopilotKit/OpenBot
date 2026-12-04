@@ -70,14 +70,50 @@ Policy rules can inspect:
   scheduled run, so this is the only field that can tell an unattended run from
   somebody typing.
 
-Rules use CEL expressions plus case-insensitive `contains()` and `matches()`.
-Deny rules are evaluated before allow rules. The policy engine fails closed: a
-missing or empty policy permits nothing, a broken deny rule denies, and a broken
-allow rule does not permit. OpenBot's shipped startup default is explicit:
-`deny: []` and `allow: ["true"]`, unless `AGENT_COMPUTER_POLICY` or a saved
-administrator policy replaces it. A malformed configured policy stops server
-startup. A policy in `dry-run` mode decides and records every action but lets it
-through.
+Rules are written in [Cedar](https://docs.cedarpolicy.com/). Each rule is one
+`forbid` or `permit` policy: the principal is the Bot (`OpenBot::Bot`), the action
+is the intent (`OpenBot::Action::"activate"`, `"run_command"` and so on, `"other"`
+for an action with none), the resource is the organization, and the facts above
+are in `context` (`context.page.host`, `context.initiator.kind`). Every fact is
+always present, so no rule needs `has`. Text facts other than ids are lowercased
+before a rule reads them, so `context.element.name like "*submit*"` also matches
+"SUBMIT", and a literal compared with one of them is written in lowercase.
+
+```cedar
+forbid (principal, action == OpenBot::Action::"run_command", resource)
+when { context.initiator.kind != "person" };
+```
+
+A Cedar rule is checked when it is saved: exactly one policy, its effect the one it
+is saved as, and valid in strict mode against OpenBot's schema, so it can't name a
+fact OpenBot doesn't have. A rule that fails is refused with the reason, and nothing
+is saved.
+
+Rules written before Cedar are CEL expressions plus case-insensitive `contains()`
+and `matches()`. They keep applying exactly as written: OpenBot moves a CEL rule to
+Cedar only once the Cedar rule has decided every past and generated action the same
+way, and until then the CEL rule decides. Boundaries shows a rule still in CEL as
+one to rewrite. CEL is still accepted, in a save and in `AGENT_COMPUTER_POLICY`, for
+12 months.
+
+Forbid (deny) rules are evaluated before permit (allow) rules. The policy engine
+fails closed: a missing or empty policy permits nothing, a forbid rule that can't
+be evaluated denies, and a permit rule that can't be evaluated does not permit.
+OpenBot's shipped startup default is explicit: `deny: []` and `allow: ["true"]`,
+unless `AGENT_COMPUTER_POLICY` or a saved administrator policy replaces it. A
+malformed configured policy, or a Cedar rule in it that doesn't validate, stops
+server startup. A policy in `dry-run` mode decides and records every action but
+lets it through.
+
+The saved boundary is one list of rules per organization, each with an id, its
+Cedar, and its CEL form where it has one. Beside the list the server keeps writing
+`deny` and `allow` with every rule's CEL form, so a server of the previous release
+sharing the database during a rolling upgrade, or put back after one, enforces the
+same rules it did. A rule written in Cedar with no exact CEL form is the one
+exception: a server older than the release that saved it doesn't apply it. A save
+from an app that sends only `deny` and `allow` changes the rules that have a CEL
+form and keeps the others. Every server hears a change over `LISTEN`/`NOTIFY` and
+reads the list again.
 
 The deployment's enterprise controls (Use Bots, cloud browser, computer and network
 use, the network policy, and the MCP allowlist) are asked before these rules, from a
@@ -111,12 +147,14 @@ Each row therefore also names what caused it:
 
 | `initiator_kind` | `initiator_id`         | What it means                                          |
 | ---------------- | ---------------------- | ------------------------------------------------------ |
-| `person`         | none                   | Somebody was in the room. The default.                  |
+| `person`         | none                   | Somebody was in the room: the writer said so, or a person signed in the request the row was written in. |
 | `deployment`     | none                   | The deployment itself, at start-up or refusing a caller it could not identify. |
 | `routine`        | the routine's id       | A schedule fired it, as its owner, with nobody there.   |
 | `responsibility` | the goal's id          | One of a Bot's goals was triggered, as its owner, with nobody there. The value keeps the goal's code name. |
 | `memory`         | the memory source's id | Memory read a connected app to import facts, as the source's owner. |
 | `handoff`        | the Bot that handed on | Another Bot asked for this, on the person's behalf.     |
+| `directory`      | `scim`                 | A company's directory added, changed or removed a person. |
+| `unknown`        | none                   | Nothing said what started it: the writer named nothing and no person signed in the request. Never read as a person. |
 
 The Activity page filters on it, and **Nobody watching** is `routine`, `handoff`, `responsibility` and
 `memory` together, which is
@@ -127,6 +165,21 @@ outside that filter: a boundary held at start-up is not work done on anybody's b
 and the two places that have no person at all, the start-up rows and the two unauthenticated boundary
 refusals, say so rather than borrowing the default. A deployment that has never run a routine or a hop
 sees `A person` on every row a person made, which is what it was before this existed.
+
+`unknown` exists for the same reason. A row whose writer names no initiator is a person's only when a
+person signed in the request it was written in. Anywhere else (a sweep, a timer, work resumed with
+nobody there) the row says `unknown` and Activity says "Not recorded". It used to say `person`, which
+is the one answer the column exists to keep honest.
+
+### How the call was made
+
+A person's authority can reach OpenBot three ways: their own sign-in in a browser, an API key a
+script holds, or the token one of OpenBot's apps (Desktop, the CLI, the phone app) holds for them.
+Every row records which (`credential_kind`: `session`, `api-key` or `app-token`) and which one
+(`credential_id`: the key's id or the app's client id, never a secret). Whatever signs a request in
+says so once, for the whole request, and every row written in it reads the same answer. A row written
+outside any request (a routine, a sweep, a Bot's signed callback) has none. Activity shows "with an
+API key" or "in OpenBot Desktop" after who started the row, and the export carries both columns.
 
 The value travels inside the signed run assertion, beside `depth`, for the reason `depth` does: a hop
 is one run on one pod handing to another run on another, and the process that knows a routine began
@@ -407,6 +460,14 @@ it, so there memory has no screens, routes, tools or sources. Everything below i
   formed it and which source imported it. Those decide which Bot may see a memory, and they are applied
   to everything Intelligence returns before a Bot sees it: a Bot-formed memory still reaches only the
   Bot that formed it, while it holds the source app.
+- **Only what the person reviewed reaches a Bot.** A memory a Bot formed, or one a memory source read
+  in from a connected app, waits for the person and is in no Bot's turn and no recall until they
+  confirm it, however recent it is. A Bot's "remember this" is the person's own only when their
+  message in that run, asked for from a conversation, asked for it in words that carry the fact;
+  anything else is saved for review, and the conversation draws a card to confirm it or turn it
+  down with one press. The same holds for a Bot connected over AG-UI that calls OpenBot's memory
+  tools. Every change to a person's memory, and every confirm and decline, is on the audit trail
+  (`memory.*`), never with the memory's words.
 - **Only the person's own memories.** Every call names the person and asks for `user` scope with no
   project access, and project-scoped results are dropped, so one person's Bot never sees another
   person's memory.
@@ -452,6 +513,6 @@ Connector credentials are stored through the credential vault and referenced by 
 - `KEY_ENCRYPTION_KEY` must be a base64-encoded 32-byte value. The example key is refused with `NODE_ENV=production`. A vault read or decryption fault stops an OAuth client lookup without registering a replacement, so a misconfigured replica cannot replace a client still usable by the others. Connect records `mcp.oauth_client_read_failed` with the authenticated person and server before returning a safe 503; raw vault errors and causes are neither retained nor included in the audit payload.
 - Credential plaintext is encrypted at rest, never returned by APIs, and redacted from audit events.
 - Browser navigation allows `http` and `https`; cloud metadata addresses are refused under every configuration.
-- `POST /api/model-provider/v1/chat/completions` exists only when `OPENBOT_MODEL_OAUTH_FILE` names a model credential file, which the desktop app sets and nothing else does. It answers a Chat Completions request using a stored xAI OAuth grant. A stored Google grant is refused: Gemini takes an API key only. It does not use the session guard: the caller presents a separate local bearer taken from that file and compared in constant time, and the provider's own refresh token never leaves the server. The credential file is refused unless it is a regular file under 64KB with no group or other permission bits, and the upstream host, path and headers are fixed so a caller cannot redirect the request.
+- `POST /api/model-provider/v1/chat/completions` exists only when `OPENBOT_MODEL_OAUTH_FILE` names a model credential file, which the desktop app sets and nothing else does. It answers a Chat Completions request using a stored xAI or Cloudflare OAuth grant. A stored Google grant is refused: Gemini takes an API key only. It does not use the session guard: the caller presents a separate local bearer taken from that file and compared in constant time, and the provider's own refresh token never leaves the server. The credential file is refused unless it is a regular file under 64KB with no group or other permission bits, and the upstream host, path and headers are fixed so a caller cannot redirect the request.
 - `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS=true` is for local development only, and a deployment running with `NODE_ENV=production` refuses to start while it is set.
 - Computer tokens and supervisor tokens must be long random values outside local development.

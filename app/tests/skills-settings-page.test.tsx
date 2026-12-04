@@ -109,7 +109,15 @@ function draw(
     canReview: true,
     autoApprove: null,
     approved: 0,
-    spaces: [],
+    spaces: [
+      {
+        containerId: "me",
+        kind: "recordings",
+        label: "From your recordings",
+        latestRun: null,
+        proposals: [],
+      },
+    ],
   });
   client.setQueryData(browserKeys.state, { available: browser });
   const root = createRootRoute();
@@ -148,9 +156,9 @@ test("your written and learned skills are one list, each marked with how it was 
   expect(written.textContent).toContain("Written");
   const learned = within(yours).getByText("Refund order");
   expect(learned.textContent).toContain("Learned");
-  // The admin's skill is not yours: it is under Workspace skills, unmarked and read-only.
+  // The admin's skill is not yours: it is under Organization skills, unmarked and read-only.
   expect(within(yours).queryByText("Onboarding")).toBeNull();
-  const workspace = section(view, "Workspace skills");
+  const workspace = section(view, "Organization skills");
   expect(within(workspace).getByText("Onboarding")).toBeTruthy();
 });
 
@@ -163,7 +171,9 @@ test("in the personal edition, the skills written for every Bot are yours too, a
   expect(everyBot.closest("a")?.getAttribute("href")).toBe(
     "/skills/onboarding",
   );
-  expect(view.queryByRole("heading", { name: "Workspace skills" })).toBeNull();
+  expect(
+    view.queryByRole("heading", { name: "Organization skills" }),
+  ).toBeNull();
 });
 
 test("New skill opens the side panel, and Teach a Bot is a row where a browser can run", async () => {
@@ -172,9 +182,8 @@ test("New skill opens the side panel, and Teach a Bot is a row where a browser c
   expect(view.getByText("New skill").closest("a")?.getAttribute("href")).toBe(
     "/skills?new=true",
   );
-  const teach = section(view, "Teach a Bot");
   expect(
-    within(teach).getByText("Record a task").closest("a")?.getAttribute("href"),
+    view.getByRole("link", { name: /Record a task/ }).getAttribute("href"),
   ).toBe("/browser");
 });
 
@@ -186,10 +195,13 @@ test("in the personal edition, New skill opens the form whose skill has a switch
   );
 });
 
-test("no Teach a Bot row where OpenBot can't run a browser for you", async () => {
+test("when recording is unavailable, existing recordings can still be analyzed", async () => {
   const view = draw("team");
   await view.findByRole("heading", { name: "Skills" });
-  expect(view.queryByRole("heading", { name: "Teach a Bot" })).toBeNull();
+  expect(view.queryByRole("link", { name: /Record a task/ })).toBeNull();
+  expect(
+    view.getByRole("button", { name: /^Learn from saved recordings/ }),
+  ).toBeTruthy();
 });
 
 test("the skills you wrote and New skill stay when Learning can't be read", async () => {
@@ -261,30 +273,51 @@ test("Capabilities and Learning open Skills and Memory", () => {
 });
 
 test("both lists come before the setting about who else's Bots use them", async () => {
-  const view = draw("team");
-  await view.findByRole("heading", { name: "Workspace skills" });
+  const view = draw("team", { browser: true });
+  await view.findByRole("heading", { name: "Organization skills" });
   const headings = view
     .getAllByRole("heading", { level: 2 })
     .map((heading) => heading.textContent);
-  expect(headings.indexOf("Your skills")).toBeLessThan(
-    headings.indexOf("Workspace skills"),
-  );
-  expect(headings.indexOf("Workspace skills")).toBeLessThan(
+  expect(view.getByRole("link", { name: /Record a task/ })).toBeTruthy();
+  expect(
+    within(section(view, "Learning")).queryByRole("heading", {
+      name: "Proposed skills",
+    }),
+  ).toBeNull();
+  expect(
+    within(section(view, "Learning")).getByRole("button", {
+      name: /^Learn from (?!.*Learning in progress)/,
+    }),
+  ).toBeTruthy();
+  expect(headings.slice(0, 3)).toEqual([
+    "Your skills",
+    "Learning",
+    "Organization skills",
+  ]);
+  expect(headings.indexOf("Organization skills")).toBeLessThan(
     headings.indexOf("Who else's Bots use your skills"),
   );
 });
 
 test("a skill you wrote opens its own screen, and a workspace skill too", async () => {
   const view = draw("team");
-  await view.findByRole("heading", { name: "Workspace skills" });
+  await view.findByRole("heading", { name: "Organization skills" });
   const yours = section(view, "Your skills");
   const written = within(yours).getByText("Weekly report").closest("a");
   expect(written?.getAttribute("href")).toBe("/skills/weekly-report");
-  // A chevron, as the learned and workspace rows have.
+  // Its menu sits beside the link, not inside it, and the row has no chevron: one outside the
+  // link would open nothing.
+  const row = written?.closest("[data-slot=item]");
   expect(
-    written?.parentElement?.querySelector("[data-slot=item-actions] > svg"),
+    written?.querySelector('[aria-label="More for Weekly report"]'),
+  ).toBeNull();
+  expect(
+    row?.querySelector(
+      '[data-slot=item-actions] [aria-label="More for Weekly report"]',
+    ),
   ).toBeTruthy();
-  const workspace = section(view, "Workspace skills");
+  expect(row?.querySelector("[data-slot=item-actions] > svg")).toBeNull();
+  const workspace = section(view, "Organization skills");
   expect(
     within(workspace)
       .getByText("Onboarding")

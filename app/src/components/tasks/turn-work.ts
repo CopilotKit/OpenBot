@@ -1,4 +1,4 @@
-import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import { isPlanStep } from "@/components/channels/plan-turns";
 import {
@@ -64,7 +64,7 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
   const { name, arguments: args } = item.toolCall.function;
-  if (name === SEND_FILE_TOOL && sentFileOf(readOutcome(item.result)))
+  if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
   if (name.startsWith("mcp__") || name === SUBAGENT_TOOL) return true;
   // A Bot's plan is how the work went, folded with it once the answer is in.

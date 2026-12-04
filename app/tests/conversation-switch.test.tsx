@@ -98,13 +98,12 @@ const PIECES = (() => {
     pieces.push(WHOLE.slice(at, at + 13));
   return pieces;
 })();
-/** How many pieces the Bot writes while nobody has the conversation open. */
-const WRITTEN_AWAY = 6;
-/** The most it writes before the person leaves, so some of the answer is still to come. */
-const BEFORE_LEAVING = PIECES.length - WRITTEN_AWAY - 8;
+/** Where the Bot pauses (`writeAnswer`), with a good part of the answer still to come. */
+const BEFORE_LEAVING = PIECES.length - 14;
 /**
- * The pieces the gateway had stored of the first `written` when the person came back: a batch's
- * pieces are stored out of order, so the ones stored first are scattered through it.
+ * The pieces the gateway had stored of the first `written` when a join is made while the Bot
+ * writes: a batch's pieces are stored out of order, so the ones stored first are scattered through
+ * it.
  */
 const storedOnReturn = (written: number) =>
   Array.from({ length: written }, (_, index) => index).filter(
@@ -169,8 +168,17 @@ type Gateway = {
   written: number;
   /** Set when the turn is over. */
   finished: boolean;
-  /** Wakes the writer: the person is back, so the rest of the answer streams. */
-  resume: () => void;
+  /** Whether the writer, which pauses part way, may write the rest (`resumeWriting`). */
+  resumed: boolean;
+  /** Wakes a writer waiting at its pause. */
+  wake: () => void;
+  /** Whether the Bot has started writing, the first time the thread was joined. */
+  writing: boolean;
+  /** The joins still open, which every piece the Bot writes goes down as it writes it. */
+  live: Set<{
+    send: (name: string, payload: unknown) => void;
+    open: () => boolean;
+  }>;
 };
 
 const BOT = {
@@ -194,20 +202,75 @@ const sleep = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 /**
+ * The Bot writing its answer: each piece, as it is written, down every join still open on the
+ * thread, as the real gateway carries a run live to whoever is joined. Part way it pauses until the
+ * test lets it go on (`resume`): the person has gone elsewhere, or the page is opened again. Then
+ * the rest, the answer's end and the turn's, and the thread is idle.
+ */
+async function writeAnswer() {
+  gateway.writing = true;
+  const toEveryJoin = (name: string, payload: unknown) => {
+    for (const join of gateway.live) if (join.open()) join.send(name, payload);
+  };
+  while (gateway.written < BEFORE_LEAVING) {
+    toEveryJoin("ag_ui_event", piece(gateway.written));
+    gateway.written += 1;
+    await sleep(150);
+  }
+  if (!gateway.resumed)
+    await new Promise<void>((resolve) => {
+      gateway.wake = resolve;
+    });
+  while (gateway.written < PIECES.length) {
+    toEveryJoin("ag_ui_event", piece(gateway.written));
+    gateway.written += 1;
+    await sleep(60);
+  }
+  toEveryJoin(
+    "ag_ui_event",
+    event(ENDED, { type: "TEXT_MESSAGE_END", messageId: ANSWER }),
+  );
+  toEveryJoin("ag_ui_event", event(FINISHED, { type: "RUN_FINISHED" }));
+  gateway.finished = true;
+  toEveryJoin("stream_idle", { latestEventId: `event-${FINISHED}` });
+  gateway.live.clear();
+}
+
+/** Lets the Bot write the rest of its answer, now or once it reaches its pause. */
+function resumeWriting() {
+  gateway.resumed = true;
+  gateway.wake();
+}
+
+/** The design thread before anything is written: nobody has joined it yet. */
+function freshGateway(): Gateway {
+  return {
+    joins: 0,
+    written: 0,
+    finished: false,
+    resumed: false,
+    wake: () => {},
+    writing: false,
+    live: new Set(),
+  };
+}
+
+/**
  * What the gateway sends a browser that has joined the design thread.
  *
- * First join, the conversation opened while the Bot writes: the turn so far, then each piece live.
- * The person leaves part way, which ends the join. Second join, back while the Bot still writes:
- * the turn so far from what the gateway has stored of it, which is some of the pieces in one block,
- * then the pieces written after that block's highest number, live, and the turn's end. Any later
- * join, the turn over: the whole turn, replayed.
+ * First join, the conversation opened while the Bot writes: the turn so far, then each piece live,
+ * for as long as the join is open (`writeAnswer`). A conversation the person leaves keeps its
+ * join, and takes it back when they return. A join made while the Bot still writes (the page opened
+ * again from nothing, as a reload or a new window does): the turn so far from what the gateway has
+ * stored of it, which is some of the pieces in one block, then the pieces written after that
+ * block's highest number, live, and the turn's end. Any join once the turn is over: the whole turn,
+ * replayed.
  */
 async function design(
   send: (name: string, payload: unknown) => void,
   open: () => boolean,
 ) {
   gateway.joins += 1;
-  const join = gateway.joins;
   if (gateway.finished) {
     for (const one of [
       event(STARTED, { type: "RUN_STARTED" }),
@@ -234,22 +297,13 @@ async function design(
       role: "assistant",
     }),
   );
-  if (join === 1) {
+  if (!gateway.writing) {
     send("replay_complete", { latestEventId: `event-${OPENED}` });
-    // The Bot writes on, live, until the person leaves, which closes this join's socket.
-    while (gateway.written < BEFORE_LEAVING && open()) {
-      send("ag_ui_event", piece(gateway.written));
-      gateway.written += 1;
-      await sleep(150);
-    }
-    // And on while nobody watches, to where it is when they come back.
-    await new Promise<void>((resolve) => {
-      gateway.resume = resolve;
-    });
-    gateway.written += WRITTEN_AWAY;
+    gateway.live.add({ send, open });
+    void writeAnswer();
     return;
   }
-  // Back while the Bot still writes: the block of what was stored so far, its highest number last.
+  // Joined while the Bot still writes: the block of what was stored so far, its highest number last.
   const stored = storedOnReturn(gateway.written);
   const highest = stored[stored.length - 1];
   send("ag_ui_event", {
@@ -258,19 +312,7 @@ async function design(
   });
   send("replay_complete", { latestEventId: `event-${pieceSeq(highest)}` });
   // The rest, live; a piece numbered at or below the block's highest is taken as already sent.
-  for (let index = highest + 1; index < PIECES.length; index += 1) {
-    if (!open()) return;
-    send("ag_ui_event", piece(index));
-    gateway.written = index + 1;
-    await sleep(60);
-  }
-  send(
-    "ag_ui_event",
-    event(ENDED, { type: "TEXT_MESSAGE_END", messageId: ANSWER }),
-  );
-  send("ag_ui_event", event(FINISHED, { type: "RUN_FINISHED" }));
-  gateway.finished = true;
-  send("stream_idle", { latestEventId: `event-${FINISHED}` });
+  gateway.live.add({ send, open });
 }
 
 /** The quiet conversation: its one finished turn, replayed. */
@@ -737,12 +779,13 @@ async function drawn(page: Page) {
   };
 }
 
-/** Until the answer reads whole, or the time is up: what it last read as. */
+/** Wait for the full transcript. Replay can draw the answer before history adds the question. */
 async function settled(page: Page, timeoutMs = 10_000) {
   const until = Date.now() + timeoutMs;
   let last = await drawn(page);
   while (Date.now() < until) {
-    if (last.paragraphs.every((count) => count === 1)) return last;
+    if (last.question === 1 && last.paragraphs.every((count) => count === 1))
+      return last;
     await sleep(200);
     last = await drawn(page);
   }
@@ -773,12 +816,7 @@ async function leaveAndReopen(
   window: { width: number; height: number },
   lateJoin?: number,
 ) {
-  gateway = {
-    joins: 0,
-    written: 0,
-    finished: false,
-    resume: () => {},
-  };
+  gateway = freshGateway();
   const page = await open(
     engine,
     theme,
@@ -797,9 +835,10 @@ async function leaveAndReopen(
     // They switch to another conversation while it writes, and the Bot writes on.
     await switchTo(page, "Meeting notes");
     await page.getByText("Here are the notes.").waitFor();
-    gateway.resume();
+    resumeWriting();
 
-    // Back while it still writes: the rest streams in, and the answer reads as stored.
+    // Back while it still writes: the conversation's join, kept while they were away, carries
+    // the rest in, and the answer reads as stored.
     await switchTo(page, "Three landing page directions");
     const until = Date.now() + 15_000;
     while (!gateway.finished && Date.now() < until) await sleep(100);
@@ -812,12 +851,13 @@ async function leaveAndReopen(
     // before the page has joined the thread again (on a loaded runner, while its socket is
     // still connecting again): the join is waited for, and the answer read once the replay
     // has landed on it. Without the wait, a reload here took the page's join with it.
+    // The joins so far: the opening, the one once the kept live join ended, and coming back again.
     await switchTo(page, "Meeting notes");
     await page.getByText("Here are the notes.").waitFor();
     await switchTo(page, "Three landing page directions");
     const rejoined = Date.now() + 15_000;
     while (gateway.joins < 3 && Date.now() < rejoined) await sleep(100);
-    expect(gateway.joins).toBe(3);
+    expect(gateway.joins).toBeGreaterThanOrEqual(3);
     const backAgain = await settled(page);
     await shoot(page, "back-again", name);
     expect(backAgain).toEqual(WHOLE_ONCE);
@@ -825,14 +865,25 @@ async function leaveAndReopen(
     // And opened again from nothing, as a reload or a new window does.
     // The stored copy can be on screen before the page joins the thread again, so the
     // join is waited for, and the answer read again once the replay has landed on it.
+    // Once this page has made every join it is going to: the one when its live join ended
+    // can land after the person is back.
+    let beforeReload = gateway.joins;
+    for (let still = 0; still < 10; still += 1) {
+      await sleep(100);
+      if (gateway.joins !== beforeReload) {
+        beforeReload = gateway.joins;
+        still = -1;
+      }
+    }
     await page.reload();
     const joined = Date.now() + 15_000;
-    while (gateway.joins < 4 && Date.now() < joined) await sleep(100);
-    expect(gateway.joins).toBe(4);
+    while (gateway.joins <= beforeReload && Date.now() < joined)
+      await sleep(100);
+    expect(gateway.joins).toBe(beforeReload + 1);
     const reopened = await settled(page, 15_000);
     await shoot(page, "reopened", name);
     expect(reopened).toEqual(WHOLE_ONCE);
-    expect(gateway.joins).toBe(4);
+    expect(gateway.joins).toBe(beforeReload + 1);
   } finally {
     await page.close();
   }
@@ -861,6 +912,46 @@ describe.skipIf(!asked)("switching conversations while a Bot answers", () => {
     test(`the same, when the page's join on coming back again is late, in ${engine}`, async () => {
       await leaveAndReopen(engine, "light", { width: 1280, height: 800 }, 900);
     }, 120_000);
+
+  /*
+   * OPENED AGAIN FROM NOTHING WHILE THE BOT WRITES. A page that has only just loaded (a reload, a new
+   * window) has no agent to take back, so it joins the thread, and the gateway replays the turn so
+   * far from what it has stored of it: some of the pieces, in one block. Every later piece numbered
+   * below that block's highest is dropped as already sent. The join's end used to keep the screen's
+   * copy unless the stored one carried on from it, and a reply in fragments is never the start of
+   * the whole one.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      test(`the answer reads as stored after the page is opened again while the Bot writes, in ${engine}, ${theme}`, async () => {
+        gateway = freshGateway();
+        const window = { width: 1280, height: 800 };
+        const page = await open(engine, theme, window);
+        const name = `reload-${engine}-${theme}`;
+        try {
+          await page
+            .getByText(PIECES.slice(0, 3).join("").trim(), { exact: false })
+            .waitFor({ timeout: 15_000 });
+          // Part way through the answer, the page is opened again.
+          const paused = Date.now() + 15_000;
+          while (gateway.written < BEFORE_LEAVING && Date.now() < paused)
+            await sleep(100);
+          await page.reload();
+          const joined = Date.now() + 15_000;
+          while (gateway.joins < 2 && Date.now() < joined) await sleep(100);
+          expect(gateway.joins).toBe(2);
+          resumeWriting();
+
+          const until = Date.now() + 15_000;
+          while (!gateway.finished && Date.now() < until) await sleep(100);
+          expect(gateway.finished).toBe(true);
+          const reopened = await settled(page);
+          await shoot(page, "reopened-writing", name);
+          expect(reopened).toEqual(WHOLE_ONCE);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
 });
 
 /*

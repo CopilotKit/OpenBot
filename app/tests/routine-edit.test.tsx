@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { EditRoutineRoutePage } from "@/components/routines/edit-routine-page";
 import { RoutineRoutePage } from "@/components/routines/routine-page";
 import { cronFrom, scheduleFrom } from "@/lib/routines/form";
 import type { RoutineRecord } from "@/lib/routines/queries";
@@ -19,9 +20,9 @@ import { pathOf, ROUTINES_PATH, routineRunsPath } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * Edit routine, on a routine's page. A routine could only be deleted and made again, which lost its
- * runs. Now its name, what it does, its schedule and its time zone change in place, through the
- * API's updateRoutine, and the page shows what was saved.
+ * Edit routine, a screen opened from Edit on a routine's page. A routine could only be deleted and
+ * made again, which lost its runs. Now its name, what it does, its schedule and its time zone change
+ * in place, through the API's updateRoutine, and the routine's page shows what was saved.
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -132,6 +133,11 @@ function draw(routine: RoutineRecord = ROUTINE) {
         path: "/routines/schedules/$routineId",
         component: () => <RoutineRoutePage routineId={routine.id} />,
       }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/routines/schedules/$routineId/edit",
+        component: () => <EditRoutineRoutePage routineId={routine.id} />,
+      }),
     ]),
   });
   return render(
@@ -152,11 +158,23 @@ async function replaceText(
   if (text) await user.type(field, text);
 }
 
+/** Edit, on the routine's page, opens Edit routine: a screen of its own, not a dialog. */
 async function openEdit(view: ReturnType<typeof draw>) {
   const user = userEvent.setup({ document });
   await user.click(await view.findByRole("button", { name: /^Edit routine/ }));
-  const dialog = await view.findByRole("dialog", { name: "Edit routine" });
-  return { user, dialog: within(dialog) };
+  await view.findByRole("heading", { level: 1, name: "Edit routine" });
+  expect(view.queryByRole("dialog")).toBeNull();
+  return { user, page: within(view.container) };
+}
+
+/** Back on the routine's page, which Save returns to. */
+async function backOnRoutine(view: ReturnType<typeof draw>) {
+  await waitFor(() =>
+    expect(
+      view.queryByRole("heading", { level: 1, name: "Edit routine" }),
+    ).toBeNull(),
+  );
+  await view.findByRole("button", { name: /^Edit routine/ });
 }
 
 test("the picker reads back exactly the schedules it writes, and no others", () => {
@@ -184,20 +202,18 @@ test("the picker reads back exactly the schedules it writes, and no others", () 
 test("Edit routine opens with what the routine is now", async () => {
   serving();
   const view = draw();
-  const { dialog } = await openEdit(view);
-  expect((dialog.getByLabelText("Name") as HTMLInputElement).value).toBe(
+  const { page } = await openEdit(view);
+  expect((page.getByLabelText("Name") as HTMLInputElement).value).toBe(
     "Morning leads",
   );
-  expect(
-    (dialog.getByLabelText("What to do") as HTMLTextAreaElement).value,
-  ).toBe(ROUTINE.instruction);
-  expect(dialog.getByLabelText("Schedule").textContent).toContain(
+  expect((page.getByLabelText("What to do") as HTMLTextAreaElement).value).toBe(
+    ROUTINE.instruction,
+  );
+  expect(page.getByLabelText("Schedule").textContent).toContain(
     "Every weekday",
   );
-  expect((dialog.getByLabelText("Time") as HTMLInputElement).value).toBe(
-    "09:00",
-  );
-  expect((dialog.getByLabelText("Time zone") as HTMLInputElement).value).toBe(
+  expect((page.getByLabelText("Time") as HTMLInputElement).value).toBe("09:00");
+  expect((page.getByLabelText("Time zone") as HTMLInputElement).value).toBe(
     "Europe/Madrid",
   );
 });
@@ -205,25 +221,23 @@ test("Edit routine opens with what the routine is now", async () => {
 test("saving changes what to do and when it runs, and the page shows it", async () => {
   const changes = serving();
   const view = draw();
-  const { user, dialog } = await openEdit(view);
+  const { user, page } = await openEdit(view);
   await replaceText(
     user,
-    dialog.getByLabelText("What to do"),
+    page.getByLabelText("What to do"),
     "Send me this week's new leads",
   );
-  await user.click(dialog.getByLabelText("Schedule"));
+  await user.click(page.getByLabelText("Schedule"));
   await user.click(await view.findByRole("option", { name: "Every week" }));
   await user.click(await view.findByLabelText("Day of the week"));
   await user.click(await view.findByRole("option", { name: "Wednesday" }));
-  await replaceText(user, dialog.getByLabelText("Time"), "07:30");
+  await replaceText(user, page.getByLabelText("Time"), "07:30");
   expect(
-    dialog.getByText("Every Wednesday at 7:30 AM", { exact: false }),
+    page.getByText("Every Wednesday at 7:30 AM", { exact: false }),
   ).toBeTruthy();
-  await user.click(dialog.getByRole("button", { name: "Save changes" }));
+  await user.click(page.getByRole("button", { name: "Save" }));
 
-  await waitFor(() =>
-    expect(view.queryByRole("dialog", { name: "Edit routine" })).toBeNull(),
-  );
+  await backOnRoutine(view);
   // Only what changed was sent: the name and the time zone were left alone.
   expect(changes).toEqual([
     { instruction: "Send me this week's new leads", cron: "30 7 * * 3" },
@@ -242,43 +256,75 @@ test("a schedule the picker can't say is kept unless another is picked", async (
   };
   const changes = serving(custom);
   const view = draw(custom);
-  const { user, dialog } = await openEdit(view);
-  expect(dialog.getByLabelText("Schedule").textContent).toContain(
-    "0 9,17 * * *",
-  );
+  const { user, page } = await openEdit(view);
+  expect(page.getByLabelText("Schedule").textContent).toContain("0 9,17 * * *");
   // No time to pick while it is kept: the schedule is the one it has.
-  expect(dialog.queryByLabelText("Time")).toBeNull();
-  await replaceText(user, dialog.getByLabelText("Name"), "Twice-daily leads");
-  await user.click(dialog.getByRole("button", { name: "Save changes" }));
-  await waitFor(() =>
-    expect(view.queryByRole("dialog", { name: "Edit routine" })).toBeNull(),
-  );
+  expect(page.queryByLabelText("Time")).toBeNull();
+  await replaceText(user, page.getByLabelText("Name"), "Twice-daily leads");
+  await user.click(page.getByRole("button", { name: "Save" }));
+  await backOnRoutine(view);
   expect(changes).toEqual([{ title: "Twice-daily leads" }]);
 });
 
-test("a refusal is said in the dialog, which stays open", async () => {
+test("a refusal is said on the page, which stays open", async () => {
   const changes = serving(ROUTINE, {
     status: 400,
     detail: "Routines may run at most every 15 minutes.",
   });
   const view = draw();
-  const { user, dialog } = await openEdit(view);
-  await user.click(dialog.getByLabelText("Schedule"));
+  const { user, page } = await openEdit(view);
+  await user.click(page.getByLabelText("Schedule"));
   await user.click(await view.findByRole("option", { name: "Every hour" }));
-  await user.click(dialog.getByRole("button", { name: "Save changes" }));
-  expect((await dialog.findByRole("alert")).textContent).toBe(
+  await user.click(page.getByRole("button", { name: "Save" }));
+  expect((await page.findByRole("alert")).textContent).toBe(
     "Routines may run at most every 15 minutes.",
   );
-  expect(view.getByRole("dialog", { name: "Edit routine" })).toBeTruthy();
+  expect(
+    view.getByRole("heading", { level: 1, name: "Edit routine" }),
+  ).toBeTruthy();
   expect(changes).toEqual([{ cron: "0 * * * *" }]);
 });
 
 test("an empty What to do is not saved", async () => {
   const changes = serving();
   const view = draw();
-  const { user, dialog } = await openEdit(view);
-  await replaceText(user, dialog.getByLabelText("What to do"), "");
-  await user.click(dialog.getByRole("button", { name: "Save changes" }));
-  expect(await dialog.findByText("Say what the Bot should do.")).toBeTruthy();
+  const { user, page } = await openEdit(view);
+  await replaceText(user, page.getByLabelText("What to do"), "");
+  await user.click(page.getByRole("button", { name: "Save" }));
+  expect(await page.findByText("Say what the Bot should do.")).toBeTruthy();
   expect(changes).toEqual([]);
+});
+
+test("Cancel goes back to the routine's page and sends nothing", async () => {
+  const changes = serving();
+  const view = draw();
+  const { user, page } = await openEdit(view);
+  await replaceText(user, page.getByLabelText("Name"), "Evening leads");
+  await user.click(page.getByRole("button", { name: "Cancel" }));
+  await backOnRoutine(view);
+  expect(changes).toEqual([]);
+  expect(
+    view.getByRole("heading", { level: 1, name: "Morning leads" }),
+  ).toBeTruthy();
+});
+
+test("Edit is the page's one action, and the switch and Delete are rows of its actions", async () => {
+  serving();
+  const view = draw();
+  const edit = await view.findByRole("button", { name: /^Edit routine/ });
+  expect(edit.getAttribute("href")).toBe("/routines/schedules/routine-1/edit");
+  const header = view.getByRole("heading", { level: 1 }).closest("header");
+  expect(header?.contains(edit)).toBe(true);
+  expect(header?.querySelector('[role="switch"]')).toBeNull();
+  const actions = view
+    .getByRole("switch", {
+      name: "Turn on the routine scheduled Weekdays at 09:00",
+    })
+    .closest('[data-slot="page-rows"]');
+  const remove = view.getByRole("button", {
+    name: "Delete the routine scheduled Weekdays at 09:00",
+  });
+  // Delete is the last row of the same card, never a section of its own under the page.
+  expect(remove.closest('[data-slot="page-rows"]')).toBe(actions);
+  expect(actions?.lastElementChild).toBe(remove);
 });

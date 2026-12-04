@@ -17,7 +17,8 @@ import {
 } from "@openbot/shared/generate-image";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
-import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
   answersTheModel,
@@ -196,6 +197,7 @@ import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
+  attachmentReadName,
   dropRepeatedAppCards,
   groupToolSteps,
   LiveConnectorStep,
@@ -414,12 +416,12 @@ export function RestoringTranscript() {
     // One announcement, with every bar hidden from it: nine empty shapes read aloud is worse.
     <div aria-label="Loading this conversation" role="status">
       <div aria-hidden="true" className="flex justify-end pb-7">
-        <Skeleton className="h-10 w-64 rounded-xl bg-muted/40 motion-reduce:animate-none" />
+        <Skeleton className="h-10 w-64 rounded-xl bg-foreground/6 motion-reduce:animate-none" />
       </div>
       <div aria-hidden="true" className="flex flex-col gap-3">
         {RESTORING_ANSWER_LINES.map((line) => (
           <Skeleton
-            className={`h-4 bg-muted/40 motion-reduce:animate-none ${line.width}`}
+            className={`h-4 bg-foreground/6 motion-reduce:animate-none ${line.width}`}
             key={line.id}
           />
         ))}
@@ -559,12 +561,7 @@ function Stopped({
    */
   const row = (
     <Item
-      /*
-       * Card-filled, and framed in both themes as every card in a conversation is (the help-request
-       * card, `dark:border-border`): an outlined row drops its border in dark, and there the notice
-       * read as a filled block with no edge.
-       */
-      className="w-full bg-card dark:border-border"
+      className="w-full bg-card"
       data-held={held ? "" : undefined}
       data-testid="transcript-stopped"
       size="sm"
@@ -1101,7 +1098,7 @@ function RoutineFiring({
         <span className="font-medium">
           {refused ? "Routine didn't run." : "Routine ran."}
         </span>{" "}
-        <span className="whitespace-pre-wrap">{instruction}</span>
+        <span className="whitespace-pre-wrap break-words">{instruction}</span>
       </span>
     </div>
   );
@@ -1138,7 +1135,7 @@ function ResponsibilityFiring({
           <span className="font-medium">Worked on a goal.</span> Trigger:{" "}
           {describeTrigger(turn.trigger)}
         </p>
-        <p className="whitespace-pre-wrap">{turn.instruction}</p>
+        <p className="whitespace-pre-wrap break-words">{turn.instruction}</p>
         <details className="group mt-1">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             Details
@@ -1381,23 +1378,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
-            {/*
-             * Copy for the person's own message, on hover, beside the bubble's last line: it takes no
-             * room, so the conversation's spacing is what it was. What they typed, as they typed it.
-             * No thread is passed, so copying their own words is not counted as copying an answer.
-             */}
-            {isUser && said.trim() !== "" ? (
-              <div
-                className={cn(
-                  "absolute right-full bottom-0 mr-1 w-max",
-                  ON_HOVER,
-                )}
-                data-slot="own-message-copy"
-              >
-                <ReplyToolbar messageId={messageId} text={said} />
-              </div>
-            ) : null}
           </Bubble>
+          {/*
+           * Copy for the person's own message, on hover, under the bubble at its right edge, as
+           * ChatGPT and Claude put it. Its row is kept whether or not it shows, so nothing moves when
+           * the pointer comes and goes. What they typed, as they typed it. No thread is passed, so
+           * copying their own words is not counted as copying an answer.
+           */}
+          {isUser && said.trim() !== "" ? (
+            <div
+              // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
+              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              data-slot="own-message-copy"
+            >
+              <ReplyToolbar messageId={messageId} text={said} />
+            </div>
+          ) : null}
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
            * far below the last line as it sits there (a paragraph's space).
@@ -1634,11 +1630,13 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
        * name — is what says the file is gone when the reader reaches it.
        */
       <div
-        className="flex h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
+        className="flex min-h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
         role="note"
       >
         <IconAlertTriangle className="size-6" />
-        <p className="text-sm">{unavailableSentence(filename)}</p>
+        <p className="text-sm [overflow-wrap:anywhere]">
+          {unavailableSentence(filename)}
+        </p>
       </div>
     );
   }
@@ -1725,6 +1723,7 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
       <img
         alt={filename ? `Attachment: ${filename}` : "Attachment"}
         className="size-32 rounded-xl object-cover"
+        decoding="async"
         onError={() => setFailedToLoad(true)}
         src={address}
       />
@@ -2136,7 +2135,11 @@ export function ServerToolLine({
   const detail =
     (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
     folderStepSubject(name, args, folders) ??
-    ownToolSubject(name, args);
+    ownToolSubject(name, args) ??
+    // The attached file a read was of, by the name its answer carries.
+    (name === READ_ATTACHMENT_TOOL && result !== undefined
+      ? attachmentReadName(asText(result))
+      : undefined);
   /*
    * A refusal is not a result, and must not read like one.
    *
@@ -2723,7 +2726,8 @@ export function ChatTranscript({
       const made = parseGenerateImageResult(item.result);
       return made?.ok ? [{ name: made.image.name, url: made.image.url }] : [];
     }
-    if (item.toolCall.function.name !== SEND_FILE_TOOL) return [];
+    // A file from the Bot's computer, or one it sent with its contents: the same answer.
+    if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
     return file ? [{ name: file.name, url: file.url }] : [];
   });

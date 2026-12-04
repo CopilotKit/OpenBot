@@ -223,6 +223,84 @@ test("a subtask that answered without calling a tool says it answered directly, 
   }
 });
 
+/*
+ * A subtask the Bot gave a model of its own names that model on its line, as the model picker names
+ * it, so the person sees the part they asked for on another model ran on it. One on the conversation's
+ * model says nothing more than before.
+ */
+test("a subtask given a model of its own names that model on its line", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const view = await draw(
+    {
+      ...answered,
+      result: JSON.stringify(
+        JSON.stringify({
+          answer: "Redesigned.",
+          threadId,
+          steps: 2,
+          model: "Claude Opus 5.5",
+        }),
+      ),
+    },
+    { settled: true, busy: false },
+  );
+  await openWork(view);
+  const line = within(
+    (await view.findByText("Subtask")).closest("summary") as HTMLElement,
+  );
+  expect(line.getByText("Claude Opus 5.5 · 2 steps")).toBeTruthy();
+});
+
+/*
+ * A part given to another of the person's Bots names that Bot on its line, while it works (from the
+ * call) and once it answered (from the result), so the person sees which Bot did it.
+ */
+test("a subtask given to another Bot names that Bot on its line, while it works and once done", async () => {
+  const threadId = await subagentThreadId(
+    answered.parentThreadId,
+    answered.call.id,
+  );
+  const call = {
+    ...answered.call,
+    args: JSON.stringify({
+      ...JSON.parse(answered.call.args),
+      bot: "Designer",
+    }),
+  };
+  const working = await draw(
+    { ...answered, call },
+    { settled: false, busy: true },
+    answered.subagent.slice(0, 2),
+  );
+  const row = await subtaskRow(working);
+  expect(await row.findByText("Designer · Working · 2 steps")).toBeTruthy();
+  cleanup();
+
+  const done = await draw(
+    {
+      ...answered,
+      call,
+      result: JSON.stringify(
+        JSON.stringify({
+          answer: "Redesigned.",
+          threadId,
+          steps: 2,
+          bot: "Designer",
+        }),
+      ),
+    },
+    { settled: true, busy: false },
+  );
+  await openWork(done);
+  const line = within(
+    (await done.findByText("Subtask")).closest("summary") as HTMLElement,
+  );
+  expect(line.getByText("Designer · 2 steps")).toBeTruthy();
+});
+
 test("while it works, the line says so, and the row opens to each step as the subagent takes it", async () => {
   // Its first step only: the subagent has asked for the account and the tickets, and nothing is back.
   const view = await draw(answered, { settled: false, busy: true }, [

@@ -148,6 +148,8 @@ export function useConversationModel(
 
   return {
     defaultModel: botDefault?.model,
+    /** The Bot's default whole, with its effort and connection: what the picker's Auto follows. */
+    defaultPick: botDefault,
     /** What the picker shows. Undefined until both the catalogue and the pick have loaded. */
     value:
       choosable && saved.data === undefined
@@ -250,6 +252,8 @@ export function useDraftModel(
   const requested = value ? requestFor(value, catalogue, botDefault) : null;
   return {
     defaultModel: botDefault?.model,
+    /** The Bot's default whole, with its effort and connection: what the picker's Auto follows. */
+    defaultPick: botDefault,
     value,
     /** What to save with the new conversation: nothing, when both are the defaults. */
     requested:
@@ -283,8 +287,9 @@ function sayModelNotUsed(bot: AgentProfile) {
  * It starts on the catalogue's default. `pickFor` is what `startPicked` (and a start with an `@`)
  * asks once the Bot is known: the pick to save with that Bot's conversation, before the first
  * message runs, and the line to say once it has started when that Bot takes no pick
- * (`takesNoModelChoice`). Nothing to save, and nothing to say, while the pick is the default. A Bot
- * that could not be read takes the pick, as `useBotTakesModelChoice` reads it.
+ * (`takesNoModelChoice`). Nothing to save, and nothing to say, while the pick is the default: the
+ * Bot's own default runs. Any other pick runs, whatever the Bot's default is. A Bot that could not
+ * be read takes the pick, as `useBotTakesModelChoice` reads it.
  */
 export function usePickedBotModel(
   catalogue: ModelCatalogue | undefined,
@@ -294,15 +299,31 @@ export function usePickedBotModel(
   const pickFor = async (
     agentId: string,
   ): Promise<{ pick: ConversationModelInput | null; notUsed?: () => void }> => {
-    const pick = draft.requested;
-    if (!pick) return { pick: null };
+    // On the default (untouched, Auto, or picked by hand), the pick follows the Bot's own default.
+    const shown = draft.value;
+    if (!draft.requested || !shown) return { pick: null };
     const bot =
       roster?.find((agent) => agent.id === agentId) ??
       (await queryClient
         .fetchQuery(agentQueryOptions(agentId))
         .catch(() => undefined));
-    if (!bot || !(await takesNoModelChoice(queryClient, bot))) return { pick };
-    return { pick: null, notUsed: () => sayModelNotUsed(bot) };
+    if (bot && (await takesNoModelChoice(queryClient, bot)))
+      return { pick: null, notUsed: () => sayModelNotUsed(bot) };
+    /*
+     * THE PERSON'S PICK OVER THE BOT'S DEFAULT. What the picker showed is saved as it reads against
+     * the Bot the message went to. Saved against the catalogue's default instead, a pick of the
+     * default model at another effort was kept as "the default", and the Bot's own default replaced
+     * it in that conversation, in the run and in the picker. Against the Bot's default, the default
+     * model is named outright (`pinModel`), and nothing is saved only for the Bot's default itself.
+     */
+    const request = requestFor(
+      shown,
+      catalogue,
+      offeredBotDefault(bot?.defaultModel, catalogue),
+    );
+    return {
+      pick: request.model === null && request.effort === null ? null : request,
+    };
   };
   return { ...draft, pickFor };
 }

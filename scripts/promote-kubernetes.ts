@@ -13,6 +13,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { isMap, isScalar, isSeq, parse, parseAllDocuments } from "yaml";
 import {
   imageParts,
+  needsFreshBackup,
   PromotionError,
   type PromotionJournal,
   type PromotionTarget,
@@ -305,13 +306,9 @@ export async function planKubernetesPromotion(
     );
   if (!options.backupReference.trim())
     reasons.push("A database backup reference is required");
-  if (
-    (candidate.upgrade.requiresDowntime ||
-      !candidate.compatibility.database.rollbackCompatible) &&
-    !options.backupCommand?.length
-  )
+  if (needsFreshBackup(candidate) && !options.backupCommand?.length)
     reasons.push(
-      "A backup command is required for a fresh backup after maintenance quiescence",
+      "A backup command is required: this release takes a fresh backup before it applies",
     );
   if (
     !Number.isInteger(options.timeoutSeconds ?? 300) ||
@@ -376,7 +373,7 @@ function gitOpsOrdering(
       : migration === "server"
         ? "There is no Helm hook to run or to reproduce: a renderer/controller that ignores Helm hooks loses nothing. Do not add a migration Job of your own; two migrators would only contend for the same lock."
         : "There is no migration phase to order in this promotion.";
-  return `# Proposed OpenBot promotion\n\nStatus: proposed; no cluster was changed.\n\n1. Verify chart archive SHA-256 ${options.candidate.artifacts.chart?.sha256}; keep customer values and Secret references separate.\n2. For maintenance transitions, stop write admission and scheduled API dispatch, wait for old work to finish or explicitly interrupt it, then create the matching backup (${options.backupReference}).\n${migrate}\n5. Resume routines and perform the customer browser/graph workflow before accepting the promotion.\n\n${hooks} No Argo CD or Flux execution integration is claimed by these generated files. A Git revert does not undo database changes.\n`;
+  return `# Proposed OpenBot promotion\n\nStatus: proposed; no cluster was changed.\n\n1. Verify chart archive SHA-256 ${options.candidate.artifacts.chart?.sha256}; keep customer values and Secret references separate.\n2. Create the matching backup (${options.backupReference}). Only for a release that declares downtime (\`requiresDowntime\`), first stop write admission and scheduled API dispatch and wait for old work to finish or explicitly interrupt it; any other release keeps serving while the backup runs, and its servers are replaced one by one.\n${migrate}\n5. Resume routines and perform the customer browser/graph workflow before accepting the promotion.\n\n${hooks} No Argo CD or Flux execution integration is claimed by these generated files. A Git revert does not undo database changes.\n`;
 }
 function prepareOutput(options: KubernetesPromotionOptions) {
   if (!isAbsolute(options.outputDirectory))
@@ -557,7 +554,7 @@ export async function promoteKubernetes(
       },
       backup: async () => {
         if (!options.backupCommand?.length)
-          throw new Error("Missing backup command after quiescence");
+          throw new Error("Missing backup command");
         await run(options.backupCommand, {
           cwd: options.outputDirectory,
           timeoutMs: target.timeoutSeconds * 1000,

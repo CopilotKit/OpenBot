@@ -1832,6 +1832,51 @@ fn after_the_move_cloud_is_asked_which_account_it_went_into() {
     assert!(cloud.account().is_err());
 }
 
+/**
+Reported from OpenBot Desktop connected to OpenBot Cloud: the page showed Cloud's v1.2.10 and the
+app offered its own 1.2.9, and nothing said which was which. About names the release the OpenBot
+runs, from the same `getPerson` answer that names the account (`openbotVersion`, which the API spec
+requires and allows to be null).
+*/
+#[test]
+fn the_account_answer_names_the_release_that_openbot_runs() {
+    let answering = |version: serde_json::Value| {
+        serve(move |request| match request.path.as_str() {
+            "/api/v2/people/me/organizations" => json_response(
+                200,
+                serde_json::json!({"organizations": [{"id": "org_mine", "personal": true}]}),
+            ),
+            "/api/v2/organizations/org_mine/people/me" => json_response(
+                200,
+                serde_json::json!({
+                    "person": {"id": "per_1", "email": "sam@example.com", "name": "Sam", "role": "owner"},
+                    "openbotVersion": version.clone(),
+                }),
+            ),
+            _ => json_response(404, serde_json::json!({"code": "NOT_FOUND"})),
+        })
+    };
+    let version_of = |address: String| {
+        Api::open(&address, Box::new(Bearer), their_own_organization)
+            .unwrap()
+            .account_and_version()
+            .map(|(account, version)| (account.email, version))
+    };
+    assert_eq!(
+        version_of(answering(serde_json::json!("1.2.10"))),
+        Ok(("sam@example.com".to_owned(), Some("1.2.10".to_owned())))
+    );
+    // Built without one, or a server from before the field: the account alone.
+    assert_eq!(
+        version_of(answering(serde_json::Value::Null)),
+        Ok(("sam@example.com".to_owned(), None))
+    );
+    assert_eq!(
+        version_of(answering(serde_json::json!("  "))),
+        Ok(("sam@example.com".to_owned(), None))
+    );
+}
+
 // ------------------------------------------------------------------------------------------------
 // Which organization the move goes into.
 

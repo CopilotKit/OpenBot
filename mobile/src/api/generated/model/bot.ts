@@ -3,6 +3,7 @@
  */
 import type { BotDefaultModel } from "./botDefaultModel";
 import type { BotIsolationOffReason } from "./botIsolationOffReason";
+import type { BotOwner } from "./botOwner";
 import type { BotVisibility } from "./botVisibility";
 
 /**
@@ -46,6 +47,8 @@ export interface Bot {
   isolated: boolean;
   /** The computer it works on: browser, the Bot's own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner's. One at a time. Experimental. */
   computer?: string;
+  /** Whether the caller may see and use this Bot's browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn't know reads as allowed. Never accepted when a Bot is created or changed. */
+  readonly computerAccess?: string;
   /** What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions. */
   instructions?: string;
   /** What runs it, by the name a person reads ("LangChain", "OpenBot"). Absent when OpenBot doesn't know. */
@@ -54,7 +57,9 @@ export interface Bot {
   canManage: boolean;
   /** Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots. */
   mine: boolean;
-  /** Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot. */
+  /** The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed. */
+  readonly owner?: BotOwner;
+  /** Whether it is somebody else's private Bot, listed for an admin's screens (listBots with scope=organization) and nothing more. Such a Bot carries its id, name, avatar, owner and the caller's own state with it only: title and roleDescription are empty, endpoint is null, instructions and framework are absent, hasAuth, hasCallbackToken, isolated, builtIn, runsOnOpenBotModel, keyFromOpenBot and canManage are false. Absent or false on every other Bot. */
   withheld?: boolean;
   /** Whether an administrator assigned this Bot to the caller. */
   assignedToMe: boolean;
