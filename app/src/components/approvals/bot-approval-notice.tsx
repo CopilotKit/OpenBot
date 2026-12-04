@@ -5,6 +5,7 @@ import {
   answersFor,
   asksForApproval,
   botRaisedInterrupts,
+  expired,
   type HeldInterrupt,
   type InterruptAnswer,
   interruptedCall,
@@ -54,16 +55,31 @@ export function BotApprovalNotice({
     return () => watching.unsubscribe();
   }, [agent]);
 
+  // Set when a click found the Bot no longer takes the decision, so the card says so from then on.
+  const [lapsed, setLapsed] = useState(false);
+
   const waiting = ready ? botRaisedInterrupts(agent.pendingInterrupts) : [];
   if (waiting.length === 0 || agent.isRunning) return null;
   const approvals = waiting.filter(asksForApproval);
+  /*
+   * A decision the Bot still takes. One whose time is over can only be let go: the AG-UI client
+   * refuses an answer to it before anything is sent, so Allow did nothing and the conversation was
+   * stuck. Read when the card draws and again at the click, which may come much later.
+   */
+  const open = lapsed ? [] : approvals.filter((asked) => !expired(asked));
 
   const answer = async (approved: boolean) => {
     if (busy) return;
+    const now = new Date();
+    // Allowing what the Bot no longer waits on would be sent as letting it go: said first instead.
+    if (approved && approvals.some((asked) => expired(asked, now))) {
+      setLapsed(true);
+      return;
+    }
     setBusy(true);
     setProblem(null);
     try {
-      await run(answersFor(agent.pendingInterrupts, approved));
+      await run(answersFor(agent.pendingInterrupts, approved, now));
     } catch (error) {
       setProblem(failureOf(error, "Couldn't send your answer. Try again."));
     } finally {
@@ -77,8 +93,12 @@ export function BotApprovalNotice({
       data-bot-approval
       role="status"
     >
-      {approvals.length > 0 ? (
+      {open.length > 0 ? (
         <p className="font-medium">{botName} asks before it goes on</p>
+      ) : approvals.length > 0 ? (
+        <p className="font-medium">
+          {botName} waited too long for this answer and no longer takes it
+        </p>
       ) : (
         <p className="font-medium">
           {botName} is waiting for an answer this app can't give
@@ -116,7 +136,7 @@ export function BotApprovalNotice({
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        {approvals.length > 0 ? (
+        {open.length > 0 ? (
           <>
             <Button disabled={busy} onClick={() => void answer(true)} size="sm">
               Allow

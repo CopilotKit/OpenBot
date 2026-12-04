@@ -5,6 +5,7 @@ import {
   answersFor,
   asksForApproval,
   botRaisedInterrupts,
+  expired,
   interruptedCall,
 } from "@/lib/copilot/bot-raised-interrupts";
 
@@ -88,6 +89,26 @@ describe("a wait the Bot raised itself", () => {
   test("is cancelled when its answer is not a yes or no, so the conversation can go on", () => {
     expect(answersFor([aQuestion], true)).toEqual([
       { interruptId: "int-3", status: "cancelled" },
+    ]);
+  });
+});
+
+describe("a wait whose time is over", () => {
+  const past = { ...fromTheBot, expiresAt: "2020-01-01T00:00:00.000Z" };
+  const later = { ...fromTheBot, expiresAt: "2999-01-01T00:00:00.000Z" };
+
+  test("is told by its `expiresAt`, and one without is never over", () => {
+    expect(expired(past)).toBe(true);
+    expect(expired(later)).toBe(false);
+    expect(expired(fromTheBot)).toBe(false);
+  });
+
+  test("is let go whatever the decision, since the Bot takes none on it", () => {
+    expect(answersFor([past], true)).toEqual([
+      { interruptId: "int-1", status: "cancelled" },
+    ]);
+    expect(answersFor([later], true)).toEqual([
+      { interruptId: "int-1", status: "resolved", payload: { approved: true } },
     ]);
   });
 });
