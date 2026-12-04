@@ -147,7 +147,7 @@ const DEPLOYED: OrbLook = {
  * second, big enough to show its folds.
  */
 const HOSTED: OrbLook = {
-  name: "violet",
+  name: "lilac",
   mesh: [
     [160, 120, 250],
     [175, 95, 250],
@@ -480,7 +480,7 @@ function DeployScene({ clock }: { clock: MotionValue<number> }) {
               clock={clock}
               degrees={47}
               look={HOSTED}
-              name="violet"
+              name="lilac"
               size={46}
               start={-47 * 4}
             />
