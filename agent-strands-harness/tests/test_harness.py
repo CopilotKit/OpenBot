@@ -5,7 +5,6 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -13,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import conversation, fake_provider, openai_environment
 
 TOKEN = "contract-token"
-HARNESS_VARIABLES = ("STRANDS_HARNESS_MODEL", "STRANDS_HARNESS_TOOLS", "STRANDS_HARNESS_INTERVENTIONS")
+HARNESS_VARIABLES = ("STRANDS_HARNESS_MODEL",)
 
 
 def _main(monkeypatch, base, **harness):
@@ -87,10 +86,14 @@ def test_the_harness_contract_comes_before_the_role_openbot_sends(monkeypatch):
     assert system.index(HARNESS_CONTRACT.splitlines()[0]) < system.index(STANDING_ROLE)
 
 
-def test_none_of_the_harness_tools_that_act_here_is_offered_by_default(monkeypatch):
+def test_none_of_the_harness_tools_that_act_here_is_offered_and_no_variable_turns_them_on(monkeypatch):
     """They would run in this container, past the server's gateway."""
+    monkeypatch.setenv("STRANDS_HARNESS_TOOLS", "shell, read")
+    monkeypatch.setenv("STRANDS_HARNESS_INTERVENTIONS", "ask")
     with fake_provider() as (base, bodies):
-        _run(_main(monkeypatch, base))
+        main = _main(monkeypatch, base)
+        _run(main)
+    assert "interventions" not in main.harness_options()
     acting = {"shell", "read", "write", "edit", "web_fetch", "web_search", "programmatic_tool_caller", "subagent"}
     assert not acting & set(_offered(bodies[-1]))
 
@@ -104,20 +107,6 @@ def test_what_openbot_keeps_is_not_kept_twice(monkeypatch, tmp_path):
     assert "search_memory" not in _offered(bodies[-1])
     # Nor the harness's note about the machine it runs on: that is this container.
     assert "Working directory:" not in json.dumps(bodies[-1])
-
-
-def test_a_deployment_can_switch_the_harness_tools_on(monkeypatch):
-    with fake_provider() as (base, bodies):
-        _run(_main(monkeypatch, base, STRANDS_HARNESS_TOOLS="shell, read"))
-    assert {"shell", "read"} <= set(_offered(bodies[-1]))
-    assert "write" not in _offered(bodies[-1])
-
-
-@pytest.mark.parametrize("value,expected", [("", None), ("  ", None), ("ask", "ask")])
-def test_interventions_come_from_the_environment(monkeypatch, value, expected):
-    with fake_provider() as (base, _bodies):
-        main = _main(monkeypatch, base, STRANDS_HARNESS_INTERVENTIONS=value)
-    assert main.harness_options()["interventions"] == expected
 
 
 def test_a_conversation_nobody_talks_in_is_let_go_and_comes_back_from_its_messages(monkeypatch):

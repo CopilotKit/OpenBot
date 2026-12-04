@@ -14,10 +14,12 @@ in files beside it. A Bot's memory and skills arrive with every run and its conv
 stored by Intelligence, so those three are off. So is the harness's note about the machine it runs
 on, which would describe this container, not the Bot's computer.
 
-ITS OWN TOOLS ARE OFF UNLESS ASKED FOR. The harness can run commands and edit files where it runs.
+ITS OWN TOOLS ARE OFF. The harness can run commands, edit files and reach the web where it runs.
 Here that is this container, past the server's gateway: no grant, no policy and no audit row. A
-Bot's computer is the one OpenBot gives it, through tools the server checks. `STRANDS_HARNESS_TOOLS`
-turns the harness's own on, for a deployment that has decided to; see `harness_options`.
+Bot's computer is the one OpenBot gives it, through tools the server checks. There is no switch
+for them: letting a Bot act outside the gateway is a boundary for OpenBot to decide, not a
+deployment's environment. With none of them on there is nothing for the harness's own approval
+gate to ask about, so that is off as well.
 """
 
 import os
@@ -43,10 +45,6 @@ def _model_id() -> str:
     return model_id(BOT)
 
 
-def _listed(name: str) -> list[str]:
-    return [item.strip() for item in (os.environ.get(name) or "").split(",") if item.strip()]
-
-
 def harness_options() -> dict:
     """What `create_harness` is given for every conversation.
 
@@ -55,20 +53,15 @@ def harness_options() -> dict:
     on Bedrock under the task's own role. Without it the model is OpenBot's, through the server's
     gateway on each run's own key, exactly as the Strands Bot's is.
 
-    `STRANDS_HARNESS_TOOLS` is the harness's own tools to switch on, comma-separated: `shell`,
-    `read`, `write`, `edit`, `web_fetch`, `web_search`, `programmatic_tool_caller`, `subagent`.
-    They act where this process runs and the server does not see them.
-
-    `STRANDS_HARNESS_INTERVENTIONS` gates those tools: `ask`, `smart`, or a policy in plain words.
-    The run stops on an approval the person answers in the conversation. Only those tools: what
-    OpenBot grants reaches the agent as tools the client runs, and the integration keeps the
-    harness's gate off those. They are the server's to check, with its own rules, card and audit row.
+    None of the harness's own tools (`shell`, `read`, `write`, `edit`, `web_fetch`, `web_search`,
+    `programmatic_tool_caller`, `subagent`): see the module. What OpenBot grants reaches the agent
+    as tools the client runs, which are the server's to check, with its own rules, card and audit
+    row.
     """
     return {
         "model": (os.environ.get("STRANDS_HARNESS_MODEL") or "").strip()
         or WordsAsSaid(model_id=_model_id()),
-        "builtin_tools": _listed("STRANDS_HARNESS_TOOLS"),
-        "interventions": (os.environ.get("STRANDS_HARNESS_INTERVENTIONS") or "").strip() or None,
+        "builtin_tools": [],
         "builtin_plugins": [],
         "memory": False,
         "skills": False,
