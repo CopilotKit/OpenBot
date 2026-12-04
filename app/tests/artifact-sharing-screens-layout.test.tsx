@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -17,6 +17,7 @@ import {
 } from "./admin-settings-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Admin, Artifacts and an artifact's Share dialog, in a real browser.

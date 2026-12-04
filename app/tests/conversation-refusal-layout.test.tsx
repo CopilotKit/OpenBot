@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A turn the server refused reads as the app's notice, and a short conversation has no stray rail.

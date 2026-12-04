@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright-core";
@@ -18,6 +18,7 @@ import {
   connectionsCall,
   startResponse,
 } from "./connections-api";
+import { test } from "./renderer-crash";
 
 /**
  * A sign-in through Composio is introduced by OpenBot before it leaves, and the screens on either
