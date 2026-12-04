@@ -1134,16 +1134,46 @@ pub fn connected<R: tauri::Runtime>(
     record(app, connected_event(screen, waited_ms, took));
 }
 
+/// A connection from the first screen through the window's own sign-in whose code OpenBot's page
+/// could not trade (`desktop_connected::window_sign_in_failed_now`): counted here, since the window
+/// that pressed Connect has gone to that page.
+pub fn connect_failed<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    screen: telemetry::ConnectScreen,
+    waited_ms: Option<u64>,
+    took: std::time::Duration,
+) {
+    record(
+        app,
+        connect_ended(screen, telemetry::ConnectOutcome::Failed, waited_ms, took),
+    );
+}
+
 /// `completed`, with the time from the person's press: what the window had waited, and the sign-in.
 fn connected_event(
     screen: telemetry::ConnectScreen,
     waited_ms: Option<u64>,
     took: std::time::Duration,
 ) -> telemetry::EventData {
+    connect_ended(
+        screen,
+        telemetry::ConnectOutcome::Completed,
+        waited_ms,
+        took,
+    )
+}
+
+/// How a connection from the first screen ended, with the time from the person's press.
+fn connect_ended(
+    screen: telemetry::ConnectScreen,
+    outcome: telemetry::ConnectOutcome,
+    waited_ms: Option<u64>,
+    took: std::time::Duration,
+) -> telemetry::EventData {
     let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
     telemetry::EventData::OpenbotConnect {
         screen,
-        outcome: telemetry::ConnectOutcome::Completed,
+        outcome,
         duration_ms: Some(waited_ms.unwrap_or(0).saturating_add(took)),
     }
 }

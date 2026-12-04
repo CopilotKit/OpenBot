@@ -183,6 +183,14 @@ fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
         Some(&Some(session.clone())),
         "the window reached home signed in"
     );
+    // The page told the app the code traded (`window_signed_in`), through the real command and
+    // its permission, before it went home: not the app seeing the window go home without a word.
+    let first_said = std::fs::read_to_string(&first_log).unwrap_or_default();
+    assert!(
+        first_said.contains(": its page said so")
+            && !first_said.contains(": its page went on without saying so"),
+        "the page's word never reached the app\n{first_said}"
+    );
     let homes_before = openbot.homes().len();
 
     // Relaunch: the window goes straight to OpenBot's origin, and its cookie is still there.

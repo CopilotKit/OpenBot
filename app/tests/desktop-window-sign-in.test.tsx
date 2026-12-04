@@ -621,7 +621,16 @@ describe.skipIf(!asked)(
             path: fragment("/channel/c_1"),
             unanswered: ["window_signed_in"],
           },
-          async (page, _openbot, calls) => {
+          async (page, openbot, calls) => {
+            // Traded and told: the window waits for Desktop's answer before it goes on, as long
+            // as it waits for none.
+            await until(
+              () =>
+                openbot.asked("/api/auth/window/session").length === 1 &&
+                named(calls, "window_signed_in").length === 1,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+            expect(landed(page)).toBe("/desktop/signed-in");
             await conversation(page);
             expect(landed(page)).toBe("/channel/c_1");
             expect(named(calls, "window_signed_in")).toHaveLength(1);
