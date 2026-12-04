@@ -69,11 +69,11 @@ export function startsGroup(recipients: readonly Recipient[]): boolean {
 }
 
 /**
- * What the To: field holds after the picker reports a change.
+ * What the To: field holds after the picker reports a change, before each kind's limit.
  *
  * The picker clears every selection on Escape once its list is closed, which would throw away a
  * group someone spent a while choosing in the moment they meant to dismiss a list. That one kind of
- * change is ignored; picks and removals are kept, at most `MAX_RECIPIENTS` of them.
+ * change is ignored; picks and removals are kept. The limits are per kind (`toFieldPicks`).
  */
 export function toFieldChange<T>(
   current: readonly T[],
@@ -81,5 +81,5 @@ export function toFieldChange<T>(
   reason: string,
 ): T[] {
   if (reason === "escape-key") return [...current];
-  return next.slice(-MAX_RECIPIENTS);
+  return [...next];
 }

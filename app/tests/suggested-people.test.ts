@@ -40,12 +40,17 @@ const SAM = {
 
 let groups: Record<string, GroupFixture> = {};
 let broken = new Set<string>();
-let organization = [
+const EVERYONE = () => [
   organizationMember("Me", "me@example.test", "member", { id: "me" }),
   organizationMember("Ana", "ana@example.test", "member"),
   organizationMember("Ben", "ben@example.test", "member"),
   organizationMember("Cy", "cy@example.test", "member"),
+  organizationMember("Marcus", "marcus@example.test", "member", {
+    id: "usr_marcus",
+  }),
+  organizationMember("Sam", "sam@example.test", "member", { id: "usr_sam" }),
 ];
+let organization = EVERYONE();
 let originalFetch: typeof fetch;
 
 beforeAll(() => {
@@ -55,8 +60,20 @@ beforeAll(() => {
     init?: RequestInit,
   ) => {
     const url = new URL(String(input), "http://openbot.invalid");
-    if (url.pathname === MEMBERS_PATH)
-      return membersResponse(String(input), organization);
+    if (url.pathname === MEMBERS_PATH) {
+      // The server's search matches a name or an address, as the organization's own does.
+      const search = url.searchParams.get("search")?.toLowerCase();
+      return membersResponse(
+        String(input),
+        search
+          ? organization.filter(
+              (one) =>
+                one.email.toLowerCase().includes(search) ||
+                (one.name ?? "").toLowerCase().includes(search),
+            )
+          : organization,
+      );
+    }
     for (const [id, group] of Object.entries(groups)) {
       if (broken.has(id) && url.pathname.includes(id))
         return problem(500, "Broken.");
@@ -69,12 +86,7 @@ beforeAll(() => {
 afterEach(() => {
   groups = {};
   broken = new Set();
-  organization = [
-    organizationMember("Me", "me@example.test", "member", { id: "me" }),
-    organizationMember("Ana", "ana@example.test", "member"),
-    organizationMember("Ben", "ben@example.test", "member"),
-    organizationMember("Cy", "cy@example.test", "member"),
-  ];
+  organization = EVERYONE();
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -151,4 +163,17 @@ test("somebody in a conversation and in the organization is offered once", async
     conversation("one", "2026-12-03T10:00:00.000Z"),
   ]);
   expect(emails(people)).toEqual(["marcus@example.test", "ana@example.test"]);
+});
+
+test("somebody deactivated since a shared conversation, or gone from the organization, is passed over", async () => {
+  groups = { one: group([ME, MARCUS, SAM]) };
+  organization = EVERYONE()
+    .filter((one) => one.email !== "sam@example.test")
+    .map((one) =>
+      one.email === "marcus@example.test" ? { ...one, deactivated: true } : one,
+    );
+  const people = await suggested([
+    conversation("one", "2026-12-03T10:00:00.000Z"),
+  ]);
+  expect(emails(people)).toEqual(["ana@example.test", "ben@example.test"]);
 });

@@ -29,6 +29,7 @@ import {
   problem,
   ROUTE_PATH,
 } from "./conversations-api";
+import { catalogueBody, MODEL_CATALOGUE_PATH } from "./models-api";
 import {
   MEMBERS_PATH,
   membersResponse,
@@ -98,11 +99,20 @@ const ORGANIZATION = [
 let offered = true;
 let routeAnswer: () => Response;
 let created: Record<string, unknown>[] = [];
+/** Whether the organization answers a model catalogue, so the composer offers a model. */
+let catalogued = false;
 let sent: Record<string, unknown>[] = [];
 let originalFetch: typeof fetch;
+let originalRect: typeof Range.prototype.getBoundingClientRect;
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/" });
+  // The `@` menu opens at the caret, and happy-dom lays nothing out: a caret a line tall, as a
+  // browser's is (new-group-at-menu does the same).
+  originalRect = Range.prototype.getBoundingClientRect;
+  const caret = { x: 8, y: 8, top: 8, left: 8, width: 1, height: 16 };
+  Range.prototype.getBoundingClientRect = () =>
+    ({ ...caret, right: 9, bottom: 24, toJSON: () => caret }) as DOMRect;
   originalFetch = globalThis.fetch;
   globalThis.fetch = (async (
     input: Parameters<typeof fetch>[0],
@@ -127,6 +137,31 @@ beforeAll(() => {
         localEvaluation: false,
         sharedConversations: offered,
       });
+    if (catalogued && url.pathname === MODEL_CATALOGUE_PATH)
+      return NativeResponse.json(
+        catalogueBody({
+          provider: "openai",
+          source: "openai",
+          exposure: "all",
+          default: "gpt-5.5",
+          models: [
+            {
+              id: "gpt-5.5",
+              label: "GPT-5.5",
+              vendor: "openai",
+              efforts: ["low", "medium", "high"],
+              defaultEffort: "medium",
+            },
+            {
+              id: "gpt-6.1-terra",
+              label: "GPT-6.1 Terra",
+              vendor: "openai",
+              efforts: ["low", "medium", "high"],
+              defaultEffort: "medium",
+            },
+          ],
+        }),
+      );
     if (url.pathname === ME_PATH)
       return meResponse({
         user: { id: "me", role: "user", email: "me@example.test" },
@@ -195,12 +230,14 @@ afterEach(async () => {
   // from nobody.
   appQueryClient.clear();
   offered = true;
+  catalogued = false;
   created = [];
   sent = [];
 });
 
 afterAll(async () => {
   await settleReactWork();
+  Range.prototype.getBoundingClientRect = originalRect;
   globalThis.fetch = originalFetch;
   GlobalRegistrator.unregister();
 });
@@ -407,5 +444,45 @@ test("once the first message is sent the card is gone", async () => {
   await write(view, "Hello");
   await waitFor(() =>
     expect(view.queryByText("New conversation with")).toBeNull(),
+  );
+});
+
+test("a person and two Bots named with @: the shared conversation starts with both Bots", async () => {
+  const view = renderApp();
+  fireEvent.click(await row(view, /Marcus/));
+  await view.findByRole("button", { name: "Remove Marcus" });
+  const editor = await messageBox(view);
+  const user = userEvent.setup({ document });
+  await user.click(editor);
+  for (const name of ["Ada", "Grace"]) {
+    await user.keyboard("@");
+    await view.findByRole("listbox", { hidden: true, name: "@ suggestions" });
+    await user.keyboard(name);
+    await user.click(
+      await view.findByRole("option", { hidden: true, name: new RegExp(name) }),
+    );
+  }
+  await user.keyboard("plan the offsite{Enter}");
+  await waitFor(() => expect(created).toHaveLength(1));
+  expect(created[0]).toEqual({
+    botIds: ["ada", "grace"],
+    shared: true,
+    people: ["marcus@example.test"],
+  });
+});
+
+test("a shared start offers no model choice, since the conversation's Bots keep their own", async () => {
+  catalogued = true;
+  const view = renderApp();
+  await view.findByText("New conversation with");
+  await waitFor(() =>
+    expect(
+      document.querySelector('[data-slot="composer-model"]'),
+    ).not.toBeNull(),
+  );
+  fireEvent.click(await row(view, /Marcus/));
+  await view.findByRole("button", { name: "Remove Marcus" });
+  await waitFor(() =>
+    expect(document.querySelector('[data-slot="composer-model"]')).toBeNull(),
   );
 });

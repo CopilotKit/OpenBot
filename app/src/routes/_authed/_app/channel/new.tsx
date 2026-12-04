@@ -1,5 +1,4 @@
 import type { Message } from "@ag-ui/core";
-import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   useInfiniteQuery,
   useQuery,
@@ -38,8 +37,8 @@ import {
   agentListQueryOptions,
   agentQueryOptions,
 } from "@/lib/agents/queries";
-import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import {
   type Suggestion,
   suggestionKey,
@@ -48,7 +47,10 @@ import {
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
 import { suggestedPeopleQueryOptions } from "@/lib/channels/suggested-people";
-import { useAttachmentLimits } from "@/lib/deployment/queries";
+import {
+  deploymentCapabilitiesQueryOptions,
+  useAttachmentLimits,
+} from "@/lib/deployment/queries";
 import {
   type Failure,
   failureOf,
@@ -359,8 +361,9 @@ function NewConversation({ composition }: { composition: string }) {
   };
 
   /**
-   * People and no Bot: OpenBot picks the Bot from the message (the one named with `@`, if any), as it
-   * does when To: is empty, and the shared conversation starts with that Bot and those people.
+   * People and no Bot: the shared conversation starts with the Bots the message names with `@`, all
+   * of them, since its first message goes to each one named and only a Bot in it can be addressed.
+   * Naming none, OpenBot picks the Bot from the message, as it does when To: is empty.
    */
   const submitSharedToPicked = async (draft: ComposerDraft) => {
     if (draft.attachments.length > 0) {
@@ -371,15 +374,22 @@ function NewConversation({ composition }: { composition: string }) {
     setError(null);
     setSent(seedMessage(draft.text, newId()));
     try {
-      const botId =
-        draft.agentId ??
-        (await pickBot({
-          text: draft.text,
-          skills: draft.commandIds,
-          roster: profiles,
-        }));
+      const named = draft.agentIds?.length
+        ? draft.agentIds
+        : draft.agentId
+          ? [draft.agentId]
+          : [];
+      const botIds = named.length
+        ? named
+        : [
+            await pickBot({
+              text: draft.text,
+              skills: draft.commandIds,
+              roster: profiles,
+            }),
+          ];
       await startShared(
-        [botId],
+        botIds,
         people.map((person) => person.email),
         draft.text,
         draft.agentIds ?? [],
@@ -597,8 +607,12 @@ function NewConversation({ composition }: { composition: string }) {
         // This new conversation's unsent message, kept with it as its Bots are (`composition`).
         draftKey={draftKey}
         attachmentLimits={attachmentLimits}
+        /*
+         * None in a shared start: a shared conversation's Bots answer on their own models, and the
+         * start takes no model to give them, so a choice here would be quietly dropped.
+         */
         modelPicker={
-          openBotPicks ? (
+          shared ? undefined : openBotPicks ? (
             <ModelPicker
               catalogue={models.data}
               disabled={!fallback}

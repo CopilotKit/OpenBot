@@ -36,7 +36,7 @@ import {
 const DEBOUNCE_MS = 120;
 
 /** Somebody in To:, a Bot or a person, as one list so the field holds both. */
-type ToPick =
+export type ToPick =
   | { kind: "bot"; bot: AgentProfile }
   | { kind: "person"; person: PersonRecipient; why?: string | null };
 
@@ -48,6 +48,31 @@ const keyOf = (pick: ToPick) =>
     : `person:${pick.person.email.toLowerCase()}`;
 const labelOf = (pick: ToPick) =>
   pick.kind === "bot" ? pick.bot.name : pick.person.name || pick.person.email;
+
+/**
+ * What To: holds after the picker reports a change, split by kind. Each kind keeps its own limit, so a
+ * pick of one never pushes out somebody of the other: a twenty-first Bot replaces the oldest Bot, as
+ * To: always has, and people stop at {@link MAX_PEOPLE} (the list stops offering them there).
+ */
+export function toFieldPicks(
+  current: readonly ToPick[],
+  next: readonly ToPick[],
+  reason: string,
+): { bots: AgentProfile[]; people: PersonRecipient[] } {
+  const kept = toFieldChange(current, next, reason);
+  return {
+    bots: kept
+      .flatMap((pick) => (pick.kind === "bot" ? [pick.bot] : []))
+      .slice(-MAX_RECIPIENTS),
+    people: kept
+      .flatMap((pick) =>
+        pick.kind === "person"
+          ? [{ email: pick.person.email, name: pick.person.name }]
+          : [],
+      )
+      .slice(0, MAX_PEOPLE),
+  };
+}
 
 /**
  * Who a new conversation is with: Bots and, where shared conversations are offered, people, in one
@@ -106,7 +131,9 @@ export function ToField({
       value: "Bots",
       items: matchingBots.map((bot) => ({ kind: "bot", bot })),
     });
-  const foundPeople = peopleOffered && search !== "" ? (found.data ?? []) : [];
+  // Full of people, the list offers Bots only.
+  const morePeople = peopleOffered && people.length < MAX_PEOPLE;
+  const foundPeople = morePeople && search !== "" ? (found.data ?? []) : [];
   const offeredPeople = foundPeople.filter((person) => person.id !== meId);
   if (offeredPeople.length > 0)
     groups.push({
@@ -148,20 +175,8 @@ export function ToField({
       }}
       onOpenChange={onOpenChange}
       onValueChange={(next, details) => {
-        const kept = toFieldChange(value, next, details.reason);
         setTyped("");
-        onChange({
-          bots: kept
-            .flatMap((pick) => (pick.kind === "bot" ? [pick.bot] : []))
-            .slice(-MAX_RECIPIENTS),
-          people: kept
-            .flatMap((pick) =>
-              pick.kind === "person"
-                ? [{ email: pick.person.email, name: pick.person.name }]
-                : [],
-            )
-            .slice(0, MAX_PEOPLE),
-        });
+        onChange(toFieldPicks(value, next, details.reason));
       }}
       open={open}
       value={value}
