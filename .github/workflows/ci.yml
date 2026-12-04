@@ -775,6 +775,7 @@ jobs:
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/queue-send-now-layout.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
+            app/tests/reconnecting-line-layout.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
