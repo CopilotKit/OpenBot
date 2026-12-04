@@ -1364,13 +1364,37 @@ export function StepStatus({
   return null;
 }
 
+/**
+ * Whether the step at `index` draws the same icon as the one above it: the same app, or, for a step
+ * that is no app's, the same kind of step.
+ *
+ * ONE MARK FOR A RUN OF STEPS. A Bot listing a person's events drew the Google Calendar logo three
+ * times down one list, once on each of its steps, and the column of identical logos was the loudest
+ * thing on the screen while saying nothing new after the first. The mark is drawn on the first step
+ * of a run, as a conversation names who spoke once for several messages in a row, and the steps
+ * under it keep its room so their words stay lined up.
+ */
+export function sameIconAsAbove(
+  steps: readonly StepDetails[],
+  index: number,
+): boolean {
+  const step = steps[index];
+  const above = steps[index - 1];
+  if (!step || !above) return false;
+  if (step.kind === "subtask" || above.kind === "subtask") return false;
+  return (step.appId ?? step.kind) === (above.appId ?? above.kind);
+}
+
 /** One step, as a folded line opens to it. Also how a subtask's card lists the steps it took. */
 export function StepRow({
   step,
   active,
+  iconAbove = false,
 }: {
   step: StepDetails;
   active: boolean;
+  /** The step above draws the same icon (`sameIconAsAbove`): this one keeps its room, empty. */
+  iconAbove?: boolean;
 }) {
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
@@ -1387,7 +1411,11 @@ export function StepRow({
   const running = active && step.pending;
   const line = (
     <span className="flex min-w-0 items-center gap-2">
-      <StepIcon appId={step.appId} kind={step.kind} />
+      {iconAbove ? (
+        <span aria-hidden className="size-4 shrink-0" />
+      ) : (
+        <StepIcon appId={step.appId} kind={step.kind} />
+      )}
       <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
         {step.label}
       </span>
@@ -1676,8 +1704,13 @@ export function ToolActivity({
     rows.every((step) => step.kind === "connector");
   const list = (
     <ol className="space-y-2 py-1" aria-label="Tool steps">
-      {rows.map((step) => (
-        <StepRow key={step.id} step={step} active={active || showLiveSteps} />
+      {rows.map((step, index) => (
+        <StepRow
+          key={step.id}
+          step={step}
+          active={active || showLiveSteps}
+          iconAbove={sameIconAsAbove(rows, index)}
+        />
       ))}
     </ol>
   );

@@ -13,6 +13,7 @@ import {
   StepIcon,
   StepOutput,
   StepRow,
+  sameIconAsAbove,
   stepDetails,
 } from "./tool-activity";
 
@@ -135,8 +136,13 @@ export function SubtaskStep({
           {step.output ? <StepOutput output={step.output} /> : null}
           {steps.length ? (
             <ol className="space-y-2">
-              {foldRereads(steps).map((inner) => (
-                <StepRow active={running} key={inner.id} step={inner} />
+              {foldRereads(steps).map((inner, index, rows) => (
+                <StepRow
+                  active={running}
+                  iconAbove={sameIconAsAbove(rows, index)}
+                  key={inner.id}
+                  step={inner}
+                />
               ))}
             </ol>
           ) : null}

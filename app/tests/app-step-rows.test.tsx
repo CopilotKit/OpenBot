@@ -184,9 +184,16 @@ test("an app's step still running is drawn as its finished steps are: the action
     "List events",
   );
   expect(listed.querySelector(".tool-line-running")).toBeNull();
-  // Each with the app's own logo, as added.
-  for (const line of lines)
-    expect(line.querySelector("img")?.getAttribute("src")).toBe(APP.logo);
+  // The app's own logo, once for the run of its steps: the rows under it keep its room, empty.
+  expect(listed.querySelector("img")?.getAttribute("src")).toBe(APP.logo);
+  for (const line of [partRead, running]) {
+    expect(line.querySelector("img")).toBeNull();
+    const room = line.firstElementChild;
+    expect(room?.getAttribute("aria-hidden")).toBe("true");
+    expect(room?.className).toContain("size-4");
+    expect(room?.childElementCount).toBe(0);
+  }
+  expect(listed.firstElementChild?.className).toContain("size-4");
 
   // The app's key is never shown as its name.
   expect(view.container.textContent).not.toContain("Googlecalendar");
