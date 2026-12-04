@@ -475,6 +475,26 @@ export function artifactsGuidance(
  * rather than one after another cut research time by up to 90%. The "a few at a time" rule for reads
  * in how to work names subagents as the exception, so the two do not pull against each other.
  *
+ * A SUBAGENT ON ANOTHER MODEL, AND NEVER ANOTHER APP'S AGENT FOR ONE. Found on OpenBot Cloud: asked
+ * to give the design of a page to a subagent on Claude Opus 5.5, a Bot whose person had Claude
+ * connected beside OpenAI found no way to name a model for a subagent, searched its apps, and asked
+ * to send the customer's brief to a hosting app's own "cloud agent" running that model. Delegation
+ * that leaves the person's agreed scope is OWASP's excessive agency (LLM06). The products that give
+ * subagents models of their own (Claude Code's subagents, Grok Build, GitHub Copilot's custom agents,
+ * Google ADK) all do it the same way: the subagent inherits the parent's model, the host's own
+ * delegation tool takes another from the models the host offers, and an unavailable one is the host's
+ * to say, never the agent's to find elsewhere. So `run_subagent` takes a model from the person's
+ * connected models, a model that isn't listed is said to be not connected, and another app's agent is
+ * used only when the person asks for that app.
+ *
+ * ANOTHER BOT AS A SUBAGENT. Asked for subagents that "can be other Bots ... hand off work to a bot,
+ * then get a response back to your original bot". The leading frameworks make that their default for
+ * a manager agent: OpenAI's Agents SDK calls an agent as a tool and the manager "keeps ownership of
+ * the reply", Claude Code runs a named subagent with its own prompt and tools, LangGraph wraps each
+ * worker as a tool, Google ADK's `AgentTool` hands the answer back. Handing over the conversation is
+ * their exception, kept for a specialist that should answer the person itself, which is
+ * `message_bot` here.
+ *
  * Conditional on holding the tool, because a subagent reads this prompt too and holds no such tool,
  * and a check-in is offered none.
  */
@@ -497,6 +517,23 @@ const ORCHESTRATION_GUIDANCE_LINES = [
   "Keep the planning, the decisions, anything that needs the person's approval, and the final answer",
   "yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it",
   "still needs doing, do it yourself in this conversation, where the person is asked.",
+  "",
+  "A subagent runs on this conversation's model unless you give it another in its model, chosen from",
+  "the models listed there, which are the ones this person has connected. When the person asks for",
+  "part of the work to be done on another model, that is how: one subagent on that model is right even",
+  "for a single part. If the model they ask for is not listed, it is not connected here: say so",
+  "plainly, say it can be connected in Settings under AI providers, and ask whether to go on with one",
+  "that is listed.",
+  "",
+  "When another of the person's Bots, listed in the subagent's bot, has the role a part of the work",
+  "needs, give that part to it there: it works as that Bot, with its own apps, for the same person,",
+  "and only its answer comes back to you, so you still write the reply. When the person asks for a part",
+  "to be done by one of their Bots, that is how. Use message_bot instead only when that Bot should",
+  "answer the person itself, later, in this conversation.",
+  "",
+  "Never hand the person's work to an agent, assistant or model that runs in another app, such as an",
+  "app tool that runs an agent task or a chat completion, to get another model or another worker,",
+  "unless the person asked for that app by name. It sends their work outside OpenBot.",
 ];
 
 export const ORCHESTRATION_GUIDANCE = asParagraphs(

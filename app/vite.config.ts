@@ -255,6 +255,46 @@ function sharedZodSettings(): Plugin {
   };
 }
 
+/** mdast-util-gfm-autolink-literal's email finder, a lookbehind Safari reads only from 16.4. */
+const LOOKBEHIND_EMAIL =
+  "/(?<=^|\\s|\\p{P}|\\p{S})([-.\\w+]+)@([-\\w]+(?:\\.[-\\w]+)+)/gu";
+
+/*
+ * NO LOOKBEHIND IN THE EMAIL LINKS OF A BOT'S WORDS. GitHub-flavoured Markdown finds an email
+ * address with a lookbehind, on every reply and document, and Safari 16.0 to 16.3 refuse it: none of
+ * them drew. In the build it finds them with src/lib/markdown-email-links.ts, the same matches
+ * without one. A release of the package without this finder is left as it is, and
+ * app/tests/older-safari-build.test.ts fails on any lookbehind it brings.
+ */
+export function lookbehindFreeEmailLinks(
+  code: string,
+  id: string,
+): string | null {
+  const file = normalizedModuleId(id).split("?")[0];
+  if (
+    !file.endsWith("/mdast-util-gfm-autolink-literal/lib/index.js") ||
+    !code.includes(LOOKBEHIND_EMAIL)
+  )
+    return null;
+  const finder = normalizedModuleId(
+    path.resolve(__dirname, "src/lib/markdown-email-links.ts"),
+  );
+  return `import { emailAfterBoundary } from ${JSON.stringify(finder)};\n${code.replace(
+    LOOKBEHIND_EMAIL,
+    "emailAfterBoundary()",
+  )}`;
+}
+
+function lookbehindFreeMarkdown(): Plugin {
+  return {
+    name: "openbot-lookbehind-free-markdown",
+    transform(code, id) {
+      const changed = lookbehindFreeEmailLinks(code, id);
+      return changed === null ? null : { code: changed, map: null };
+    },
+  };
+}
+
 /** Vite's own modules, which it puts ahead of everything in a module that loads another. */
 function isViteHelper(id: string): boolean {
   return (
@@ -348,6 +388,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     sharedZodSettings(),
+    lookbehindFreeMarkdown(),
   ],
   resolve: {
     alias: {
@@ -367,6 +408,13 @@ export default defineConfig({
   server: serving,
   preview: serving,
   build: {
+    /*
+     * The oldest browsers OpenBot works in: Safari 16.0 (and OpenBot Desktop's window, which draws
+     * with the Mac's own Safari), Chrome and Edge 107, Firefox 104. Vite's own default, written out
+     * so the promise is ours: code
+     * that needs a newer browser fails app/tests/older-safari-build.test.ts rather than a person.
+     */
+    target: ["chrome107", "edge107", "firefox104", "safari16"],
     rollupOptions: {
       input: buildPages,
       output: routeBuildRollupOutputOptions,

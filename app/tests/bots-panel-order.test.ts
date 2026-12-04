@@ -19,8 +19,8 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * The Bots panel lists every Bot by its latest conversation, newest first: the server's word for
- * it, or a conversation the live list has heard about since, whichever is later. The top three open
- * by default, once, when the panel first has its Bots; what the person opens or closes sticks.
+ * it, or a conversation the live list has heard about since, whichever is later. Every Bot starts
+ * closed; what the person opens or closes sticks.
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
@@ -106,47 +106,31 @@ test("what this browser stored about open Bots is read loosely", () => {
   });
 });
 
-test("the top three open by default, once: a Bot that climbs into them later stays closed", () => {
-  const { result, rerender } = renderHook(
-    ({ order }: { order: string[] }) => useExpandedBots(order),
-    { initialProps: { order: ["a", "b", "c", "d"] } },
-  );
+test("every Bot starts closed", () => {
+  const { result } = renderHook(() => useExpandedBots());
   expect(["a", "b", "c", "d"].map(result.current.isExpanded)).toEqual([
-    true,
-    true,
-    true,
+    false,
+    false,
+    false,
     false,
   ]);
-  rerender({ order: ["d", "a", "b", "c"] });
-  expect(result.current.isExpanded("d")).toBe(false);
-  expect(result.current.isExpanded("c")).toBe(true);
 });
 
 test("a Bot opened or closed stays that way, in this browser", () => {
-  const first = renderHook(() => useExpandedBots(["a", "b", "c", "d"]));
-  act(() => {
-    first.result.current.toggle("a");
-    first.result.current.toggle("d");
-  });
+  const first = renderHook(() => useExpandedBots());
+  // Opened and closed again, and opened.
+  act(() => first.result.current.toggle("a"));
+  act(() => first.result.current.toggle("a"));
+  act(() => first.result.current.toggle("d"));
   expect(first.result.current.isExpanded("a")).toBe(false);
   expect(first.result.current.isExpanded("d")).toBe(true);
   expect(
     JSON.parse(window.localStorage.getItem(EXPANDED_BOTS_STORAGE_KEY) ?? "{}"),
   ).toEqual({ a: false, d: true });
   first.unmount();
-  const again = renderHook(() => useExpandedBots(["a", "b", "c", "d"]));
+  const again = renderHook(() => useExpandedBots());
   expect(again.result.current.isExpanded("a")).toBe(false);
   expect(again.result.current.isExpanded("d")).toBe(true);
-});
-
-test("a panel that first has no Bots takes its defaults when they arrive", () => {
-  const { result, rerender } = renderHook(
-    ({ order }: { order: string[] }) => useExpandedBots(order),
-    { initialProps: { order: [] as string[] } },
-  );
-  rerender({ order: ["a", "b"] });
-  expect(result.current.isExpanded("a")).toBe(true);
-  expect(result.current.isExpanded("b")).toBe(true);
 });
 
 /*

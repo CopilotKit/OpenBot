@@ -26,6 +26,7 @@ import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { resetBotMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { EXPANDED_BOTS_STORAGE_KEY } from "@/lib/bots/panel";
 import { deleteChannelMutationOptions } from "@/lib/channels/mutations";
 import { type ChannelSummary, channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -46,9 +47,10 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /*
- * The Bots section's panel: every Bot, newest conversation first, the top three open with their
- * latest conversations read from the server by Bot. A caret opens and closes a Bot; its name opens
- * its page. Show more reads the next five; the search narrows Bots by name.
+ * The Bots section's panel: every Bot, newest conversation first, each closed until the person opens
+ * it to its latest conversations, read from the server by Bot. A caret opens and closes a Bot; its
+ * name opens its page, and the + next to it starts a new conversation with it. Show more reads the
+ * next five; the search narrows Bots by name.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -80,8 +82,15 @@ beforeAll(() => {
   GlobalRegistrator.register({ url: "http://localhost/", width: 1280 });
   globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 });
+/** The Bots most tests find open: the person opened them earlier, in this browser. */
+const OPENED = { invoice: true, finance: true, research: true };
+
 beforeEach(() => {
   window.localStorage.clear();
+  window.localStorage.setItem(
+    EXPANDED_BOTS_STORAGE_KEY,
+    JSON.stringify(OPENED),
+  );
   asked.length = 0;
   served = {};
   writes = {};
@@ -232,7 +241,9 @@ function renderPanel(attention: unknown[] = []) {
 
 const botRows = (view: ReturnType<typeof render>) =>
   [
-    ...view.container.querySelectorAll<HTMLElement>("[data-slot=bot-row] a"),
+    ...view.container.querySelectorAll<HTMLElement>(
+      '[data-slot=bot-row] a[href^="/bots/"]',
+    ),
   ].map((link) => link.textContent?.trim());
 
 test("Bots are listed newest conversation first, and Bots with none last", async () => {
@@ -247,7 +258,20 @@ test("Bots are listed newest conversation first, and Bots with none last", async
   ]);
 });
 
-test("the top three open with their conversations, read from the server by Bot", async () => {
+test("every Bot starts closed, and reads no conversations until opened", async () => {
+  window.localStorage.clear();
+  const { view } = renderPanel();
+  await view.findByRole("heading", { level: 2, name: "Bots" });
+  for (const name of ["Invoice Review", "Finance Ops", "Research"])
+    expect(
+      view
+        .getByRole("button", { name: `Show ${name}'s conversations` })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+  expect(asked.filter((botId) => botId !== "(all)")).toEqual([]);
+});
+
+test("the Bots the person opened open with their conversations, read from the server by Bot", async () => {
   served.invoice = () =>
     Response.json(
       conversationPage([conversation("i1", ["invoice"], "Open Acme invoices")]),
@@ -562,7 +586,7 @@ test("after switching to Conversations, a conversation opened there keeps Conver
   ).toBeTruthy();
 });
 
-test("a conversation with a Bot starts under it: Start one with none, New conversation first with some", async () => {
+test("a conversation with a Bot starts from the + on its row, open or closed, and from Start one when it has none", async () => {
   served.invoice = () =>
     Response.json(
       conversationPage([conversation("i1", ["invoice"], "Open Acme invoices")]),
@@ -572,9 +596,20 @@ test("a conversation with a Bot starts under it: Start one with none, New conver
   const invoice = view
     .getByRole("button", { name: "Hide Invoice Review's conversations" })
     .closest("li") as HTMLElement;
+  // Between the Bot and its caret.
+  const row = [
+    ...invoice.querySelectorAll(
+      "[data-slot=bot-row] a, [data-slot=bot-row] button",
+    ),
+  ].map((each) => each.getAttribute("aria-label") ?? each.textContent?.trim());
+  expect(row).toEqual([
+    "Invoice Review",
+    "New conversation with Invoice Review",
+    "Hide Invoice Review's conversations",
+  ]);
+  // The conversations under it are only conversations.
   const under = [...invoice.querySelectorAll("[data-slot=bot-row] ~ div a")];
   expect(under.map((link) => link.textContent)).toEqual([
-    "New conversation",
     expect.stringContaining("Open Acme invoices"),
   ]);
 
@@ -583,6 +618,12 @@ test("a conversation with a Bot starts under it: Start one with none, New conver
       .getByRole("link", { name: "New conversation with Invoice Review" })
       .getAttribute("href"),
   ).toBe("/channel/new?agent=invoice");
+  // A closed Bot has its + too.
+  expect(
+    view
+      .getByRole("link", { name: "New conversation with Old Helper" })
+      .getAttribute("href"),
+  ).toBe("/channel/new?agent=old");
 
   const start = await view.findByRole("link", {
     name: "Start one with Finance Ops",

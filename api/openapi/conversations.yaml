@@ -82,7 +82,9 @@ paths:
         realtime.clientUrl is on this server, open it with the same
         credential that made the token: the session, an app's access token,
         or an API key, as Authorization: Bearer or x-api-key. So a script
-        that holds only an API key can watch a conversation live.
+        that holds only an API key can watch a conversation live. The answer
+        also names the thread's last run and how it ended (lastRun), as a
+        thread's status says whether its last run failed.
       security:
         - webSession: []
         - appOAuth: [conversations:read]
@@ -2381,6 +2383,19 @@ components:
             - string
             - 'null'
           description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: >-
+            The Bot's most recent run in the thread, and how it ended, as
+            getConversationRun says it: the run in progress, while one is (its
+            outcome null), and otherwise the last one. Null when this server
+            keeps no record of a run in the thread. Absent from a server
+            before it said this. A client that opens the conversation without
+            replaying its runs to the end reads here whether the last one
+            failed, so it can say so and offer to carry on, as it would had it
+            heard the run's RUN_ERROR.
         realtime:
           type: object
           description: Where to use the token.
@@ -4125,6 +4140,10 @@ components:
         expiresAt: '2026-11-14T12:00:30.000Z'
         threadId: 6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
         runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
         realtime:
           clientUrl: wss://realtime.example.com/client
           topic: thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a

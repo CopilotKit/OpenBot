@@ -768,6 +768,36 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
   });
 
+  /*
+   * Found on OpenBot Cloud: asked for a subagent on Claude Opus 5.5 with Claude connected, a Bot found
+   * no way to name a model and asked to send the customer's brief to another app's cloud agent.
+   */
+  test("subagents: another model comes from the connected list, never from another app's agent", () => {
+    const said = flat(ORCHESTRATION_GUIDANCE);
+    expect(said).toContain(
+      "a subagent runs on this conversation's model unless you give it another in its model",
+    );
+    expect(said).toContain("the ones this person has connected");
+    expect(said).toContain(
+      "one subagent on that model is right even for a single part",
+    );
+    expect(said).toContain("if the model they ask for is not listed");
+    expect(said).toContain("settings under ai providers");
+    // Another of the person's Bots, where one fits: delegate and return, as a subagent.
+    expect(said).toContain(
+      "when another of the person's bots, listed in the subagent's bot, has the role a part of the work needs",
+    );
+    expect(said).toContain("only its answer comes back to you");
+    expect(said).toContain(
+      "use message_bot instead only when that bot should answer the person itself",
+    );
+    // Never another app's agent or model to get around it.
+    expect(said).toContain(
+      "never hand the person's work to an agent, assistant or model that runs in another app",
+    );
+    expect(said).toContain("unless the person asked for that app by name");
+  });
+
   test("a routine is told nobody is watching, to finish, and the shape of its report", () => {
     const said = flat(runModeGuidance("routine"));
     expect(said).toStartWith("nobody is watching this run");
@@ -805,7 +835,8 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   });
 
   test("no working rule shouts", () => {
-    // "ID" is an acronym, not emphasis, and a spreadsheet's error codes (#REF!) are what it shows.
+    // "ID" and "AI" (Settings' AI providers) are acronyms, not emphasis, and a spreadsheet's error
+    // codes (#REF!) are what it shows.
     for (const guidance of [
       HOW_TO_WORK_GUIDANCE,
       REPLY_GUIDANCE,
@@ -821,7 +852,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(
         (
           guidance.replace(/#[A-Z]+[!?]/g, "").match(/\b[A-Z]{2,}\b/g) ?? []
-        ).filter((word) => word !== "ID"),
+        ).filter((word) => word !== "ID" && word !== "AI"),
       ).toEqual([]);
   });
 });

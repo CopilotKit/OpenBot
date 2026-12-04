@@ -240,10 +240,14 @@ describe.skipIf(!asked)("a Bot acting on its computer", () => {
         expect(refusal).toBeDefined();
         expect(JSON.stringify(refusal?.payload)).toContain("example.com");
       } finally {
-        // Whatever this deployment had before, it gets back, including on a failure above.
+        // Whatever this deployment had before, it gets back, including on a failure above. The
+        // save above set only the CEL lists, which leaves any rule with no CEL form as it was, so
+        // putting back the same four fields restores the rest. The answer's `rules` is the read
+        // shape and isn't sent back.
+        const { mode, deny, allow, labels } = original;
         await json(`${ORGANIZATION}/boundaries`, {
           method: "PUT",
-          body: JSON.stringify(original),
+          body: JSON.stringify({ mode, deny, allow, labels }),
         });
       }
     },

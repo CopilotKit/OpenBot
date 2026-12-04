@@ -245,39 +245,63 @@ export const ReplaceBoundariesBody = zod
             cedar: zod
               .string()
               .min(1)
-              .optional()
+              .nullish()
               .describe(
-                "The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema.",
+                "The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema. Null, as a read answers it for a rule still in CEL, is the same as leaving it out: the rule is saved from its `cel`.",
               ),
             cel: zod
               .string()
               .min(1)
-              .optional()
+              .nullish()
               .describe(
-                "The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same.",
+                "The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored: the CEL form of a rule in Cedar is OpenBot's own. Null is the same as leaving it out.",
               ),
             name: zod
               .string()
               .min(1)
               .max(replaceBoundariesBodyRulesItemNameMax)
               .regex(replaceBoundariesBodyRulesItemNameRegExp)
-              .optional()
-              .describe("1 to 80 characters once trimmed."),
+              .nullish()
+              .describe(
+                "1 to 80 characters once trimmed. Null or left out, the rule has no name.",
+              ),
             description: zod
               .string()
               .max(replaceBoundariesBodyRulesItemDescriptionMax)
               .regex(replaceBoundariesBodyRulesItemDescriptionRegExp)
-              .optional()
-              .describe("At most 300 characters once trimmed."),
+              .nullish()
+              .describe(
+                "At most 300 characters once trimmed. Null or left out, the rule has no description.",
+              ),
             english: zod
               .string()
               .max(replaceBoundariesBodyRulesItemEnglishMax)
               .regex(replaceBoundariesBodyRulesItemEnglishRegExp)
+              .nullish()
+              .describe(
+                "The English the rule was written from. Left out, a rule kept by its id keeps the English it has. Null, like an empty string, says it has none.",
+              ),
+            language: zod
+              .string()
               .optional()
-              .describe("The English the rule was written from."),
+              .describe(
+                "Read-only: the language a read says decides the rule. Accepted so a rule read can be sent back as it is, and ignored; OpenBot works it out from `cedar` and `cel`.",
+              ),
+            englishFrom: zod
+              .string()
+              .nullish()
+              .describe(
+                "Read-only: where a read says the rule's English came from. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+              ),
+            conversion: zod
+              .looseObject({})
+              .nullish()
+              .describe(
+                "Read-only: how a read says the rule was moved from CEL. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+              ),
           })
           .describe(
-            "One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused.",
+            "One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused. A rule exactly as a read answers it (`BoundaryRule`) is accepted too, so a client can send back what it read: a null field is one left out, and the fields only OpenBot sets (`language`, `englishFrom`, `conversion`) are ignored.",
           ),
       )
       .optional()
@@ -648,39 +672,63 @@ export const ReplayBoundariesBody = zod.object({
               cedar: zod
                 .string()
                 .min(1)
-                .optional()
+                .nullish()
                 .describe(
-                  "The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema.",
+                  "The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema. Null, as a read answers it for a rule still in CEL, is the same as leaving it out: the rule is saved from its `cel`.",
                 ),
               cel: zod
                 .string()
                 .min(1)
-                .optional()
+                .nullish()
                 .describe(
-                  "The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same.",
+                  "The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored: the CEL form of a rule in Cedar is OpenBot's own. Null is the same as leaving it out.",
                 ),
               name: zod
                 .string()
                 .min(1)
                 .max(replayBoundariesBodyBoundariesRulesItemNameMax)
                 .regex(replayBoundariesBodyBoundariesRulesItemNameRegExp)
-                .optional()
-                .describe("1 to 80 characters once trimmed."),
+                .nullish()
+                .describe(
+                  "1 to 80 characters once trimmed. Null or left out, the rule has no name.",
+                ),
               description: zod
                 .string()
                 .max(replayBoundariesBodyBoundariesRulesItemDescriptionMax)
                 .regex(replayBoundariesBodyBoundariesRulesItemDescriptionRegExp)
-                .optional()
-                .describe("At most 300 characters once trimmed."),
+                .nullish()
+                .describe(
+                  "At most 300 characters once trimmed. Null or left out, the rule has no description.",
+                ),
               english: zod
                 .string()
                 .max(replayBoundariesBodyBoundariesRulesItemEnglishMax)
                 .regex(replayBoundariesBodyBoundariesRulesItemEnglishRegExp)
+                .nullish()
+                .describe(
+                  "The English the rule was written from. Left out, a rule kept by its id keeps the English it has. Null, like an empty string, says it has none.",
+                ),
+              language: zod
+                .string()
                 .optional()
-                .describe("The English the rule was written from."),
+                .describe(
+                  "Read-only: the language a read says decides the rule. Accepted so a rule read can be sent back as it is, and ignored; OpenBot works it out from `cedar` and `cel`.",
+                ),
+              englishFrom: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Read-only: where a read says the rule's English came from. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+                ),
+              conversion: zod
+                .looseObject({})
+                .nullish()
+                .describe(
+                  "Read-only: how a read says the rule was moved from CEL. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.",
+                ),
             })
             .describe(
-              "One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused.",
+              "One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused. A rule exactly as a read answers it (`BoundaryRule`) is accepted too, so a client can send back what it read: a null field is one left out, and the fields only OpenBot sets (`language`, `englishFrom`, `conversion`) are ignored.",
             ),
         )
         .optional()

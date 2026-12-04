@@ -1051,6 +1051,12 @@ next one is refused and the Bot is told to do the rest of the work itself. `BOT_
 refuses every one. Both are refused at start-up if they are not whole numbers, and
 `BOT_SUBAGENTS_AT_ONCE` must be at least `1`, because nothing would ever run.
 
+A subagent runs on its conversation's model and thinking level. A Bot can give one another model,
+from the models of the AI connections the person's runs can use now, as the model picker offers them
+(an admin's allowed models apply). A model that isn't connected starts nothing, and the Bot is told
+which ones are. A Bot at its own address given a model runs that subagent on OpenBot's own runner,
+as that Bot, since the model at its address isn't OpenBot's to choose. Nothing here needs setting.
+
 ## Slack and Microsoft Teams (OpenTag pairing)
 
 OpenBot reaches people in Slack and Teams through [OpenTag](https://github.com/CopilotKit/OpenTag),

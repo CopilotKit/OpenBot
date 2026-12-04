@@ -135,6 +135,7 @@ import {
   askRunLiveness,
   askTimes,
   finishedRunId,
+  lastRunFailure,
   type QuietEnding,
   quietRunPeriod,
   RUN_ENDED_UNHEARD,
@@ -1298,7 +1299,7 @@ export function ChannelChat({
        */
       const failed = joined === "connected" ? story().failure() : null;
       if (failed !== null && current && turnsRef.current === 0) {
-        const code = lastRun.failureCode();
+        const code = story().failureCode();
         setRunError(
           (shown) => shown ?? { message: failed, ...(code ? { code } : {}) },
         );
@@ -1411,6 +1412,56 @@ export function ChannelChat({
         openJoinGate.current();
       }
       if (askAgain && current) pullHistoryRef.current?.({ opening: true });
+      /*
+       * A FAILURE THIS PAGE HEARD ITSELF IS NOT FORGOTTEN BECAUSE THE JOIN WAS SLOW. FOUND ON OPENBOT
+       * CLOUD, 2026-12-04: a person left a conversation on his phone while its Bot worked, the
+       * Bot's model connection dropped two minutes in and the run ended in a RUN_ERROR, and he came
+       * back to the Bot's last line, "I'll check options for both days so the drafts are clear.",
+       * with no notice, no Carry on and nothing working. The agent kept for the conversation had
+       * heard that RUN_ERROR, but the join that resumed the thread took longer than its deadline,
+       * and a failure is said above only from a join that finished.
+       *
+       * AND A RELOAD ON A SLOW LINK. With no agent kept (a reload, a page opened again) the join is
+       * the only record of how the last run ended, and one cut at its deadline may not have reached
+       * it: the conversation opened on its history with nothing said, as above.
+       *
+       * So when the join did not finish, the server is asked how the thread's last run ended
+       * (`lastRun` on the join token, as a thread's status says whether its last run failed). A last
+       * run that failed is said again: in its own words where this page heard them (the replay, or
+       * the kept agent), otherwise as a turn that stopped part way, with Carry on. A server from
+       * before `lastRun` is asked about the run the kept agent heard fail. Asked after the history
+       * is in, so the conversation is never held for it.
+       */
+      if (joined !== "connected" && current && turnsRef.current === 0) {
+        // What this page heard of the last run: the join's own, or else the kept agent's.
+        const replayHeard = lastRun.runId() !== null;
+        const heard = replayHeard ? lastRun : (heardRuns(agent) ?? lastRun);
+        const said = await lastRunFailure({
+          conversationId: channel.id,
+          heardByKeptAgent: !replayHeard,
+          heardRun: heard.runId(),
+          heardFailure: heard.failure(),
+          heardCode: heard.failureCode(),
+          // Kept from a turn the server refused: drawn under its message (`refusedRun`).
+          refusedAt: async () => {
+            try {
+              const turns = await queryClient.fetchQuery(
+                refusedTurnsQueryOptions(channel.id),
+              );
+              return turns.map((turn) => turn.createdAt);
+            } catch {
+              return [];
+            }
+          },
+        });
+        if (
+          said !== null &&
+          current &&
+          turnsRef.current === 0 &&
+          !carriedByServerRef.current
+        )
+          setRunError((shown) => shown ?? said);
+      }
       /*
        * A TURN THE SERVER IS STILL CARRYING ON IS FOLLOWED FROM HERE. The join above streams the run
        * going when the conversation opened, and ends with it; the server then carries the turn on in
