@@ -126,6 +126,8 @@ let server: {
     | null;
   /** The operation isn't served: an OpenBot older than it. */
   older: boolean;
+  /** Dana's role in each organization, where it isn't owner. */
+  roles: Record<string, "admin" | "member">;
   /** Which product the deployment says it is; the personal edition doesn't serve the operation. */
   edition: "team" | "personal";
   /** The sign-in providers the deployment offers, and the ones the person signed in through. */
@@ -308,7 +310,7 @@ async function answer(
     return checked(ListOrganizationsResponse, {
       organizations: ORGANIZATIONS.map((one) => ({
         ...one,
-        role: "owner",
+        role: server.roles[one.id] ?? "owner",
         active: one.id === server.active,
       })),
       canCreate: true,
@@ -365,6 +367,7 @@ beforeEach(() => {
     deleted: false,
     refuse: null,
     older: false,
+    roles: {},
     edition: "team",
     providers: [],
     signedInWith: [],
@@ -432,6 +435,7 @@ async function open(start = "/settings") {
       at("/", () => <p>Home</p>),
       at("/sign", () => <p>Sign in</p>),
       at("/settings/organization", () => <p>Organization settings</p>),
+      at("/admin/computers", () => <p>Computers</p>),
       at("/settings", () => (
         <PageShell title="General">
           <DeleteAccountSection />
@@ -554,7 +558,7 @@ describe("deleting your account", () => {
     );
   });
 
-  test("a Windows computer OpenBot made is listed with who settles it, and offers no Leave, which wouldn't", async () => {
+  test("a Windows computer OpenBot made is listed with who settles it, offers no Leave, which wouldn't, and opens Computers for an admin there", async () => {
     server.blockers = [WINDOWS];
     const app = await open();
     const acme = (await app.view.findByText("Acme")).closest(
@@ -569,13 +573,44 @@ describe("deleting your account", () => {
     expect(
       within(acme).queryByRole("button", { name: "Open its settings" }),
     ).toBeNull();
-    // No empty actions area: on a phone it would wrap onto a line of its own under the words.
-    expect(acme.querySelector("[data-slot=item-actions]")).toBeNull();
     expect(
       app.view
         .getByRole("button", { name: "Delete account" })
         .hasAttribute("disabled"),
     ).toBe(true);
+    // Computers is the organization's own: it is switched to first.
+    await app.person.click(
+      await within(acme).findByRole("button", { name: "Open Computers" }),
+    );
+    await waitFor(() =>
+      expect(app.router.state.location.pathname).toBe("/admin/computers"),
+    );
+    expect(server.active).toBe("org_acme");
+    expect(currentOrganizationId()).toBe("org_acme");
+  });
+
+  test("a Windows computer where the person isn't an admin offers nothing to open, which would send them home", async () => {
+    // Beside it, one where she is an admin, so the list of her organizations has been read.
+    server.blockers = [
+      WINDOWS,
+      { ...WINDOWS, organizationId: "org_globex", organizationName: "Globex" },
+    ];
+    server.roles = { org_acme: "member", org_globex: "admin" };
+    const app = await open();
+    const row = async (name: string) =>
+      (await app.view.findByText(name)).closest(
+        "[data-slot=item]",
+      ) as HTMLElement;
+    const acme = await row("Acme");
+    await within(await row("Globex")).findByRole("button", {
+      name: "Open Computers",
+    });
+    expect(acme.textContent).toContain(
+      "An admin removes or forgets it under Computers first.",
+    );
+    expect(within(acme).queryByRole("button")).toBeNull();
+    // No empty actions area: on a phone it would wrap onto a line of its own under the words.
+    expect(acme.querySelector("[data-slot=item-actions]")).toBeNull();
   });
 
   test("the dialog's Delete account waits for both the email address and the phrase, GitHub style", async () => {
