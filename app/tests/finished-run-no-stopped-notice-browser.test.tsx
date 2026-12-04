@@ -490,11 +490,7 @@ async function answer(request: Request): Promise<Response | undefined> {
     return json({
       run: {
         id: decodeURIComponent(ran[1] ?? ""),
-        outcome: scene.finished
-          ? "succeeded"
-          : scene.stopped
-            ? "failed"
-            : null,
+        outcome: scene.finished ? "succeeded" : scene.stopped ? "failed" : null,
         endedAt: scene.endedAt ? new Date(scene.endedAt).toISOString() : null,
       },
     });
