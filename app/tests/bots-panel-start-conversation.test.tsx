@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { EXPANDED_BOTS_STORAGE_KEY } from "@/lib/bots/panel";
 import { personBody } from "./accounts-api";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
@@ -14,9 +15,9 @@ import { test } from "./renderer-crash";
  * Reported from dogfooding, on the web: "you can't start a conversation with a bot from the Bot
  * panel (or at least it's confusing enough that I wasn't able to find it)". Each Bot in the panel
  * said "No conversations with this Bot yet." with nothing to click; the only way in was the Bot's
- * name, its page, and Message there. Now a Bot with none says "Start one", and a Bot with some has a
- * New conversation row first under it. Both open a new conversation with that Bot, as its page's
- * Message does.
+ * name, its page, and Message there. Now every Bot has a + between its name and its caret, open or
+ * closed, and a Bot with none says "Start one" too. Both open a new conversation with that Bot, as
+ * its page's Message does.
  *
  * Rendered in a real browser, because what was wrong is what a person sees and clicks. The strip,
  * the panel and the shell are the app's own, with the app's stylesheet
@@ -219,6 +220,14 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
+  // Every Bot starts closed; these the person opened earlier, in this browser.
+  await page.addInitScript(
+    ([key, opened]) => window.localStorage.setItem(key, opened),
+    [
+      EXPANDED_BOTS_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(BOTS.map((each) => [each.id, true]))),
+    ] as const,
+  );
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const url = new URL(route.request().url());
@@ -325,42 +334,67 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
-  test("a Bot with conversations has New conversation first under it, opening a new one with that Bot", async () => {
+  test("the + between a Bot and its caret opens a new conversation with that Bot", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);
       try {
         const chief = botItem(page, "Chief of Staff");
+        // Under the Bot, only its conversations: the + on its row starts a new one.
         const under = chief.locator('[data-slot="bot-row"] ~ div a');
         expect({ engine, rows: await under.allTextContents() }).toEqual({
           engine,
-          rows: [
-            "New conversation",
-            expect.stringContaining("Weekly priorities"),
-          ],
+          rows: [expect.stringContaining("Weekly priorities")],
         });
-        // The same row as Show more, the one other row in that list that is not a conversation.
-        const row = chief.getByRole("link", {
+        const plus = chief.getByRole("link", {
           name: "New conversation with Chief of Staff",
         });
-        const conversationRow = chief.locator(
-          '[data-slot="bot-conversation-row"]',
-        );
-        const [rowBox, conversationBox] = await Promise.all([
-          row.boundingBox(),
-          conversationRow.boundingBox(),
+        const caret = chief.getByRole("button", {
+          name: "Hide Chief of Staff's conversations",
+        });
+        const name = chief.getByRole("link", { name: /^Chief of Staff/ });
+        const [nameBox, plusBox, caretBox] = await Promise.all([
+          name.boundingBox(),
+          plus.boundingBox(),
+          caret.boundingBox(),
         ]);
         expect({
           engine,
-          sameLeft: rowBox?.x === conversationBox?.x,
-          sameWidth: rowBox?.width === conversationBox?.width,
-        }).toEqual({ engine, sameLeft: true, sameWidth: true });
-        await row.click();
+          between:
+            (nameBox?.x ?? 0) < (plusBox?.x ?? 0) &&
+            (plusBox?.x ?? 0) < (caretBox?.x ?? 0),
+          sameSize:
+            plusBox?.width === caretBox?.width &&
+            plusBox?.height === caretBox?.height,
+        }).toEqual({ engine, between: true, sameSize: true });
+        await plus.click();
         await page.locator('[data-page="/channel/new"]').waitFor();
         expect({ engine, ...(await where(page)) }).toEqual({
           engine,
           page: "/channel/new",
           agent: "chief-of-staff",
         });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
+  /*
+   * Reported with a screenshot: the line down the side of an open Bot's conversations ran into the
+   * orb of the Bot under it.
+   */
+  test("the line beside an open Bot's conversations stops clear of the next Bot's orb", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser);
+      try {
+        const line = await botItem(page, "Chief of Staff")
+          .locator('[data-slot="bot-row"] + div')
+          .boundingBox();
+        const orb = await botItem(page, "General Assistant")
+          .locator(".bot-orb")
+          .boundingBox();
+        const gap = (orb?.y ?? 0) - ((line?.y ?? 0) + (line?.height ?? 0));
+        expect({ engine, clear: gap >= 12 }).toEqual({ engine, clear: true });
       } finally {
         await page.close();
       }
