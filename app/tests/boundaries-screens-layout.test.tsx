@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -20,6 +20,8 @@ import {
 } from "./admin-settings-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+// A WebKit renderer crash under CI's load runs the test again, as every WebKit test does (#2907).
+import { test } from "./renderer-crash";
 
 /**
  * Boundaries after the move to Cedar, in a real browser.
