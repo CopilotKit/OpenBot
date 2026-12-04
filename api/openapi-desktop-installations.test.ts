@@ -23,6 +23,7 @@ type Schema = {
 };
 type Operation = {
   operationId: string;
+  description?: string;
   security?: Record<string, string[]>[];
   parameters?: { $ref: string }[];
   requestBody?: {
@@ -193,4 +194,20 @@ test("the body is one random (version 4) UUID named installationId and nothing e
       }).success,
     ).toBe(false);
   }
+});
+
+test("the description says which servers may receive the id, every caller, and the dedupe key", () => {
+  // One line of prose each, so a reader of the spec alone knows who may receive the id: OpenBot
+  // Cloud only, never a self-hosted OpenBot; that Move to Cloud's sign-in is a caller beside the
+  // window's page; and what makes two sends count once.
+  const text = (operation.description ?? "").replace(/\s+/g, " ");
+  expect(text).toContain("OpenBot Cloud only");
+  expect(text).toContain(
+    "A self-hosted OpenBot never receives it from Desktop.",
+  );
+  expect(text).toContain("Move to Cloud's sign-in");
+  expect(text).toContain(
+    "Its event id is made from the deployment, the caller's pseudonym and the installation id in lower case",
+  );
+  expect(text).toContain("accepted and dropped, whoever sends it");
 });
