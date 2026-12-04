@@ -242,8 +242,9 @@ pub const WINDOW_SIGN_IN_PATH: &str = "/api/auth/window/sign-in";
 pub const WINDOW_SESSION_PATH: &str = "/api/auth/window/session";
 
 /// The page OpenBot serves at `/desktop/signed-in`, as the web app's route does it: the fragment
-/// read and taken off the address, the code traded for the session cookie on the same origin, and
-/// on to `next`; or, refused, the desktop told why (`window_sign_in_failed`).
+/// read and taken off the address, the code traded for the session cookie on the same origin, the
+/// desktop told so (`window_signed_in`), and on to `next`; or, refused, the desktop told why
+/// (`window_sign_in_failed`).
 const SIGNED_IN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
 <script>
 (async () => {
@@ -262,7 +263,10 @@ const SIGNED_IN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Open
   } catch {
     return tell("unreachable");
   }
-  if (answered.ok) return location.replace(given.get("next") || "/");
+  if (answered.ok) {
+    await window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|window_signed_in").catch(() => {});
+    return location.replace(given.get("next") || "/");
+  }
   tell(answered.status === 400 ? "invalid_code" : "refused");
 })();
 </script>"#;

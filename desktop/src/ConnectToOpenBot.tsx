@@ -177,6 +177,8 @@ export function useConnectToOpenBot({
         address: checked.address,
         // The shell counts a connection that worked, since this page has gone to OpenBot by
         // the time it answers: which screen asked, and how long since the button was pressed.
+        // Through the window's own sign-in, it counts once OpenBot's page says it traded the
+        // window's code (`window_signed_in`).
         ...(screen && startedAt.current !== null
           ? {
               screen,
@@ -186,7 +188,8 @@ export function useConnectToOpenBot({
       });
       if (!current()) return;
       waiting.current = false;
-      // Signed in: the shell is showing that OpenBot in this window, and has counted it.
+      // Signed in: the shell is showing that OpenBot in this window, and has counted it, or
+      // counts it once OpenBot's page there signed the window in.
       startedAt.current = null;
       setPhase("opening");
     } catch (error) {

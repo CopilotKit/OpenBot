@@ -15,8 +15,9 @@ export const WINDOW_SIGN_IN_FAILED_LINE =
  * the page the sign-in was for (`lib/auth/window-session.ts`).
  *
  * While it does, it draws what the signed-in gate draws while its checks run (`AppFrameSkeleton`):
- * the app's empty frame for somebody who was signed in here before, else nothing. When the sign-in
- * didn't finish it tells Desktop, which shows its own connect screen and says why. Until then, or in
+ * the app's empty frame for somebody who was signed in here before, else nothing. Signed in, it tells
+ * Desktop before going on (`finishWindowSignIn`). When the sign-in didn't finish it tells Desktop,
+ * which shows its own connect screen and says why. Until then, or in
  * a browser, it says so in the frame `/desktop-return` and `OpenFromApp` use, with the way to sign in
  * again.
  */

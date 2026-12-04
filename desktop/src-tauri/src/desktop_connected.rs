@@ -62,6 +62,9 @@ pub struct State {
     /// The OpenBot the window shows at its own origin, signed in with its own session cookie
     /// (`connected::window`). None while it shows none that way.
     window: Mutex<Option<WindowShowing>>,
+    /// The window's code on its way to OpenBot's page, which has not said yet that it traded it
+    /// (`Trade`). None once it said either way, and whenever the window is shown anew.
+    trade: Mutex<Option<Trade>>,
     /// Page loads on the window's origin: how many the main window started, and the latest one
     /// whose page answered (`page_alive`). A load the page never answers from is a window that
     /// sits on the webview's own error page (`watch_window_load`).
@@ -90,6 +93,38 @@ struct Live {
 struct WindowShowing {
     address: String,
     window: WindowSignIn,
+}
+
+/**
+The window sent to OpenBot's page with a code to trade for its session (`connect_window_now`), and
+what is counted once the page says it did (`trade_done`): setup on this computer ends then, and
+Connect from the first screen is counted `completed`. Nothing is counted while it waits, so a quit
+before then is `setup_abandoned`, and nothing is counted for a trade the page says failed
+(`window_sign_in_failed_now`).
+*/
+struct Trade {
+    /// The window's origin, where the page that may say so is.
+    origin: String,
+    /// The path of the page the window goes on to once the trade worked: how a page from an older
+    /// OpenBot says it worked, since it says only when the trade fails (`older_page_traded`).
+    next_path: String,
+    /// Connect from the first screen, to count `completed` for. None for any other sign-in.
+    counted: Option<ConnectCount>,
+}
+
+/// Connect pressed on the first screen (`connect_to_openbot`): the screen, what the window had
+/// waited since the press, and when the shell was asked.
+pub struct ConnectCount {
+    pub screen: openbot_desktop_lib::telemetry::ConnectScreen,
+    pub waited_ms: Option<u64>,
+    pub asked: std::time::Instant,
+}
+
+/// How Connect ended once it worked: counted now, or once OpenBot's page says it traded the window's
+/// code (`Trade`).
+enum Settled {
+    Now,
+    OnceTraded,
 }
 
 struct SignedInAs {
@@ -154,23 +189,33 @@ fn keep<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     chosen: &choice::Choice,
 ) -> Result<(), Problem> {
-    let written = config_dir(app)
-        .ok_or_else(|| "the app has no configuration folder".to_owned())
-        .and_then(|dir| choice::write(&dir, chosen).map_err(|error| error.to_string()));
-    // Connected is first kept once a connection worked, or once the window's own sign-in came
-    // back from the browser: setup on this computer ended with it, whether or not the connection
-    // was counted (`openbot_connect` `completed`, Move to Cloud). An organization switch
-    // (`set_organization_now`) and a window sign-in let go (`forget_window_sign_in`) keep a choice
-    // that was already connected, so setup had already ended, and ending it again changes nothing.
-    if written.is_ok() && chosen.mode == choice::Mode::Connected {
+    save_choice(app, chosen)?;
+    // Connected is first kept once a connection worked: setup on this computer ended with it,
+    // whether or not the connection was counted (`openbot_connect` `completed`, Move to Cloud). An
+    // organization switch (`set_organization_now`) keeps a choice that was already connected, so
+    // setup had already ended, and ending it again changes nothing. The window's own sign-in saves
+    // its choice before OpenBot's page trades the code, and setup ends once the page says it did
+    // (`trade_done`).
+    if chosen.mode == choice::Mode::Connected {
         crate::desktop_telemetry::setup_ended(app);
     }
-    written.map_err(|detail| {
-        Problem::with(
-            "OpenBot couldn't save your choice on this computer. Try again.",
-            detail,
-        )
-    })
+    Ok(())
+}
+
+/// The choice written to `connection.json`, and nothing else: setup is not said to have ended.
+fn save_choice<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    chosen: &choice::Choice,
+) -> Result<(), Problem> {
+    config_dir(app)
+        .ok_or_else(|| "the app has no configuration folder".to_owned())
+        .and_then(|dir| choice::write(&dir, chosen).map_err(|error| error.to_string()))
+        .map_err(|detail| {
+            Problem::with(
+                "OpenBot couldn't save your choice on this computer. Try again.",
+                detail,
+            )
+        })
 }
 
 /// Whether the app is connected to an OpenBot that runs elsewhere: it shows one now, or the choice
@@ -208,8 +253,10 @@ the choice on record is to be connected, which is first kept only once a connect
 (`connect_now`, and the move to OpenBot Cloud's `keep_moved_choice`) or, for the window's own
 sign-in, once the browser sign-in came back, just before the page trades its code
 (`connect_window_now`). The first screen shown in that state (Sign in again, or the choice asked
-for again from Settings) is shown again, not a setup starting. False with no shell state, as in a
-test of the telemetry command alone.
+for again from Settings) is shown again, not a setup starting. That last choice is saved before
+setup ends, which waits for the page to say the trade worked (`Trade`): a first setup whose trade
+failed shows Sign in again as shown again, and its setup session stays open, so a quit there is
+`setup_abandoned`. False with no shell state, as in a test of the telemetry command alone.
 */
 pub fn setup_ended_with_connection<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     app.try_state::<Shell>().is_some() && chosen(app).mode == choice::Mode::Connected
@@ -648,7 +695,8 @@ pub async fn check_openbot_address(address: String) -> Result<Checked, Problem> 
 ///
 /// `screen` is the first screen's way that asked, and `waited_ms` how long since the person
 /// pressed its button: a connection that works is counted `completed` here, in usage data, since
-/// the window has moved on to OpenBot by the time this answers it.
+/// the window has moved on to OpenBot by the time this answers it. Through the window's own
+/// sign-in it is counted once OpenBot's page says it traded the window's code (`Trade`).
 #[tauri::command]
 pub async fn connect_to_openbot<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -663,9 +711,16 @@ pub async fn connect_to_openbot<R: tauri::Runtime>(
     let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let opening = opened.clone();
     let forward = app.clone();
-    let connected = blocking(move || connect_now(&app, &address, &opening)).await;
+    let counted = screen.map(|screen| ConnectCount {
+        screen,
+        waited_ms,
+        asked,
+    });
+    let connected = blocking(move || connect_now(&app, &address, &opening, counted)).await;
+    let counted_now = matches!(connected, Ok(Settled::Now));
+    let connected = connected.map(|_| ());
     openbot_desktop_lib::logging::outcome("connect", asked, &connected);
-    if let (Ok(()), Some(screen)) = (&connected, screen) {
+    if let (true, Some(screen)) = (counted_now, screen) {
         crate::desktop_telemetry::connected(&forward, screen, waited_ms, asked.elapsed());
     }
     come_forward_after_sign_in(
@@ -934,7 +989,7 @@ pub fn sign_in_with_browser_now<R: tauri::Runtime>(
         ));
     };
     let metadata = probe_saved(address)?;
-    connect_window_now(app, address, &metadata, opened, &next)
+    connect_window_now(app, address, &metadata, opened, &next, None)
 }
 
 /**
@@ -1011,7 +1066,8 @@ impl WindowRefusal {
 /**
 OpenBot's page could not trade the code for the window's session: the window holds none. Its
 sign-in is let go here, and the setup window shows the first screen at that address, saying why,
-with Sign in again.
+with Sign in again. The trade waiting is dropped uncounted (`stop_window`): setup has not ended, and
+Connect is not counted `completed`.
 */
 pub fn window_sign_in_failed_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -1054,6 +1110,7 @@ pub fn watch_window_load<R: tauri::Runtime>(
     if window_origin(app).as_deref() != Some(url.origin().ascii_serialization().as_str()) {
         return;
     }
+    older_page_traded(app, url);
     let load = {
         let shell = state(app);
         let mut loads = shell.connected.loads.lock().unwrap();
@@ -1194,11 +1251,13 @@ fn connect_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     typed: &str,
     opened: &std::sync::atomic::AtomicBool,
-) -> Result<(), Problem> {
+    counted: Option<ConnectCount>,
+) -> Result<Settled, Problem> {
     let (address, metadata) = address::check(typed)?;
     // That OpenBot signs the window in itself: no relay, and no token of this app's.
     if metadata.window.is_some() {
-        return connect_window_now(app, &address, &metadata, opened, "/");
+        return connect_window_now(app, &address, &metadata, opened, "/", counted)
+            .map(|()| Settled::OnceTraded);
     }
     let attempt = Arc::new(sign_in::Attempt::default());
     if let Some(earlier) = state(app)
@@ -1250,7 +1309,7 @@ fn connect_now<R: tauri::Runtime>(
         stop_relay(app);
         let _ = session.sign_out(keep_browser);
     }
-    shown
+    shown.map(|()| Settled::Now)
 }
 
 /**
@@ -1261,10 +1320,11 @@ The person signs in in their browser, which comes back with a one-time code. The
 window signs in as anybody: an OpenBot on this computer is stopped, as Connect stops it; the
 window's session there, if it holds one, is ended at OpenBot and its cookies deleted (OpenBot
 refuses to put another person in a window that is signed in, and the person may be another); and
-a sign-in of this app's own at that address, which the relay showed, is let go. The choice is kept
+a sign-in of this app's own at that address, which the relay showed, is let go. The choice is saved
 as the window's sign-in, and the window goes to OpenBot's own page, which trades the code for the
-session cookie and goes on to `next`. Should it fail there, the page says so
-(`window_sign_in_failed`).
+session cookie and goes on to `next`. The page says how the trade went: it worked
+(`window_signed_in`), and only then does setup end, with Connect from the first screen (`counted`)
+counted `completed`; or it failed (`window_sign_in_failed`), and nothing is counted (`Trade`).
 */
 fn connect_window_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -1272,6 +1332,7 @@ fn connect_window_now<R: tauri::Runtime>(
     metadata: &address::Metadata,
     opened: &std::sync::atomic::AtomicBool,
     next: &str,
+    counted: Option<ConnectCount>,
 ) -> Result<(), Problem> {
     let Some(window) = metadata.window.clone() else {
         return Err(Kind::TooOld.problem(
@@ -1308,14 +1369,111 @@ fn connect_window_now<R: tauri::Runtime>(
             );
         }
     }
-    keep(app, &choice::window_signed_in_at(address, &window.origin))?;
+    // Saved for the window's own commands and for Sign in again should the trade fail; setup ends
+    // once the page says it worked (`trade_done`).
+    save_choice(app, &choice::window_signed_in_at(address, &window.origin))?;
     log::info!("[connect] the window signs in at {host}");
+    let trade = Trade {
+        origin: window.origin.clone(),
+        next_path: path_of(next),
+        counted,
+    };
     show_window_at(
         app,
         address,
         &window,
         &window::signed_in_address(&window, &code, next),
+        Some(trade),
     )
+}
+
+/// The path of `next`, a path on the window's origin with perhaps a query or a fragment.
+fn path_of(next: &str) -> String {
+    let end = next.find(['?', '#']).unwrap_or(next.len());
+    next[..end].to_owned()
+}
+
+/**
+OpenBot's page traded the window's code for its session: setup on this computer ends with the
+connection (`desktop_telemetry::setup_ended`), and Connect from the first screen is counted
+`completed`, from the person's press. `why` is for the log.
+*/
+fn trade_done<R: tauri::Runtime>(app: &tauri::AppHandle<R>, trade: Trade, why: &str) {
+    log::info!(
+        "[connect] the window signed in at {}: {why}",
+        openbot_desktop_lib::connected::host_of(&trade.origin)
+    );
+    crate::desktop_telemetry::setup_ended(app);
+    if let Some(counted) = trade.counted {
+        crate::desktop_telemetry::connected(
+            app,
+            counted.screen,
+            counted.waited_ms,
+            counted.asked.elapsed(),
+        );
+    }
+}
+
+/// The trade waiting at `origin`, taken: whatever says how it went says it once.
+fn take_trade<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) -> Option<Trade> {
+    let shell = state(app);
+    let mut waiting = shell.connected.trade.lock().unwrap();
+    if waiting.as_ref().is_some_and(|trade| trade.origin == origin) {
+        waiting.take()
+    } else {
+        None
+    }
+}
+
+/**
+OpenBot's page at `/desktop/signed-in` traded the code for the window's session
+(`window_signed_in`), asked from `from`, a page on the window's origin. Setup ends, and Connect is
+counted (`trade_done`). Said again, or with no trade waiting (a sign-in this app did not send the
+window to), it changes nothing.
+*/
+pub fn window_signed_in_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    from: Option<&tauri::Url>,
+) -> Result<(), String> {
+    let origin = window_origin(app);
+    let asked_from = from.map(|from| from.origin().ascii_serialization());
+    let Some(origin) = origin.filter(|origin| asked_from.as_deref() == Some(origin.as_str()))
+    else {
+        return Err("asked from a page that is not the window's origin".into());
+    };
+    match take_trade(app, &origin) {
+        Some(trade) => trade_done(app, trade, "its page said so"),
+        None => log::info!("[connect] the window's page said it signed in, with no code waiting"),
+    }
+    Ok(())
+}
+
+/**
+A page from an older OpenBot says only when the trade fails. When it works, that page goes on to
+`next` (`location.replace`), and nothing else takes the window there from that page: a load of
+`url` at that path on the window's origin, while the trade waits, is the trade done, as before
+setup waited for the page (`trade_done`).
+*/
+fn older_page_traded<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
+    if url.path() == window::SIGNED_IN_PATH {
+        return;
+    }
+    let origin = url.origin().ascii_serialization();
+    let shell = state(app);
+    let trade = {
+        let mut waiting = shell.connected.trade.lock().unwrap();
+        let went_on = waiting
+            .as_ref()
+            .is_some_and(|trade| trade.origin == origin && trade.next_path == url.path());
+        if went_on {
+            waiting.take()
+        } else {
+            None
+        }
+    };
+    if let Some(trade) = trade {
+        trade_done(app, trade, "its page went on without saying so");
+    }
 }
 
 /// A sign-in waiting for the browser, kept for Cancel in place of any earlier one, which is
@@ -1349,13 +1507,15 @@ fn end_attempt<R: tauri::Runtime>(app: &tauri::AppHandle<R>, attempt: &Arc<sign_
 /**
 The OpenBot at `address` in the window at its own origin, signed in there with its own cookie, at
 `to` (an address on that origin). The window's pages there are OpenBot's own, given exactly what
-the relay's are given, and nothing else is (`trust_window_origin`).
+the relay's are given, and nothing else is (`trust_window_origin`). `trade` is the code `to`
+carries for OpenBot's page to trade, when it carries one; a trade waiting from before is dropped.
 */
 fn show_window_at<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     address: &str,
     window: &WindowSignIn,
     to: &str,
+    trade: Option<Trade>,
 ) -> Result<(), Problem> {
     stop_relay(app);
     stop_window(app);
@@ -1363,6 +1523,7 @@ fn show_window_at<R: tauri::Runtime>(
         address: address.to_owned(),
         window: window.clone(),
     });
+    *state(app).connected.trade.lock().unwrap() = trade;
     crate::trust_window_origin(app, &window.origin);
     crate::refresh_menus(app);
     learn_account(
@@ -1380,8 +1541,10 @@ fn show_window_at<R: tauri::Runtime>(
     Ok(())
 }
 
-/// The window no longer shows OpenBot at its own origin: its pages there are no longer OpenBot's.
+/// The window no longer shows OpenBot at its own origin: its pages there are no longer OpenBot's,
+/// and a trade waiting there is dropped uncounted.
 fn stop_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    state(app).connected.trade.lock().unwrap().take();
     let showing = state(app).connected.window.lock().unwrap().take();
     if let Some(showing) = showing {
         forget_origin(app, &showing.window.origin);
@@ -1531,16 +1694,17 @@ fn show_window_saved<R: tauri::Runtime>(
             "the metadata no longer names the window's sign-in at its origin",
         ));
     };
-    show_window_at(app, address, &window, &format!("{origin}/"))
+    show_window_at(app, address, &window, &format!("{origin}/"), None)
 }
 
 /// The window's sign-in no longer on record: the address stays, and the next launch asks the
-/// person to sign in. Its cookies are left to whoever asked.
+/// person to sign in. Its cookies are left to whoever asked. Setup is not said to end: it ended
+/// already, or, for a first setup whose trade failed, it has not.
 fn forget_window_sign_in<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     stop_window(app);
     let mut chosen = chosen(app);
     if chosen.window.take().is_some() {
-        if let Err(problem) = keep(app, &chosen) {
+        if let Err(problem) = save_choice(app, &chosen) {
             log::warn!(
                 "[connect] could not forget the window's sign-in: {}",
                 problem.detail.unwrap_or(problem.said)
@@ -1960,7 +2124,13 @@ pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, 
         let shown = if signed_in {
             show_connected_now(&app)
         } else {
-            connect_now(&app, &address, &std::sync::atomic::AtomicBool::new(false))
+            connect_now(
+                &app,
+                &address,
+                &std::sync::atomic::AtomicBool::new(false),
+                None,
+            )
+            .map(|_| ())
         };
         openbot_desktop_lib::logging::outcome(
             "connect test launch",
