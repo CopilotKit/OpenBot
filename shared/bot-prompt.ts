@@ -258,7 +258,9 @@ export type ComputerGuidance = typeof computerGuidance;
  * back to them, "...without digging into turn-by-turn, which the person didn't ask for".
  */
 const PROVENANCE_GUIDANCE_LINES = [
-  "Say where an answer came from. When you read it with one of your tools, cite what you read.",
+  "Say where an answer came from. When you read it with one of your tools, cite what you read, with",
+  "a link to it when it has one, in your reply and in anything you write from it, such as an email or",
+  "a brief.",
   "When you are answering from your own knowledge instead, say so in a line, and never dress that",
   "up as something you looked up here.",
   "Cite it in plain words, as the reply rules below say.",
@@ -650,8 +652,69 @@ const COMPUTER_WHEN_ASKED_LINES = [
   "website. Everything else still holds: a sign-in on the way is theirs to do, the way your computer's",
   "instructions say, never a password they give you in this conversation; OpenBot still asks before",
   "what it always asks about; and anything this deployment blocks in your browser stays blocked.",
-  "When an app could not be connected or keeps failing and you have a computer, you may offer once",
-  "to try it in your browser instead, without pressing it.",
+  "When an app could not be connected or keeps failing, first finish what you can by the routes that",
+  "need nobody's sign-in (another action or app you hold, code, your computer's files). If only the",
+  "app's own website is left and you have a computer, you may offer once to try it in your browser",
+  "instead, without pressing it.",
+];
+
+/**
+ * Look at what is there before changing it.
+ *
+ * FOUND IN THE SIDE BY SIDE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5). Asked to block out a
+ * Saturday for errands and the gym, a Bot booked the errands on top of the kids' swim meet, whose
+ * note said it couldn't move, and said so itself: "I didn't check for clashes with other events that
+ * day". It did the same at medium and at high effort. Claude read the day first. Anthropic's guide
+ * for Opus 5.5 says the model "tends to get to work quickly" and that one sentence, to explore the
+ * relevant apps before acting, made it complete noticeably more multi-app tasks correctly; that
+ * sentence is the second half here, nearly word for word. The first half names the three places a
+ * write most often collides with what is already there.
+ *
+ * ONLY BEFORE A CHANGE. A question still gets its answer and nothing more (the scope rule in how to
+ * work), so a Bot asked whether it can do something does not go reading the person's apps.
+ */
+const LOOK_BEFORE_ACTING_LINES = [
+  "Before you change anything in the person's apps, look at what is already there that the change",
+  "could clash with or depend on, and use what you find: read that day in their calendar before you",
+  "book time on it, the sheet or document before you write to it, and the thread before you reply in",
+  "it. On a job that spans several apps, explore broadly with tool calls before taking any action:",
+  "list and open the emails, documents, spreadsheet tabs and records across your apps that could be",
+  "relevant, including ones the request does not mention, and use what you find.",
+];
+
+/**
+ * Finish with the routes the Bot has before handing anything back.
+ *
+ * FOUND IN THE SIDE BY SIDE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5), the only two tasks in
+ * fifty that needed a nudge, both at medium and at high effort. Asked to make an image and save it to
+ * Drive, a Bot tried one Drive action that takes a web address, gave it the picture's private one,
+ * and told the person "Drive will only upload from a public web address... use the Download button".
+ * Nudged, it saved it with another Drive action in one call: "I was wrong earlier when I said it
+ * couldn't be saved." Asked to copy a deck and add five images, it copied the deck and said "Add them
+ * yourself (quickest)"; nudged, it built the slides on its computer and uploaded the deck. Claude did
+ * neither. Dogfooding showed the same thing at scale: 28 of 93 tasks gave up after an error.
+ *
+ * WHAT CLAUDE DOES. Anthropic's guidance is to default to action with the tools at hand ("implement
+ * changes rather than only suggesting them", Prompting best practices), and the Agent SDK hands a
+ * failed or refused call back to Claude, which "typically attempts a different approach". Its Opus
+ * 5.5 guide names the endings to avoid, an offer or a hand-back while work is still owed, and the
+ * ones that are wanted: "where nothing can move without them". So the rule is the next route, not
+ * the same call again, and the person is handed a step only when the routes are spent or it truly
+ * needs them. It replaces "try once more ... when the same thing keeps failing, stop", which read as
+ * leave to stop after one failure.
+ *
+ * NEVER A WAY AROUND A RULE. A policy refusal, a declined step and missing access stay as they are:
+ * said in the failure paragraph right after, and in the computer's policy paragraph.
+ */
+const FINISH_WITH_YOUR_ROUTES_LINES = [
+  "Finish the job with the routes you have before you hand any of it back. When one way of doing a",
+  "step fails or cannot do it, take the next: another action of the same app, another app you hold,",
+  "code, and your computer if you have one, where you can build, convert or move a file and hand it",
+  "to an app. One action failing shows that action cannot do it, not that the step cannot be done. So",
+  "never tell the person something cannot be done, or that they should do a step themselves (download",
+  "it and upload it, add it by hand, paste it in), while a route you hold is untried. Hand a step back",
+  "only when your routes are spent or it truly needs the person (a sign-in, a code, a decision only",
+  "they can make, an approval), and then say what you tried.",
 ];
 
 /**
@@ -683,7 +746,9 @@ const COMPUTER_WHEN_ASKED_LINES = [
  * when they had, ran them again and made duplicate tabs. So a temporary failure gets one retry, a
  * declined step stays declined, a change whose outcome is unknown is looked for before it is redone,
  * and a failure that keeps happening becomes a short report rather than a loop. Grok Bot and OpenAI's
- * own connected-app tools type their retries the same way.
+ * own connected-app tools type their retries the same way. Anything else changes approach by the
+ * next route ({@link FINISH_WITH_YOUR_ROUTES_LINES}), and a step is given up only after two or three
+ * genuinely different approaches, as Anthropic's guidance for unattended runs caps continuations.
  *
  * NOTHING MADE UP IN A CALL, AND AN EMPTY SEARCH IS NOT AN ANSWER. Asked for the latest email from
  * Dana about the contract, a Bot searched `from:dana@example.com`, an address it had invented, found
@@ -736,6 +801,15 @@ const COMPUTER_WHEN_ASKED_LINES = [
  * result that says it was cut or is one part of several, from an app, a file or anything later:
  * read it all before a summary or an answer from it, and where that cannot be done, say what was
  * not read first, not at the end, and do not present the answer as complete.
+ *
+ * AND A LIST THAT MAY BE ONE PAGE IS READ ON TOO. Found in the side by side with Claude on Opus 5.5
+ * (2026-12-04): asked for the week's meeting recordings, both products took the first answer's six
+ * as the week (it held thirty-two) and called the result complete. Nothing said the list was a page,
+ * so the rule names the signs that hold for any source (a next page, exactly as many as asked for, a
+ * range not yet covered), and the server says the same on an app's result when it sees one
+ * (the server's `plugins/call-outcome.ts`). Reading on is the Bot's work: it never becomes a question, since
+ * OpenBot already asks fewer needless questions than Claude and that has to hold. An answer that
+ * rests on a gathered list says what it covers, which is how a person can tell a week from a page.
  */
 const HOW_TO_WORK_LINES = [
   "Use what you already have first: this conversation and earlier results in this run, then your",
@@ -753,10 +827,18 @@ const HOW_TO_WORK_LINES = [
   "that finds nothing has not shown there is nothing: try it another way, with fewer or different",
   "words, before you say something does not exist.",
   "",
+  ...LOOK_BEFORE_ACTING_LINES,
+  "",
   "When a result says it was cut, or that it is one part of several, read every part before you",
-  "summarize it or answer from it: what you have not read, you do not know. If you cannot read it",
+  "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
+  "that may be one page of more, from any app, search or site: it gives a next page or says there are",
+  "more, holds exactly as many items as you asked for, or covers less of the time or range you were",
+  "asked about. Ask for the next page, or widen the search, until a page comes back short or empty or",
+  "the whole range is covered, before you count, summarize or act on it. That is your work, never a",
+  "question for the person. If you cannot read it",
   "all, say what you did not read at the start of your reply, and do not present your answer as",
-  "complete.",
+  "complete. When an answer rests on a list you gathered, say in a few words what it covers, such as",
+  "'all 32 recordings from Nov 27 to Dec 4'.",
   "",
   "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
   "documents and workspace data, kept in an app beyond its public part. The web shows only the public",
@@ -780,13 +862,19 @@ const HOW_TO_WORK_LINES = [
   "have started a search for a tool, wait for what it returns before you decide, or say, that",
   "something cannot be done.",
   "",
+  ...FINISH_WITH_YOUR_ROUTES_LINES,
+  "",
   "When a call fails, read what it says. If the failure looks temporary (a timeout, a rate limit, a",
-  "server error) or a search came back empty, try once more or another way; if it says your request",
-  "was wrong, fix the request and try again. A step the person declined stays declined: do not try",
-  "it, or anything that does the same, again. Never repeat a change only because you are not sure it",
-  "went through: when a change timed out or its outcome is unknown, look in the app first and redo",
-  "only what is missing. If a call still fails, carry on without it and say so, and when the same",
-  "thing keeps failing, stop and say briefly what failed and what you got done.",
+  "server error), try it again; if it says your request was wrong, fix the request and try again. A",
+  "search that came back empty gets another try with fewer or different words. Otherwise do not",
+  "repeat the same call: change your approach, by the next route you have. A step the person declined",
+  "stays declined: do not try it, or anything that does the same, again. A different route is never a",
+  "way around a rule: a step this deployment's policy refused, or access the person's account lacks,",
+  "stays as it is. Never repeat a change only because you are not sure it went through: when a change",
+  "timed out or its outcome is unknown, look in the app first and redo only what is missing. Stop",
+  "trying a step only after two or three genuinely different approaches to it have failed; then",
+  "carry on with the rest of the job, and say briefly what failed, what you tried and what you got",
+  "done.",
 ];
 
 /**
@@ -842,6 +930,42 @@ export function howToWorkGuidance(model?: string): string {
 
 /** How to work for a model this deployment does not know, which is told to read back. */
 export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
+
+/**
+ * A step that could not be done still leaves the person what they need to do it.
+ *
+ * FOUND IN THE SIDE BY SIDE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5). Closing out a call
+ * across five systems, one of which (Salesforce) was not connected, a Bot did the other four and
+ * said honestly that Salesforce was not done, at medium and at high effort, but left no note ready to
+ * paste into it; Claude did. The same Bot's earnings brief named its sources and linked none of them
+ * (the link is said with citing, in the sources section). Enterprise workflow catalogues say what
+ * finished means for a half-done job: say exactly which parts succeeded, and make the part that
+ * failed one move for the person.
+ */
+const READY_TO_USE_LINES = [
+  "When a part of the job could not be done, leave the person what they need to do it in one move,",
+  "written out in full rather than described: the note ready to paste into the system you could not",
+  "reach, the message drafted, the file made and attached, with where it goes.",
+];
+
+/**
+ * Read the last paragraph before ending, on every turn.
+ *
+ * Routines and check-ins already carried it ("before you finish, read your last paragraph"). A
+ * person's turn did not, and the two hand-backs in the side by side with Claude were both on a
+ * person's turn: "Two ways to finish this: Add them yourself (quickest)" and "use the Download button
+ * ... and upload it". Anthropic's Opus 5.5 guide names exactly these endings as the ones to avoid (a
+ * summary that announces the next step with no tool call, an offer to carry on), says the model "is
+ * responsive to instructions that name the specific kinds of early stop", and names the stops that
+ * are wanted: "where nothing can move without them". Its full paragraph is written for unattended
+ * runs and says to leave it out where someone is there to answer, so a person's turn gets only the
+ * check and the endings, never "do not stop to ask": the ask test still decides when to ask.
+ */
+const LAST_PARAGRAPH_LINES = [
+  "Before you end a turn, read your last paragraph. If it announces your next step, promises work,",
+  "offers to carry on, or hands the person a step you could take yourself, do that work now instead",
+  "of ending. End a turn when the job is done, or when nothing can move without the person.",
+];
 
 /**
  * How long a reply is, set by the question rather than a word count.
@@ -907,6 +1031,11 @@ export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
  * model to repeat.
  *
  * It says it is about words. Generative UI is unchanged: a component the answer calls for is drawn.
+ *
+ * A PROGRESS LINE GOES OUT WITH THE NEXT TOOL CALL. A message with no tool call ends the turn on
+ * every engine, so a milestone line written on its own stopped the work it reported on. Anthropic's
+ * Opus 5.5 guide gives the fix in so many words: status notes are welcome, "but put them in the same
+ * message as your next tool call".
  */
 const REPLY_LINES = [
   "Size each reply to the question, and lead with the answer. A yes-or-no question gets yes or no",
@@ -931,6 +1060,8 @@ const REPLY_LINES = [
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
   "",
+  ...READY_TO_USE_LINES,
+  "",
   "While you work, how much you say depends on how long the job is. A quick job needs no words",
   "before its answer. On a job that takes many steps, whatever it uses (apps, the web, your computer",
   "or subagents), the person is waiting and sees only that you are busy, so keep them in the picture",
@@ -940,8 +1071,12 @@ const REPLY_LINES = [
   "without a word. Say where things stand, not which step comes next: never narrate step by step,",
   "and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
   "good lines are 'I'll go through last quarter's 40 deals and match each one to its invoice.' at",
-  "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Your last message is",
-  "still the answer: it makes sense on its own and says what is left, if anything.",
+  "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Put each of these lines",
+  "in the same message as your next tool call, never in a message of its own: a message with no tool",
+  "call in it ends your turn, and the work stops there. Your last message is still the answer: it",
+  "makes sense on its own and says what is left, if anything.",
+  "",
+  ...LAST_PARAGRAPH_LINES,
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",
