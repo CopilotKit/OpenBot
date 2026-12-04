@@ -51,7 +51,7 @@ function SelectTrigger({
       data-size={size}
       className={cn(
         // As wide as its words, and never wider than where it is put: there the words give way.
-        "flex w-fit max-w-full min-w-0 items-center justify-between gap-1.5 rounded-md border border-input bg-card py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-input disabled:opacity-50 aria-invalid:border-destructive aria-invalid:bg-destructive/10 data-placeholder:text-muted-foreground data-readonly:bg-muted data-[size=default]:h-9 data-[size=sm]:h-7 data-[size=sm]:rounded-md [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "flex w-fit max-w-full min-w-0 items-center justify-between gap-1.5 rounded-md border border-input bg-card py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-input disabled:opacity-50 aria-invalid:border-destructive data-placeholder:text-muted-foreground data-readonly:bg-muted data-[size=default]:h-9 data-[size=sm]:h-7 data-[size=sm]:rounded-md [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}

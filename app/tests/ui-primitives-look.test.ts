@@ -179,6 +179,23 @@ describe("the primitives keep the look", () => {
     },
   );
 
+  // The UI kit draws an invalid field on its own surface, marked by its edge and the message under
+  // it: no fill.
+  test.each(FIELDS)(
+    "%s: an invalid field has a destructive edge and no fill",
+    (file) => {
+      const invalid = classes(source(file)).filter((name) =>
+        name.includes("invalid"),
+      );
+      expect(invalid.some((name) => name.endsWith(":border-destructive"))).toBe(
+        true,
+      );
+      expect(invalid.filter((name) => /:bg-destructive/.test(name))).toEqual(
+        [],
+      );
+    },
+  );
+
   test("a field inside a combobox has a control's corner", () => {
     const chips = /function ComboboxChips[\s\S]*?cn\(\s*"([^"]*)"/.exec(
       source("combobox.tsx"),

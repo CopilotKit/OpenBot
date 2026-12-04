@@ -9,18 +9,15 @@ import { type Mode, scheme, type Token } from "../src/scheme";
  * second token for "the same color, as text".
  *
  * WCAG 2's relative luminance and contrast ratio (tokens/src/color.ts), on the scheme's sRGB
- * values. A translucent color (the selected sidebar row's tint, an invalid field's
- * `destructive/10`) is laid over the surface it sits on first.
+ * values. A translucent color (the selected sidebar row's tint) is laid over the surface it sits
+ * on first.
  */
 
 const TEXT = 4.5;
 const NON_TEXT = 3;
 
-/** A surface: a token, or a token at an opacity as Tailwind writes it (`destructive/10`). */
-type Layer = Token | `${Token}/${number}`;
-
 /** [what is read, the surfaces it is read on (a translucent one over the one after it), minimum] */
-const PAIRS: [Token, Layer[], number][] = [
+const PAIRS: [Token, Token[], number][] = [
   ["foreground", ["background"], TEXT],
   ["card-foreground", ["card"], TEXT],
   ["popover-foreground", ["popover"], TEXT],
@@ -41,12 +38,6 @@ const PAIRS: [Token, Layer[], number][] = [
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
   // A read-only field is filled with `muted`.
   ["foreground", ["muted"], TEXT],
-  // An invalid field is filled with `destructive/10` over what it stands on; its value and its
-  // placeholder still read.
-  ["foreground", ["destructive/10", "card"], TEXT],
-  ["foreground", ["destructive/10", "background"], TEXT],
-  ["muted-foreground", ["destructive/10", "card"], TEXT],
-  ["muted-foreground", ["destructive/10", "background"], TEXT],
   ["ring", ["background"], NON_TEXT],
   ["ring", ["card"], NON_TEXT],
   // A control's ring is drawn outside it, on whatever it stands on: a dialog, a muted row.
@@ -55,16 +46,8 @@ const PAIRS: [Token, Layer[], number][] = [
   ["sidebar-ring", ["sidebar"], NON_TEXT],
 ];
 
-function color(mode: Mode, layer: Layer): Rgb {
-  const [token, percent] = layer.split("/") as [Token, string | undefined];
-  const rgb = oklchToRgb(scheme[mode][token]);
-  return percent === undefined
-    ? rgb
-    : { ...rgb, alpha: (rgb.alpha * Number(percent)) / 100 };
-}
-
-function surface(mode: Mode, layers: Layer[]): Rgb {
-  const colors = layers.map((layer) => color(mode, layer));
+function surface(mode: Mode, layers: Token[]): Rgb {
+  const colors = layers.map((token) => oklchToRgb(scheme[mode][token]));
   return colors.reduceRight((under, top) => over(top, under));
 }
 
