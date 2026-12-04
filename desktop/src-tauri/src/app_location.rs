@@ -168,6 +168,7 @@ fn writable(_folder: &Path) -> bool {
 }
 
 /// The attribute that marks a downloaded file, and makes Gatekeeper translocate an app that has it.
+#[cfg(target_os = "macos")]
 const QUARANTINE: &str = "com.apple.quarantine";
 
 /// Remove the quarantine from `path` and everything under it, as LetsMove does to the moved app:
