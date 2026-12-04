@@ -2223,6 +2223,84 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/people/me/desktop-installations:
+    post:
+      tags:
+        - Product events
+      operationId: recordDesktopInstallation
+      summary: Record the OpenBot Desktop installation the caller signed in from
+      description: >-
+        Tell OpenBot that the caller signed in from this OpenBot Desktop
+        installation, by the random id its usage data is sent under at the
+        sign-in, so usage data can join what the installation did before the
+        sign-in with what the caller does after it. OpenBot Cloud only:
+        Desktop's usage-data switch is consent to CopilotKit, not to a
+        company's own server, so Desktop hands the id over, or sends it
+        itself, only when the address it signed in to is OpenBot Cloud. A
+        self-hosted OpenBot never receives it from Desktop. One operation
+        serves every way Desktop signs in to OpenBot Cloud. Where Desktop's
+        window holds the sign-in, Desktop hands the window's page the id with
+        the sign-in's code, and the page sends it with its own session once
+        it has traded the code, with keepalive, so it still leaves when the
+        page goes on. Where Desktop signs in itself, as Move to Cloud's
+        sign-in does, Desktop sends it with that sign-in. Desktop hands the id
+        over only while the person shares usage data, and nothing is sent
+        without that. An installation is the person's, not an
+        organization's, and the page has just signed in and names none, so
+        the address names none either. The id is a random (version 4) UUID,
+        made by the installation, and names nothing about the person or the
+        computer; any other version, which could carry a time or a hardware
+        address, is refused. It is best effort: a client sends it once per
+        sign-in with a new Idempotency-Key, waits on nothing, and treats any
+        answer but 204 alike, never retrying, so a server without the
+        operation, which answers 404, changes nothing. Each accepted report
+        goes out with the rest of OpenBot's product telemetry, beside the
+        caller's pseudonym, never their email or account id. Its event id is
+        made from the deployment, the caller's pseudonym and the installation
+        id in lower case, so it repeats for the same caller and installation:
+        when the window and Move to Cloud both send it for one person,
+        distinct ids still count the link once. It joins the two; it merges
+        no one. Where this OpenBot has product telemetry switched off, a valid
+        report is accepted and dropped, whoever sends it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DesktopInstallation'
+            examples:
+              signedIn:
+                $ref: '#/components/examples/DesktopInstallationSignedIn'
+      responses:
+        '204':
+          description: >-
+            The report is accepted, including where product telemetry is
+            switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     ConversationLimit:
@@ -2797,6 +2875,26 @@ components:
             - web
             - desktop
           description: Where the caller saw or answered it.
+    DesktopInstallation:
+      type: object
+      description: >-
+        The OpenBot Desktop installation the caller signed in from, by the
+        random (version 4) UUID it keeps for its usage data. Names nothing
+        about the computer, or about the person, who is the caller.
+      additionalProperties: false
+      required:
+        - installationId
+      properties:
+        installationId:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          description: >-
+            The random (version 4) UUID OpenBot Desktop sends its usage data
+            under at the sign-in; Desktop's own events carry it as their
+            `deployment_id`. Desktop makes a new one when usage data is turned
+            off and on again, or when the account it is tied to changes or
+            signs out. Any other UUID version is refused.
     AppError:
       type: object
       description: An error the app hit and did not handle, as the app saw it.
@@ -4221,6 +4319,9 @@ components:
     ProductEventViewed:
       summary: "An answer the caller saw in the web app."
       value: {"kind": "result_viewed", "threadId": "6f3d6b1f-6f10-4a53-9d51-5f0d6c0e2f1a", "messageId": "msg_0b1c6f0e", "surface": "web"}
+    DesktopInstallationSignedIn:
+      summary: "The caller signed in to OpenBot Cloud from OpenBot Desktop."
+      value: {"installationId": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88"}
     NudgeClicked:
       summary: "The caller opened OpenBot's repository from the star card, in OpenBot Desktop."
       value: {"nudge": "star-on-github", "action": "clicked", "place": "card", "surface": "desktop"}

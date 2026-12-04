@@ -8,7 +8,39 @@ import type {
   RequestHandlerOptions,
 } from "msw";
 
-import type { AppError, NudgeEvent, ProductEvent } from "../model";
+import type {
+  AppError,
+  DesktopInstallation,
+  NudgeEvent,
+  ProductEvent,
+} from "../model";
+
+export const getRecordDesktopInstallationMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<PathParams, DesktopInstallation>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, DesktopInstallation>(
+    "*/api/v2/people/me/desktop-installations",
+    async (
+      info: Parameters<
+        HttpResponseResolver<PathParams, DesktopInstallation>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === "function") {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
 
 export const getRecordProductEventMockHandler = (
   overrideResponse?:
@@ -112,6 +144,7 @@ export const getRecordNudgeEventMockHandler = (
   );
 };
 export const getProductEventsMock = () => [
+  getRecordDesktopInstallationMockHandler(),
   getRecordProductEventMockHandler(),
   getRecordAppErrorMockHandler(),
   getRecordSignedOutAppErrorMockHandler(),
