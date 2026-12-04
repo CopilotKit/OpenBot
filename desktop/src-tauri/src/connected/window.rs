@@ -200,15 +200,34 @@ pub fn valid_next(next: Option<&str>) -> Result<String, String> {
     }
 }
 
-/// Where the window goes to trade `code` for its session cookie, and then on to `next` (a path,
-/// `valid_next`). Everything secret is in the fragment, which the browser never sends anywhere.
-pub fn signed_in_address(window: &WindowSignIn, code: &Code, next: &str) -> String {
+/**
+Where the window goes to trade `code` for its session cookie, and then on to `next` (a path,
+`valid_next`). Everything secret is in the fragment, which the browser never sends anywhere.
+
+`installation_id`, when given, is this installation's usage-data id, last in the fragment: the page
+tells OpenBot Cloud with its own session once it has traded the code (`recordDesktopInstallation`).
+The caller gives it only for OpenBot Cloud itself and only while the person shares usage data
+(`cloud::links_installation`). The page's test reads the same fixed addresses this one checks
+(`app/tests/fixtures/desktop-window-signed-in-address.json`).
+*/
+pub fn signed_in_address(
+    window: &WindowSignIn,
+    code: &Code,
+    next: &str,
+    installation_id: Option<&str>,
+) -> String {
     // Encoded as a form is: the page reads it with `URLSearchParams`.
     let mut form = reqwest::Url::parse("form:/").expect("a fixed address");
-    form.query_pairs_mut()
-        .append_pair("code", &code.code)
-        .append_pair("code_verifier", &code.verifier)
-        .append_pair("next", next);
+    {
+        let mut pairs = form.query_pairs_mut();
+        pairs
+            .append_pair("code", &code.code)
+            .append_pair("code_verifier", &code.verifier)
+            .append_pair("next", next);
+        if let Some(id) = installation_id {
+            pairs.append_pair("installation_id", id);
+        }
+    }
     let fragment = form.query().unwrap_or_default();
     format!("{}{SIGNED_IN_PATH}#{fragment}", window.origin)
 }
@@ -478,7 +497,7 @@ mod tests {
             code: "c0de+/=".into(),
             verifier: "v3r1f13r".into(),
         };
-        let address = signed_in_address(&window, &code, "/c/a b?x=1&y=2");
+        let address = signed_in_address(&window, &code, "/c/a b?x=1&y=2", None);
         let parsed = reqwest::Url::parse(&address).unwrap();
         assert_eq!(parsed.origin().ascii_serialization(), window.origin);
         assert_eq!(parsed.path(), SIGNED_IN_PATH);
@@ -492,7 +511,61 @@ mod tests {
         assert_eq!(fragment["code"], "c0de+/=");
         assert_eq!(fragment["code_verifier"], "v3r1f13r");
         assert_eq!(fragment["next"], "/c/a b?x=1&y=2");
+        assert!(!fragment.contains_key("installation_id"));
         assert_eq!(format!("{code:?}"), "Code { .. }");
+    }
+
+    /**
+    The addresses the window is sent to, with this installation's id and without it, exactly as
+    OpenBot's page is tested to read them: the page's test reads the same file. The id is the
+    fragment's last pair, and nothing before it changes.
+    */
+    #[test]
+    fn the_signed_in_address_is_the_one_the_page_is_tested_to_read() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../app/tests/fixtures/desktop-window-signed-in-address.json"
+        ))
+        .unwrap();
+        let text = |key: &str| fixture[key].as_str().unwrap().to_owned();
+        let mut keys: Vec<&String> = fixture.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "_about",
+                "code",
+                "code_verifier",
+                "installation_id",
+                "next",
+                "origin",
+                "with_id",
+                "without_id"
+            ],
+            "only the keys the page's test reads"
+        );
+        let window = WindowSignIn {
+            sign_in_endpoint: format!("{}/api/auth/window/sign-in", text("origin")),
+            origin: text("origin"),
+        };
+        let code = Code {
+            code: text("code"),
+            verifier: text("code_verifier"),
+        };
+        let id = text("installation_id");
+        assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version_num(), 4);
+        assert_eq!(id, id.to_ascii_lowercase());
+        let next = text("next");
+        assert!(next.contains(' ') && next.contains('?') && next.contains('&'));
+
+        let with_id = signed_in_address(&window, &code, &next, Some(&id));
+        let without_id = signed_in_address(&window, &code, &next, None);
+        assert_eq!(with_id, text("with_id"));
+        assert_eq!(without_id, text("without_id"));
+        assert_eq!(
+            with_id,
+            format!("{without_id}&installation_id={id}"),
+            "the id is added last and nothing else changes"
+        );
     }
 
     use super::super::fake_openbot::{

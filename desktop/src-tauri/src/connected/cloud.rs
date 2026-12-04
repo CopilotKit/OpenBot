@@ -50,6 +50,17 @@ pub fn of(address: &str) -> Option<Cloud> {
         .find(|cloud| host == cloud.api || host == cloud.web)
 }
 
+/**
+Whether a sign-in at `address` may be told this installation's usage-data id
+(`recordDesktopInstallation`): only when it is OpenBot Cloud itself, by either of its names, over
+https on the usual port (`of`), and never its staging copy. Settings' Share usage data is consent
+to CopilotKit, which runs OpenBot Cloud, not to a company's own OpenBot, nor to the copy where
+CopilotKit's own people try each merge, so neither is ever handed the id.
+*/
+pub fn links_installation(address: &str) -> bool {
+    of(address).is_some_and(|cloud| !cloud.staging)
+}
+
 /// The name this app connects to for `host`: an OpenBot Cloud's name for programs when `host` is
 /// its name for browsers, and `host` itself otherwise.
 pub fn for_programs(host: &str) -> &str {
@@ -88,6 +99,32 @@ mod tests {
             "not an address",
         ] {
             assert_eq!(of(address), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn only_openbot_clouds_own_address_is_told_the_installation() {
+        for address in [
+            "https://api.open.bot",
+            "https://my.open.bot",
+            "https://API.OPEN.BOT",
+            "https://My.Open.Bot/",
+        ] {
+            assert!(links_installation(address), "{address}");
+        }
+        for address in [
+            "https://api-staging.open.bot",
+            "https://my-staging.open.bot",
+            "http://api.open.bot",
+            "https://api.open.bot:8443",
+            "https://api.open.bot.example.com",
+            "https://xapi.open.bot",
+            "https://openbot.example.com",
+            "http://127.0.0.1:3001",
+            "not an address",
+            "",
+        ] {
+            assert!(!links_installation(address), "{address}");
         }
     }
 
