@@ -330,6 +330,73 @@ handles (wry's `navigation_policy`), so the file never reached the disk and the 
 Here the stand-in's home page hands its file over exactly as the web app does, on the window's own
 origin with the window's session cookie, and reports what the desktop said (`openbot:download`).
 */
+/**
+The real app against an older OpenBot's `/desktop/signed-in`, which tells the app nothing when the
+code traded and goes on home: the app takes the window going on as the trade done, through the
+webview's own page-load events, and setup ends with the connection (its log says so), as it did
+before the page said.
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_an_older_openbots_page_that_says_nothing_still_ends_the_trade() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Window);
+    openbot.serve_older_signed_in_page();
+    let home = std::env::temp_dir().join(format!(
+        "openbot-window-older-page-e2e-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("window-older-page-e2e-{}", std::process::id()),
+        address: openbot.address(),
+    };
+
+    let log = logs.join("window-older-page-e2e.log");
+    let mut first = launch.start(&log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || first.try_wait().unwrap().is_some() {
+            let _ = first.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut first, &log, "older page");
+    let made = openbot.sessions_made();
+    assert_eq!(made.len(), 1, "one session, from the one code");
+    assert_eq!(
+        openbot.homes().last(),
+        Some(&Some(made[0].clone())),
+        "the window reached home signed in"
+    );
+    let said = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        said.contains(": its page went on without saying so")
+            && !said.contains(": its page said so"),
+        "the window going on was not taken as the trade done\n{said}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 #[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
 fn window_e2e_a_file_the_page_downloads_is_saved_and_the_page_told_where() {

@@ -211,6 +211,9 @@ struct State {
     sessions: HashSet<String>,
     /// Every window session ever made, in order.
     sessions_made: Vec<String>,
+    /// Whether `/desktop/signed-in` is the page from an older OpenBot, which says nothing to the
+    /// desktop when the code traded (`serve_older_signed_in_page`).
+    older_signed_in_page: bool,
     /// Redemptions, in order: the `Origin` each came with and the status it got.
     redeemed: Vec<(Option<String>, u16)>,
     /// Sign-outs of a window session, in order: the session each ended, if it was one.
@@ -267,6 +270,31 @@ const SIGNED_IN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>Open
     await window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|window_signed_in").catch(() => {});
     return location.replace(given.get("next") || "/");
   }
+  tell(answered.status === 400 ? "invalid_code" : "refused");
+})();
+</script>"#;
+
+/// The same page as an older OpenBot serves it (from 1.2.8): on to `next` once the code traded,
+/// telling the desktop nothing, or, refused, the desktop told why.
+const OLDER_SIGNED_IN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<script>
+(async () => {
+  const given = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname);
+  const tell = (reason) =>
+    window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|window_sign_in_failed", { reason });
+  let answered;
+  try {
+    answered = await fetch("/api/auth/window/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ code: given.get("code"), code_verifier: given.get("code_verifier") }),
+    });
+  } catch {
+    return tell("unreachable");
+  }
+  if (answered.ok) return location.replace(given.get("next") || "/");
   tell(answered.status === 400 ? "invalid_code" : "refused");
 })();
 </script>"#;
@@ -594,6 +622,12 @@ impl FakeOpenBot {
     /// Redemptions of window codes, in order: the `Origin` each came with, and its status.
     pub fn redeemed(&self) -> Vec<(Option<String>, u16)> {
         self.state.lock().unwrap().redeemed.clone()
+    }
+
+    /// From now on `/desktop/signed-in` is the page an older OpenBot serves: it tells the desktop
+    /// when the trade fails, and nothing when it works.
+    pub fn serve_older_signed_in_page(&self) {
+        self.state.lock().unwrap().older_signed_in_page = true;
     }
 
     /// Every window session made, in order, by its cookie's value.
@@ -1062,11 +1096,18 @@ async fn answer(
             // so a test sees it do so.
             json(StatusCode::OK, serde_json::json!({ "success": true }))
         }
-        ("GET", super::window::SIGNED_IN_PATH) if shape == Shape::Window => Response::builder()
-            .header("content-type", "text/html; charset=utf-8")
-            .header("cache-control", "no-store")
-            .body(full(SIGNED_IN_PAGE))
-            .unwrap(),
+        ("GET", super::window::SIGNED_IN_PATH) if shape == Shape::Window => {
+            let page = if state.lock().unwrap().older_signed_in_page {
+                OLDER_SIGNED_IN_PAGE
+            } else {
+                SIGNED_IN_PAGE
+            };
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(page))
+                .unwrap()
+        }
         ("GET", "/") if shape == Shape::Window => {
             let (sign_out, download) = {
                 let mut state = state.lock().unwrap();

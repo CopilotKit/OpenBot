@@ -105,6 +105,9 @@ before then is `setup_abandoned`. A trade the page says failed is counted `faile
 struct Trade {
     /// The window's origin, where the page that may say so is.
     origin: String,
+    /// Whether that page has loaded (`trade_page_loaded`): only then can a page from an older
+    /// OpenBot have traded the code and gone on (`older_page_traded`).
+    loaded: bool,
     /// Connect from the first screen, to count for. None for any other sign-in.
     counted: Option<ConnectCount>,
 }
@@ -1117,7 +1120,13 @@ pub fn watch_window_load<R: tauri::Runtime>(
     if window_origin(app).as_deref() != Some(url.origin().ascii_serialization().as_str()) {
         return;
     }
-    older_page_traded(app, url);
+    if url.path() == window::SIGNED_IN_PATH {
+        if finished {
+            trade_page_loaded(app, url);
+        }
+    } else {
+        older_page_traded(app, url);
+    }
     let load = {
         let shell = state(app);
         let mut loads = shell.connected.loads.lock().unwrap();
@@ -1177,6 +1186,9 @@ const WINDOW_LOAD_STARTED_WAIT: std::time::Duration = if cfg!(test) {
 pub fn page_alive<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
     if window_origin(app).as_deref() != Some(url.origin().ascii_serialization().as_str()) {
         return;
+    }
+    if url.path() == window::SIGNED_IN_PATH {
+        trade_page_loaded(app, url);
     }
     {
         let shell = state(app);
@@ -1383,6 +1395,7 @@ fn connect_window_now<R: tauri::Runtime>(
     log::info!("[connect] the window signs in at {host}");
     let trade = Trade {
         origin: window.origin.clone(),
+        loaded: false,
         counted,
     };
     show_window_at(
@@ -1417,12 +1430,39 @@ fn trade_done<R: tauri::Runtime>(app: &tauri::AppHandle<R>, trade: Trade, why: &
 
 /// The trade waiting at `origin`, taken: whatever says how it went says it once.
 fn take_trade<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) -> Option<Trade> {
+    take_trade_if(app, origin, |_| true)
+}
+
+/// The trade waiting at `origin`, taken when `ready` says so.
+fn take_trade_if<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    origin: &str,
+    ready: impl FnOnce(&Trade) -> bool,
+) -> Option<Trade> {
     let shell = state(app);
     let mut waiting = shell.connected.trade.lock().unwrap();
-    if waiting.as_ref().is_some_and(|trade| trade.origin == origin) {
+    if waiting
+        .as_ref()
+        .is_some_and(|trade| trade.origin == origin && ready(trade))
+    {
         waiting.take()
     } else {
         None
+    }
+}
+
+/// The page that trades the code loaded at `url` (a finished load there, or the page answering).
+fn trade_page_loaded<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
+    let origin = url.origin().ascii_serialization();
+    if let Some(trade) = state(app)
+        .connected
+        .trade
+        .lock()
+        .unwrap()
+        .as_mut()
+        .filter(|trade| trade.origin == origin)
+    {
+        trade.loaded = true;
     }
 }
 
@@ -1453,17 +1493,17 @@ pub fn window_signed_in_now<R: tauri::Runtime>(
 
 /**
 A page from an older OpenBot says only when the trade fails, and it leaves the trade's page only
-once the trade worked, for the page the sign-in was for (`location.replace`). So a load of `url` on
-the window's origin anywhere but that page, while the trade waits, is the trade done, as before
-setup waited for the page (`trade_done`): whatever path that page went on to, and wherever a
-redirect took it. A failure was said first, and took the trade with it; a window shown anew
-(`show_window_at`) drops it. Counted on a thread of its own, off the webview's page-load handler.
+once the trade worked, for the page the sign-in was for (`location.replace`). So once that page has
+loaded, a load of `url` on the window's origin anywhere but that page, while the trade waits, is
+the trade done, as before setup waited for the page (`trade_done`): whatever path that page went on
+to, and wherever a redirect took it from there. A load elsewhere before that page loaded (something
+in front of OpenBot sending the window away first) is not: no page has traded anything. A failure
+was said first, and took the trade with it; a window shown anew (`show_window_at`) drops it.
+Counted on a thread of its own, off the webview's page-load handler.
 */
 fn older_page_traded<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
-    if url.path() == window::SIGNED_IN_PATH {
-        return;
-    }
-    let Some(trade) = take_trade(app, &url.origin().ascii_serialization()) else {
+    let origin = url.origin().ascii_serialization();
+    let Some(trade) = take_trade_if(app, &origin, |trade| trade.loaded) else {
         return;
     };
     let app = app.clone();

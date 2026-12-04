@@ -754,11 +754,17 @@ fn page_says_it_traded(shell: &Connected, address: &str) {
     );
 }
 
-/// The window loads `path` on the OpenBot at `address`, as the webview reports each page load
-/// (`on_page_load`, through `watch_window_load`).
+/// The window starts loading `path` on the OpenBot at `address`, as the webview reports each page
+/// load (`on_page_load`, through `watch_window_load`).
 fn window_loads(shell: &Connected, address: &str, path: &str) {
     let url: tauri::Url = format!("{address}{path}").parse().unwrap();
     desktop_connected::watch_window_load(shell.handle(), &url, false);
+}
+
+/// The window's load of `path` on the OpenBot at `address` finished, as the webview reports it.
+fn window_loaded(shell: &Connected, address: &str, path: &str) {
+    let url: tauri::Url = format!("{address}{path}").parse().unwrap();
+    desktop_connected::watch_window_load(shell.handle(), &url, true);
 }
 
 /**
@@ -1179,11 +1185,13 @@ fn a_crash_before_the_page_says_it_traded_is_closed_by_the_next_launch() {
 
 /**
 A page from an older OpenBot says only when the trade fails: when it works, it goes on to the page
-the sign-in was for (home, for Connect) and says nothing. The window loading any page of that
-OpenBot but the trade's own while the trade waits (here a redirect away from home) ends setup and
-counts Connect `completed`, as before setup waited for the page: the same events, and no
-`setup_abandoned` on quit or at the next launch. The trade's own page loading is not it, and a
-page that says so afterwards (a new page whose word reached the desktop late) counts nothing more.
+the sign-in was for (home, for Connect) and says nothing. Once the trade's page has loaded, the
+window loading any page of that OpenBot but that one while the trade waits (here a redirect away
+from home) ends setup and counts Connect `completed`, the same events as before setup waited for
+the page, and no `setup_abandoned` on quit or at the next launch. A load elsewhere before the
+trade's page loaded (something in front of OpenBot sending the window away first) is not it, nor
+is the trade's page starting to load, and a page that says so afterwards (a new page whose word
+reached the desktop late) counts nothing more.
 */
 #[test]
 fn an_older_page_that_goes_on_without_saying_ends_setup_as_before() {
@@ -1207,11 +1215,13 @@ fn an_older_page_that_goes_on_without_saying_ends_setup_as_before() {
             },
         ];
         shown.extend(connect_through_the_window(&shell, &address, named));
-        window_loads(
-            &shell,
-            &address,
-            openbot_desktop_lib::connected::window::SIGNED_IN_PATH,
-        );
+        let page = openbot_desktop_lib::connected::window::SIGNED_IN_PATH;
+        window_loads(&shell, &address, page);
+        window_loads(&shell, &address, "/cdn-cgi/challenge-platform/check");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(queued(&shell), shown, "named {named}: not before its page loaded");
+        window_loads(&shell, &address, page);
+        window_loaded(&shell, &address, page);
         assert_eq!(queued(&shell), shown, "named {named}: not yet");
         window_loads(&shell, &address, "/channel/c_1");
         if named {
