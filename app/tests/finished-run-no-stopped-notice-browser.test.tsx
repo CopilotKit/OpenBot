@@ -478,7 +478,11 @@ async function answer(request: Request): Promise<Response | undefined> {
       },
       201,
     );
-  // How the run ended, as getConversationRun answers: succeeded, or interrupted (its server went).
+  /*
+   * How the run ended, as getConversationRun answers: succeeded, or failed (its server went: "failed:
+   * ... its server ended it on the way down"). Not interrupted, which is a run that stopped to ask a
+   * person and waits on them.
+   */
   const ran = path.match(
     new RegExp(`^${ORGANIZATION}/conversations/${CONVERSATION}/runs/([^/]+)$`),
   );
@@ -489,7 +493,7 @@ async function answer(request: Request): Promise<Response | undefined> {
         outcome: scene.finished
           ? "succeeded"
           : scene.stopped
-            ? "interrupted"
+            ? "failed"
             : null,
         endedAt: scene.endedAt ? new Date(scene.endedAt).toISOString() : null,
       },
