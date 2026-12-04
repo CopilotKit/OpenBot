@@ -1,5 +1,6 @@
 import type { OpenBotPage } from "@openbot/shared/artifacts/page-runtime";
 import { createOpenBotPage } from "@openbot/shared/artifacts/page-runtime";
+import { installPageStorage } from "./page-storage";
 import {
   BRIDGE_PROTOCOL,
   BRIDGE_TAG,
@@ -12,9 +13,10 @@ import {
 
 /*
  * THE BRIDGE'S PAGE RUNTIME: the first script of every artifact page OpenBot serves, bundled on
- * its own into the artifacts kit's runtime.js. It imports nothing but the constants in wire.ts and
- * the page side of the person's capabilities (shared/artifacts/page-runtime.ts, plain TypeScript
- * with no imports of its own), and runs as it loads.
+ * its own into the artifacts kit's runtime.js. It imports nothing but the constants in wire.ts, the
+ * in-memory storage a sandboxed page is given (page-storage.ts), and the page side of the person's
+ * capabilities (shared/artifacts/page-runtime.ts, plain TypeScript with no imports of its own), and
+ * runs as it loads.
  *
  * It waits for the one `connect` the host posts, takes it only from the window that framed this
  * page and only once, and from then on talks on the port that came with it: it says it is ready,
@@ -212,6 +214,9 @@ export function install(): void {
   const scope = window as Window & { [INSTALLED]?: true };
   if (scope[INSTALLED]) return;
   scope[INSTALLED] = true;
+
+  // Before any of the page's own scripts: the storage the sandbox refuses it, held in memory.
+  installPageStorage();
 
   let port: MessagePort | null = null;
   const queue: Outgoing[] = [];

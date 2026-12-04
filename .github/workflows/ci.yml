@@ -707,6 +707,7 @@ jobs:
             app/tests/artifact-error-notice-layout.test.tsx
             app/tests/artifact-events-socket.test.ts
             app/tests/artifact-kinds-browser.test.tsx
+            app/tests/artifact-page-storage-browser.test.ts
             app/tests/artifact-sharing-screens-layout.test.tsx
             app/tests/artifact-sign-in-refusal-browser.test.tsx
             app/tests/artifact-tool-cards-browser.test.tsx
