@@ -705,6 +705,7 @@ jobs:
             app/tests/artifacts-kit.test.ts
             app/tests/artifacts-screens.test.tsx
             app/tests/board-row-layout.test.tsx
+            app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
