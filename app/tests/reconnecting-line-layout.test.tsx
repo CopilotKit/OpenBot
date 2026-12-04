@@ -307,8 +307,12 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
               .waitFor({ state: "detached" });
             await style(page);
             expect(await liveLine(page)).toEqual({ count: 0 });
-            // The new words settle in before they are shot.
-            await page.waitForTimeout(1000);
+            // The new words finish fading in before they are shot.
+            await page.waitForFunction(() =>
+              [
+                ...document.querySelectorAll('[data-slot="message-arriving"]'),
+              ].every((row) => getComputedStyle(row).opacity === "1"),
+            );
             await shoot(page, "5-cleared", name);
             await say(page, "finished");
           } finally {
