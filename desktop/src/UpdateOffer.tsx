@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
-import type { UpdateReadiness } from "../../shared/desktop-updates";
+import {
+  saysInstallFailure,
+  type UpdateReadiness,
+  updateUnderWay,
+} from "../../shared/desktop-updates";
 import { asProblem } from "./Problem";
 import { useUpdateOpenBotShowing } from "./UpdateOpenBot";
 
@@ -25,6 +29,11 @@ export type AppUpdate = {
    * here. Null before the shell starts on it; absent from a shell older than the field.
    */
   ready?: UpdateReadiness | null;
+  /**
+   * True when Update and restart asks to move to Applications first, in the app's own dialog:
+   * OpenBot is open from its disk image. Absent from a shell older than the field.
+   */
+  movesFirst?: boolean;
 };
 
 /**
@@ -80,7 +89,7 @@ export function UpdateOffer() {
     };
   }, [installing]);
 
-  const install = useCallback(async () => {
+  const install = useCallback(async (movesFirst: boolean | undefined) => {
     setInstalling(true);
     setFailure(null);
     try {
@@ -88,7 +97,7 @@ export function UpdateOffer() {
       await invoke("install_app_update");
     } catch (error) {
       setInstalling(false);
-      setFailure(asProblem(error).said);
+      if (saysInstallFailure(movesFirst)) setFailure(asProblem(error).said);
     }
   }, []);
 
@@ -108,6 +117,7 @@ export function UpdateOffer() {
   if (!offer || !version || version === declined) return null;
   const progress = offer.installing;
   const ready = offer.ready;
+  const busy = updateUnderWay(installing, progress, offer.movesFirst);
 
   return (
     <section className="update-offer" aria-labelledby="update-offer-title">
@@ -122,17 +132,15 @@ export function UpdateOffer() {
       <div className="row">
         <button
           type="button"
-          disabled={installing || progress !== null}
-          onClick={install}
+          disabled={busy}
+          onClick={() => void install(offer.movesFirst)}
         >
-          {installing || progress !== null
-            ? describe(progress)
-            : "Update and restart"}
+          {busy ? describe(progress) : "Update and restart"}
         </button>
         <button
           type="button"
           className="quiet"
-          disabled={installing || progress !== null}
+          disabled={busy}
           onClick={() => void decline(version)}
         >
           Not now

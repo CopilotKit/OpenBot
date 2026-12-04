@@ -30,6 +30,10 @@ page.__offer = {
 page.__TAURI_INTERNALS__ = {
   invoke: async (command: string) => {
     if (command === "plugin:openbot-desktop|update_offer") return page.__offer;
+    // Update and restart: the app's own dialog asks to move first when `movesFirst`, and either way
+    // nothing answers while the test looks.
+    if (command === "plugin:openbot-desktop|install_update")
+      return new Promise(() => {});
     throw `command ${command} not found`;
   },
   transformCallback: () => 0,
