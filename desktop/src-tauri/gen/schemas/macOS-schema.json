@@ -3009,6 +3009,12 @@
           "markdownDescription": "Enables the window_sign_in_failed command without any pre-configured scope."
         },
         {
+          "description": "Enables the window_signed_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:allow-window-signed-in",
+          "markdownDescription": "Enables the window_signed_in command without any pre-configured scope."
+        },
+        {
           "description": "Enables the zoom command without any pre-configured scope.",
           "type": "string",
           "const": "openbot-desktop:allow-zoom",
@@ -3289,6 +3295,12 @@
           "type": "string",
           "const": "openbot-desktop:deny-window-sign-in-failed",
           "markdownDescription": "Denies the window_sign_in_failed command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the window_signed_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "openbot-desktop:deny-window-signed-in",
+          "markdownDescription": "Denies the window_signed_in command without any pre-configured scope."
         },
         {
           "description": "Denies the zoom command without any pre-configured scope.",

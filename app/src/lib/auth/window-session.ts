@@ -1,5 +1,8 @@
 import { tryClient } from "@/lib/client";
-import type { WindowSignInFailure } from "@/lib/desktop/window-sign-in";
+import {
+  tellDesktopSignedIn,
+  type WindowSignInFailure,
+} from "@/lib/desktop/window-sign-in";
 import { signInReturnPath } from "./resume";
 
 /**
@@ -84,8 +87,8 @@ let once: Promise<WindowSessionAnswer> | null = null;
 
 /**
  * Take the fragment and swap its code, once per page however often the page is drawn: the code is
- * spent by the first try. Signed in, the window goes on to `next`, replacing this page in the
- * history.
+ * spent by the first try. Signed in, the page tells Desktop (`window_signed_in`), and the window
+ * goes on to `next`, replacing this page in the history.
  */
 export function finishWindowSignIn(): Promise<WindowSessionAnswer> {
   once ??= (async (): Promise<WindowSessionAnswer> => {
@@ -93,7 +96,10 @@ export function finishWindowSignIn(): Promise<WindowSessionAnswer> {
     if (!code || !codeVerifier)
       return { signedIn: false, reason: "invalid_code" };
     const answer = await redeemWindowSignIn(code, codeVerifier);
-    if (answer.signedIn) windowSessionDeps.go(next);
+    if (answer.signedIn) {
+      await tellDesktopSignedIn();
+      windowSessionDeps.go(next);
+    }
     return answer;
   })();
   return once;

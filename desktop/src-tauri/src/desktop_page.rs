@@ -73,12 +73,13 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 47] = [
+pub const PERMISSIONS: [&str; 48] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
     "openbot-desktop:allow-sign-in-with-browser",
     "openbot-desktop:allow-window-sign-in-failed",
+    "openbot-desktop:allow-window-signed-in",
     "openbot-desktop:allow-open-in-browser",
     "openbot-desktop:allow-change-connection",
     "openbot-desktop:allow-set-organization",
@@ -290,6 +291,27 @@ pub async fn window_sign_in_failed<R: tauri::Runtime>(
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         crate::desktop_connected::window_sign_in_failed_now(&app, reason)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/**
+OpenBot's page at `/desktop/signed-in` traded the code for the window's session, and says so before
+it goes on to the app, as it says when the trade fails (`window_sign_in_failed`). Setup ends with the
+connection then, and Connect from the first screen is counted `completed`
+(`desktop_connected::window_signed_in_now`). Refused from a page off the window's origin. A page from
+an older OpenBot never says it, and the desktop takes the window going on to the app as the same
+news.
+*/
+#[tauri::command]
+pub async fn window_signed_in<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::Webview<R>,
+) -> Result<(), String> {
+    let from = webview.url().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::window_signed_in_now(&app, from.as_ref())
     })
     .await
     .map_err(|error| error.to_string())?
@@ -774,6 +796,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             sign_in_refused,
             sign_in_with_browser,
             window_sign_in_failed,
+            window_signed_in,
             open_in_browser,
             change_connection,
             set_organization,
@@ -817,7 +840,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 47);
+        assert_eq!(super::PERMISSIONS.len(), 48);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

@@ -1962,8 +1962,9 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
     ) = serde_json::from_value(event)
     {
         match event {
-            // Setup already ended with a connection: a step it shows is counted, and a quit there
-            // is not `setup_abandoned`.
+            // A connection on record (`setup_ended_with_connection`): a step it shows is counted
+            // and starts no setup session, so a quit there is `setup_abandoned` only for a setup
+            // still open (a first window sign-in whose trade has not worked).
             telemetry::EventData::StepViewed { step }
                 if desktop_connected::setup_ended_with_connection(&app) =>
             {

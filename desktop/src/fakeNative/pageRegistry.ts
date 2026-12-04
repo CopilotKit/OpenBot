@@ -58,6 +58,7 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|update_offer",
   "plugin:openbot-desktop|usage_data",
   "plugin:openbot-desktop|window_sign_in_failed",
+  "plugin:openbot-desktop|window_signed_in",
   "plugin:openbot-desktop|zoom",
 ] as const;
 

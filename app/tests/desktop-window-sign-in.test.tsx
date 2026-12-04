@@ -24,8 +24,10 @@ import { test } from "./renderer-crash";
  *
  * - `/desktop/signed-in#code=…&code_verifier=…&next=…`: the fragment is read and gone from the
  *   address before anything is asked, the code and verifier are posted from the page's own origin,
- *   and the window goes on to `next` only when it is a path on this app. A refused code tells
- *   Desktop (`window_sign_in_failed`) and says the sign-in didn't finish.
+ *   and the window goes on to `next` only when it is a path on this app, once it told Desktop the
+ *   code traded (`window_signed_in`). A refused code tells Desktop (`window_sign_in_failed`) and
+ *   says the sign-in didn't finish. A Desktop without `window_signed_in`, or one that doesn't
+ *   answer it, never holds the window there.
  * - The sign-in screen inside Desktop asks Desktop to sign in in the person's browser
  *   (`sign_in_with_browser`). A desktop app without the command signs in as it always did.
  * - OpenBot refusing the window (401) goes to the sign-in screen, as in a browser, and never asks
@@ -66,9 +68,14 @@ const NEW_DESKTOP = [
   "sign_out",
   "sign_in_with_browser",
   "window_sign_in_failed",
+  "window_signed_in",
   "open_in_browser",
   "sign_in_refused",
 ];
+/** A Desktop with cookie mode from before the page said the code traded (`window_signed_in`). */
+const COOKIE_DESKTOP_BEFORE_TRADED = NEW_DESKTOP.filter(
+  (command) => command !== "window_signed_in",
+);
 /** A Desktop from before cookie mode. */
 const OLDER_DESKTOP = ["connection", "sign_out"];
 
@@ -373,6 +380,8 @@ async function inWindow(
     commands?: string[] | null;
     /** Commands the desktop app has but refuses, with what it says (`<kind>: <sentence>`). */
     refusals?: Record<string, string>;
+    /** Commands the desktop app has and never answers. */
+    unanswered?: string[];
     signedIn?: boolean;
     prepare?: (openbot: FakeOpenBot) => void;
     /** Something answering in OpenBot's place before the window opens, a captive portal say. */
@@ -406,9 +415,11 @@ async function inWindow(
     ({
       commands,
       refusals,
+      unanswered,
     }: {
       commands: string[] | null;
       refusals: Record<string, string>;
+      unanswered: string[];
     }) => {
       // How long the tab's history was when it first opened this OpenBot, kept across its pages.
       if (sessionStorage.getItem("test-history-start") === null)
@@ -433,6 +444,7 @@ async function inWindow(
           // The command's own refusal, in Desktop's words.
           const refusal = refusals[name];
           if (refusal !== undefined) throw refusal;
+          if (unanswered.includes(name)) return new Promise(() => {});
           if (name === "connection")
             return { mode: "connected", address: "https://my.open.bot" };
           return null;
@@ -442,6 +454,7 @@ async function inWindow(
     {
       commands: options.commands === undefined ? NEW_DESKTOP : options.commands,
       refusals: options.refusals ?? {},
+      unanswered: options.unanswered ?? [],
     },
   );
   openbot.keepCookie = () =>
@@ -569,6 +582,58 @@ describe.skipIf(!asked)(
             // Replaced, never pushed: back doesn't return to the page with the code.
             expect(await historyAdded(page)).toBe(0);
             expect(named(calls, "window_sign_in_failed")).toEqual([]);
+            // Desktop is told the code traded, once, after the trade and before the app asks
+            // anything: setup ends there, not before.
+            expect(named(calls, "window_signed_in")).toEqual([
+              { name: "window_signed_in", args: null },
+            ]);
+            const told = openbot.order.indexOf("desktop:window_signed_in");
+            expect(told).toBeGreaterThan(
+              openbot.order.indexOf("/api/auth/window/session"),
+            );
+            expect(told).toBeLessThan(openbot.order.indexOf(ME));
+          },
+        );
+      }, 240_000);
+
+      test(`a Desktop from before window_signed_in still goes on to next, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            path: fragment("/channel/c_1"),
+            commands: COOKIE_DESKTOP_BEFORE_TRADED,
+          },
+          async (page, openbot, calls) => {
+            await conversation(page);
+            expect(landed(page)).toBe("/channel/c_1");
+            expect(openbot.asked("/api/auth/window/session")).toHaveLength(1);
+            // Asked, refused in Tauri's words, and the window went on regardless.
+            expect(named(calls, "window_signed_in")).toHaveLength(1);
+            expect(named(calls, "window_sign_in_failed")).toEqual([]);
+          },
+        );
+      }, 240_000);
+
+      test(`a Desktop that doesn't answer window_signed_in never holds the window, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            path: fragment("/channel/c_1"),
+            unanswered: ["window_signed_in"],
+          },
+          async (page, openbot, calls) => {
+            // Traded and told: the window waits for Desktop's answer before it goes on, as long
+            // as it waits for none.
+            await until(
+              () =>
+                openbot.asked("/api/auth/window/session").length === 1 &&
+                named(calls, "window_signed_in").length === 1,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+            expect(landed(page)).toBe("/desktop/signed-in");
+            await conversation(page);
+            expect(landed(page)).toBe("/channel/c_1");
+            expect(named(calls, "window_signed_in")).toHaveLength(1);
           },
         );
       }, 240_000);
@@ -611,8 +676,10 @@ describe.skipIf(!asked)(
                 args: { reason: "invalid_code" },
               },
             ]);
-            // Not signed in, so the app behind the gate was never asked for.
+            // Not signed in, so the app behind the gate was never asked for, and Desktop was never
+            // told the code traded.
             expect(openbot.asked(ME)).toEqual([]);
+            expect(named(calls, "window_signed_in")).toEqual([]);
             await expect(
               page.getByRole("link", { name: "Sign in" }).getAttribute("href"),
             ).resolves.toBe("/sign");
@@ -660,6 +727,7 @@ describe.skipIf(!asked)(
             expect(named(calls, "window_sign_in_failed")).toEqual([
               { name: "window_sign_in_failed", args: { reason: "refused" } },
             ]);
+            expect(named(calls, "window_signed_in")).toEqual([]);
           },
         );
       }, 240_000);
@@ -673,6 +741,7 @@ describe.skipIf(!asked)(
               .waitFor();
             expect(openbot.asked("/api/auth/window/session")).toEqual([]);
             expect(named(calls, "window_sign_in_failed")).toHaveLength(1);
+            expect(named(calls, "window_signed_in")).toEqual([]);
           },
         );
       }, 240_000);

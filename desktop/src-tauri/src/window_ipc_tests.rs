@@ -193,6 +193,7 @@ fn window_shell() -> Connected {
             .invoke_handler(tauri::generate_handler![
                 desktop_page::sign_in_with_browser,
                 desktop_page::window_sign_in_failed,
+                desktop_page::window_signed_in,
                 desktop_page::open_in_browser,
                 desktop_page::sign_out,
                 desktop_page::sign_in_refused
@@ -740,45 +741,177 @@ fn an_older_openbot_and_a_sign_in_from_before_go_on_through_the_relay() {
     );
 }
 
+/// Where OpenBot's page trades the window's code: the window's address once Connect sent it there.
+fn signed_in_page(address: &str) -> String {
+    format!("{address}{}", openbot_desktop_lib::connected::window::SIGNED_IN_PATH)
+}
+
+/// OpenBot's page at `/desktop/signed-in` says it traded the window's code (`window_signed_in`).
+fn page_says_it_traded(shell: &Connected, address: &str) {
+    assert_eq!(
+        shell.ask(&signed_in_page(address), "plugin:openbot-desktop|window_signed_in"),
+        Ok(serde_json::Value::Null)
+    );
+}
+
+/// The window starts loading `path` on the OpenBot at `address`, as the webview reports each page
+/// load (`on_page_load`, through `watch_window_load`).
+fn window_loads(shell: &Connected, address: &str, path: &str) {
+    let url: tauri::Url = format!("{address}{path}").parse().unwrap();
+    desktop_connected::watch_window_load(shell.handle(), &url, false);
+}
+
+/// The window's load of `path` on the OpenBot at `address` finished, as the webview reports it.
+fn window_loaded(shell: &Connected, address: &str, path: &str) {
+    let url: tauri::Url = format!("{address}{path}").parse().unwrap();
+    desktop_connected::watch_window_load(shell.handle(), &url, true);
+}
+
 /**
-Setup ends with a connection through the window's own sign-in too (`connect_window_now` keeps the
-choice), and a first screen the window's sign-in puts back (the page could not trade its code:
-Sign in again, the choice still connected) starts no setup session: no `setup_abandoned` on quit,
-or at the next launch. Connect is asked as the window asks it, with the screen named (then counted
-`started` and `completed` before the trade) and, the defensive case, without
-(`connect_from_the_first_screen`).
+Connect pressed on the first screen, at an OpenBot that signs the window in itself, as the window
+asks it: when `named`, after its own `started` and with the screen and its wait; otherwise with the
+address alone. The window goes to OpenBot's page with its code, and nothing more is counted until
+that page says how the trade went. What it adds to usage data: the window's `started` when named.
+*/
+fn connect_through_the_window(
+    shell: &Connected,
+    address: &str,
+    named: bool,
+) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+    connect_through_the_window_from(
+        shell,
+        address,
+        named.then_some(openbot_desktop_lib::telemetry::ConnectScreen::ConnectOpenbot),
+    )
+}
+
+/// `connect_through_the_window`, pressed on `screen` (OpenBot Cloud's sign-in, or a company's
+/// OpenBot by its address), or with the address alone.
+fn connect_through_the_window_from(
+    shell: &Connected,
+    address: &str,
+    screen: Option<openbot_desktop_lib::telemetry::ConnectScreen>,
+) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+    use openbot_desktop_lib::telemetry::{ConnectOutcome, EventData};
+    let named = screen.is_some();
+    let before = queued(shell).len();
+    let mut asked = serde_json::json!({ "address": address });
+    if let Some(screen) = screen {
+        let name = serde_json::to_value(screen).unwrap();
+        window_says(
+            shell,
+            &serde_json::json!({
+                "kind": "openbot_connect", "screen": name, "outcome": "started"
+            }),
+        );
+        asked["screen"] = name;
+        asked["waitedMs"] = 400.into();
+    }
+    shell
+        .ask_with(SETUP, "connect_to_openbot", asked)
+        .expect("connected");
+    assert_eq!(
+        shell.window.url().unwrap().path(),
+        openbot_desktop_lib::connected::window::SIGNED_IN_PATH,
+        "the window is at the page that trades its code"
+    );
+    assert_eq!(
+        choice::read(&shell.config).window_origin(),
+        Some(address),
+        "the choice is saved before the trade"
+    );
+    let added: Vec<EventData> = queued(shell)[before..].to_vec();
+    let expected: Vec<EventData> = screen
+        .map(|screen| EventData::OpenbotConnect {
+            screen,
+            outcome: ConnectOutcome::Started,
+            duration_ms: None,
+        })
+        .into_iter()
+        .collect();
+    assert_eq!(added, expected, "named {named}: nothing counted before the trade");
+    expected
+}
+
+/// The shell's `failed` for Connect from the address screen, last in usage data, from the press: the
+/// trade OpenBot's page said failed.
+fn failed_last(shell: &Connected) -> openbot_desktop_lib::telemetry::EventData {
+    use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData};
+    let took = queued(shell).last().and_then(|event| match event {
+        EventData::OpenbotConnect {
+            outcome: ConnectOutcome::Failed,
+            duration_ms,
+            ..
+        } => *duration_ms,
+        _ => None,
+    });
+    assert!(took.is_some_and(|ms| ms >= 400), "{:?}", queued(shell));
+    EventData::OpenbotConnect {
+        screen: ConnectScreen::ConnectOpenbot,
+        outcome: ConnectOutcome::Failed,
+        duration_ms: took,
+    }
+}
+
+/// Usage data once it holds `count` events: the window's load is counted on a thread of its own.
+fn queued_once(shell: &Connected, count: usize) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+    wait_until("the window's load counted", || queued(shell).len() >= count);
+    queued(shell)
+}
+
+/// The shell's `completed` for Connect from the address screen, last in usage data, from the press
+/// (the window's 400 ms, then the sign-in and the trade).
+fn completed_last(shell: &Connected) -> openbot_desktop_lib::telemetry::EventData {
+    completed_last_from(
+        shell,
+        openbot_desktop_lib::telemetry::ConnectScreen::ConnectOpenbot,
+    )
+}
+
+/// `completed_last`, for Connect pressed on `screen`.
+fn completed_last_from(
+    shell: &Connected,
+    screen: openbot_desktop_lib::telemetry::ConnectScreen,
+) -> openbot_desktop_lib::telemetry::EventData {
+    use openbot_desktop_lib::telemetry::{ConnectOutcome, EventData};
+    let took = queued(shell).last().and_then(|event| match event {
+        EventData::OpenbotConnect {
+            outcome: ConnectOutcome::Completed,
+            duration_ms,
+            ..
+        } => *duration_ms,
+        _ => None,
+    });
+    assert!(took.is_some_and(|ms| ms >= 400), "{:?}", queued(shell));
+    EventData::OpenbotConnect {
+        screen,
+        outcome: ConnectOutcome::Completed,
+        duration_ms: took,
+    }
+}
+
+/**
+Setup ends with a connection through the window's own sign-in once OpenBot's page says it traded the
+window's code (`window_signed_in`), not before: Connect, named, is counted `completed` then, from the
+press, by the screen it was pressed on (a company's OpenBot by its address, or OpenBot Cloud's
+sign-in), and a quit afterwards is not `setup_abandoned`, nor is the next launch. Said again, or
+followed by the window going on to the app, it is counted once. Connect asked without the screen,
+the defensive case, ends setup the same way and counts nothing.
 */
 #[test]
-fn a_window_sign_in_ends_setup_and_its_sign_in_again_is_not_abandoned() {
-    use openbot_desktop_lib::telemetry::{EventData, Step};
-    for named in [true, false] {
-        let data = temp_root("openbot-window-sign-in-not-abandoned");
+fn a_window_sign_in_ends_setup_once_the_page_says_it_traded_the_code() {
+    use openbot_desktop_lib::telemetry::{ConnectScreen, EventData, Step};
+    for screen in [
+        Some(ConnectScreen::ConnectOpenbot),
+        Some(ConnectScreen::Cloud),
+        None,
+    ] {
+        let named = format!("{screen:?}");
+        let data = temp_root("openbot-window-sign-in-traded");
         let address = window_stand_in(WindowStand::new(true));
         let shell = window_shell();
         let (_browser, _opened) = approving_browser();
         desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
-        window_says(
-            &shell,
-            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
-        );
-        let connected = connect_from_the_first_screen(&shell, &address, named);
-        assert_eq!(
-            choice::read(&shell.config).window_origin(),
-            Some(address.as_str())
-        );
-        shell
-            .ask_with(
-                &format!("{address}/desktop/signed-in"),
-                "plugin:openbot-desktop|window_sign_in_failed",
-                serde_json::json!({ "reason": "invalid_code" }),
-            )
-            .expect("put back");
-        assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
-        assert_eq!(
-            choice::read(&shell.config).connected_to(),
-            Some(address.as_str()),
-            "named {named}: the choice kept"
-        );
         window_says(
             &shell,
             &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
@@ -791,12 +924,381 @@ fn a_window_sign_in_ends_setup_and_its_sign_in_again_is_not_abandoned() {
                 step: Step::ConnectOpenbot,
             },
         ];
-        shown.extend(connected);
-        shown.push(EventData::StepViewed {
+        shown.extend(connect_through_the_window_from(&shell, &address, screen));
+
+        page_says_it_traded(&shell, &address);
+        if let Some(screen) = screen {
+            shown.push(completed_last_from(&shell, screen));
+        }
+        assert_eq!(queued(&shell), shown, "{named}: once the page said so");
+        // Said again, and the window going on to the app: nothing more.
+        page_says_it_traded(&shell, &address);
+        window_loads(&shell, &address, "/");
+        assert_eq!(queued(&shell), shown, "{named}: counted once");
+        quit_and_relaunch_without_abandonment(shell, &data, shown, &named);
+    }
+}
+
+/**
+Sign in again after a first setup's trade failed: Connect again from the same screen, and once
+OpenBot's page says this trade worked, setup ends and Connect is counted `completed` for this go,
+with no `setup_abandoned` on quit or at the next launch.
+*/
+#[test]
+fn sign_in_again_after_a_failed_trade_ends_setup_once_the_page_says_it_traded() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    let data = temp_root("openbot-window-sign-in-again");
+    let address = window_stand_in(WindowStand::new(true));
+    let shell = window_shell();
+    let (_browser, _opened) = approving_browser();
+    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+    window_says(
+        &shell,
+        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+    );
+    let mut shown = vec![
+        EventData::StepViewed {
+            step: Step::Welcome,
+        },
+        EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        },
+    ];
+    shown.extend(connect_through_the_window(&shell, &address, true));
+    shell
+        .ask_with(
+            &signed_in_page(&address),
+            "plugin:openbot-desktop|window_sign_in_failed",
+            serde_json::json!({ "reason": "refused" }),
+        )
+        .expect("put back");
+    shown.push(failed_last(&shell));
+    window_says(
+        &shell,
+        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+    );
+    shown.push(EventData::StepViewed {
+        step: Step::ConnectOpenbot,
+    });
+    shown.extend(connect_through_the_window(&shell, &address, true));
+    page_says_it_traded(&shell, &address);
+    shown.push(completed_last(&shell));
+    assert_eq!(queued(&shell), shown);
+    quit_and_relaunch_without_abandonment(shell, &data, shown, "signed in again");
+}
+
+/**
+The window shown anew while a trade waits (the setup window opening the saved connection, as it
+does after a page load that never arrived): that trade's page is gone, so the trade is dropped, and
+neither the window loading home nor a late word from a page counts it. Setup has not ended: a quit
+is `setup_abandoned`. That window can't come back signed in by that trade: only OpenBot's page
+trades the code, and a page that traded says so before it goes on.
+*/
+#[test]
+fn the_window_shown_anew_drops_a_waiting_trade() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    let data = temp_root("openbot-window-shown-anew");
+    let address = window_stand_in(WindowStand::new(true));
+    let shell = window_shell();
+    let (_browser, _opened) = approving_browser();
+    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+    window_says(
+        &shell,
+        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+    );
+    let mut shown = vec![
+        EventData::StepViewed {
+            step: Step::Welcome,
+        },
+        EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        },
+    ];
+    shown.extend(connect_through_the_window(&shell, &address, true));
+    // The trade's page loaded, so a load elsewhere would count, were the trade still waiting.
+    window_loaded(
+        &shell,
+        &address,
+        openbot_desktop_lib::connected::window::SIGNED_IN_PATH,
+    );
+    shell
+        .ask(SETUP, "show_connected")
+        .expect("shown again at its own origin");
+    window_loads(&shell, &address, "/");
+    // The window is home now: no page there trades a code.
+    assert!(shell
+        .ask(&signed_in_page(&address), "plugin:openbot-desktop|window_signed_in")
+        .is_err());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(queued(&shell), shown, "nothing counted");
+    desktop_telemetry::shutdown(shell.handle());
+    shown.push(EventData::SetupAbandoned {
+        step: Step::ConnectOpenbot,
+    });
+    assert_eq!(queued(&shell), shown);
+    drop(shell);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/**
+OpenBot's page could not trade the window's code (`window_sign_in_failed`, which every page says):
+Sign in again comes up at that address with the choice still connected, Connect from the first
+screen is counted `failed` from the press (never `completed`), and setup has not ended, so a quit
+there is `setup_abandoned`, at the screen the setup was on, and the next launch says it no more. A
+page that then says it traded changes nothing.
+*/
+#[test]
+fn a_window_sign_in_whose_trade_failed_is_abandoned_on_quit() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    for named in [true, false] {
+        let data = temp_root("openbot-window-trade-failed");
+        let address = window_stand_in(WindowStand::new(true));
+        let shell = window_shell();
+        let (_browser, _opened) = approving_browser();
+        desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let mut shown = vec![
+            EventData::StepViewed {
+                step: Step::Welcome,
+            },
+            EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            },
+        ];
+        shown.extend(connect_through_the_window(&shell, &address, named));
+        shell
+            .ask_with(
+                &signed_in_page(&address),
+                "plugin:openbot-desktop|window_sign_in_failed",
+                serde_json::json!({ "reason": "invalid_code" }),
+            )
+            .expect("put back");
+        assert_eq!(shell.window.url().unwrap().as_str(), SETUP);
+        let kept = choice::read(&shell.config);
+        assert_eq!(kept.connected_to(), Some(address.as_str()), "the choice kept");
+        assert_eq!(kept.window, None, "the window's sign-in let go");
+        if named {
+            shown.push(failed_last(&shell));
+        }
+        // Too late, and off the window's origin now: refused, and nothing counted.
+        assert!(shell
+            .ask(&signed_in_page(&address), "plugin:openbot-desktop|window_signed_in")
+            .is_err());
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        // Sign in again is the same screen, said again only after another event (`failed`): the
+        // same screen twice in a row is said once.
+        if named {
+            shown.push(EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            });
+        }
+        assert_eq!(queued(&shell), shown, "named {named}: no completed");
+
+        desktop_telemetry::shutdown(shell.handle());
+        shown.push(EventData::SetupAbandoned {
             step: Step::ConnectOpenbot,
         });
+        assert_eq!(queued(&shell), shown, "named {named}: on quit");
+        let next = relaunched(&shell, &data);
+        shown.push(EventData::StepViewed {
+            step: Step::Welcome,
+        });
+        assert_eq!(queued(&next), shown, "named {named}: next launch");
+        drop(next);
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}
+
+/**
+Quit while OpenBot's page is still trading the window's code, before it said how it went: setup has
+not ended, so the quit is `setup_abandoned` at the screen the setup was on, and Connect is not
+counted `completed`.
+*/
+#[test]
+fn a_quit_before_the_page_says_it_traded_is_abandoned() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    let data = temp_root("openbot-window-quit-before-trade");
+    let address = window_stand_in(WindowStand::new(true));
+    let shell = window_shell();
+    let (_browser, _opened) = approving_browser();
+    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+    window_says(
+        &shell,
+        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+    );
+    let mut shown = vec![
+        EventData::StepViewed {
+            step: Step::Welcome,
+        },
+        EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        },
+    ];
+    shown.extend(connect_through_the_window(&shell, &address, true));
+    desktop_telemetry::shutdown(shell.handle());
+    shown.push(EventData::SetupAbandoned {
+        step: Step::ConnectOpenbot,
+    });
+    assert_eq!(queued(&shell), shown);
+    drop(shell);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/**
+A crash while OpenBot's page is still trading the window's code: the connection was saved before the
+trade, so the next launch finds it and closes the setup session without `setup_abandoned`, as it
+did before setup waited for the page (the limit desktop/TELEMETRY.md gives under
+`setup_abandoned`). A quit is `setup_abandoned` (`a_quit_before_the_page_says_it_traded_is_abandoned`).
+*/
+#[test]
+fn a_crash_before_the_page_says_it_traded_is_closed_by_the_next_launch() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    let data = temp_root("openbot-window-crash-before-trade");
+    let address = window_stand_in(WindowStand::new(true));
+    let shell = window_shell();
+    let (_browser, _opened) = approving_browser();
+    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+    window_says(
+        &shell,
+        &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+    );
+    let mut shown = vec![
+        EventData::StepViewed {
+            step: Step::Welcome,
+        },
+        EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        },
+    ];
+    shown.extend(connect_through_the_window(&shell, &address, true));
+    // No quit: the app ends where it is, and the next launch reads what it left.
+    let next = relaunched(&shell, &data);
+    shown.push(EventData::StepViewed {
+        step: Step::Welcome,
+    });
+    assert_eq!(queued(&next), shown);
+    drop(next);
+    drop(shell);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/**
+A page from an older OpenBot says only when the trade fails: when it works, it goes on to the page
+the sign-in was for (home, for Connect) and says nothing. Once the trade's page has loaded, the
+window loading any page of that OpenBot but that one while the trade waits (here a redirect away
+from home) ends setup and counts Connect `completed`, the same events as before setup waited for
+the page, and no `setup_abandoned` on quit or at the next launch. A load elsewhere before the
+trade's page loaded (something in front of OpenBot sending the window away first) is not it, nor
+is the trade's page starting to load, and a page that says so afterwards (a new page whose word
+reached the desktop late) counts nothing more.
+*/
+#[test]
+fn an_older_page_that_goes_on_without_saying_ends_setup_as_before() {
+    use openbot_desktop_lib::telemetry::{EventData, Step};
+    for named in [true, false] {
+        let data = temp_root("openbot-window-older-page");
+        let address = window_stand_in(WindowStand::new(true));
+        let shell = window_shell();
+        let (_browser, _opened) = approving_browser();
+        desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+        window_says(
+            &shell,
+            &serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" }),
+        );
+        let mut shown = vec![
+            EventData::StepViewed {
+                step: Step::Welcome,
+            },
+            EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            },
+        ];
+        shown.extend(connect_through_the_window(&shell, &address, named));
+        let page = openbot_desktop_lib::connected::window::SIGNED_IN_PATH;
+        window_loads(&shell, &address, page);
+        window_loads(&shell, &address, "/cdn-cgi/challenge-platform/check");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(queued(&shell), shown, "named {named}: not before its page loaded");
+        window_loads(&shell, &address, page);
+        window_loaded(&shell, &address, page);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(queued(&shell), shown, "named {named}: not yet");
+        window_loads(&shell, &address, "/channel/c_1");
+        if named {
+            queued_once(&shell, shown.len() + 1);
+            shown.push(completed_last(&shell));
+        } else {
+            // Nothing to count: setup ends, which the quit below shows.
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        assert_eq!(queued(&shell), shown, "named {named}: went on");
+        page_says_it_traded(&shell, &address);
+        window_loads(&shell, &address, "/");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(queued(&shell), shown, "named {named}: counted once");
         quit_and_relaunch_without_abandonment(shell, &data, shown, &format!("named {named}"));
     }
+}
+
+/**
+`window_signed_in` is the page's own, asked from the window's origin: the setup window, another
+host, another port and a window with no OpenBot at its own origin are refused, and nothing is
+counted for them.
+*/
+#[test]
+fn only_the_windows_own_page_says_it_traded() {
+    use openbot_desktop_lib::telemetry::{ConnectOutcome, EventData};
+    let data = temp_root("openbot-window-signed-in-origin");
+    let address = window_stand_in(WindowStand::new(true));
+    let shell = window_shell();
+    let (_browser, _opened) = approving_browser();
+    desktop_telemetry::initialize_for_test(shell.handle(), data.to_path_buf());
+    let say = |from: &str| shell.ask(from, "plugin:openbot-desktop|window_signed_in");
+    assert!(say(&signed_in_page(&address)).is_err(), "no window signed in");
+    connect_through_the_window(&shell, &address, true);
+    let port = reqwest::Url::parse(&address).unwrap().port().unwrap();
+    for elsewhere in [
+        SETUP.to_owned(),
+        "https://evil.example/desktop/signed-in".to_owned(),
+        format!("http://127.0.0.1:{}/desktop/signed-in", port + 1),
+        format!("http://localhost:{port}/desktop/signed-in"),
+    ] {
+        assert!(say(&elsewhere).is_err(), "{elsewhere}");
+    }
+    let completed = |shell: &Connected| {
+        queued(shell)
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    EventData::OpenbotConnect {
+                        outcome: ConnectOutcome::Completed,
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+    // Another page on the window's own origin is not the one that trades the code.
+    let trading = shell.window.url().unwrap();
+    shell
+        .window
+        .navigate(format!("{address}/settings").parse().unwrap())
+        .unwrap();
+    assert!(say(&format!("{address}/settings")).is_err(), "another page");
+    shell.window.navigate(trading).unwrap();
+    assert_eq!(completed(&shell), 0);
+    page_says_it_traded(&shell, &address);
+    assert_eq!(completed(&shell), 1);
+    drop(shell);
+    let _ = std::fs::remove_dir_all(&data);
 }
 
 /**
