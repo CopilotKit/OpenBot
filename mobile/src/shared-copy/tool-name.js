@@ -5708,6 +5708,11 @@ var OWN_TOOLS = {
     attempted: "Draw an interface",
     failed: "Didn't draw an interface"
   },
+  read_ui_guide: {
+    running: "Getting ready to draw",
+    done: "Got ready to draw",
+    answersTheModel: true
+  },
   list_bots: {
     running: "Checking existing Bots",
     done: "Checked existing Bots"
