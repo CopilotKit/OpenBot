@@ -112,9 +112,11 @@ export function ToField({
   const anchor = useComboboxAnchor();
   const [typed, setTyped] = useState("");
   const search = peopleSearchText(useDebounced(typed, DEBOUNCE_MS));
+  // People are offered from the moment the list opens, not only once a name is typed: a list of
+  // Bots alone read as if To: took nobody else.
   const found = useQuery({
     ...peopleSearchQueryOptions(search),
-    enabled: peopleOffered && search !== "",
+    enabled: peopleOffered && (open || search !== ""),
   });
   const needle = typed.trim().toLowerCase();
 
@@ -133,7 +135,7 @@ export function ToField({
     });
   // Full of people, the list offers Bots only.
   const morePeople = peopleOffered && people.length < MAX_PEOPLE;
-  const foundPeople = morePeople && search !== "" ? (found.data ?? []) : [];
+  const foundPeople = morePeople ? (found.data ?? []) : [];
   const offeredPeople = foundPeople.filter((person) => person.id !== meId);
   if (offeredPeople.length > 0)
     groups.push({
@@ -204,10 +206,14 @@ export function ToField({
         ))}
         <ComboboxChipsInput placeholder={placeholder} ref={inputRef} />
       </ComboboxChips>
-      {/* Allow max-w to constrain the popup even though its anchor is full-width. */}
+      {/*
+       * Allow max-w to constrain the popup even though its anchor is full-width. Wide enough for a
+       * name with its email or title, and tall enough that the people under the Bots show without
+       * scrolling.
+       */}
       <ComboboxContent
         anchor={anchor}
-        className="flex min-w-0 max-w-lg flex-col"
+        className="flex min-w-0 max-w-2xl flex-col"
         sideOffset={12}
       >
         <div className="shrink-0 border-b p-1">
@@ -225,13 +231,13 @@ export function ToField({
           </button>
         </div>
         <ComboboxEmpty>
-          {peopleOffered && search !== "" && found.isFetching
+          {peopleOffered && found.isFetching
             ? "Searching…"
             : peopleOffered
               ? "No Bots or people found."
               : "No Bots found."}
         </ComboboxEmpty>
-        <ComboboxList className="min-h-0">
+        <ComboboxList className="max-h-[min(30rem,calc(var(--available-height)---spacing(9)))] min-h-0">
           {(group: PickGroup) => (
             <ComboboxGroup items={group.items} key={group.value}>
               <ComboboxLabel>{group.value}</ComboboxLabel>

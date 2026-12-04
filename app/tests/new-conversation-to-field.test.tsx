@@ -36,11 +36,10 @@ import { settleReactWork } from "./settle-react-work";
  *
  * Reported by the owner: a conversation with a Bot and a person could not be started from scratch;
  * the conversation had to be made first and the person invited after. The People line was there, but
- * only once a Bot was picked, and nobody found it. Now To: takes Bots and people, a card in the empty
- * middle offers who to start with (a click, or Option and a digit), and a person with no Bot lets
- * OpenBot pick the Bot from the message.
+ * only once a Bot was picked, and nobody found it. Now To: takes Bots and people, lists both the moment
+ * it opens, and a person with no Bot lets OpenBot pick the Bot from the message.
  *
- * Everything above `fetch` is real: the route, its To: field, the card, the composer, the start
+ * Everything above `fetch` is real: the route, its To: field, the composer, the start
  * sequences in lib/channels/start.ts and the generated client.
  */
 
@@ -357,6 +356,16 @@ test("a person in To: says what a shared conversation is, and comes out again", 
       "Bots here work for the conversation. They can't use anyone's personal accounts, and everyone here can ask them.",
     ),
   ).toBeNull();
+});
+
+test("To: lists people as well as Bots the moment it opens, never the person themselves", async () => {
+  const view = renderApp();
+  const user = userEvent.setup({ document });
+  await user.click(await to(view));
+  expect(await view.findByRole("option", { name: /Ada/ })).not.toBeNull();
+  expect(await view.findByRole("option", { name: /Marcus/ })).not.toBeNull();
+  expect(view.getByText("People")).not.toBeNull();
+  expect(view.queryByRole("option", { name: /^Me\b/ })).toBeNull();
 });
 
 test("typing a name in To: finds people too", async () => {
