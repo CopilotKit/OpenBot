@@ -432,9 +432,9 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud.rs",
-    what: /^\/api\/v2\/(people\/me\/organizations|organizations\/\{\}\{path\})$/,
+    what: /^\/api\/v2\/(people\/me\/(organizations|desktop-installations)|organizations\/\{\}\{path\})$/,
     rule: "hand-built-v2",
-    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person",
+    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person, and the installation told to OpenBot Cloud after the move's sign-in (recordDesktopInstallation, held to the spec by api/openapi-desktop-installations.test.ts)",
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud/tests.rs",

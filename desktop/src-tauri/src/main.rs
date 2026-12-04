@@ -28,9 +28,9 @@ mod zoom;
 mod test_support;
 
 use openbot_desktop_lib::{
-    acquire, app_update, deployment, deployment_release, docker_config, early_downloads, engine,
-    engine_versions, env as openbot_env, harness, host_access, install, local_eval,
-    local_eval_state, logging, machine_size, own_machine, preparation,
+    acquire, app_location, app_update, deployment, deployment_release, docker_config,
+    early_downloads, engine, engine_versions, env as openbot_env, harness, host_access, install,
+    local_eval, local_eval_state, logging, machine_size, own_machine, preparation,
     problem::{LeftoverReset, Problem},
     provider, pull_metrics, quiet, recorder_external, recorder_host, recorder_install,
     security_floor, stack, superseded_images, telemetry, tray, troubleshooting, uninstall,
@@ -48,12 +48,25 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
 /// What the shell is running, so the window and the tray say the same thing.
+/// A test's answer to one of the shell's native dialogs: whether the first button was chosen.
+#[cfg(test)]
+type AnswerPrompt = Box<dyn FnMut(&app_update::Prompt) -> bool + Send>;
+
 #[derive(Default)]
 struct Shell {
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
     update_cancelled: std::sync::atomic::AtomicBool,
+    /// The offer to move to Applications is on screen, or the move it started is under way
+    /// (`offer_move_for_update`): a second Update and restart meanwhile asks nothing more.
+    asking_to_move: std::sync::atomic::AtomicBool,
+    /// Where a test says this app runs from, in place of `std::env::current_exe` (`this_app_place`).
+    #[cfg(test)]
+    place_for_test: Mutex<Option<app_location::Place>>,
+    /// How a test answers the shell's native dialogs, in place of showing them (`show_prompt`).
+    #[cfg(test)]
+    prompts_for_test: Mutex<Option<AnswerPrompt>>,
     /// What the status reads know of the engine between them, and whether the Status window shows.
     status_reads: desktop_status::StatusReads,
     /// Session-only local folder authority; shutdown retires it before stopping the API server.
@@ -3297,6 +3310,12 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
             Ok(app_update::Asked::Available { version, .. }) => Some(version.clone()),
             _ => None,
         };
+        // Open from its disk image or a translocated copy, OpenBot can't install the update where
+        // it is: the offer is to move first, in one dialog, which says itself how it went.
+        if offered.is_some() && this_app_place(&app).needs_move() {
+            let _ = update_or_move(app).await;
+            return;
+        }
         let answering = app.clone();
         show_prompt(&app, app_update::prompt(&asked), move |update| {
             let Some(version) = offered else {
@@ -3310,7 +3329,7 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
             }
             tauri::async_runtime::spawn(async move {
                 // Returns only when it failed: on success the app restarts into the new version.
-                if let Err(problem) = install_app_update_now(answering.clone()).await {
+                if let Err(problem) = update_or_move(answering.clone()).await {
                     show_prompt(
                         &answering,
                         app_update::install_failed(&problem.said),
@@ -3328,11 +3347,23 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
 /// On macOS, OpenBot's own alert, with OpenBot's icon (`native_alert`): the dialog plugin shows a
 /// message with no parent window in an alert the system draws, with its grey note icon. Elsewhere,
 /// the dialog plugin's message, which on Windows carries the information icon a message box should.
-fn show_prompt(
-    app: &tauri::AppHandle,
+fn show_prompt<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     prompt: app_update::Prompt,
     answered: impl FnOnce(bool) + Send + 'static,
 ) {
+    #[cfg(test)]
+    if let Some(answer) = app
+        .state::<Shell>()
+        .prompts_for_test
+        .lock()
+        .unwrap()
+        .as_mut()
+    {
+        let go = answer(&prompt);
+        std::thread::spawn(move || answered(go));
+        return;
+    }
     #[cfg(target_os = "macos")]
     {
         let shown = app.run_on_main_thread(move || {
@@ -3374,6 +3405,7 @@ fn app_update_status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_update
         &app.package_info().version,
         config.as_deref(),
         app_update_feed(app).is_some(),
+        this_app_place(app).needs_move(),
     )
 }
 
@@ -3664,6 +3696,199 @@ fn quit_done_for_restart(quit: &QuitState) {
     *quit.phase.lock().unwrap() = QuitPhase::Complete(tauri::RESTART_EXIT_CODE);
 }
 
+/// Where this running app is, as far as an update is concerned (`app_location`).
+fn this_app_place<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_location::Place {
+    #[cfg(test)]
+    if let Some(place) = app.state::<Shell>().place_for_test.lock().unwrap().clone() {
+        return place;
+    }
+    let _ = app;
+    match std::env::current_exe() {
+        Ok(exe) => app_location::place(&exe),
+        Err(error) => {
+            log::warn!("[move to Applications] could not read where OpenBot runs from: {error}");
+            app_location::Place::Fine
+        }
+    }
+}
+
+/**
+Copy this app into Applications (`app_location::move_into`) and start what opens the moved app once
+this one has quit, ejecting the disk image it came on (`app_location::open_after_quit`). The caller
+quits. `/Applications` when this person can write to it, or the Applications folder in their home.
+*/
+fn move_to_applications(place: &app_location::Place) -> Result<app_location::Moved, String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let folder = app_location::applications_folder(Path::new("/Applications"), home.as_deref());
+    let moved = app_location::move_into(place, &folder, app_location::trash)?;
+    app_location::open_after_quit(std::process::id(), &moved, Path::new("/usr/bin/open"))
+        .map_err(|error| format!("could not start opening {}: {error}", moved.app.display()))?;
+    log::info!(
+        "[move to Applications] moved to {}; opening it after this one quits{}",
+        moved.app.display(),
+        moved
+            .eject
+            .as_ref()
+            .map(|volume| format!(", then ejecting {}", volume.display()))
+            .unwrap_or_default()
+    );
+    Ok(moved)
+}
+
+/**
+OpenBot open from its disk image, or from a copy Gatekeeper translocated, asks to move to
+Applications before anything else opens or starts, as LetsMove asks before an app finishes
+launching. Move to Applications moves it, and this copy quits at once: nothing has started yet. Not
+now carries on where it is, and the next launch asks again; updating still asks first
+(`offer_move_for_update`).
+*/
+fn offer_move_at_launch(app: &tauri::AppHandle) {
+    let place = this_app_place(app);
+    if !place.needs_move() {
+        return;
+    }
+    log::info!("[move to Applications] open from {place:?}; asking at launch");
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            log::error!("[move to Applications] the launch offer was not on the main thread");
+            return;
+        };
+        let prompt = app_location::at_launch(&place);
+        let show = |prompt: app_update::Prompt| {
+            openbot_desktop_lib::native_alert::ask(
+                mtm,
+                &prompt.title,
+                &prompt.message,
+                prompt.buttons,
+            )
+        };
+        if !show(prompt) {
+            log::info!("[move to Applications] not now");
+            return;
+        }
+        match move_to_applications(&place) {
+            Ok(_) => {
+                log::logger().flush();
+                std::process::exit(0);
+            }
+            Err(error) => {
+                log::error!("[move to Applications] the move failed: {error}");
+                show(app_location::move_failed());
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/**
+Every Update and restart: the banner and Settings > This computer in OpenBot's page, the gate for
+an OpenBot that needs a newer app, the setup window, and Check for Updates…. The one way to
+`install_app_update_now`.
+
+Where OpenBot can't install (`this_app_place`), it asks to move to Applications first
+(`offer_move_for_update`) and downloads nothing: from a disk image the download only ever ended in
+"Read-only file system". Everywhere else, the update installs as it always has.
+*/
+async fn update_or_move<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+    let place = this_app_place(&app);
+    if place.needs_move() {
+        return offer_move_for_update(app, place).await;
+    }
+    install_app_update_now(app).await
+}
+
+/// Update and restart while OpenBot can't install where it is: the offer to move first, in a
+/// native dialog, which says itself how it went. Not now leaves everything as it was. A press
+/// while the offer is up, or its move is under way, asks nothing more.
+async fn offer_move_for_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    place: app_location::Place,
+) -> Result<(), Problem> {
+    let not_moved = || Err(Problem::plain(app_location::NOT_MOVED));
+    if app
+        .state::<Shell>()
+        .asking_to_move
+        .swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
+        return not_moved();
+    }
+    let asked_no_more = || {
+        app.state::<Shell>()
+            .asking_to_move
+            .store(false, std::sync::atomic::Ordering::SeqCst)
+    };
+    let version = app
+        .state::<Shell>()
+        .app_update
+        .newer()
+        .map(|v| v.to_string());
+    let (answer, answered) = std::sync::mpsc::channel();
+    show_prompt(
+        &app,
+        app_location::at_update(&place, version.as_deref()),
+        move |go| {
+            let _ = answer.send(go);
+        },
+    );
+    let go = tauri::async_runtime::spawn_blocking(move || answered.recv().unwrap_or(false))
+        .await
+        .unwrap_or(false);
+    if !go {
+        log::info!("[move to Applications] not now, at update");
+        asked_no_more();
+        return not_moved();
+    }
+    if move_for_update(app.clone(), place).await {
+        Ok(())
+    } else {
+        asked_no_more();
+        not_moved()
+    }
+}
+
+/**
+Move to Applications chosen at update time, with OpenBot running: the copy first, so a copy that
+fails leaves everything running as it was, and says so. Then this copy quits through Quit itself,
+cleanup and all, and the moved app opens once it has and starts everything again.
+
+Not an update's stop, which leaves the local backend running for the version that restarts in the
+same place. Here the backend's own helpers were started by the command-line tool inside the disk
+image, and on the Mac box (2026-12-04) its sign-in worker went on running from the ejected image,
+holding the backend's port: the moved app's Start then failed with "No recorded local stack was
+found", and again with "Another app is using a network port". Quit stops the backend and its helpers
+as it always does, so nothing runs from the image when it is ejected. As LetsMove and Electron's
+move do, the app quits and the moved copy starts fresh. It offers the update again from there.
+Whether it moved: when it did, this copy is quitting.
+*/
+async fn move_for_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    place: app_location::Place,
+) -> bool {
+    let guard = match RuntimeUpdateGuard::begin(&app) {
+        Ok(guard) => guard,
+        Err(problem) => {
+            show_prompt(&app, app_update::install_failed(&problem.said), |_| {});
+            return false;
+        }
+    };
+    let moved = tauri::async_runtime::spawn_blocking(move || move_to_applications(&place))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|moved| moved);
+    if let Err(error) = moved {
+        log::error!("[move to Applications] the move failed: {error}");
+        show_prompt(&app, app_location::move_failed(), |_| {});
+        return false;
+    }
+    drop(guard);
+    // Quit, as the menu's Quit does: its cleanup stops OpenBot and the local backend, then exits.
+    app.exit(0);
+    true
+}
+
 /// The setup window's update offer: the same answer the banner in OpenBot's page reads.
 #[tauri::command]
 async fn app_update_offer(app: tauri::AppHandle) -> app_update::Status {
@@ -3685,7 +3910,7 @@ async fn dismiss_app_update(app: tauri::AppHandle, version: String) -> Result<()
 
 #[tauri::command]
 async fn install_app_update(app: tauri::AppHandle) -> Result<(), Problem> {
-    install_app_update_now(app).await
+    update_or_move(app).await
 }
 
 #[tauri::command]
@@ -15748,6 +15973,9 @@ fn main() {
             _ => {}
         })
         .setup(move |app| {
+            // Open from its disk image or a translocated copy: asked to move to Applications
+            // before any window opens or anything starts, and quits here if it moves.
+            offer_move_at_launch(app.handle());
             build_main_window(app.handle())?;
             log_launch(app.handle(), local_offset);
             desktop_onepassword::start(app.handle());
@@ -16211,7 +16439,7 @@ mod check_for_updates_tests {
     #[test]
     fn the_update_answers_show_openbots_icon_on_the_mac() {
         let main = include_str!("main.rs");
-        let shown = &main[main.find("\nfn show_prompt(").unwrap()..];
+        let shown = &main[main.find("\nfn show_prompt<").unwrap()..];
         let shown = &shown[..shown.find("\n}\n").unwrap()];
         let mac = &shown[shown.find("#[cfg(target_os = \"macos\")]").unwrap()..];
         let mac = &mac[..mac.find("#[cfg(not(target_os = \"macos\"))]").unwrap()];
@@ -17003,6 +17231,7 @@ mod tests {
     include!("connected_ipc_tests.rs");
     include!("security_floor_ipc_tests.rs");
     include!("onepassword_ipc_tests.rs");
+    include!("update_or_move_ipc_tests.rs");
 
     // The release half (it starts the install thread) is the app's own launch; a test runs a debug build.
     #[cfg(debug_assertions)]
@@ -21842,9 +22071,9 @@ mod tests {
         // `held_back` first.
         let setup = &main[main.find(".setup(move |app| {\n").unwrap()..];
         assert!(
-            setup.starts_with(
-                ".setup(move |app| {\n            build_main_window(app.handle())?;\n            log_launch(app.handle(), local_offset);\n"
-            ),
+            setup.contains(
+                "offer_move_at_launch(app.handle());\n            build_main_window(app.handle())?;\n            log_launch(app.handle(), local_offset);\n"
+            ) && setup.starts_with(".setup(move |app| {\n            // Open from its disk image"),
             "{}",
             &setup[..400]
         );

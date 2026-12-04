@@ -13,6 +13,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspect } from "node:util";
+import { RETRIES, useRetryTiming } from "../src/retry.ts";
 import {
   always,
   type FakeProvider,
@@ -661,10 +662,15 @@ const DECK = Array.from(
     `## Slide ${slide + 1}\n\n- Spotify's use case\n- The Java/ADK POC\n- Open question ${slide + 1}`,
 ).join("\n\n---\n\n");
 
-test("A model's stream that breaks part way through a call on the gateway's /v1/responses ends the run saying the connection dropped, and carrying on answers", async () => {
+/*
+ * A stream that breaks once is asked again by the engine itself (reconnect.test.ts). One that keeps
+ * breaking through every try ends the run saying the connection dropped, as before.
+ */
+test("A model's stream that keeps breaking part way through a call on the gateway's /v1/responses ends the run, after every try, saying the connection dropped, and carrying on answers", async (t) => {
   if (live) return; // A broken stream is the fake provider's to script.
+  t.after(useRetryTiming({ firstWaitMs: 1, longestWaitMs: 2 }));
   const cut: Responder = (request, index) =>
-    index === 0
+    index <= RETRIES
       ? {
           text: "I'll make a short call deck around Spotify's use case and the Java/ADK POC.",
           calls: [
@@ -692,6 +698,7 @@ test("A model's stream that breaks part way through a call on the gateway's /v1/
         gateway.requests[0]!.path,
         "/api/model-provider/v1/responses",
       );
+      assert.equal(gateway.requests.length, RETRIES + 1, "every try was made");
       // What the person saw before it broke stays: the line and the call it was making.
       assert.match(words(first.events), /short call deck/);
       assert.ok(

@@ -27,6 +27,12 @@ export type ApiRequestOptions = RequestInit & {
    * `revalidated` in lib/api/revalidated.ts.
    */
   kept?: { etag: string; body: unknown };
+  /**
+   * `false` for a best-effort write that a refusal must leave as it is: a hosted sign-in needing
+   * renewal (401 `HOSTED_SIGN_IN_RENEWAL_REQUIRED`) starts no renewal, and the write is not kept to be
+   * sent again. The window's report of a Desktop installation (lib/auth/window-session.ts).
+   */
+  renew?: false;
 };
 
 /**
@@ -69,13 +75,13 @@ export async function apiRequest<T>(
   url: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { fallback, onResponse, kept, ...init } = options;
+  const { fallback, onResponse, kept, renew, ...init } = options;
   if (kept) {
     const headers = new Headers(init.headers);
     headers.set("If-None-Match", kept.etag);
     init.headers = headers;
   }
-  const response = await clientRequest(url, init, fallback);
+  const response = await clientRequest(url, init, fallback, renew);
   onResponse?.(response);
   if (response.status === 304 && kept) return kept.body as T;
   if (response.status === 204) return undefined as T;

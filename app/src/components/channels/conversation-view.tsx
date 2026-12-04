@@ -63,6 +63,7 @@ export function ConversationView({
   stoppedDismissed,
   onDismissStopped,
   working,
+  reconnecting = false,
   stoppable,
   queueWhileBusy = false,
   restoring = false,
@@ -143,6 +144,8 @@ export function ConversationView({
   onDismissStopped?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
+  /** The Bot is waiting to reconnect to its model; see the transcript's `reconnecting`. */
+  reconnecting?: boolean;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
@@ -653,6 +656,7 @@ export function ConversationView({
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}
+          reconnecting={reconnecting}
         />
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}

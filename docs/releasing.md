@@ -1215,7 +1215,7 @@ Downloads sync signs in to AWS with GitHub's OIDC token rather than a stored key
 
 The model picker lists each provider's models live, but every harness image carries its model
 client at a fixed version: the Claude Agent SDK harness bundles a Claude Code CLI (through
-`claude-agent-sdk` in `agent-claude-sdk/requirements.txt`), the LangGraph harness sends the ChatGPT
+`claude-agent-sdk` in `agent-claude-sdk/requirements.in`), the LangGraph harness sends the ChatGPT
 plan's backend a fixed Codex client version (`DEFAULT_CLIENT_VERSION` in
 `agent-langgraph-agui/src/chatgpt_models.py`), and the others carry the provider SDKs they were built
 with. A provider can refuse a new model to an older client while the picker keeps offering it:
@@ -1249,11 +1249,12 @@ list needs a key.
 
 - A version refusal (a model "not supported" by the client's version, or a ChatGPT plan model that
   needs a newer Codex) means bumping the pinned client: `claude-agent-sdk` in
-  `agent-claude-sdk/requirements.txt` (each release bundles a newer Claude Code CLI), or
+  `agent-claude-sdk/requirements.in` (each release bundles a newer Claude Code CLI), or
   `DEFAULT_CLIENT_VERSION` in `agent-langgraph-agui/src/chatgpt_models.py`, or the harness's
-  provider SDK in its `requirements.txt` or `package.json`. Run the check by hand: the `source` rows
-  show whether the bump fixed it before a release ships it, and the `latest` rows stay red until
-  one does.
+  provider SDK in its `requirements.in` or `package.json`. A Python harness then needs its lock
+  compiled again, `scripts/python-locks.sh <harness>` (see Python lockfiles, below). Run the check
+  by hand: the `source` rows show whether the bump fixed it before a release ships it, and the
+  `latest` rows stay red until one does.
 - A refused parameter or endpoint (a model that takes tools only through `/v1/responses`, or
   refuses a `temperature`) means that harness builds its request in a way the model no longer
   accepts: fix how the harness sets up its model, or bump the framework if a newer one does.
@@ -1296,16 +1297,36 @@ the harness is hidden, and a conversation already set to one runs on the default
   404 for a model the check's key can't see. A model the provider retires ("no longer available to
   new users") is refused, so a person set to it is told, and it never fails a pull request.
 - **A client bump** is held to the lock: a pull request from this repository that changes a
-  harness's `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or the Codex client version
-  runs the **Model lock** workflow, which builds that harness, sends every listed model a request
+  harness's `requirements.in` or `requirements.txt`, `package.json`, `bun.lock`, `Dockerfile` or
+  the Codex client version runs the **Model lock** workflow, which builds that harness, sends every listed model a request
   through it and through the published image, and fails when a model the lock verifies no longer
   answers through the change's image but still does through the published one. Models the bump
   newly fixes are added by the next daily refresh.
 - **The lock matches the pins.** The lock records the clients it was proven on, and
   `scripts/model-lock.test.ts` fails when a harness pins a different version (an exact
-  `requirements.txt` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
+  `requirements.in` pin, `agent-mastra/bun.lock`, or the Codex client version): a lock proven on
   other clients may hide models that now work. Write it again from the change's own **Model lock**
   run, whose results each harness uploads as `model-lock-<harness>`: download them and run `lock`.
+
+### Python lockfiles
+
+Each Python harness names the packages it asks for in `requirements.in`, and its image and CI
+install only `requirements.txt`, that file compiled with every package at one version and its hashes,
+with `pip install --require-hashes --no-deps`. Its tests' packages are `requirements-test.in`,
+compiled against the harness's own lock into `requirements-test.txt`, so the tests run on what the
+image ships. A package PyPI releases reaches neither until a lock is compiled again and the change
+goes through CI. Unlocked, a fresh resolve took whatever PyPI had that minute: on 2026-12-04
+`opentelemetry-api` 1.46.0 came out, FastAPI's built-in telemetry called its logs API the old way,
+and every request to a Python Bot built after it answered 500.
+
+- **Changing a package**: edit `requirements.in`, then `scripts/python-locks.sh <harness>` (needs
+  [uv](https://docs.astral.sh/uv/)). A compile keeps every version the lock already has that still
+  fits, so only what the edit needs moves.
+- **Moving everything forward**: `UPGRADE=1 scripts/python-locks.sh <harness>`, then the harness's
+  tests and, for a model client, the Model lock run above.
+- Nothing newer than three days is taken, the age the repository waits for npm releases, unless
+  `EXCLUDE_NEWER` names another time. `scripts/python-locks.test.ts` fails when a harness installs
+  anything that is not in a hashed lock, or asks for a package its lock does not have.
 
 To write the lock from results by hand:
 

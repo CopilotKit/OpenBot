@@ -23,6 +23,80 @@ const WITHOUT_SEARCH = computerGuidance({ search: false });
 /** One sentence can span a source line break, which is not a fact about what the Bot is told. */
 const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
 
+/**
+ * When a Bot draws a component: the principle, once, for every Bot, and no list of cases.
+ *
+ * It first listed a case per kind of answer and ordinary answers became cards; then it said
+ * Markdown by default, and the default model wrote a comparison of three options out in text in two
+ * runs of three. What a component is for is said on its own tool; the rule says only when to draw.
+ */
+describe("when a Bot draws a component", () => {
+  const builtIn = workingGuidance({ untrusted: "Untrusted." }).join("\n\n");
+  // A connected Bot's standing role: one text for every run, so no tools are known.
+  const standingRole = workingGuidance({
+    brought: true,
+    untrusted: "Untrusted.",
+  }).join("\n\n");
+
+  test.each([
+    ["a built-in Bot", builtIn],
+    ["a connected Bot's standing role", standingRole],
+  ])(
+    "%s is told it once, straight after the sources rule it defers to",
+    (_, prompt) => {
+      expect(prompt.split(COMPONENT_GUIDANCE)).toHaveLength(2);
+      expect(prompt).toContain(
+        `</sources>\n\n<answer_format>\n${COMPONENT_GUIDANCE}\n</answer_format>`,
+      );
+      // No other section says when to draw by kind of answer.
+      expect(flat(prompt)).not.toContain("has structure");
+    },
+  );
+
+  test("says the principle: draw when it makes the answer clearer or more useful, text otherwise", () => {
+    const [principle] = COMPONENT_GUIDANCE.split("\n\n");
+    expect(flat(principle ?? "")).toContain(
+      "would make the answer clearer or more useful than text, draw it, without waiting to be asked; otherwise answer in text.",
+    );
+    // Neither of the defaults it has swung between.
+    for (const swing of [
+      "by default",
+      "materially",
+      "explicitly asks",
+      "when in doubt",
+      "whenever an answer has structure",
+    ])
+      expect(flat(COMPONENT_GUIDANCE)).not.toContain(swing);
+  });
+
+  test("lists no cases: no kind of answer, no component, no example", () => {
+    const said = flat(COMPONENT_GUIDANCE);
+    for (const kind of [
+      "chart",
+      "table",
+      "checklist",
+      "record card",
+      "notice",
+      "choice",
+      "comparison",
+      "a plan",
+      "a list",
+      "trend",
+      "email",
+      "explanation",
+      "such as",
+      "for example",
+      "e.g.",
+    ])
+      expect(said).not.toContain(kind);
+    // Tool names are camelCase or snake_case; the tools on a turn vary per Bot and grant.
+    expect(COMPONENT_GUIDANCE).not.toMatch(/\b[a-z]+[A-Z]\w*\b|\b\w+_\w+\b/);
+    // A principle in a sentence or two, and the rule about drawing once: two short paragraphs.
+    expect(COMPONENT_GUIDANCE.split("\n\n")).toHaveLength(2);
+    expect(COMPONENT_GUIDANCE.length).toBeLessThan(600);
+  });
+});
+
 describe("computerGuidance", () => {
   test.each([
     ["with a search tool", WITH_SEARCH],

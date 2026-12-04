@@ -74,6 +74,10 @@ pub struct State {
     /// The window's cookies, in a test: the mock webview keeps none.
     #[cfg(test)]
     pub(crate) jar_for_test: Mutex<Option<TestJar>>,
+    /// How many sign-outs this run has begun (`sign_out_with`, "Use this computer" and Change
+    /// included), counted as each one starts: a sign-in's report of this installation
+    /// (`desktop_move`) is not sent once another sign-out has begun since that sign-in.
+    sign_outs: std::sync::atomic::AtomicU64,
 }
 
 /// The window's cookies in a test, by name and value (`use_jar_for_test`).
@@ -1309,13 +1313,38 @@ fn connect_window_now<R: tauri::Runtime>(
         }
     }
     keep(app, &choice::window_signed_in_at(address, &window.origin))?;
-    log::info!("[connect] the window signs in at {host}");
+    let installation = window_installation_id(app, address, &window);
+    if installation.is_some() {
+        log::info!("[connect] the window signs in at {host}, with this installation's id");
+    } else {
+        log::info!("[connect] the window signs in at {host}, without the installation's id");
+    }
     show_window_at(
         app,
         address,
         &window,
-        &window::signed_in_address(&window, &code, next),
+        &window::signed_in_address(&window, &code, next, installation.as_deref()),
     )
+}
+
+/**
+This installation's usage-data id for the window's sign-in page to tell OpenBot Cloud with its own
+session (`recordDesktopInstallation`), or None. Only when both the address signed in to and the
+origin the window's page runs on are OpenBot Cloud itself (`cloud::links_installation`: never its
+staging copy, never a company's OpenBot), since the page sends it to its own origin; and only while
+the person shares usage data (`desktop_telemetry::installation_id`). A launch that resumes a saved
+sign-in never comes here, so never hands it over.
+*/
+fn window_installation_id<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    window: &window::WindowSignIn,
+) -> Option<String> {
+    use openbot_desktop_lib::connected::cloud::links_installation;
+    if !(links_installation(address) && links_installation(&window.origin)) {
+        return None;
+    }
+    crate::desktop_telemetry::installation_id(app)
 }
 
 /// A sign-in waiting for the browser, kept for Cancel in place of any earlier one, which is
@@ -1747,6 +1776,14 @@ fn forget_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
         .retain(|trusted| trusted != origin);
 }
 
+/// How many sign-outs this run has begun (`sign_out_with`).
+pub(crate) fn sign_outs<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
+    state(app)
+        .connected
+        .sign_outs
+        .load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Sign out of the OpenBot on record: revoked there as far as it answers, forgotten here, and the
 /// relay stopped. The address stays. The next sign-in names no organisation: it works in the one
 /// the person picks as they sign in (`choice::signed_in_at`).
@@ -1769,6 +1806,11 @@ pub fn sign_out_after_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 
 /// Sign out, asking OpenBot to end the window's session first when `at_openbot`.
 fn sign_out_with<R: tauri::Runtime>(app: &tauri::AppHandle<R>, at_openbot: bool) {
+    // Counted before anything is revoked: from here, nothing more is told about an earlier sign-in.
+    state(app)
+        .connected
+        .sign_outs
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if let Some(attempt) = state(app).connected.attempt.lock().unwrap().take() {
         attempt.cancel();
     }
@@ -2010,4 +2052,95 @@ pub(crate) fn show_for_test<R: tauri::Runtime>(
 pub(crate) fn showing_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
     *state(app).connected.relay_for_test.lock().unwrap() = Some(origin.to_owned());
     crate::trust_owned_app(app, origin);
+}
+
+#[cfg(test)]
+mod installation_tests {
+    use super::*;
+
+    fn window_at(origin: &str) -> WindowSignIn {
+        WindowSignIn {
+            sign_in_endpoint: format!("{origin}/api/auth/window/sign-in"),
+            origin: origin.to_owned(),
+        }
+    }
+
+    /**
+    The window's sign-in page is handed this installation's id only when the address signed in to
+    and the window's origin, where the page sends it, are both OpenBot Cloud itself, and only while
+    the person shares usage data. Never OpenBot Cloud's staging copy, never a company's OpenBot.
+    */
+    #[test]
+    fn the_window_hands_the_id_only_to_openbot_cloud_while_sharing() {
+        if crate::test_support::isolated_process(
+            "desktop_connected::installation_tests::the_window_hands_the_id_only_to_openbot_cloud_while_sharing",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        openbot_desktop_lib::usage_data::set_off(false);
+        let app = tauri::test::mock_builder()
+            .manage(crate::desktop_telemetry::DesktopTelemetry::for_tests(
+                crate::test_support::temp_root("window-installation-id"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let id = crate::desktop_telemetry::installation_id(app).unwrap();
+        let given =
+            |address: &str, origin: &str| window_installation_id(app, address, &window_at(origin));
+
+        assert_eq!(
+            given("https://api.open.bot", "https://my.open.bot"),
+            Some(id.clone())
+        );
+        for (address, origin) in [
+            (
+                "https://api-staging.open.bot",
+                "https://my-staging.open.bot",
+            ),
+            (
+                "https://openbot.example.com",
+                "https://my.openbot.example.com",
+            ),
+            ("https://openbot.example.com", "https://openbot.example.com"),
+            // Either side not OpenBot Cloud's own is enough to hand nothing over.
+            ("https://api.open.bot", "https://my-staging.open.bot"),
+            ("https://api-staging.open.bot", "https://my.open.bot"),
+            ("https://api.open.bot", "https://my.open.bot:8443"),
+            ("http://127.0.0.1:3000", "http://127.0.0.1:3001"),
+        ] {
+            assert_eq!(given(address, origin), None, "{address} {origin}");
+        }
+
+        // Usage data off: nothing, even for OpenBot Cloud.
+        openbot_desktop_lib::usage_data::set_off(true);
+        assert_eq!(given("https://api.open.bot", "https://my.open.bot"), None);
+        openbot_desktop_lib::usage_data::set_off(false);
+        std::env::set_var("DO_NOT_TRACK", "1");
+        assert_eq!(given("https://api.open.bot", "https://my.open.bot"), None);
+        std::env::remove_var("DO_NOT_TRACK");
+        assert_eq!(
+            given("https://api.open.bot", "https://my.open.bot"),
+            Some(id)
+        );
+    }
+
+    /// The window's address is built with what the gate gave, and every sign-in of the window comes
+    /// through `connect_window_now`: Connect's (the first screen, Sign in again, Settings' Change)
+    /// and the window's own sign-in screen. None resumes a saved sign-in.
+    #[test]
+    fn every_window_sign_in_is_built_with_the_gates_answer() {
+        let source = include_str!("desktop_connected.rs");
+        let code = &source[..source.find("mod installation_tests").unwrap()];
+        assert_eq!(code.matches("window::signed_in_address(").count(), 1);
+        assert!(code.contains(
+            "&window::signed_in_address(&window, &code, next, installation.as_deref()),"
+        ));
+        assert!(code.contains("let installation = window_installation_id(app, address, &window);"));
+        assert_eq!(code.matches("connect_window_now(app, ").count(), 2);
+        assert_eq!(code.matches("window_installation_id(app, ").count(), 1);
+    }
 }

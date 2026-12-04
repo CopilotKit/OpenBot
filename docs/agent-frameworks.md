@@ -24,6 +24,17 @@ The conversation follows. OpenBot's tools arrive in `tools`. When your agent cal
 run with the call unanswered, OpenBot runs it, and the next run carries the result. Editing the role
 changes what the next run sends.
 
+When a run ends in words alone, OpenBot checks whether the work is done, the way Claude Code's Stop
+hook does. If the reply hands a step back to the person that your agent could take with its own
+tools, says it will take a step and makes no call to take it, or asks the person something it could
+settle itself, OpenBot sends one more run in the same turn with a user message that says what is
+left. With nobody watching, such as a routine, a task
+or a subagent, a part of the job left undone with nothing named as blocking it is sent back too. A
+question only the person can answer, a refusal, or a blocker your agent names ends the turn as it is.
+OpenBot sends back at most twice in a row, and counts again after any tool call. The message is for
+your agent only: it is not stored in the conversation, so the next turn doesn't carry it. Your agent
+needs nothing to take it.
+
 An endpoint can instead declare that it takes both as AG-UI context, with
 `custom["openbot.runGuidance"] = { "version": 1 }` in the AG-UI capabilities it serves at
 `GET <endpoint>/capabilities`. OpenBot reads that declaration with the Bot's key, if it has one, and
@@ -287,6 +298,10 @@ it. Save this file beside your server, and write `SystemMessagesAdapter(` where 
 as they are.
 
 ```python
+import hashlib
+import os
+import tempfile
+
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 
 
@@ -295,24 +310,41 @@ class SystemMessagesAdapter(ClaudeAgentAdapter):
 
     The adapter sends Claude only the last message of a run, so the system messages a
     client sends never reach it. This puts them ahead of your own system_prompt on every
-    run, and sets snapshot to False so a resumed conversation is told this run's
-    instructions rather than the ones its first request recorded.
+    run. The prompt goes to Claude Code in a file, because the SDK passes a prompt string
+    as one command-line argument and a long one stops Claude Code from starting
+    ("Argument list too long"). --system-prompt-snapshot off has a resumed conversation
+    read this run's instructions rather than the ones its first request recorded.
     """
+
+    prompts = tempfile.mkdtemp(prefix="system-prompts-")
 
     def build_options(self, input_data=None, **kwargs):
         options = super().build_options(input_data, **kwargs)
         messages = input_data.messages if input_data else []
         system = dict.fromkeys(m.content for m in messages if m.role == "system")
         prompt = "\n\n".join(p for p in [*system, options.system_prompt] if p)
-        options.system_prompt = {"type": "custom", "prompt": prompt, "snapshot": False}
+        thread = input_data.thread_id if input_data else ""
+        name = hashlib.sha256(thread.encode()).hexdigest()
+        path = os.path.join(self.prompts, f"{name}.md")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(prompt)
+        options.system_prompt = {"type": "file", "path": path}
+        options.extra_args = {**options.extra_args, "system-prompt-snapshot": "off"}
         return options
 ```
 
-It puts the run's system messages ahead of your own `system_prompt`, on every run. Claude Code
-records a session's system prompt on its first request and sends it again when the session is
-resumed, so `"snapshot": False` is what lets a changed role reach a conversation that already
-started ([Claude Agent SDK: modifying system prompts](https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts)).
-Choose **Claude Agent SDK** in New Bot.
+It puts the run's system messages ahead of your own `system_prompt`, on every run, in one file per
+conversation in a folder only your server's user can read. The prompt goes in a file because
+`ag-ui-claude-sdk` adds every context entry the app sends to it, and the Python SDK passes a prompt
+string to Claude Code as a single command-line argument. Linux refuses one longer than 128 KB, and
+Windows a command line longer than about 32 KB, so Claude Code would not start. Anthropic's docs say
+to load a large prompt from a file
+([Claude Agent SDK: modifying system prompts](https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts),
+[`SystemPromptFile`](https://code.claude.com/docs/en/agent-sdk/python#systempromptfile)). Claude
+Code records a session's system prompt on its first request and reuses it when the session is
+resumed, so `--system-prompt-snapshot off` is what lets a changed role reach a conversation that
+already started ([CLI reference](https://code.claude.com/docs/en/cli-reference); Claude Code 2.1.257
+or later, which `claude-agent-sdk` 0.2.153 and later bundle). Choose **Claude Agent SDK** in New Bot.
 
 ## Agno
 

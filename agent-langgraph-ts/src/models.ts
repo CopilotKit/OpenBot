@@ -227,12 +227,14 @@ export function modelBaseUrl(env: Env): string | undefined {
 }
 
 /**
- * The client's own retries: two, as the Python integrations default to, and none for a run the
- * server retries itself, where one rate limit asked again several times over without the wait is
- * worse than handing it back. LangChain JS would otherwise retry six times.
+ * The client's own retries: none. A failed call is asked again in one place, the run's step
+ * (`retry.ts`), which also asks again an answer that broke part way, which no client does, and says
+ * so to the person while it waits. Left on too, a provider that kept failing was asked thirty times
+ * where it should be asked ten, and LangChain JS would otherwise retry six times on its own. A run
+ * the server retries itself (`openbotSendOnce`) is asked once.
  */
-function retries(run: RunModel): number {
-  return run.sendOnce ? 0 : 2;
+function retries(_run: RunModel): number {
+  return 0;
 }
 
 function openAIModel(model: string, run: RunModel, env: Env): BaseChatModel {

@@ -12,6 +12,7 @@ import {
 } from "@openbot/shared/read-result-part";
 import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import {
   readSubagentResult,
   SUBAGENT_TOOL,
@@ -52,6 +53,7 @@ import {
   IconLoader2,
   IconPlug,
   IconSearch,
+  IconSend,
   IconSubtask,
   IconTerminal2,
   IconTool,
@@ -221,10 +223,32 @@ const COMPUTER_WORK: ReadonlySet<string> = new Set([
   "computer_write_file",
 ]);
 
+/**
+ * A send that delivered nothing: answered, and not with a file.
+ *
+ * FOLDED WITH THE WORK AROUND IT, as a failed command is. FOUND IN DOGFOODING: a Bot drew a picture
+ * with code, sent it before the file was written ("There's no file at out/kite.png in the
+ * workspace"), tried an absolute path ("/app/out/kite.png isn't a file in the workspace"), wrote the
+ * file and sent it. The two misses stood as amber and red lines of their own between its commands,
+ * right above the file that did arrive, and read as the request having failed. Claude Code and
+ * ChatGPT keep a step that was tried and tried again inside the one line of work ("Ran 3 commands",
+ * "Worked for 20s"); so here a send that sent nothing is a row of that line and one of its issues,
+ * and only a file that arrived is a card in view.
+ *
+ * A send still under way, or held for the person's approval, has no answer yet and keeps its own
+ * line, so an approval never sits behind a fold. A send on its own is still drawn as its own line.
+ */
+function sentNothing(item: ToolItem): boolean {
+  // From the Bot's computer (`computer_send_file`), or by its contents (`send_file`).
+  if (!isSendFileTool(item.toolCall.function.name)) return false;
+  return readOutcome(item.result)?.ok === false;
+}
+
 function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
   if (isBrowserStep(item)) return true;
   const name = item.toolCall.function.name;
   if (COMPUTER_WORK.has(name)) return true;
+  if (sentNothing(item)) return true;
   const args = item.toolCall.function.arguments;
   if (codingLook(name, args) !== null) return true;
   /*
@@ -387,6 +411,8 @@ type StepKind =
   // A command the Bot ran on its computer, and a file it saved there.
   | "command"
   | "saved"
+  // A file it tried to send the person that never arrived. See `sentNothing`.
+  | "send"
   // Part of the work given to a subagent: a fresh run of the same Bot. See `SubtaskStep`.
   | "subtask";
 
@@ -573,6 +599,7 @@ function detailsOf(
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
   if (COMPUTER_WORK.has(name))
     return computerStepDetails(step, name, args, live);
+  if (isSendFileTool(name)) return sendStepDetails(step, name, args);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {
     // Running whenever it has no result: whether the turn still is, the step's status says.
@@ -923,6 +950,59 @@ function computerStepDetails(
   };
 }
 
+/**
+ * A send that delivered nothing, as a row of the line of work it folded into (`sentNothing`): what
+ * was tried, the file it was aimed at and why nothing arrived, as its own line said them. The
+ * contents a Bot sent with `send_file` are never read here.
+ */
+function sendStepDetails(
+  step: ToolItem,
+  name: string,
+  args: Record<string, unknown>,
+): StepDetails {
+  const outcome = readOutcome(step.result);
+  const pending = outcome === null;
+  const refused = outcome?.refused === true;
+  const starting = outcome?.ok === false && outcome.starting === true;
+  const failed = outcome?.ok === false && !refused && !starting;
+  // The path on the computer, or the name a file sent with its contents was given.
+  const given = [args.path, args.name]
+    .find(
+      (value): value is string => typeof value === "string" && !!value.trim(),
+    )
+    ?.trim();
+  const reason =
+    refused || failed
+      ? outcomeForPerson(String(outcome?.reason ?? ""))
+      : starting
+        ? STILL_STARTING_DETAIL
+        : "";
+  // The server's sentence already names the file ("There's no file at out/kite.png ..."): once.
+  const file = given?.split(/[\\/]/).pop();
+  const detail =
+    file && reason.includes(file)
+      ? reason
+      : [given, reason].filter(Boolean).join(" · ");
+  const tried = ownToolAttempt(name) ?? "Send a file";
+  return {
+    id: step.id,
+    kind: "send",
+    label: pending
+      ? (ownToolLabel(name, true) ?? "Sending a file")
+      : starting
+        ? `${tried}, not done yet`
+        : refused || failed
+          ? tried
+          : (ownToolLabel(name) ?? "Sent a file"),
+    ...(detail ? { detail } : {}),
+    pending,
+    failed,
+    refused,
+    pages: 0,
+    inputs: [],
+  };
+}
+
 function joinPhrases(phrases: string[]): string {
   if (phrases.length <= 1) return phrases[0] ?? "";
   return `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}`;
@@ -1071,6 +1151,12 @@ export function summarise(all: readonly StepDetails[]): string {
   const saved = of("saved").length;
   if (saved)
     phrases.push(saved === 1 ? "saved a file" : `saved ${saved} files`);
+  // A send folds only when it delivered nothing (`sentNothing`), so it is said as what was tried.
+  const tried = of("send").length;
+  if (tried)
+    phrases.push(
+      tried === 1 ? "tried to send a file" : `tried to send ${tried} files`,
+    );
   const connectors = [
     ...new Set(of("connector").map((step) => step.connector ?? "")),
   ].filter(Boolean);
@@ -1099,6 +1185,7 @@ const KIND_ICONS = {
   directory: IconFolder,
   command: IconTerminal2,
   saved: IconFilePlus,
+  send: IconSend,
   subtask: IconSubtask,
 } as const;
 

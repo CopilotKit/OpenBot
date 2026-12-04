@@ -2067,6 +2067,32 @@ components:
           type: string
         organization_id:
           type: string
+        name:
+          type: string
+          description: >-
+            A CUSTOM event's name. Any Bot may send these, built in or
+            connected, and an app ignores a name it doesn't know. OpenBot's
+            own: `openbot.reconnecting`, sent while the Bot waits to try a
+            model call again after its connection dropped (more than one may
+            come in a row, one per attempt); and `openbot.reconnected`, sent
+            when the call it tried again starts answering. The app shows
+            "Reconnecting…" on the turn's live line from the first until the
+            second, or until any later event of the run that is not CUSTOM, or
+            until the run ends.
+          examples:
+            - openbot.reconnecting
+            - openbot.reconnected
+        value:
+          description: >-
+            A CUSTOM event's value. For `openbot.reconnecting`, an object with
+            `attempt` (the attempt it waits to make, counted from 1),
+            `attempts` (the most it will make) and `retryInMs` (how long until
+            it tries). For `openbot.reconnected`, an empty object.
+          examples:
+            - attempt: 1
+              attempts: 4
+              retryInMs: 2000
+            - {}
         metadata:
           type: object
           properties:

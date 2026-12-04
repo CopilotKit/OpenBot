@@ -190,10 +190,22 @@ export async function modelGateway(
     }
     recorded.status = reply.status;
     const passed: Record<string, string> = {};
-    for (const name of ["content-type", "request-id", "x-request-id"]) {
-      const value = reply.headers.get(name);
-      if (value) passed[name] = value;
-    }
+    // What the server's gateway hands back (`keptResponseHeader`): the type, and what a client needs
+    // to wait and retry.
+    reply.headers.forEach((value, name) => {
+      if (
+        [
+          "content-type",
+          "retry-after",
+          "retry-after-ms",
+          "request-id",
+          "x-request-id",
+        ].includes(name) ||
+        name.startsWith("x-ratelimit-") ||
+        name.startsWith("anthropic-ratelimit-")
+      )
+        passed[name] = value;
+    });
     response.writeHead(reply.status, passed);
     if (!reply.body) return response.end();
     const body = Readable.fromWeb(reply.body as never);

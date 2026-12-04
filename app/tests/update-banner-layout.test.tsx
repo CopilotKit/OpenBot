@@ -19,11 +19,16 @@ import { compile } from "tailwindcss";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/update-banner-layout.test.tsx
  *
+ * With OPENBOT_APP_ENGINE=webkit it runs in WebKit, the engine OpenBot Desktop's Mac window uses.
+ *
  * With OPENBOT_APP_SHOTS=<dir> it also saves the banner in each state at the default width, light
  * and dark, as update-banner-<state>-<theme>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
+/** `OPENBOT_APP_ENGINE=webkit` draws it in WebKit, the engine OpenBot Desktop's Mac window uses. */
+const engine =
+  process.env.OPENBOT_APP_ENGINE === "webkit" ? "webkit" : "chromium";
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
@@ -48,6 +53,7 @@ type Offer = {
     | { state: "preparing"; done: number; total: number }
     | { state: "ready" }
     | null;
+  movesFirst?: boolean;
 };
 
 /** The states the shell reports, in the order a person sees them, and words that say each one. */
@@ -153,9 +159,12 @@ async function stylesheet(classes: string[]): Promise<string> {
  */
 async function ready(): Promise<{ script: string; browser: Browser }> {
   const script = await bundle();
-  const { chromium } = await import("playwright-core");
+  const { chromium, webkit } = await import("playwright-core");
   // The CI job installs full Chromium without the headless shell.
-  const browser = await chromium.launch({ channel: "chromium" });
+  const browser =
+    engine === "webkit"
+      ? await webkit.launch()
+      : await chromium.launch({ channel: "chromium" });
   return { script, browser };
 }
 
@@ -293,6 +302,57 @@ describe.skipIf(!asked)("the update banner's height", () => {
       }
     } finally {
       await page.close();
+    }
+  }, 60_000);
+
+  /**
+   * Open from its disk image, Update and restart shows the app's own "Move OpenBot to Applications"
+   * dialog, and nothing downloads until OpenBot has moved. The banner behind it said "Downloading…";
+   * it keeps Update and restart, in the same place, while the app asks.
+   */
+  test("while the app asks to move to Applications, the banner keeps Update and restart where it was", async () => {
+    for (const theme of ["light", "dark"] as const) {
+      const page = await open(DEFAULT_WIDTH, theme);
+      try {
+        const offer = { ...states(RELEASE)[0].offer, movesFirst: true };
+        await show(page, offer, "is available");
+        const before = await measured(page);
+        const update = page.getByRole("button", { name: "Update and restart" });
+        const shot = (name: string) =>
+          shots
+            ? page.screenshot({
+                path: join(
+                  shots,
+                  `update-banner-moves-first-${name}-${theme}-${engine}.png`,
+                ),
+                clip: {
+                  x: 0,
+                  y: 0,
+                  width: DEFAULT_WIDTH,
+                  height: before.below + 48,
+                },
+              })
+            : undefined;
+        if (shots) mkdirSync(shots, { recursive: true });
+        await shot("before");
+        await update.click();
+        // The press has reached the app, whose dialog is up and hasn't answered. Then the banner
+        // reads the app's offer once more, as its poll does, and has drawn what that said.
+        await page.waitForFunction(
+          () =>
+            (window as unknown as { __installAsked?: boolean })
+              .__installAsked === true,
+        );
+        await show(page, offer, "is available");
+        await shot("asking");
+        expect(await update.isVisible()).toBe(true);
+        expect(
+          await page.getByText("Downloading", { exact: false }).count(),
+        ).toBe(0);
+        expect(await measured(page)).toEqual(before);
+      } finally {
+        await page.close();
+      }
     }
   }, 60_000);
 

@@ -146,6 +146,7 @@ import {
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
+import { useReconnecting } from "@/lib/copilot/reconnecting";
 import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
@@ -825,6 +826,8 @@ export function ChannelChat({
     offerItsOwnTools(agent, runtimeAgentId, queries);
     return observeApprovalAgent(agent);
   }, [agent, runtimeAgentId, queries]);
+  // The Bot waiting to try its model again, said on the turn's live line (`reconnecting.ts`).
+  const reconnecting = useReconnecting(agent);
 
   /**
    * First-message seed from the compose screen. It is taken once per mount and retained until the
@@ -3670,6 +3673,7 @@ export function ChannelChat({
             }
             stoppedDismissed={stoppedDismissal.dismissed}
             onDismissStopped={stoppedDismissal.dismiss}
+            reconnecting={reconnecting}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would

@@ -15,6 +15,8 @@ import { queryClient } from "@/query-client";
 type Page = Window & {
   __offer: DesktopAppUpdate;
   __show: (offer: DesktopAppUpdate) => Promise<void>;
+  /** Set once Update and restart has reached the desktop app. */
+  __installAsked?: boolean;
   __TAURI_INTERNALS__: unknown;
 };
 const page = window as unknown as Page;
@@ -30,6 +32,12 @@ page.__offer = {
 page.__TAURI_INTERNALS__ = {
   invoke: async (command: string) => {
     if (command === "plugin:openbot-desktop|update_offer") return page.__offer;
+    // Update and restart: the app's own dialog asks to move first when `movesFirst`, and either way
+    // nothing answers while the test looks.
+    if (command === "plugin:openbot-desktop|install_update") {
+      page.__installAsked = true;
+      return new Promise(() => {});
+    }
     throw `command ${command} not found`;
   },
   transformCallback: () => 0,

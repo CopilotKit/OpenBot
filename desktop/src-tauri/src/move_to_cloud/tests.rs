@@ -2831,3 +2831,257 @@ fn an_import_that_finishes_soon_is_seen_within_seconds() {
     let waited: Duration = clock.slept.iter().sum();
     assert!(waited <= Duration::from_secs(14), "waited {waited:?}");
 }
+
+/// The sign-in's token, as `record_desktop_installation` is handed it. A second one is never asked
+/// for: the operation is not sent again after a 401.
+#[derive(Default)]
+struct OneToken {
+    asked_again: std::sync::atomic::AtomicUsize,
+}
+
+impl Credentials for OneToken {
+    fn header(&self) -> Result<(&'static str, String), CredentialFailure> {
+        Ok(("Authorization", format!("Bearer {BEARER}")))
+    }
+    fn after_refused(&self, _used: &str) -> Result<(&'static str, String), CredentialFailure> {
+        self.asked_again
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(("Authorization", "Bearer refreshed".into()))
+    }
+}
+
+/// What a fake OpenBot was sent: method, path, headers (names in lower case) and body.
+type Reported = Arc<Mutex<Vec<(String, String, BTreeMap<String, String>, Vec<u8>)>>>;
+
+/// A fake OpenBot that answers every request with `status` (and `location`, for a redirect), and
+/// keeps what it was sent.
+fn recording(status: u16, location: Option<String>) -> (String, Reported) {
+    let received: Reported = Arc::default();
+    let kept = received.clone();
+    let address = serve(move |request| {
+        kept.lock().unwrap().push((
+            request.method.clone(),
+            request.path.clone(),
+            request.headers.clone(),
+            request.body.clone(),
+        ));
+        Response {
+            status,
+            headers: location
+                .iter()
+                .map(|to| ("Location".to_owned(), to.clone()))
+                .collect(),
+            body: Vec::new(),
+        }
+    });
+    (address, received)
+}
+
+const INSTALLATION: &str = "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88";
+
+fn soon() -> Instant {
+    Instant::now() + RECORD_INSTALLATION_WITHIN
+}
+
+/// One request, exactly as the spec's `recordDesktopInstallation` takes it: POST to the person's own
+/// address with the id alone in a JSON body, the sign-in's Bearer token, a new random (version 4)
+/// Idempotency-Key, and no organization. A 204 is recorded.
+#[test]
+fn the_installation_is_recorded_with_one_request_as_the_spec_takes_it() {
+    let (address, received) = recording(204, None);
+    let token = OneToken::default();
+    assert_eq!(
+        record_desktop_installation(&address, &token, INSTALLATION, soon(), &|| true),
+        Ok(())
+    );
+    let received = received.lock().unwrap();
+    assert_eq!(received.len(), 1);
+    let (method, path, headers, body) = &received[0];
+    assert_eq!(method, "POST");
+    assert_eq!(path, DESKTOP_INSTALLATIONS_PATH);
+    assert_eq!(
+        String::from_utf8(body.clone()).unwrap(),
+        format!(r#"{{"installationId":"{INSTALLATION}"}}"#)
+    );
+    assert_eq!(headers["content-type"], "application/json");
+    assert_eq!(headers["authorization"], format!("Bearer {BEARER}"));
+    let key = uuid::Uuid::parse_str(&headers["idempotency-key"]).unwrap();
+    assert_eq!(key.get_version_num(), 4, "{key}");
+    assert!(!headers.contains_key("openbot-organization"), "{headers:?}");
+    assert!(!headers.contains_key("origin"), "{headers:?}");
+    assert_eq!(
+        token.asked_again.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+
+    // Each sign-in's report has its own key.
+    drop(received);
+    let (again, sent_again) = recording(204, None);
+    record_desktop_installation(&again, &token, INSTALLATION, soon(), &|| true).unwrap();
+    let first = uuid::Uuid::parse_str(&headers_of(&sent_again)["idempotency-key"]).unwrap();
+    assert_ne!(first, key);
+}
+
+/// The request as the spec is tested to take it (app/tests/fixtures/desktop-installation-request.json,
+/// which api/openapi-desktop-installations.test.ts holds to the spec): the sender's bytes, not a
+/// description of them.
+#[test]
+fn the_installation_request_is_the_one_the_spec_is_tested_to_take() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../app/tests/fixtures/desktop-installation-request.json"
+    ))
+    .unwrap();
+    let text = |key: &str| fixture[key].as_str().unwrap().to_owned();
+    let (address, received) = recording(204, None);
+    record_desktop_installation(
+        &address,
+        &OneToken::default(),
+        &text("installation_id"),
+        soon(),
+        &|| true,
+    )
+    .unwrap();
+    let received = received.lock().unwrap();
+    assert_eq!(received.len(), 1);
+    let (method, path, headers, body) = &received[0];
+    assert_eq!(*method, text("method"));
+    assert_eq!(*path, text("path"));
+    assert_eq!(String::from_utf8(body.clone()).unwrap(), text("body"));
+    assert_eq!(headers["content-type"], text("content_type"));
+    for absent in fixture["absent_headers"].as_array().unwrap() {
+        assert!(!headers.contains_key(absent.as_str().unwrap()), "{absent}");
+    }
+    // The key is new each time; it has the shape of the one kept in the file.
+    let key = &headers["idempotency-key"];
+    let kept = text("idempotency_key");
+    assert_eq!(key.len(), kept.len());
+    assert_eq!(uuid::Uuid::parse_str(key).unwrap().get_version_num(), 4);
+    assert_eq!(uuid::Uuid::parse_str(&kept).unwrap().get_version_num(), 4);
+    assert_eq!(key.to_lowercase(), *key);
+}
+
+fn headers_of(received: &Reported) -> BTreeMap<String, String> {
+    received.lock().unwrap()[0].2.clone()
+}
+
+/// Any answer but 204 is not recorded and is said by its status alone; nothing is sent again,
+/// whatever it was: not after a 401 (no fresh token is asked for), a 429 or a 500. A 404 is what an
+/// OpenBot that predates the operation answers.
+#[test]
+fn any_answer_but_204_is_its_status_and_nothing_is_sent_again() {
+    for status in [404, 401, 429, 500, 503, 200] {
+        let (address, received) = recording(status, None);
+        let token = OneToken::default();
+        assert_eq!(
+            record_desktop_installation(&address, &token, INSTALLATION, soon(), &|| true),
+            Err(RecordRefused::Answered(status))
+        );
+        assert_eq!(received.lock().unwrap().len(), 1, "{status}");
+        assert_eq!(
+            token.asked_again.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "{status}"
+        );
+        assert_eq!(
+            RecordRefused::Answered(status).to_string(),
+            status.to_string()
+        );
+    }
+}
+
+/// A redirect is not followed: the address it names is sent nothing.
+#[test]
+fn a_redirect_is_not_followed() {
+    let (elsewhere, sent_elsewhere) = recording(204, None);
+    let (address, received) = recording(
+        307,
+        Some(format!("{elsewhere}{DESKTOP_INSTALLATIONS_PATH}")),
+    );
+    assert_eq!(
+        record_desktop_installation(
+            &address,
+            &OneToken::default(),
+            INSTALLATION,
+            soon(),
+            &|| true
+        ),
+        Err(RecordRefused::Answered(307))
+    );
+    assert_eq!(received.lock().unwrap().len(), 1);
+    assert_eq!(sent_elsewhere.lock().unwrap().len(), 0);
+}
+
+/// Past its time, nothing goes out; and an OpenBot that can't be reached is not tried again.
+#[test]
+fn nothing_goes_out_late_and_an_unreachable_openbot_is_not_tried_again() {
+    let (address, received) = recording(204, None);
+    assert_eq!(
+        record_desktop_installation(
+            &address,
+            &OneToken::default(),
+            INSTALLATION,
+            Instant::now() - Duration::from_millis(1),
+            &|| true
+        ),
+        Err(RecordRefused::TooLate)
+    );
+    assert_eq!(received.lock().unwrap().len(), 0);
+
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let nobody = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    assert_eq!(
+        record_desktop_installation(&nobody, &OneToken::default(), INSTALLATION, soon(), &|| {
+            true
+        }),
+        Err(RecordRefused::Unanswered)
+    );
+}
+
+/// A credential whose reading takes as long as a refresh, during which the person signs out (or
+/// turns usage data off): the caller's checks are asked again once it is in hand.
+struct SignedOutWhileReading {
+    signed_out: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Credentials for SignedOutWhileReading {
+    fn header(&self) -> Result<(&'static str, String), CredentialFailure> {
+        self.signed_out
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(("Authorization", format!("Bearer {BEARER}")))
+    }
+    fn after_refused(&self, _used: &str) -> Result<(&'static str, String), CredentialFailure> {
+        Err(CredentialFailure::NoCredential("not asked for".into()))
+    }
+}
+
+/// The checks still hold when the report starts, and a sign-out begins while its credential is read:
+/// nothing is sent. The same report with checks that still hold afterwards goes out once.
+#[test]
+fn a_sign_out_while_the_credential_is_read_sends_nothing() {
+    let (address, received) = recording(204, None);
+    let signed_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let credentials = SignedOutWhileReading {
+        signed_out: signed_out.clone(),
+    };
+    let still_signed_in = || !signed_out.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(still_signed_in());
+    assert_eq!(
+        record_desktop_installation(
+            &address,
+            &credentials,
+            INSTALLATION,
+            soon(),
+            &still_signed_in
+        ),
+        Err(RecordRefused::NotWanted)
+    );
+    assert_eq!(received.lock().unwrap().len(), 0);
+    assert_eq!(RecordRefused::NotWanted.to_string(), "not wanted now");
+
+    assert_eq!(
+        record_desktop_installation(&address, &credentials, INSTALLATION, soon(), &|| true),
+        Ok(())
+    );
+    assert_eq!(received.lock().unwrap().len(), 1);
+}

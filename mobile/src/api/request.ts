@@ -39,6 +39,7 @@ import {
   getListOrganizationsUrl,
   listOrganizations,
 } from "./generated/organizations/organizations";
+import { createRequestHold } from "./hold";
 
 /**
  * A refusal from the server, with its status and the API's problem code when it gave one, whether a refusal of this
@@ -298,7 +299,19 @@ export const ME = "me";
 const apiWrite = (url: string, method: string) =>
   url.startsWith("/api/v2/") && method !== "GET";
 
-/** The server's sentence for a refusal: the API's problems say it in `detail`, older routes in `error`. */
+/**
+ * The phone's wait after a refusal as too many (./hold.ts): until it is over, no request is sent, and each one asked for
+ * is refused here with the server's sentence and the time left.
+ */
+const hold = createRequestHold();
+
+/** What a request refused here while the phone waits says, when the server's refusal said nothing. */
+const TOO_MANY = "Too many requests. Try again in a minute.";
+
+/**
+ * The server's sentence for a refusal: the API's problems say it in `detail`, older routes in `error`, and a problem
+ * with only a `title` (OpenBot Cloud's edge refusing the phone as too many) in that.
+ */
 function refusal(body: unknown): {
   said?: string;
   code?: string;
@@ -311,7 +324,7 @@ function refusal(body: unknown): {
     return typeof value === "string" ? value : undefined;
   };
   return {
-    said: field("detail") ?? field("error"),
+    said: field("detail") ?? field("error") ?? field("title"),
     code: field("code"),
     minimumVersion: field("minimumVersion"),
     security: (body as Record<string, unknown>).security === true,
@@ -341,6 +354,16 @@ export async function apiRequest<T>(
     ...init
   } = options;
   if (!url.startsWith("/api/")) throw new Error("Use an OpenBot API path.");
+  // Refused as too many a moment ago: nothing is sent until the wait is over, so a loop can't keep the phone shut out.
+  const waitLeft = hold.left();
+  if (waitLeft > 0)
+    throw new ApiError(
+      hold.said() ?? TOO_MANY,
+      429,
+      undefined,
+      false,
+      waitLeft,
+    );
   // The renewals finished before this is sent: one that finishes after it has already replaced the proof it carries.
   const renewalsAtSend = renewals();
   const method = (init.method ?? "GET").toUpperCase();
@@ -363,10 +386,13 @@ export async function apiRequest<T>(
     headers,
     credentials: "omit",
   });
+  if (response.status !== 429) hold.answered();
   if (response.status === 204) return undefined as T;
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const { said, code, minimumVersion, security } = refusal(body);
+    const retryAfterMs = readRetryAfter(response.headers.get("retry-after"));
+    if (response.status === 429) hold.refused(retryAfterMs, said);
     /*
      * Sent as somebody signed in and refused as nobody. The access token may have ended early: replaced once, the
      * request is sent again exactly as it was, its Idempotency-Key and all. Refused again, or with no new token to be
@@ -431,7 +457,7 @@ export async function apiRequest<T>(
       response.status,
       code,
       false,
-      readRetryAfter(response.headers.get("retry-after")),
+      retryAfterMs,
     );
   }
   return body as T;
