@@ -10,8 +10,7 @@ import {
 import type { Attachment } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
-import { attachmentLimitsQueryOptions } from "@/lib/deployment/queries";
-import { queryClient } from "@/query-client";
+import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import { trackUpload } from "./upload-progress";
 
 /**
@@ -200,16 +199,7 @@ export type UploadInput = {
  * can't be read does a file go in one request, which every OpenBot takes.
  */
 async function partsOffered(): Promise<boolean> {
-  try {
-    // Asked once: a file waits on this answer, and one that can't be had means one request.
-    const reading = await queryClient.ensureQueryData({
-      ...attachmentLimitsQueryOptions(),
-      retry: false,
-    });
-    return reading.inParts === true;
-  } catch {
-    return false;
-  }
+  return (await attachmentLimitsNow()).inParts === true;
 }
 
 /**

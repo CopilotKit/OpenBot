@@ -230,8 +230,12 @@ export function attachmentsConfigFor(
    * about. Reporting the row and reconciling afterwards needs no such correlation.
    */
   onUploaded: (attachmentId: string) => void,
-  /** The limits `screenPickedFiles` screened against, so the two agree. */
-  limits: AttachmentLimits,
+  /**
+   * The limits `screenPickedFiles` screened against, so the two agree: as they are, or read each
+   * time a pick reaches the SDK (the composer's, which can change between renders; see
+   * `screeningLimits` in `composer.tsx`).
+   */
+  limits: AttachmentLimits | (() => AttachmentLimits),
   /**
    * Each object URL made for a picture's chip, so the composer can revoke it once the chip has
    * gone. See {@link previewUrlOf}.
@@ -239,10 +243,14 @@ export function attachmentsConfigFor(
   onPreview: (previewUrl: string) => void = () => {},
 ): AttachmentsConfig {
   const upload = uploadToChannel(channelId, uploadGroup);
+  const limitsNow = typeof limits === "function" ? limits : () => limits;
   return {
     enabled: true,
     accept: "*/*",
-    maxSize: largestAttachmentBytes(limits),
+    // Read when the SDK checks a pick, not when this was made: see `limits`.
+    get maxSize() {
+      return largestAttachmentBytes(limitsNow());
+    },
     onUpload: async (file) => {
       /*
        * A file a saved draft is putting back was uploaded before, so it is not uploaded again: the
@@ -310,13 +318,16 @@ export function attachmentsConfigFor(
 export function heldAttachmentsConfig(
   onUploadFailed: (error: AttachmentUploadError) => void,
   onHeld: (previewUrl: string) => void,
-  /** The limits `screenPickedFiles` screened against, so the two agree. */
-  limits: AttachmentLimits,
+  /** The limits `screenPickedFiles` screened against, so the two agree; see `attachmentsConfigFor`. */
+  limits: AttachmentLimits | (() => AttachmentLimits),
 ): AttachmentsConfig {
+  const limitsNow = typeof limits === "function" ? limits : () => limits;
   return {
     enabled: true,
     accept: "*/*",
-    maxSize: largestAttachmentBytes(limits),
+    get maxSize() {
+      return largestAttachmentBytes(limitsNow());
+    },
     onUpload: async (file) => {
       const previewUrl = URL.createObjectURL(file);
       onHeld(previewUrl);

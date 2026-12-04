@@ -42,6 +42,7 @@ import {
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
+import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -560,6 +561,19 @@ export function Composer({
    * would never arrive. Every upload refusal in the app comes through here.
    */
   const limits = attachmentLimits?.limits ?? DEFAULT_ATTACHMENT_LIMITS;
+  /*
+   * THE LIMITS A PICK IS SCREENED AGAINST, AND THE SDK'S OWN `maxSize` WITH THEM: what this render
+   * was given, except while the deployment answer is still on its way (`pending`), when those are
+   * only the defaults standing in. Then a pick waits for the answer (`stageFiles`) and puts it here,
+   * and the SDK's backstop reads it here too, so a file the screen passed isn't refused by the SDK
+   * before the render that brings the answer has happened.
+   */
+  const limitsPending = useRef(false);
+  limitsPending.current = attachmentLimits?.pending === true;
+  const screeningLimits = useRef(limits);
+  if (!limitsPending.current) screeningLimits.current = limits;
+  /** The gesture being screened, which the next one waits for (`stageFiles`). */
+  const screening = useRef<Promise<void>>(Promise.resolve());
   // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
   const readsWhole = attachmentLimits?.readsWhole === true;
   /*
@@ -669,11 +683,15 @@ export function Composer({
             uploadGroup,
             recordRejection,
             recordUpload,
-            limits,
+            () => screeningLimits.current,
             recordHeld,
           )
         : holdsFilesUntilSent
-          ? heldAttachmentsConfig(recordRejection, recordHeld, limits)
+          ? heldAttachmentsConfig(
+              recordRejection,
+              recordHeld,
+              () => screeningLimits.current,
+            )
           : undefined,
     [
       channelId,
@@ -682,7 +700,6 @@ export function Composer({
       recordRejection,
       recordUpload,
       recordHeld,
-      limits,
     ],
   );
 
@@ -970,40 +987,70 @@ export function Composer({
       if (disabled) {
         return;
       }
-      const screened = screenPickedFiles(picked, {
-        // What is on the composer, not what the hook is holding: an attachment riding on a send
-        // in flight belongs to that message's count, not to the one being built now.
-        //
-        // WHICH IS TRUE OF A SEND THAT LANDS AND NOT OF ONE THAT FAILS, and this number cannot
-        // tell them apart at the moment it is read — the send is still out. A failure hands the
-        // riding files back onto a strip that has filled up behind them, and the draft is then
-        // over the cap however carefully this counted. `tooManyStaged` is what catches that,
-        // because it asks about the strip as it actually is rather than predicting it.
-        //
-        // PLUS WHAT IS PARKED, which is on nobody's strip and is still counted by the server —
-        // see `queuedAttachmentCount`. Without the second half the client accepts a pick the
-        // server then refuses with a 409 the person was given no chance to avoid.
-        alreadyStaged: stagedCount.current + queuedAttachmentCount,
-        limits,
-      });
-      if (screened.rejected.length > 0) {
-        setRejected((current) => [...current, ...screened.rejected]);
-        refreshLimits.current?.();
-      }
-      if (screened.accepted.length === 0) {
+      /*
+       * EACH GESTURE IS SCREENED IN TURN, AFTER THE ONE BEFORE IT HAS COUNTED ITS FILES.
+       *
+       * A pick made while the deployment answer is still on its way, holding a file the defaults
+       * standing in for it might refuse on size, waits for the answer, so it is screened against
+       * this OpenBot's limits (a 10MB PDF was refused at 8MB on an OpenBot that takes 100MB). A
+       * pick within every one of the stand-in limits is screened at once, as it always was, so its
+       * tile shows without waiting. Waiting would let a second gesture screen against a count that doesn't yet hold
+       * the first one's files, so the gestures queue: each screens, and bumps the counts, only
+       * once the one before it has.
+       */
+      const turn = screening.current.then(
+        async (): Promise<File[] | undefined> => {
+          const smallest = Math.min(...Object.values(screeningLimits.current));
+          if (
+            limitsPending.current &&
+            picked.some((file) => file.size > smallest)
+          )
+            screeningLimits.current = (await attachmentLimitsNow()).limits;
+          const screened = screenPickedFiles(picked, {
+            // What is on the composer, not what the hook is holding: an attachment riding on a
+            // send in flight belongs to that message's count, not to the one being built now.
+            //
+            // WHICH IS TRUE OF A SEND THAT LANDS AND NOT OF ONE THAT FAILS, and this number cannot
+            // tell them apart at the moment it is read — the send is still out. A failure hands
+            // the riding files back onto a strip that has filled up behind them, and the draft is
+            // then over the cap however carefully this counted. `tooManyStaged` is what catches
+            // that, because it asks about the strip as it actually is rather than predicting it.
+            //
+            // PLUS WHAT IS PARKED, which is on nobody's strip and is still counted by the server —
+            // see `queuedAttachmentCount`. Without the second half the client accepts a pick the
+            // server then refuses with a 409 the person was given no chance to avoid.
+            alreadyStaged: stagedCount.current + queuedAttachmentCount,
+            limits: screeningLimits.current,
+          });
+          if (screened.rejected.length > 0) {
+            setRejected((current) => [...current, ...screened.rejected]);
+            refreshLimits.current?.();
+          }
+          if (screened.accepted.length === 0) {
+            return undefined;
+          }
+          // Both bumps happen before this turn ends, so the next gesture's turn screens against a
+          // number that already includes these.
+          stagedCount.current += screened.accepted.length;
+          staging.current += screened.accepted.length;
+          return screened.accepted;
+        },
+      );
+      screening.current = turn.then(
+        () => undefined,
+        () => undefined,
+      );
+      const accepted = await turn;
+      if (!accepted) {
         return;
       }
-      // Both bumps happen BEFORE the await, so a second gesture in this same tick screens against
-      // a number that already includes these.
-      stagedCount.current += screened.accepted.length;
-      staging.current += screened.accepted.length;
       try {
-        await processNoted(screened.accepted.map(withMediaTypeOnly));
+        await processNoted(accepted.map(withMediaTypeOnly));
       } finally {
-        staging.current -= screened.accepted.length;
+        staging.current -= accepted.length;
       }
     },
-    [disabled, processNoted, queuedAttachmentCount, limits],
+    [disabled, processNoted, queuedAttachmentCount],
   );
 
   /** `initialFiles` has been put back once, and is not owed again for the life of this composer. */

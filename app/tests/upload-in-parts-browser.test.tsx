@@ -734,12 +734,13 @@ async function settled(page: Page) {
   );
 }
 
-async function refusalShown(page: Page): Promise<string | null> {
+/** The line on the page that refuses a file, if one does: by default, an upload that failed. */
+async function refusalShown(
+  page: Page,
+  saying = "couldn't be uploaded",
+): Promise<string | null> {
   const text = await page.evaluate(() => document.body.innerText);
-  return (
-    text.split("\n").find((line) => line.includes("couldn't be uploaded")) ??
-    null
-  );
+  return text.split("\n").find((line) => line.includes(saying)) ?? null;
 }
 
 /** The percentages a progress bar showed, from its first to its last. */
@@ -834,20 +835,19 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
         const bar = page.getByRole("progressbar", {
           name: `Uploading ${DOCUMENT.name}`,
         });
+        // Part way, and the line says so in words with the number a person reads, the bar's own.
         await page.waitForFunction(() => {
-          const now = Number(
-            document
-              .querySelector('[role="progressbar"]')
-              ?.getAttribute("aria-valuenow") ?? 0,
+          const shown = document.querySelector('[role="progressbar"]');
+          const now = Number(shown?.getAttribute("aria-valuenow") ?? 0);
+          return (
+            now >= 40 &&
+            (shown?.textContent ?? "").includes("Uploading…") &&
+            (shown?.textContent ?? "").includes(`${now}%`)
           );
-          return now >= 40;
         });
         const percent = Number(await bar.getAttribute("aria-valuenow"));
         expect(percent).toBeGreaterThanOrEqual(40);
         expect(percent).toBeLessThan(100);
-        // The line says so in words, with the number a person reads.
-        await page.getByText("Uploading…").waitFor();
-        await page.getByText(`${percent}%`).waitFor();
         release();
         await settled(page);
         expect(await refusalShown(page)).toBeNull();
@@ -874,9 +874,16 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
       const page = await open(engine, { deploymentRead: false });
       try {
         await attach(page, [DOCUMENT]);
-        await page.getByText("Uploading…").waitFor();
         answerDeployment();
-        await settled(page);
+        // Sent, one way or the other, and its tile done.
+        await serverSaw(() =>
+          server.log.some(
+            (entry) =>
+              entry.what === "POST complete" ||
+              entry.what === "POST attachments",
+          ),
+        );
+        await page.getByText("2.0MB").waitFor();
         expect(server.log.map((entry) => entry.what)).toEqual([
           "POST attachment-uploads",
           ...Array.from({ length: 9 }, (_, index) => `PUT parts/${index + 1}`),
@@ -885,6 +892,45 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
         expect(await refusalShown(page)).toBeNull();
         expect(storedBytes(DOCUMENT.name)?.equals(DOCUMENT.buffer)).toBe(true);
         expect(server.refused).toEqual([]);
+      } finally {
+        answerDeployment();
+        await page.context().close();
+      }
+    }, 60_000);
+
+    /*
+     * The same race at the pick itself: a 10MB PDF picked before the deployment answer arrived was
+     * refused against the 8MB the box assumes until then, on an OpenBot that takes 100MB.
+     */
+    test(`a file over 8MB picked before the page has read the limits is screened against the server's, in ${engine}`, async () => {
+      server = freshServer(true);
+      let answerDeployment = () => {};
+      server.holdDeployment = new Promise<void>((resolve) => {
+        answerDeployment = resolve;
+      });
+      const page = await open(engine, { deploymentRead: false });
+      const REPORT = {
+        name: "quarterly-report.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.concat([
+          Buffer.from("%PDF-1.7\n"),
+          randomBytes(10 * 1024 * 1024),
+        ]),
+      };
+      try {
+        await attach(page, [REPORT]);
+        answerDeployment();
+        // Refused at the pick, or on the strip and sent: whichever the box does.
+        await page.waitForFunction(
+          () =>
+            document.body.innerText.includes("too large") ||
+            document.body.innerText.includes("10.0MB"),
+          undefined,
+          { timeout: 30_000 },
+        );
+        expect(await refusalShown(page, "too large")).toBeNull();
+        expect(await refusalShown(page)).toBeNull();
+        expect(storedBytes(REPORT.name)?.equals(REPORT.buffer)).toBe(true);
       } finally {
         answerDeployment();
         await page.context().close();

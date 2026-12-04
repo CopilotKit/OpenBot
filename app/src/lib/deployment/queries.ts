@@ -335,12 +335,19 @@ export type AttachmentReading = {
 export type ComposerAttachmentLimits = AttachmentReading & {
   /** Read the limits again, as after a refusal: the refusal may be the first sign they changed. */
   refresh: () => void;
+  /**
+   * True while the deployment answer is still on its way, so `limits` are only the defaults standing
+   * in for it: a pick is then screened once the answer is in (`attachmentLimitsNow`), never against
+   * these. Absent is false: limits given outright are the ones to screen with.
+   */
+  pending?: boolean;
 };
 
 /**
  * {@link attachmentLimitsQueryOptions} for a screen with a composer: the server's limits, and the
  * defaults while they load or when they could not be read. The defaults are the safe side, the
- * smallest any server takes.
+ * smallest any server takes, for drawing; a pick made while they load waits for the answer
+ * (`pending`).
  */
 export function useAttachmentLimits(): ComposerAttachmentLimits {
   const query = useQuery(attachmentLimitsQueryOptions());
@@ -350,8 +357,9 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
       limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
       readsWhole: query.data?.readsWhole ?? false,
       refresh: () => void refetch(),
+      pending: query.isPending,
     }),
-    [query.data, refetch],
+    [query.data, query.isPending, refetch],
   );
 }
 
