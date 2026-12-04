@@ -136,6 +136,71 @@ def test_a_cleared_result_names_recall_when_the_run_offers_it():
         )
 
 
+PLAN = (
+    "PLAN_MARKER: I'll read every open ticket in batches of three, group them by product, and "
+    "file one summary per product, the billing ones last."
+)
+EARLIER_DECISION = "EARLIER_DECISION_MARKER: the person said to leave the archived tickets alone."
+
+
+def planned_long_turn(result_size):
+    """A long turn whose plan the Bot wrote early on, between its first tool calls, and an earlier
+    turn whose answer carries a decision the person made. Both are words, not tool results."""
+    messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(result_size)]
+    at = next(index for index, message in enumerate(messages) if message["id"] == "first-answer")
+    messages[at]["content"] = f"Started on the tickets. {EARLIER_DECISION}"
+    # The plan, after the turn's first three steps: in the middle of the turn, far from both ends.
+    after = next(index for index, message in enumerate(messages) if message["id"] == "step-3")
+    messages.insert(after, {"id": "plan", "role": "assistant", "content": PLAN})
+    return RunAgentInput.model_validate(
+        {
+            "threadId": "thread-long",
+            "runId": "run-long",
+            "state": {},
+            "messages": messages,
+            "tools": [],
+            "context": [],
+            "forwardedProps": {},
+        }
+    ).messages
+
+
+def test_a_plan_written_early_in_a_long_turn_survives_a_replay_past_the_budget():
+    """Claude Code summarizes a long session instead of dropping its middle, so what the Bot decided
+    stays. The replay used to leave a long turn's oldest steps out whole, the Bot's own words with
+    them: a plan written early in the turn was gone, and the Bot carried on without it.
+
+    The steps left out are condensed instead: what the person and the Bot said stays, in order, with
+    the tools called in between named; only their results are not shown.
+    """
+    messages = planned_long_turn(6_000)
+    total = STEPS * BATCH
+
+    content = conversation_content(messages, recall=True)
+    text = "\n".join(block["text"] for block in content if block["type"] == "text")
+
+    assert PLAN in text, "the plan written early in the turn is still there"
+    assert EARLIER_DECISION in text, "and what an earlier turn settled"
+    assert estimated_tokens(content) <= REPLAY_BUDGET_TOKENS
+    assert FIRST_REQUEST in text and LATEST_REQUEST in text
+    # The steps left out are said to be done, and named, so none is done again.
+    assert "tickets_read" in text
+    assert "do not do them again" in text
+    # The newest results are still whole, and no call is replayed without its result.
+    for number in range(total - KEEP_WHOLE_RESULTS, total):
+        assert f"RESULT_{number:03d}_TAIL" in text
+    assert "RESULT_000_HEAD" not in text, "a left-out step's result is not shown"
+    assert_paired(replayed(content))
+    # In order: the request, the earlier decision, the latest request, the plan, the newest steps.
+    assert (
+        text.index(FIRST_REQUEST)
+        < text.index(EARLIER_DECISION)
+        < text.index(LATEST_REQUEST)
+        < text.index(PLAN)
+        < text.index(f"RESULT_{total - 1:03d}_HEAD")
+    )
+
+
 def test_a_long_turn_of_large_results_fits_on_the_too_long_retry():
     """Ten results of 20 KB are over the budget on their own, so the first replay keeps them whole
     and over it; the retry after the model refuses it as too long cuts them, and fits."""
