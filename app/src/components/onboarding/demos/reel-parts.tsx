@@ -2,7 +2,12 @@ import { type MotionValue, motion, useTransform } from "motion/react";
 import { type ReactNode, useId } from "react";
 import { BotOrbArt } from "@/components/agents/bot-orb";
 import type { OrbLook } from "@/lib/orb-look";
-import { ORB_PALETTES, type OrbName, type OrbPalette } from "@/lib/orb-palette";
+import {
+  OPENBOT_ORB,
+  ORB_PALETTES,
+  type OrbName,
+  type OrbPalette,
+} from "@/lib/orb-palette";
 import { cn } from "@/lib/utils";
 
 /*
@@ -18,12 +23,12 @@ export const REEL_CARD = "rounded-xl bg-card shadow-lg";
 /** A placeholder bar of a drawn page: the ink, faint. */
 export const PLACEHOLDER = "bg-muted-foreground/15";
 
-/** The designers' eight, by name. */
+/** The eight Bot palettes and OpenBot's own, by name. */
 const PALETTE_NAMED = Object.fromEntries(
-  ORB_PALETTES.map((palette) => [palette.name, palette]),
+  [...ORB_PALETTES, OPENBOT_ORB].map((palette) => [palette.name, palette]),
 ) as Record<OrbName, OrbPalette>;
 
-/** A Bot's orb in one of the designers' eight colors, or in a look of its own, standing still. */
+/** A Bot's orb in one of the eight Bot colors, or in a look of its own, standing still. */
 export function ReelOrb({
   name,
   look,
