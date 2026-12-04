@@ -560,8 +560,6 @@ export function Composer({
    * would never arrive. Every upload refusal in the app comes through here.
    */
   const limits = attachmentLimits?.limits ?? DEFAULT_ATTACHMENT_LIMITS;
-  // Whether this OpenBot takes a large file in parts, so a slow connection can still send it.
-  const inParts = attachmentLimits?.inParts === true;
   // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
   const readsWhole = attachmentLimits?.readsWhole === true;
   /*
@@ -673,7 +671,6 @@ export function Composer({
             recordUpload,
             limits,
             recordHeld,
-            inParts,
           )
         : holdsFilesUntilSent
           ? heldAttachmentsConfig(recordRejection, recordHeld, limits)
@@ -686,7 +683,6 @@ export function Composer({
       recordUpload,
       recordHeld,
       limits,
-      inParts,
     ],
   );
 

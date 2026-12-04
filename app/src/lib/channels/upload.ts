@@ -10,6 +10,8 @@ import {
 import type { Attachment } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { attachmentLimitsQueryOptions } from "@/lib/deployment/queries";
+import { queryClient } from "@/query-client";
 import { trackUpload } from "./upload-progress";
 
 /**
@@ -183,11 +185,32 @@ export type UploadInput = {
   file: File;
   /** Names the message being written, so the server counts the files of one composer. */
   uploadGroup?: string;
-  /** Whether this OpenBot takes a file in parts (the deployment's `attachmentUploadsInParts`). */
-  inParts: boolean;
   /** What a person reads when OpenBot refused without saying why. */
   fallback: string;
 };
+
+/**
+ * WHETHER THIS OPENBOT TAKES A FILE IN PARTS (the deployment's `attachmentUploadsInParts`), ASKED
+ * WHEN THE FILE IS SENT.
+ *
+ * Not a value a screen read while it drew: until the deployment answer arrives that reads as no,
+ * and a file picked the moment the message box appeared (on a slow connection, the moment that
+ * answer takes longest) went in one request for good, every try of it cut off. So the upload waits
+ * for the answer itself: the one already held, or the one on its way. Only when the deployment
+ * can't be read does a file go in one request, which every OpenBot takes.
+ */
+async function partsOffered(): Promise<boolean> {
+  try {
+    // Asked once: a file waits on this answer, and one that can't be had means one request.
+    const reading = await queryClient.ensureQueryData({
+      ...attachmentLimitsQueryOptions(),
+      retry: false,
+    });
+    return reading.inParts === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Send one file to a conversation, held for the next message, and answer what OpenBot stored.
@@ -201,10 +224,9 @@ export async function uploadAttachment({
   channelId,
   file,
   uploadGroup,
-  inParts,
   fallback,
 }: UploadInput): Promise<Attachment> {
-  if (!inParts || file.size <= PARTS_ABOVE_BYTES) {
+  if (file.size <= PARTS_ABOVE_BYTES || !(await partsOffered())) {
     // One key for every try, so OpenBot recognises a try whose answer was lost as the same upload.
     const key = idempotencyKey();
     return sendRetrying(() =>
@@ -237,7 +259,7 @@ async function uploadInParts({
   uploadGroup,
   fallback,
   progress,
-}: Omit<UploadInput, "inParts"> & {
+}: UploadInput & {
   progress: ReturnType<typeof trackUpload>;
 }): Promise<Attachment> {
   const { signal } = progress;

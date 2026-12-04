@@ -165,6 +165,10 @@ type Server = {
   hold?: { part: number; until: Promise<void> };
   /** Holds the one-request upload too, for the photographs of the tile before this change. */
   holdWhole?: Promise<void>;
+  /** A one-request upload has arrived and is being held. */
+  wholeHeld?: boolean;
+  /** Holds the deployment answer, as a slow connection does on a page that has just opened. */
+  holdDeployment?: Promise<void>;
   /** How long each part's body took to arrive, in milliseconds. */
   bodyTimes: number[];
 };
@@ -173,6 +177,15 @@ let server: Server;
 
 /** What the test is waiting for the server to have been asked. */
 let waiters: { check: () => boolean; resolve: () => void }[] = [];
+
+/** Ask every waiter again: the server's state just changed. */
+function wake() {
+  waiters = waiters.filter((waiter) => {
+    if (!waiter.check()) return true;
+    waiter.resolve();
+    return false;
+  });
+}
 
 /** Once the server's log says `check`: woken by each request it answers, never by a clock. */
 function serverSaw(check: () => boolean): Promise<void> {
@@ -241,11 +254,7 @@ async function answer(request: Request, path: string): Promise<Response> {
       key,
       status: response.status,
     });
-    waiters = waiters.filter((waiter) => {
-      if (!waiter.check()) return true;
-      waiter.resolve();
-      return false;
-    });
+    wake();
     return response;
   };
   const json = (
@@ -255,6 +264,7 @@ async function answer(request: Request, path: string): Promise<Response> {
   ) => Response.json(schema.parse(body), { status });
 
   if (path === `${ORGANIZATION}/deployment`) {
+    await server.holdDeployment;
     const body = GetDeploymentResponse.parse({
       ...getGetDeploymentResponseMock(),
       edition: "team",
@@ -296,7 +306,11 @@ async function answer(request: Request, path: string): Promise<Response> {
     })();
     if (!form) return logged("attachments", timedOut());
     if (!ok) return logged("attachments", badRequest());
-    await server.holdWhole;
+    if (server.holdWhole) {
+      server.wholeHeld = true;
+      wake();
+      await server.holdWhole;
+    }
     const file = form.get("file") as File;
     const id = `stored-${server.stored.size + 1}`;
     server.stored.set(id, {
@@ -655,6 +669,8 @@ async function open(
     viewport?: { width: number; height: number };
     /** The page's timers run only when the test runs them (Playwright's clock). */
     clock?: boolean;
+    /** `false`: don't wait for the page to have read the deployment answer. */
+    deploymentRead?: boolean;
   } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
@@ -669,9 +685,11 @@ async function open(
   const page = await context.newPage();
   page.on("pageerror", (error) => console.error(error));
   await page.goto(`${origin()}/?theme=${theme}`);
-  await page
-    .locator('[data-deployment-read="yes"]')
-    .waitFor({ timeout: 15_000 });
+  if (options.deploymentRead !== false)
+    await page
+      .locator('[data-deployment-read="yes"]')
+      .waitFor({ timeout: 15_000 });
+  else await page.locator('input[type="file"]').waitFor({ state: "attached" });
   /*
    * Every percentage a progress bar reaches, kept on the page as it changes, so the test can say a
    * tile showed how far it had got mid-upload however quickly the upload then finished.
@@ -838,6 +856,37 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
         expect(server.refused).toEqual([]);
       } finally {
         release();
+        await page.context().close();
+      }
+    }, 60_000);
+
+    /*
+     * Found on the real stack, on a phone: a file picked the moment the box appeared, before the
+     * page had read the deployment answer, went in one request for good, and every try of it was
+     * cut off. How a file goes is decided when it is sent, from the deployment answer itself.
+     */
+    test(`a file picked before the page has read how OpenBot takes files still goes in parts, in ${engine}`, async () => {
+      server = freshServer(true);
+      let answerDeployment = () => {};
+      server.holdDeployment = new Promise<void>((resolve) => {
+        answerDeployment = resolve;
+      });
+      const page = await open(engine, { deploymentRead: false });
+      try {
+        await attach(page, [DOCUMENT]);
+        await page.getByText("Uploading…").waitFor();
+        answerDeployment();
+        await settled(page);
+        expect(server.log.map((entry) => entry.what)).toEqual([
+          "POST attachment-uploads",
+          ...Array.from({ length: 9 }, (_, index) => `PUT parts/${index + 1}`),
+          "POST complete",
+        ]);
+        expect(await refusalShown(page)).toBeNull();
+        expect(storedBytes(DOCUMENT.name)?.equals(DOCUMENT.buffer)).toBe(true);
+        expect(server.refused).toEqual([]);
+      } finally {
+        answerDeployment();
         await page.context().close();
       }
     }, 60_000);
@@ -1027,18 +1076,20 @@ describe.skipIf(!asked)("a large file attaches over a slow connection", () => {
                * sent in one request (an OpenBot before parts, photographed for comparison) has no bar,
                * only its "Uploading…", and is held at the server instead.
                */
-              await page.waitForFunction(() => {
-                const bars = [
-                  ...document.querySelectorAll('[role="progressbar"]'),
-                ];
-                return bars.length === 0
-                  ? document.body.innerText.includes("Uploading…")
-                  : bars.some(
-                      (bar) => Number(bar.getAttribute("aria-valuenow")) >= 40,
-                    );
-              });
+              await serverSaw(
+                () =>
+                  server.wholeHeld === true ||
+                  server.log.some((entry) => entry.what === "PUT parts/4"),
+              );
+              const inParts = server.wholeHeld !== true;
+              if (inParts)
+                await page.waitForFunction(() =>
+                  [...document.querySelectorAll('[role="progressbar"]')].some(
+                    (bar) => Number(bar.getAttribute("aria-valuenow")) >= 40,
+                  ),
+                );
+              else await page.getByText("Uploading…").first().waitFor();
               await shoot(page, `mid-${engine}-${theme}-${shape}`);
-              const inParts = (await page.getByRole("progressbar").count()) > 0;
               release();
               if (inParts) {
                 // Then the picture, part way, with the document done beside it.

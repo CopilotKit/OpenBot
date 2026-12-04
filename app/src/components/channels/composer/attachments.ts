@@ -41,8 +41,9 @@ type UploadedAttachment = {
  * The SDK's `onUpload`, scoped to one channel.
  *
  * The file goes through `uploadAttachment` (`lib/channels/upload.ts`): in parts where this OpenBot
- * takes them (`inParts`, the deployment's `attachmentUploadsInParts`) and the file is larger than
- * one part, so a slow connection can still send it; in one request otherwise. Each request is tried
+ * takes them (the deployment's `attachmentUploadsInParts`, read when the file is sent) and the file
+ * is larger than one part, so a slow connection can still send it; in one request otherwise. Each
+ * request is tried
  * again by itself while its failure may pass, so nobody is asked to try again.
  *
  * Supplying this is what keeps the bytes out of browser state: with `onUpload` set, the SDK never
@@ -54,7 +55,6 @@ type UploadedAttachment = {
 export function uploadToChannel(
   channelId: string,
   uploadGroup: string,
-  inParts = false,
 ): (file: File) => Promise<AttachmentUploadResult> {
   return async (file: File): Promise<AttachmentUploadResult> => {
     // Named after the file rather than left empty, for every way this can go wrong. It is the only
@@ -70,7 +70,6 @@ export function uploadToChannel(
         channelId,
         file,
         uploadGroup,
-        inParts,
         // What is said when the server sent no sentence of its own, a proxy's error page included.
         fallback: couldNotUpload.message,
       });
@@ -238,10 +237,8 @@ export function attachmentsConfigFor(
    * gone. See {@link previewUrlOf}.
    */
   onPreview: (previewUrl: string) => void = () => {},
-  /** Whether this OpenBot takes a large file in parts (the deployment's `attachmentUploadsInParts`). */
-  inParts = false,
 ): AttachmentsConfig {
-  const upload = uploadToChannel(channelId, uploadGroup, inParts);
+  const upload = uploadToChannel(channelId, uploadGroup);
   return {
     enabled: true,
     accept: "*/*",
@@ -406,11 +403,9 @@ export function heldFileOf(
 export async function uploadHeldFiles(
   channelId: string,
   attachments: readonly Attachment[],
-  /** Whether this OpenBot takes a large file in parts (the deployment's `attachmentUploadsInParts`). */
-  inParts = false,
 ): Promise<Attachment[]> {
   // One group for one message: the set the server's per-message cap counts.
-  const upload = uploadToChannel(channelId, newId(), inParts);
+  const upload = uploadToChannel(channelId, newId());
   const created: string[] = [];
   const settled = await Promise.allSettled(
     attachments.map(async (attachment): Promise<Attachment> => {

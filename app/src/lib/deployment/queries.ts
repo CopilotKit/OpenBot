@@ -324,8 +324,9 @@ export type AttachmentReading = {
   readsWhole: boolean;
   /**
    * Whether a large file can be sent in parts (`attachmentUploadsInParts`), so a slow connection can
-   * still attach it. Read with the limits because it too changes when the server is upgraded.
-   * Absent is no: an older server takes each file in one request.
+   * still attach it. Read with the limits because it too changes when the server is upgraded, and
+   * asked when a file is sent (`uploadAttachment` in lib/channels/upload.ts), never from what a
+   * screen drew before the answer came. Absent is no: an older server takes each file in one request.
    */
   inParts?: boolean;
 };
@@ -348,7 +349,6 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
     () => ({
       limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
       readsWhole: query.data?.readsWhole ?? false,
-      inParts: query.data?.inParts ?? false,
       refresh: () => void refetch(),
     }),
     [query.data, refetch],
