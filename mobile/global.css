@@ -54,7 +54,7 @@
       --field-border: oklch(0.179 0.02 252.2 / 10%);
       --success: oklch(0.461 0.0903 168.6);
       --success-foreground: oklch(1 0 0);
-      --warning: oklch(0.521 0.143 47.7);
+      --warning: oklch(0.492 0.143 44);
       --warning-foreground: oklch(1 0 0);
       --danger: oklch(0.46 0.173 22.6);
       --danger-foreground: oklch(1 0 0);

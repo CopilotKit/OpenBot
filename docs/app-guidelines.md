@@ -17,8 +17,8 @@ one of the rules below is not merged.
 
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
-`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `border`, `input` and `ring`,
-and the chart and sidebar sets.
+`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `in-progress`, `border`,
+`input` and `ring`, and the chart and sidebar sets.
 
 The grays are quiet blue-grays, the neutrals of the design's UI kit. In light each sits on one of
 Tailwind slate's hues with a fainter tint, and the panel is a near-white with none; in dark every
@@ -33,8 +33,9 @@ CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar
   colored to decorate it or to make it stand out.
 - **A color means one thing.** `destructive` is for what deletes or what failed. `success` is for
   what worked, or is working. `warning` is for what needs the person: something waits on them, or
-  may not go as they expect. `ring` is for focus. If none of those is what you mean, the answer is
-  no color.
+  may not go as they expect. `in-progress` is for what is under way and has no outcome yet: a run,
+  a task or a step that hasn't finished. `ring` is for focus. If none of those is what you mean,
+  the answer is no color.
 - **The token has the dark value.** Write the class once. No `dark:` override of a color.
 - **Light and dark, both.** A token carries both values, so a screen drawn with tokens has both.
   Check both before you ask for a review.

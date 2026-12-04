@@ -35,6 +35,7 @@ export const THEME_TOKENS = [
   "destructive",
   "success",
   "warning",
+  "in-progress",
   "border",
   "input",
   "ring",

@@ -6,8 +6,8 @@
  * here, never in a copy. A new color is a change to the scheme: agree it first, then add it here
  * with a light and a dark value (docs/app-guidelines.md).
  *
- * The names are shadcn's, so a stock shadcn theme drops in, plus `success`, `warning` and the
- * empty-state pattern's color.
+ * The names are shadcn's, so a stock shadcn theme drops in, plus `success`, `warning`,
+ * `in-progress` and the empty-state pattern's color.
  *
  * A color is never renamed or removed. A customer's theme (brand.yaml's `skin.stylesheet`) sets
  * these names, and a theme that sets one the scheme no longer has would quietly stop working. Change
@@ -34,6 +34,8 @@ export const MEANING = {
   success: "What worked, or is working.",
   warning:
     "What needs the person: something waits on them, or may not go as they expect. Never decoration.",
+  "in-progress":
+    "What is under way and has no outcome yet: a run, a task or a step that hasn't finished.",
   border: "Lines between things.",
   input: "A field's border.",
   ring: "Focus.",
@@ -83,7 +85,12 @@ const light: Palette = {
   "accent-foreground": "oklch(0.179 0.02 252.2)",
   destructive: "oklch(0.46 0.173 22.6)",
   success: "oklch(0.461 0.0903 168.6)",
-  warning: "oklch(0.521 0.143 47.7)",
+  /*
+   * The kit's warning/25, a step deeper than its warning (warning/30, #a84900): a badge draws its
+   * words in the status color on its 10% tint, and #a84900 reads at 4.20:1 there over a muted row.
+   */
+  warning: "oklch(0.492 0.143 44)",
+  "in-progress": "oklch(0.448 0.189 261.7)",
   /*
    * Every line (`border`, `input`, `sidebar-border`) is the text color at one strength: 10% here,
    * 12% in dark. That is about 1.25:1 against a card in light and 1.38:1 in dark, as light as the
@@ -144,6 +151,7 @@ const dark: Palette = {
   destructive: "oklch(0.829 0.092 13.4)",
   success: "oklch(0.782 0.1307 173)",
   warning: "oklch(0.783 0.156 60.7)",
+  "in-progress": "oklch(0.821 0.089 262.1)",
   border: "oklch(0.962 0.011 252.1 / 12%)",
   input: "oklch(0.962 0.011 252.1 / 12%)",
   ring: "oklch(0.607 0.09 271.7)",

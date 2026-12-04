@@ -61,7 +61,7 @@ describe("OpenBot Mobile's copy", () => {
       const drawn: string = phone[mode].warning;
       expect(drawn).toBe(oklchToHex(token as string));
     }
-    expect(phone.light.warning).toBe("#a84900");
+    expect(phone.light.warning).toBe("#a03e00");
     expect(phone.dark.warning).toBe("#ff9e40");
   });
 });
