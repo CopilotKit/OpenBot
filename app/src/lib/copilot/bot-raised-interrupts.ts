@@ -8,6 +8,8 @@ export type HeldInterrupt = {
   message?: string;
   toolCallId?: string;
   responseSchema?: unknown;
+  /** When the Bot stops taking an answer to it, as AG-UI carries it. */
+  expiresAt?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -73,17 +75,32 @@ export function interruptedCall(
 }
 
 /**
- * The `resume` that answers every interrupt the agent holds, given the person's decision on those
- * the Bot raised. A run must address all of them at once, so one decision covers each approval the
- * Bot asked for in that step; an interrupt that is not a yes or no is cancelled, which lets the
- * conversation go on.
+ * Whether an interrupt's time to be answered is over. The AG-UI client refuses a decision on one
+ * before anything is sent ("expired at ... Cancel it to continue the thread"), so it can only be
+ * let go.
+ */
+export function expired(interrupt: HeldInterrupt, now = new Date()): boolean {
+  if (interrupt.expiresAt === undefined) return false;
+  return new Date(interrupt.expiresAt) <= now;
+}
+
+/**
+ * The `resume` that answers the interrupts the Bot raised, given the person's decision on them. A
+ * run must address all of them at once, so one decision covers each approval the Bot asked for in
+ * that step. An interrupt that is not a yes or no, or whose time is over, is cancelled, which lets
+ * the conversation go on.
+ *
+ * NOT THE SERVER'S. A wait OpenBot holds beside these is decided on its own card and carried on by
+ * the server, and is let go of on the agent before this is sent (`releaseServerOwnedInterrupts`), as
+ * before any message: the agent refuses a run that leaves one it still holds unaddressed.
  */
 export function answersFor(
   pending: readonly HeldInterrupt[],
   approved: boolean,
+  now = new Date(),
 ): InterruptAnswer[] {
   return botRaisedInterrupts(pending).map((interrupt) =>
-    asksForApproval(interrupt)
+    asksForApproval(interrupt) && !expired(interrupt, now)
       ? { interruptId: interrupt.id, status: "resolved", payload: { approved } }
       : { interruptId: interrupt.id, status: "cancelled" },
   );
