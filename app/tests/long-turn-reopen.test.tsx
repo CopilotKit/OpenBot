@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -13,6 +13,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * A CONVERSATION WITH ONE VERY LONG TURN OPENS AGAIN, IN A REAL BROWSER, WITHOUT THE TAB RUNNING OUT

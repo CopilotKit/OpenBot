@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +14,7 @@ import {
   getGetArtifactResponseMock,
   getGetArtifactVersionResponseMock,
 } from "@/lib/api/generated/artifacts/artifacts.msw";
+import { test } from "./renderer-crash";
 
 /**
  * THE BUILT APP LOADS WITH NO TRUSTED TYPES VIOLATION, AND DRAWS MERMAID UNDER THEM.

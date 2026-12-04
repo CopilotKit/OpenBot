@@ -31,6 +31,7 @@ import {
   grantsFrom,
 } from "@/lib/copilot/grant-store";
 import { drawnTooEarlyIn } from "@/lib/copilot/tool-steps";
+import { toolResultText } from "@/lib/plugins/tool-result";
 
 /**
  * Browser-authored components use the same component grants as compiled gallery components, but
@@ -189,12 +190,14 @@ export function makeSandboxedRender(
      * A stored refusal: the in-memory one is gone once the page reloads, and the result is what
      * survives, so a call that drew nothing is drawn as the refusal it was.
      */
-    if (props.result?.startsWith(NOT_SHOWN)) {
+    // Read as text whatever it arrived as: a connected Bot's result can be a list of parts.
+    const stored = toolResultText(props.result);
+    if (stored?.startsWith(NOT_SHOWN)) {
       const lead = `${NOT_SHOWN}${component.title}. `;
       const reason = (
-        props.result.startsWith(lead)
-          ? props.result.slice(lead.length)
-          : props.result.slice(NOT_SHOWN.length)
+        stored.startsWith(lead)
+          ? stored.slice(lead.length)
+          : stored.slice(NOT_SHOWN.length)
       ).replace(NOT_SHOWN_TAIL, "");
       return <RefusedCard reason={reason} title={component.title} />;
     }

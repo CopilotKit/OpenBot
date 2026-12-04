@@ -29,7 +29,7 @@ export type AppUpdate = {
 
 /**
  * How often the window asks the shell again. The shell reads the update feed itself, at launch and
- * every six hours (`app_update.rs`), so asking it is a read of memory, not of the network.
+ * about every 15 minutes (`app_update.rs`), so asking it is a read of memory, not of the network.
  */
 const ASK_EVERY_MS = 5_000;
 const ASK_WHILE_INSTALLING_MS = 500;

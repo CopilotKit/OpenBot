@@ -13,6 +13,7 @@ import {
 import { DryRunChanges } from "@/components/boundaries/dry-run-changes";
 import { RulePreview } from "@/components/boundaries/rule-preview";
 import { RuleReading } from "@/components/boundaries/rule-reading";
+import { IconAlertTriangle, IconCircleCheck } from "@/components/icons";
 import {
   PageCard,
   PageSection,
@@ -27,20 +28,33 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Textarea } from "@/components/ui/textarea";
 import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import type { BoundaryRule } from "@/lib/api/generated/model";
+import {
+  forbidRules,
+  needsRewrite,
+  ruleAt,
+  ruleIs,
   ruleLabel,
+  ruleOnItsOwn,
+  ruleText,
   withoutRule,
   withRuleReplaced,
 } from "@/lib/boundaries/rules";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
+import { translatePolicyRule } from "@/lib/computers/policy-translate";
 import {
   type ActionPolicy,
   actionPolicyQueryOptions,
   policyDryRunQueryOptions,
 } from "@/lib/computers/queries";
-import { type Failure, failureSaid } from "@/lib/load-failure";
+import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 
 /** How long the rule has to rest before it is replayed, as on Add rule. */
 const PREVIEW_DELAY_MS = 400;
@@ -55,16 +69,17 @@ const BACK = {
 };
 
 /**
- * One rule: what it is called, what it is made of, and what it has stopped lately.
+ * One rule: what it says in words, what it is made of, and what it has stopped lately.
  *
- * Addressed by position because a rule has no id of its own, only its text. A position that no
- * longer holds a rule, because it was removed elsewhere, says so rather than showing a neighbour.
+ * Addressed by the rule's id. A position in the list is still read, for a link made before rules had
+ * one. An address that no longer names a rule, because it was removed elsewhere, says so rather than
+ * showing a neighbour.
  */
 function RulePage() {
   const { index } = Route.useParams();
   const stored = useQuery(actionPolicyQueryOptions());
   const policy = stored.data;
-  const rule = policy?.deny[Number(index)];
+  const rule = policy ? ruleAt(policy, index) : undefined;
 
   if (!policy) {
     return (
@@ -86,16 +101,28 @@ function RulePage() {
       </PageShell>
     );
   }
-  // Keyed by the rule, so a saved change starts the editor and its preview afresh from what is stored.
-  return <RuleDetail key={rule} policy={policy} rule={rule} />;
+  // Keyed by what decides the rule, so a saved change starts the editor and its preview afresh.
+  return <RuleDetail key={ruleText(rule)} policy={policy} rule={rule} />;
 }
 
-function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
+function RuleDetail({
+  policy,
+  rule,
+}: {
+  policy: ActionPolicy;
+  rule: BoundaryRule;
+}) {
   const navigate = Route.useNavigate();
   const queryClient = useQueryClient();
   const savePolicy = useMutation(saveActionPolicyMutationOptions(queryClient));
   const [removing, setRemoving] = useState(false);
-  const label = ruleLabel(policy, rule);
+  const label = ruleLabel(rule);
+  const rewrite = needsRewrite(rule);
+  // The English is the first thing in the rule's card, so it isn't said under the title as well.
+  const description =
+    label.description && label.description !== rule.english
+      ? label.description
+      : undefined;
 
   /*
    * What this rule has stopped, read as the difference it makes: the policy without it, replayed
@@ -110,11 +137,7 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
     });
 
   return (
-    <PageShell
-      backButton={BACK}
-      description={label.description || undefined}
-      title={label.name}
-    >
+    <PageShell backButton={BACK} description={description} title={label.name}>
       {policy.mode === "dry-run" ? (
         <p className="text-warning text-sm">
           Trial mode is on, so this rule records matching actions without
@@ -122,9 +145,19 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
         </p>
       ) : null}
 
+      {/*
+       * A rule OpenBot couldn't move to Cedar is this screen's whole point until it is rewritten, so
+       * the section that rewrites it takes the rule's place, under a title that says so.
+       */}
       <PageSection
-        description="Written in CEL. It is checked before every action a Bot takes."
-        title="Rule"
+        description={
+          rewrite
+            ? "This rule uses the old rule language. OpenBot couldn't move it with the same result, so it still applies as written."
+            : rule.cedar !== null
+              ? "Written in Cedar. It is checked before every action a Bot takes."
+              : "It is checked before every action a Bot takes."
+        }
+        title={rewrite ? "Rewrite this rule" : "Rule"}
       >
         <RuleEditor policy={policy} rule={rule} />
       </PageSection>
@@ -206,55 +239,125 @@ function RuleDetail({ policy, rule }: { policy: ActionPolicy; rule: string }) {
   );
 }
 
+/** A count of actions in the reader's own figures: "1,204". */
+function count(value: number): string {
+  return value.toLocaleString();
+}
+
 /**
- * The rule, editable in CEL or rewritten from a description, and saved only by Save rule.
- *
- * A changed rule is replayed on its own as it rests, as Add rule replays a new one, so what the new
- * version would have stopped sits right above what the rule in force has stopped. Saved, it takes
- * the old rule's place and name.
+ * How the rule came to Cedar, under its words: moved and checked, or why the new version wasn't
+ * taken. Nothing for a rule written in Cedar from the start.
  */
-function RuleEditor({ policy, rule }: { policy: ActionPolicy; rule: string }) {
+function ConversionLine({ rule }: { rule: BoundaryRule }) {
+  const conversion = rule.conversion;
+  if (!conversion) return null;
+  if (rule.cedar !== null && conversion.status === "converted")
+    return (
+      <p className="flex gap-1.5 text-sm">
+        <IconCircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
+        <span>
+          Moved from the old rule language and checked. It decided all{" "}
+          {count(conversion.checked)} test actions as before.
+        </span>
+      </p>
+    );
+  if (needsRewrite(rule) && conversion.mismatches > 0)
+    return (
+      <p className="flex gap-1.5 text-sm text-warning">
+        <IconAlertTriangle className="mt-0.5 size-4 shrink-0" />
+        <span>
+          The new version OpenBot wrote decided {count(conversion.mismatches)}{" "}
+          of {count(conversion.checked)} test actions differently.
+        </span>
+      </p>
+    );
+  return null;
+}
+
+/**
+ * The rule, read in its English first and then as it is written, editable, rewritten from a
+ * description, and saved only by Save rule.
+ *
+ * A rule still in the old rule language is rewritten from its own English with one press: the
+ * deployment's model writes it in Cedar, it lands in the field like any edit, and it is replayed on
+ * its own as it rests, as Add rule replays a new one, so what the new version would have stopped
+ * sits right above what the rule in force has stopped. Saved, it takes the old rule's place, id and
+ * name.
+ */
+function RuleEditor({
+  policy,
+  rule,
+}: {
+  policy: ActionPolicy;
+  rule: BoundaryRule;
+}) {
   const queryClient = useQueryClient();
   const savePolicy = useMutation(saveActionPolicyMutationOptions(queryClient));
-  const [draft, setDraft] = useState(rule);
+  const current = ruleText(rule);
+  const [draft, setDraft] = useState(current);
   const [written, setWritten] = useState<WrittenRule | null>(null);
+  const [rewriting, setRewriting] = useState(false);
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [problem, setProblem] = useState<Failure | null>(null);
+  const rewrite = needsRewrite(rule);
 
   const trimmed = draft.trim();
-  const changed = trimmed !== rule;
-  const duplicate = changed && policy.deny.includes(trimmed);
+  const changed = trimmed !== current.trim();
+  const others = forbidRules(policy).filter((one) => one !== rule);
+  const duplicate = changed && others.some((one) => ruleIs(one, trimmed));
   // The model's rule, unedited, that the compiler refused: its error is already under the rule.
   const broken = Boolean(
     written && !written.compile.ok && written.rule.trim() === trimmed,
   );
   const ready = changed && Boolean(trimmed) && !duplicate && !broken;
 
-  const [settled, setSettled] = useState(rule);
+  const [settled, setSettled] = useState(current.trim());
   useEffect(() => {
     const timer = setTimeout(() => setSettled(trimmed), PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
   }, [trimmed]);
-  const candidate: ActionPolicy | null =
-    settled && settled !== rule && !policy.deny.includes(settled) && !broken
-      ? { mode: policy.mode, deny: [settled], allow: ["true"] }
+  const candidate =
+    settled &&
+    settled !== current.trim() &&
+    !others.some((one) => ruleIs(one, settled)) &&
+    !broken
+      ? ruleOnItsOwn(policy.mode, settled)
       : null;
   const preview = useQuery({
-    ...policyDryRunQueryOptions(
-      candidate ?? { mode: "enforce", deny: [], allow: [] },
-    ),
+    ...policyDryRunQueryOptions(candidate ?? { mode: "enforce", rules: [] }),
     enabled: candidate !== null,
     placeholderData: keepPreviousData,
   });
 
-  /* The model's rule goes into the CEL field, where the preview picks it up as it would any edit. */
+  /* The model's rule goes into the rule field, where the preview picks it up as it would any edit. */
   const takeWritten = (next: WrittenRule) => {
     setWritten(next);
     setDraft(next.rule);
   };
 
+  /** One press: the rule's own English to the model, in Cedar, into the field. */
+  const rewriteFromEnglish = async () => {
+    if (!rule.english || rewriting) return;
+    setProblem(null);
+    setRewriting(true);
+    try {
+      const translation = await translatePolicyRule(rule.english);
+      // Read as granting permission, it can't stand in for a rule that stops something.
+      if (translation.effect === "allow")
+        setProblem({
+          message:
+            "OpenBot read these words as something Bots may do, so it couldn't rewrite the rule from them. Change the rule below yourself.",
+        });
+      else takeWritten({ ...translation, text: rule.english });
+    } catch (thrown) {
+      setProblem(failureOf(thrown, String(thrown)));
+    } finally {
+      setRewriting(false);
+    }
+  };
+
   const reset = () => {
-    setDraft(rule);
+    setDraft(current);
     setWritten(null);
     setProblem(null);
   };
@@ -262,12 +365,13 @@ function RuleEditor({ policy, rule }: { policy: ActionPolicy; rule: string }) {
   const save = () => {
     if (!ready) return;
     setProblem(null);
+    // The sentence the new text was written from, while it is still what was written.
+    const english =
+      written && written.rule.trim() === trimmed ? written.text : null;
     savePolicy.mutate(
       {
-        ...withRuleReplaced(policy, rule, trimmed),
-        ...(written
-          ? { authoring: { source: "english" as const, text: written.text } }
-          : {}),
+        ...withRuleReplaced(policy, rule, trimmed, english),
+        ...(english ? { authoring: { source: "english", text: english } } : {}),
       },
       { onError: (thrown: Error) => setProblem(thrown) },
     );
@@ -297,7 +401,38 @@ function RuleEditor({ policy, rule }: { policy: ActionPolicy; rule: string }) {
         }
       >
         <FieldGroup>
-          <DescribeRule onWritten={takeWritten} />
+          {rule.english ? (
+            <Field>
+              <FieldLabel>In words</FieldLabel>
+              <p className="text-sm">{rule.english}</p>
+              {rule.englishFrom === "reading" ? (
+                <FieldDescription>
+                  OpenBot's reading of the rule.
+                </FieldDescription>
+              ) : null}
+              <ConversionLine rule={rule} />
+              {rewrite ? (
+                <div>
+                  <Button
+                    disabled={rewriting}
+                    onClick={() => void rewriteFromEnglish()}
+                    size="sm"
+                    type="button"
+                    // Once written, Save rule is the step left, and the one filled button.
+                    variant={written ? "outline" : "default"}
+                  >
+                    {rewriting ? "Rewriting…" : "Rewrite it"}
+                  </Button>
+                </div>
+              ) : null}
+            </Field>
+          ) : (
+            <ConversionLine rule={rule} />
+          )}
+          {/* With its English to rewrite from, the one press above is the way; a description is not asked for twice. */}
+          {rewrite && rule.english ? null : (
+            <DescribeRule onWritten={takeWritten} />
+          )}
           <Field>
             <FieldLabel htmlFor="rule-expression">Rule</FieldLabel>
             <Textarea
