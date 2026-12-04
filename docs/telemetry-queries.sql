@@ -173,9 +173,11 @@ GROUP BY nudge, place, moment;
 -- event_id is one person, organization, action, place, surface and UTC day on
 -- one deployment: opening again, or booking again, from the same place, in the
 -- same organization and on the same surface that day sends the same id again.
--- So distinct event_id counts person-days (per organization), and distinct
--- deployment_id + user_id counts people; the same person on another deployment
--- has another user_id pseudonym. Booked is Calendly's own message from the
+-- So distinct event_id counts person-days (one per organization a person used
+-- that day), added up over every organization and day in each place and
+-- surface; distinct deployment_id + user_id counts people, on known deployments
+-- only (an unknown deployment scope can't tell people apart); the same person on
+-- another deployment has another user_id pseudonym. Booked is Calendly's own message from the
 -- calendar and says where a call was booked: count the bookings themselves from
 -- Calendly's record, which carries the same place as utm_content. OpenBot
 -- Cloud's sign-in screen sends neither. Desktop's setup window counts its own
@@ -188,10 +190,12 @@ SELECT properties.business_place AS place,
                          properties.event_id, NULL)) AS opened_person_days,
        count(DISTINCT if(event='oss.runtime.openbot.business_booked',
                          properties.event_id, NULL)) AS booked_person_days,
-       count(DISTINCT if(event='oss.runtime.openbot.business_opened',
+       count(DISTINCT if(event='oss.runtime.openbot.business_opened'
+                         AND properties.deployment_id!='unknown',
                          concat(properties.deployment_id, ':',
                                 properties.user_id), NULL)) AS people_opened,
-       count(DISTINCT if(event='oss.runtime.openbot.business_booked',
+       count(DISTINCT if(event='oss.runtime.openbot.business_booked'
+                         AND properties.deployment_id!='unknown',
                          concat(properties.deployment_id, ':',
                                 properties.user_id), NULL)) AS people_booked
 FROM events
