@@ -40,7 +40,7 @@ const config: ExpoConfig = {
   slug: "openbot",
   // Named for OpenBot Cloud's project only: another project belongs to whoever builds it.
   ...(ownProjectId ? {} : { owner: "copilotkit" }),
-  version: "1.0.0",
+  version: "1.0.1",
   scheme: "openbotmobile",
   // Follow the phone's light or dark setting. Expo's default is light only, which kept the app light
   // under a dark phone even though every color has a dark value.
