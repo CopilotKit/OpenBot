@@ -1159,7 +1159,9 @@ jobs:
           set -euo pipefail
           python -m venv .venv
           . .venv/bin/activate
-          python -m pip install --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
+          # The Bot's lock and its tests' lock, and nothing else: the tests run on exactly what the
+          # image ships (scripts/python-locks.sh).
+          python -m pip install --require-hashes --no-deps --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
           python -m pytest "$HARNESS/tests" -q
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
