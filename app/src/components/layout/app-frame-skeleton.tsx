@@ -19,6 +19,7 @@ import {
 } from "@/lib/navigation";
 import {
   CONVERSATIONS,
+  HOME,
   type SectionId,
   type SectionRoute,
   sectionForPath,
@@ -48,6 +49,7 @@ const SECTION_ROUTES: readonly SectionRoute[] = beforeCapabilities(
   .map((item) => ({ id: item.id, to: item.to }));
 
 const PANEL_TITLES: Partial<Record<SectionId, string>> = {
+  [HOME]: "Home",
   [CONVERSATIONS]: "Conversations",
   bots: "Bots",
 };
@@ -148,8 +150,9 @@ export function AppFrameSkeleton({
         variant="inset"
       >
         <div className="flex h-full min-h-0 flex-row" data-desktop-drag="">
-          <Strip footer={<RoundMark />} header={<RoundMark />}>
-            {[CONVERSATIONS, ...SECTION_ROUTES.map(({ id }) => id)].map(
+          <Strip footer={<RoundMark />}>
+            {/* Home's orb first, a section with its name under it as the others are. */}
+            {[HOME, CONVERSATIONS, ...SECTION_ROUTES.map(({ id }) => id)].map(
               (id) => (
                 <StripRow key={id} />
               ),

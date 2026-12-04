@@ -23,13 +23,19 @@ import {
  */
 export const CONVERSATIONS = "conversations";
 
-export type SectionId = typeof CONVERSATIONS | NavigationLink["id"];
+/** Home, the new conversation's page: the orb at the strip's top opens it, with its own panel. */
+export const HOME = "home";
+
+export type SectionId =
+  | typeof HOME
+  | typeof CONVERSATIONS
+  | NavigationLink["id"];
 
 /** Where a section lives: its id and the address its pages start with. */
 export type SectionRoute = { id: SectionId; to: string };
 
 /**
- * The section a page belongs to. Home and every conversation are Conversations'; any other page is
+ * The section a page belongs to. Home is its own; every conversation is Conversations'; any other page is
  * the section whose address it is or sits under (`/bots/x/activity` is Bots'). A page no section
  * owns (`/invitations`) belongs to none, and the strip keeps what was open.
  */
@@ -37,8 +43,8 @@ export function sectionForPath(
   pathname: string,
   routes: readonly SectionRoute[],
 ): SectionId | null {
+  if (pathname === "/") return HOME;
   if (
-    pathname === "/" ||
     pathname === "/channel" ||
     pathname.startsWith("/channel/")
   ) {
@@ -51,9 +57,9 @@ export function sectionForPath(
   return route?.id ?? null;
 }
 
-/** Whether a section has a panel beside the strip: Conversations and Bots so far. */
+/** Whether a section has a panel beside the strip: Home, Conversations and Bots so far. */
 export function sectionHasPanel(id: SectionId): boolean {
-  return id === CONVERSATIONS || id === "bots";
+  return id === HOME || id === CONVERSATIONS || id === "bots";
 }
 
 /** The addresses of the sections this person has, from the main menu. */

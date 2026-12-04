@@ -239,8 +239,31 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
  * Found in review: switching panels unmounted the one left, so going back lost where it was
  * scrolled, and the Bots panel took its top three again on every visit.
  */
-test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
+test("home is a section of its own: the orb is drawn open, Home's panel is beside it, and the orb opens it again", async () => {
   const { view, user } = renderApp("/");
+  await view.findByRole("heading", { level: 2, name: "Home" });
+  // The orb is first on the strip, named Home, and the one item open.
+  const orb = view.getByRole("link", { name: "Home" });
+  expect(orb.getAttribute("href")).toBe("/");
+  expect(orb.hasAttribute("data-active")).toBe(true);
+  expect(orb.getAttribute("aria-current")).toBe("page");
+  expect([
+    ...view.container.querySelectorAll('[data-slot="strip-item"][data-active]'),
+  ]).toEqual([orb]);
+  // Nothing waits on the person here, and the panel says so.
+  expect(view.getByText("Nothing needs you right now.")).toBeTruthy();
+
+  await user.click(view.getByRole("button", { name: "Chats" }));
+  await view.findByRole("heading", { level: 2, name: "Conversations" });
+  expect(orb.hasAttribute("data-active")).toBe(false);
+
+  await user.click(orb);
+  await view.findByRole("heading", { level: 2, name: "Home" });
+  expect(orb.hasAttribute("data-active")).toBe(true);
+});
+
+test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
+  const { view, user } = renderApp("/channel/new");
   const heading = await view.findByRole("heading", {
     level: 2,
     name: "Conversations",
@@ -292,7 +315,7 @@ test("one open bar, beside the open section, and it goes with the section opened
 });
 
 test("clicking the open Conversations icon hides its panel, and clicking it again shows it", async () => {
-  const { view, user } = renderApp("/");
+  const { view, user } = renderApp("/channel/new");
   const conversations = await view.findByRole("button", { name: "Chats" });
   expect(sidebarState(view)).toBe("expanded");
   await user.click(conversations);

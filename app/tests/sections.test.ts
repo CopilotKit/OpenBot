@@ -14,7 +14,8 @@ const routes = [
 ] as const;
 
 test.each([
-  ["/", "conversations"],
+  // Home is a section of its own, opened by the orb, with its own panel.
+  ["/", "home"],
   ["/channel/abc", "conversations"],
   ["/channel/new", "conversations"],
   ["/bots", "bots"],
@@ -37,7 +38,8 @@ test.each(["/botsy", "/teams", "/channelled", "/reconnecting"])(
   },
 );
 
-test("Conversations and Bots have a panel, and the other sections none", () => {
+test("Home, Conversations and Bots have a panel, and the other sections none", () => {
+  expect(sectionHasPanel("home")).toBe(true);
   expect(sectionHasPanel("conversations")).toBe(true);
   expect(sectionHasPanel("bots")).toBe(true);
   expect(sectionHasPanel("routines")).toBe(false);

@@ -22,7 +22,6 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
-import { appConfig } from "@/lib/generated/application-config";
 import {
   isNavigationLink,
   type NavigationLink,
@@ -34,6 +33,7 @@ import {
 } from "@/lib/organizations/queries";
 import {
   CONVERSATIONS,
+  HOME,
   type SectionId,
   sectionHasPanel,
   useOpenSection,
@@ -60,18 +60,33 @@ const STRIP_NAMES: Partial<Record<string, string>> = {
   [CONVERSATIONS]: "Chats",
 };
 
-/** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */
+/**
+ * OpenBot's orb, first on the strip, named Home. It goes home, as the product's name did, and home is
+ * a section like the others: on it the orb is drawn open, as a section's icon is, and Home's panel is
+ * beside the strip. Pressed on home, it opens that panel again if it was hidden or another section's
+ * was showing.
+ */
 function HomeOrb() {
+  const { section, page, show } = useOpenSection();
+  const { setOpen, isMobile } = useSidebar();
   return (
-    <Link
-      aria-label={appConfig.brand.productName}
-      className="flex size-9 items-center justify-center rounded-full outline-hidden ring-sidebar-ring focus-visible:ring-2"
-      to="/"
-    >
-      <div aria-hidden="true">
-        <AgentOrb size="28px" />
-      </div>
-    </Link>
+    <StripItem
+      active={section === HOME}
+      // Kept open for a page no section owns, it is not that page: shown open, not said current.
+      aria-current={page === HOME ? "page" : undefined}
+      label="Home"
+      mark={
+        <span aria-hidden="true">
+          <AgentOrb size="28px" />
+        </span>
+      }
+      onClick={() => {
+        // A narrow window's sheet shows the strip and the panel together: nothing to open.
+        if (!isMobile) setOpen(true);
+        show(HOME);
+      }}
+      render={<Link to="/" />}
+    />
   );
 }
 
@@ -277,8 +292,8 @@ export function SectionStrip() {
           <StripVersion />
         </>
       }
-      header={<HomeOrb />}
     >
+      <HomeOrb />
       <PanelItem
         icon={IconMessages}
         id={CONVERSATIONS}

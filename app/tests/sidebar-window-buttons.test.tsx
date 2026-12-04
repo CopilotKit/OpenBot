@@ -835,7 +835,8 @@ async function corner(page: Page) {
     return {
       // OpenBot's own orb, the strip's home link (`HomeOrb`, section-strip.tsx): an `AgentOrb`.
       orb: at('[data-slot="strip"] .agent-orb'),
-      firstSection: at('[data-slot="strip"] nav > *'),
+      // The first section after Home, whose item the orb is: the sections start below the orb.
+      firstSection: at('[data-slot="strip"] nav > :not(:has(.agent-orb))'),
       heading: at('[data-slot="section-panel"]:not([hidden]) h2'),
       back: at('[data-slot="sidebar-header"] a'),
     };
@@ -989,8 +990,10 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     // inside its box, and the panel's heading had come to sit a pixel higher on main by then.
     const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
-        orb: { x: 23, y: 23 },
-        firstSection: { x: 8, y: 64 },
+        // The orb became the first section, Home, with its name under it (#2852): it sits two
+        // pixels lower, and the first section after it, Chats, starts under that name.
+        orb: { x: 23, y: 25 },
+        firstSection: { x: 8, y: 80 },
         heading: { x: 80, y: 20 },
         back: null,
       },

@@ -55,7 +55,9 @@ describe.skipIf(!asked)(
           const server = new FakeServer();
           const page = await open(engine, look, server, "/");
           try {
-            await page.getByRole("heading", { name: "Home" }).waitFor();
+            await page
+              .getByRole("heading", { level: 1, name: "Home" })
+              .waitFor();
             // Out of reach for the whole test: nothing is asked again before it ends.
             server.holdSaid = UNAVAILABLE;
             server.retryAfterSeconds = 60;

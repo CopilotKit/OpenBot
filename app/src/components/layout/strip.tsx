@@ -119,6 +119,7 @@ function OpenBar() {
 export function StripItem({
   label,
   icon: ItemIcon,
+  mark,
   active = false,
   end,
   tooltip,
@@ -128,7 +129,9 @@ export function StripItem({
 }: useRender.ComponentProps<"button"> &
   React.ComponentProps<"button"> & {
     label: string;
-    icon: Icon;
+    icon?: Icon;
+    /** Drawn in the icon's square in place of an icon: Home's orb. */
+    mark?: ReactNode;
     active?: boolean;
     end?: ReactNode;
     /** What a tooltip says, when there is more to say than the name (a recording in progress). */
@@ -151,7 +154,7 @@ export function StripItem({
               className="relative flex size-9 items-center justify-center rounded-lg transition-colors group-hover/strip-item:bg-foreground/5 group-data-active/strip-item:bg-foreground/[0.07] [&_svg]:size-5 [&_svg]:shrink-0"
               data-slot="strip-icon"
             >
-              <ItemIcon aria-hidden="true" />
+              {mark ?? (ItemIcon ? <ItemIcon aria-hidden="true" /> : null)}
             </span>
             <span
               className="max-w-full truncate font-medium text-xs leading-none tracking-tight"
