@@ -56,17 +56,57 @@ export function resetAppErrorReports(): void {
   uninstall = null;
 }
 
+const objectToString = Object.prototype.toString;
+
+/**
+ * Whether `value` is an error, made in this window or in another one.
+ *
+ * Each frame has its own `Error`, so an error a same-origin frame made (the browser refusing
+ * something inside the frame, or code here handed one of the frame's errors) is not `instanceof`
+ * this window's. It was sent as "A object was thrown", with nothing to go on. So, as Sentry,
+ * PostHog's own SDK and Bugsnag read it, an error is what the engine says it is by its built-in tag
+ * (`[object Error]`, a DOMException's, and the like), whichever window made it, and `instanceof`
+ * only after that; the browser's own `Error.isError` first where it has one.
+ */
+function isAnError(value: unknown): boolean {
+  const isError = (Error as { isError?: (value: unknown) => boolean }).isError;
+  if (typeof isError === "function" && isError(value)) return true;
+  switch (objectToString.call(value)) {
+    case "[object Error]":
+    case "[object Exception]":
+    case "[object DOMException]":
+    case "[object DOMError]":
+    case "[object WebAssembly.Exception]":
+      return true;
+    default:
+      try {
+        return value instanceof Error;
+      } catch {
+        return false;
+      }
+  }
+}
+
 function described(error: unknown): {
   type: string;
   message: string;
   stack?: string;
 } {
-  if (error instanceof Error) {
+  if (isAnError(error)) {
+    // Read by field, not through this window's `Error`: it may be another window's.
+    const { name, message, stack } = error as {
+      name?: unknown;
+      message?: unknown;
+      stack?: unknown;
+    };
     return {
-      type: (error.name || "Error").slice(0, 128),
-      message: String(error.message ?? "").slice(0, MAX_MESSAGE),
-      ...(typeof error.stack === "string" && error.stack
-        ? { stack: error.stack.slice(0, MAX_STACK) }
+      type: ((typeof name === "string" && name) || "Error").slice(0, 128),
+      message: (typeof message === "string" ? message : "").slice(
+        0,
+        MAX_MESSAGE,
+      ),
+      ...(typeof stack === "string" && stack
+        ? { stack: stack.slice(0, MAX_STACK) }
         : {}),
     };
   }
@@ -129,15 +169,111 @@ export function thrownAt(event: ErrorEvent): string | undefined {
   return event.lineno ? `${file}:${event.lineno}:${event.colno ?? 0}` : file;
 }
 
+/*
+ * CLOUDFLARE'S OWN ERRORS ARE NOT OPENBOT'S, AND ARE NOT TOLD TO IT.
+ *
+ * Where OpenBot is served through Cloudflare with its JavaScript detections on (OpenBot Cloud),
+ * Cloudflare writes a script into every page: a hidden frame on the page's own address, and its
+ * loader (`/cdn-cgi/challenge-platform/…`) written into the frame with `innerHTML`. The frame keeps
+ * the page's Trusted Types rule but not OpenBot's policies (`trusted-types.ts`), so the browser
+ * refuses the write, in Chromium and in WebKit, and the refusal reaches this window as an error
+ * nobody caught: from nearly every page load on OpenBot Cloud from 3 December 2026. Nothing in
+ * OpenBot can act on it, and OpenBot doesn't loosen Trusted Types for it.
+ *
+ * Two kinds are left out, as Sentry's `denyUrls` and its third-party error filter leave out errors
+ * from code that isn't the app's:
+ *
+ * - an error thrown in one of Cloudflare's files, which it serves under `/cdn-cgi/` on the page's
+ *   address (where the browser says it was thrown, else the top of its stack);
+ * - that refusal: a Trusted Types refusal made in another frame, every line of whose stack is in
+ *   the page's own markup rather than one of OpenBot's files, on a page Cloudflare wrote its
+ *   loader into. Chromium reads it as `at HTMLDocument.c (https://…/sign:291:154)`, WebKit as
+ *   `c@https://…/sign:291:145`.
+ *
+ * Narrow on purpose: OpenBot's own Trusted Types refusals are thrown from its own files, in this
+ * window or in a frame of its own, and are reported as before.
+ */
+const CLOUDFLARE_FILES = /^\/cdn-cgi\//;
+const TRUSTED_TYPES_REFUSAL = /\bTrusted(?:HTML|Script|ScriptURL)\b/;
+/** Cloudflare's loader, as its script in the page names it. */
+const CLOUDFLARE_LOADER = "/cdn-cgi/challenge-platform/";
+
+/**
+ * The addresses a stack's lines are in, from its top: Chromium writes `at f (url:1:2)` or
+ * `at url:1:2`, WebKit and Firefox `f@url:1:2`.
+ */
+export function stackFiles(stack: string | undefined): string[] {
+  return (stack ?? "").split("\n").flatMap((line) => {
+    const found = /([a-z][\w+.-]*:\/\/[^\s()]+?):\d+(?::\d+)?\)?\s*$/i.exec(
+      line,
+    );
+    return found?.[1] ? [found[1]] : [];
+  });
+}
+
+function pathOf(address: string): string {
+  try {
+    return new URL(address, window.location.href).pathname;
+  } catch {
+    return "";
+  }
+}
+
+const withoutQuery = (address: string) => address.split(/[?#]/, 1)[0] ?? "";
+
+/**
+ * The page's own addresses: the one it was loaded from, which a script in its markup is named by,
+ * and the one it shows now, which the app's router may have changed since.
+ */
+function pageAddresses(): string[] {
+  const loaded = performance.getEntriesByType?.("navigation")[0]?.name;
+  return [loaded, window.location.href]
+    .filter((address): address is string => Boolean(address))
+    .map(withoutQuery);
+}
+
+function cloudflareLoaderInPage(): boolean {
+  return [...document.scripts].some(
+    (script) => !script.src && script.text.includes(CLOUDFLARE_LOADER),
+  );
+}
+
+/** Whether this error is Cloudflare's own, and not OpenBot's to report. */
+function fromCloudflare(
+  error: unknown,
+  report: { message: string; stack?: string },
+  where: string | undefined,
+): boolean {
+  if (typeof window === "undefined" || typeof document === "undefined")
+    return false;
+  const thrownIn = where?.replace(/:\d+(?::\d+)?$/, "");
+  const files = stackFiles(report.stack);
+  const top = thrownIn ?? files[0];
+  if (top && CLOUDFLARE_FILES.test(pathOf(top))) return true;
+  if (!TRUSTED_TYPES_REFUSAL.test(report.message)) return false;
+  // Made in another frame: not this window's own error.
+  if (error instanceof Error) return false;
+  const lines = thrownIn ? [thrownIn, ...files] : files;
+  if (lines.length === 0) return false;
+  const page = pageAddresses();
+  if (!lines.every((line) => page.includes(withoutQuery(line)))) return false;
+  return cloudflareLoaderInPage();
+}
+
 /**
  * Tell OpenBot about an error the app did not handle. Never throws, never waits. `where` is where it
- * was thrown, when known (`thrownAt`).
+ * was thrown, when known (`thrownAt`). Cloudflare's own errors are left out (`fromCloudflare`).
  */
 export function reportAppError(
   source: AppErrorSource,
   error: unknown,
   where?: string,
 ): void {
+  try {
+    if (fromCloudflare(error, described(error), where)) return;
+  } catch {
+    // Reading the page went wrong: the error is told, as any other.
+  }
   recordForTroubleshooting(source, error, where);
   if (typeof error === "object" && error !== null) {
     if (seenErrors.has(error)) return;

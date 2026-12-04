@@ -626,7 +626,10 @@ jobs:
   # And Report a bug, Your bug reports and Admin's Bug reports, wide and on a phone, light and dark,
   # held against Add credential and the Vault: a file taken, one refused, the report saved.
   # And the account menu with OpenBot on this computer saying so in place of the stand-in email,
-  # and its Connect to an OpenBot opening Settings → Computer at Connection. In the image, as above:
+  # and its Connect to an OpenBot opening Settings → Computer at Connection.
+  # And an error made in a same-origin frame reported as itself, never "A object was thrown", and
+  # on a page Cloudflare wrote its script into, Cloudflare's own errors left out while OpenBot's
+  # own Trusted Types refusals are still reported. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
@@ -690,6 +693,7 @@ jobs:
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/app-error-reporting-browser.test.ts
             app/tests/app-frame-skeleton-still.test.tsx
             app/tests/approval-answered-layout.test.tsx
             app/tests/approval-left-carry-on-browser.test.tsx
