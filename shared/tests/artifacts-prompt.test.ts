@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { z } from "zod";
 import { PAGE_API_GUIDE } from "../artifacts/page-api-guide";
-import { ARTIFACT_TOOLS } from "../artifacts/tools";
+import {
+  ARTIFACT_TOOL_DESCRIPTIONS,
+  ARTIFACT_TOOL_PARAMETERS,
+  ARTIFACT_TOOLS,
+} from "../artifacts/tools";
 import {
   artifactsGuidance,
   COMPONENT_GUIDANCE,
@@ -19,14 +24,29 @@ const COMPUTER_RUN = [
 const COMPUTER_SEND_ONLY = [{ name: "computer_send_file" }];
 
 describe("artifacts first", () => {
-  test("a run that holds the artifact tools is told to deliver substantial work as an artifact", () => {
+  test("a run that holds the artifact tools is told where an answer goes", () => {
     const said = flat(artifactsGuidance(ARTIFACT_RUN).join(" "));
     expect(said).toStartWith("<artifacts>");
-    expect(said).toContain("deliver substantial work as an artifact");
+    expect(said).toContain("decide where an answer goes");
     expect(said).toContain("artifact_create");
-    // Short answers stay in the reply, with the tie-breaker.
-    expect(said).toContain("short answers stay in your reply");
-    expect(said).toContain("want to keep it or pass it on");
+    // An asked-for document, website or share, and work too big to take in here, is an artifact.
+    expect(said).toContain(
+      "when they ask for a document or a website, or mention sharing it",
+    );
+    expect(said).toContain("large or complex enough to be easier to take in");
+    // A quicker request is answered here, with an artifact offered, and made on a yes or a "keep this".
+    expect(said).toContain(
+      "answer a quicker request here in the conversation, in text or drawn",
+    );
+    expect(said).toContain("one-line offer to make it an artifact");
+    expect(said).toContain("make the artifact only when they say yes");
+    expect(said).toContain(
+      "ask you to keep, save or share something you answered here, make it an artifact",
+    );
+    // Unclear: ask, with the two choices.
+    expect(said).toContain(
+      "two choices: here in the conversation, or as an artifact",
+    );
     // Typed kinds first, one artifact per piece of work, changed in place, small changes by edit.
     expect(said).toContain("prefer a typed kind");
     expect(said).toContain("one artifact per piece of work");
@@ -137,11 +157,50 @@ describe("artifacts first", () => {
       ]);
       // Said once.
       expect(
-        flat(sections.join(" ")).split(
-          "deliver substantial work as an artifact",
-        ).length - 1,
+        flat(sections.join(" ")).split("decide where an answer goes").length -
+          1,
       ).toBe(1);
     }
+  });
+
+  /*
+   * MARK'S OMAKASE PLANNER. Asked to "plan an omakase dinner for eight ... Make me an interactive
+   * dinner planner", a Bot made a page artifact on three models, four runs of four, because these
+   * rules named a plan as an artifact, said "when unsure, make an artifact", and said a page was for
+   * "something interactive", while the native generative UI guidance said an interactive answer is
+   * drawn. Every place a Bot reads about artifacts now draws one line, and none of them names a kind
+   * of work as a trigger.
+   */
+  test("no rule about artifacts reads a word in the request as an order for one", () => {
+    const rules = flat(artifactsGuidance(ARTIFACT_RUN).join(" ")).replace(
+      flat(PAGE_API_GUIDE),
+      "",
+    );
+    const create = flat(ARTIFACT_TOOL_DESCRIPTIONS.artifact_create);
+    const kind = flat(
+      String(
+        (
+          z.toJSONSchema(ARTIFACT_TOOL_PARAMETERS.artifact_create) as {
+            properties: { kind: { description: string } };
+          }
+        ).properties.kind.description,
+      ),
+    );
+    for (const said of [rules, create, kind]) {
+      expect(said).not.toContain("interactive");
+      expect(said).not.toContain("plan,");
+      expect(said).not.toContain("when unsure");
+      expect(said).not.toContain("twenty lines");
+    }
+    // A page is for what the typed kinds can't hold, wherever it is said.
+    expect(rules).toContain("make a page only for what none of them can hold");
+    expect(kind).toContain("use page only for what the typed kinds can't");
+    // The tool itself says when not to use it.
+    expect(create).toContain(
+      "not for a quicker answer they will use here and now",
+    );
+    expect(create).toContain("asks to keep or save something");
+    // The native guidance's half of this, deferring to these rules, is app/tests/native-ui-guidance.
   });
 
   /*

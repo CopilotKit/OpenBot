@@ -14,6 +14,11 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  * answer-format rule says (`COMPONENT_GUIDANCE` in `shared/bot-prompt.ts`): draw an interface when
  * it makes the answer clearer or more useful. The rest is how to make one worth using.
  *
+ * HERE, OR AN ARTIFACT. Whether an answer is given in the conversation at all is the artifact rules'
+ * call (`ARTIFACT_LINES` in `shared/bot-prompt.ts`), and this defers to them in one sentence. Without
+ * it, this said an interactive answer should be drawn while those said "interactive" meant a page,
+ * and a Bot asked for an interactive dinner planner made a page every time.
+ *
  * EVERY BOT, OVER AG-UI. It travels as an ordinary entry of the run's AG-UI `context`, beside the
  * `render_ui` guide it qualifies, so a built-in Bot and any Bot a person connects are told the same
  * thing the same way. Nothing here asks which Bot the run belongs to, and nothing may: a built-in Bot
@@ -26,7 +31,7 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  */
 export const NATIVE_UI_GUIDANCE = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose the format.
 
-When an interface is useful, draw native A2UI in this conversation with render_ui and target chat. Use only the components and functions of the catalog, as the generative UI guide describes them. When read_ui_guide is offered, read the guide with it once you decide to draw, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render the requested interface here; research with your tools when needed rather than delegating its presentation to another Bot.
+When an interface is useful, draw native A2UI in this conversation with render_ui and target chat. When your instructions say the work belongs in an artifact instead, or that you should ask where the person wants it, do that rather than drawing it here. Use only the components and functions of the catalog, as the generative UI guide describes them. When read_ui_guide is offered, read the guide with it once you decide to draw, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render the requested interface here; research with your tools when needed rather than delegating its presentation to another Bot.
 
 The conversation already shows every interface you draw inside a card of its own, so the top level of a surface needs no Card or bordered Box: start it with a Column. Use a Card only as one of several panels side by side, such as cards in a Grid. Make the interface useful to work with. Start with a short takeaway, then put the primary controls and the results they change before supporting explanation. Use compact Tabs with genuinely different panels when they help. For a reusable plan, identify what the person will change, choose or check off, and build that behavior into the first answer. A follow-up button alone does not make a plan interactive. Give controls clear labels and keep editable values out of static titles.
 

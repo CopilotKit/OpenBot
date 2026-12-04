@@ -154,7 +154,7 @@ export const artifactCreateParameters = z.object({
   kind: z
     .enum(ARTIFACT_KIND_NAMES)
     .describe(
-      "What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or a look the typed kinds can't give.",
+      "What it is. Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet for rows and columns, diagram for a flow or a structure. Use page only for what the typed kinds can't hold or show.",
     ),
   title: z.string().min(1).max(200).describe("What it is called."),
   content: artifactContentParameter,
@@ -418,7 +418,7 @@ export function artifactShareAsk(args: unknown, target: unknown): string {
 /** Every tool's description, written for the model. */
 export const ARTIFACT_TOOL_DESCRIPTIONS: Record<ArtifactToolName, string> = {
   [ARTIFACT_CREATE_TOOL]:
-    "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it for substantial work they will want to keep, reuse or share, not for short answers. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
+    "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it when the person asks for a document or a website, mentions sharing, or asks to keep or save something, and for work large or complex enough to be easier to take in on its own. Not for a quicker answer they will use here and now: give that in the conversation, in text or drawn, and offer an artifact. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]:
     "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
   [ARTIFACT_REWRITE_TOOL]:
