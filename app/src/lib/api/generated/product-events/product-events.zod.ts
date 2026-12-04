@@ -153,6 +153,37 @@ export const recordAppErrorBodyAppVersionMax = 32;
 export const recordAppErrorBodyAppVersionRegExp = new RegExp(
   "^v?\\d+(?:\\.\\d+){1,3}(?:-[a-z]+(?:\\.\\d{1,9})?)?$",
 );
+export const recordAppErrorBodyRouteMax = 200;
+
+export const recordAppErrorBodyRouteRegExp = new RegExp(
+  "^/[A-Za-z0-9_$./~{}*-]*$",
+);
+export const recordAppErrorBodyPageLanguageMax = 35;
+
+export const recordAppErrorBodyPageLanguageRegExp = new RegExp(
+  "^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$",
+);
+export const recordAppErrorBodyBrowserLanguageMax = 35;
+
+export const recordAppErrorBodyBrowserLanguageRegExp = new RegExp(
+  "^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$",
+);
+export const recordAppErrorBodyBrowserNameMax = 64;
+
+export const recordAppErrorBodyBrowserNameRegExp = new RegExp(
+  "^[A-Za-z0-9 ._()-]+$",
+);
+export const recordAppErrorBodyBrowserVersionMax = 6;
+
+export const recordAppErrorBodyBrowserVersionRegExp = new RegExp("^\\d{1,6}$");
+export const recordAppErrorBodyOsNameMax = 64;
+
+export const recordAppErrorBodyOsNameRegExp = new RegExp(
+  "^[A-Za-z0-9 ._()-]+$",
+);
+export const recordAppErrorBodyOsVersionMax = 6;
+
+export const recordAppErrorBodyOsVersionRegExp = new RegExp("^\\d{1,6}$");
 
 export const RecordAppErrorBody = zod
   .object({
@@ -187,9 +218,70 @@ export const RecordAppErrorBody = zod
       .describe(
         "The release the app was built for, such as 1.1.0-rc.2, when the build knows it.",
       ),
+    route: zod
+      .string()
+      .min(1)
+      .max(recordAppErrorBodyRouteMax)
+      .regex(recordAppErrorBodyRouteRegExp)
+      .optional()
+      .describe(
+        "The pattern of the app's route the page was on, such as /bots/$botId, never its address. No IDs, query or fragment.",
+      ),
+    pageLanguage: zod
+      .string()
+      .min(1)
+      .max(recordAppErrorBodyPageLanguageMax)
+      .regex(recordAppErrorBodyPageLanguageRegExp)
+      .optional()
+      .describe(
+        "The page's language, from the lang attribute of its html element, such as en. A page translated in the browser often says the language it was translated into.",
+      ),
+    pageTranslated: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the browser had translated the page when the error happened, by the marks a page translator leaves on it.",
+      ),
+    browserLanguage: zod
+      .string()
+      .min(1)
+      .max(recordAppErrorBodyBrowserLanguageMax)
+      .regex(recordAppErrorBodyBrowserLanguageRegExp)
+      .optional()
+      .describe("The browser's preferred language, such as pt-BR."),
+    browserName: zod
+      .string()
+      .min(1)
+      .max(recordAppErrorBodyBrowserNameMax)
+      .regex(recordAppErrorBodyBrowserNameRegExp)
+      .optional()
+      .describe("The browser's name, such as Chrome or Safari."),
+    browserVersion: zod
+      .string()
+      .min(1)
+      .max(recordAppErrorBodyBrowserVersionMax)
+      .regex(recordAppErrorBodyBrowserVersionRegExp)
+      .optional()
+      .describe("The browser's major version, such as 141."),
+    osName: zod
+      .string()
+      .min(1)
+      .max(recordAppErrorBodyOsNameMax)
+      .regex(recordAppErrorBodyOsNameRegExp)
+      .optional()
+      .describe("The operating system's name, such as Windows or macOS."),
+    osVersion: zod
+      .string()
+      .min(1)
+      .max(recordAppErrorBodyOsVersionMax)
+      .regex(recordAppErrorBodyOsVersionRegExp)
+      .optional()
+      .describe(
+        "The operating system's major version, such as 11, when the browser says it.",
+      ),
   })
   .describe(
-    "An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere.",
+    "An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere. Where it happened is said only by the route's pattern, the page's and browser's languages and the browser's and operating system's names and major versions, never by an address, an ID or anything on the page.",
   );
 
 export const RecordAppErrorResponse = zod.void();
@@ -220,6 +312,41 @@ export const recordSignedOutAppErrorBodyAppVersionMax = 32;
 
 export const recordSignedOutAppErrorBodyAppVersionRegExp = new RegExp(
   "^v?\\d+(?:\\.\\d+){1,3}(?:-[a-z]+(?:\\.\\d{1,9})?)?$",
+);
+export const recordSignedOutAppErrorBodyRouteMax = 200;
+
+export const recordSignedOutAppErrorBodyRouteRegExp = new RegExp(
+  "^/[A-Za-z0-9_$./~{}*-]*$",
+);
+export const recordSignedOutAppErrorBodyPageLanguageMax = 35;
+
+export const recordSignedOutAppErrorBodyPageLanguageRegExp = new RegExp(
+  "^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$",
+);
+export const recordSignedOutAppErrorBodyBrowserLanguageMax = 35;
+
+export const recordSignedOutAppErrorBodyBrowserLanguageRegExp = new RegExp(
+  "^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$",
+);
+export const recordSignedOutAppErrorBodyBrowserNameMax = 64;
+
+export const recordSignedOutAppErrorBodyBrowserNameRegExp = new RegExp(
+  "^[A-Za-z0-9 ._()-]+$",
+);
+export const recordSignedOutAppErrorBodyBrowserVersionMax = 6;
+
+export const recordSignedOutAppErrorBodyBrowserVersionRegExp = new RegExp(
+  "^\\d{1,6}$",
+);
+export const recordSignedOutAppErrorBodyOsNameMax = 64;
+
+export const recordSignedOutAppErrorBodyOsNameRegExp = new RegExp(
+  "^[A-Za-z0-9 ._()-]+$",
+);
+export const recordSignedOutAppErrorBodyOsVersionMax = 6;
+
+export const recordSignedOutAppErrorBodyOsVersionRegExp = new RegExp(
+  "^\\d{1,6}$",
 );
 
 export const RecordSignedOutAppErrorBody = zod
@@ -255,9 +382,70 @@ export const RecordSignedOutAppErrorBody = zod
       .describe(
         "The release the app was built for, such as 1.1.0-rc.2, when the build knows it.",
       ),
+    route: zod
+      .string()
+      .min(1)
+      .max(recordSignedOutAppErrorBodyRouteMax)
+      .regex(recordSignedOutAppErrorBodyRouteRegExp)
+      .optional()
+      .describe(
+        "The pattern of the app's route the page was on, such as /bots/$botId, never its address. No IDs, query or fragment.",
+      ),
+    pageLanguage: zod
+      .string()
+      .min(1)
+      .max(recordSignedOutAppErrorBodyPageLanguageMax)
+      .regex(recordSignedOutAppErrorBodyPageLanguageRegExp)
+      .optional()
+      .describe(
+        "The page's language, from the lang attribute of its html element, such as en. A page translated in the browser often says the language it was translated into.",
+      ),
+    pageTranslated: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the browser had translated the page when the error happened, by the marks a page translator leaves on it.",
+      ),
+    browserLanguage: zod
+      .string()
+      .min(1)
+      .max(recordSignedOutAppErrorBodyBrowserLanguageMax)
+      .regex(recordSignedOutAppErrorBodyBrowserLanguageRegExp)
+      .optional()
+      .describe("The browser's preferred language, such as pt-BR."),
+    browserName: zod
+      .string()
+      .min(1)
+      .max(recordSignedOutAppErrorBodyBrowserNameMax)
+      .regex(recordSignedOutAppErrorBodyBrowserNameRegExp)
+      .optional()
+      .describe("The browser's name, such as Chrome or Safari."),
+    browserVersion: zod
+      .string()
+      .min(1)
+      .max(recordSignedOutAppErrorBodyBrowserVersionMax)
+      .regex(recordSignedOutAppErrorBodyBrowserVersionRegExp)
+      .optional()
+      .describe("The browser's major version, such as 141."),
+    osName: zod
+      .string()
+      .min(1)
+      .max(recordSignedOutAppErrorBodyOsNameMax)
+      .regex(recordSignedOutAppErrorBodyOsNameRegExp)
+      .optional()
+      .describe("The operating system's name, such as Windows or macOS."),
+    osVersion: zod
+      .string()
+      .min(1)
+      .max(recordSignedOutAppErrorBodyOsVersionMax)
+      .regex(recordSignedOutAppErrorBodyOsVersionRegExp)
+      .optional()
+      .describe(
+        "The operating system's major version, such as 11, when the browser says it.",
+      ),
   })
   .describe(
-    "An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere.",
+    "An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere. Where it happened is said only by the route's pattern, the page's and browser's languages and the browser's and operating system's names and major versions, never by an address, an ID or anything on the page.",
   );
 
 export const RecordSignedOutAppErrorResponse = zod.void();

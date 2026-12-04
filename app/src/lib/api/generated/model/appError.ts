@@ -5,7 +5,7 @@ import type { AppErrorSource } from "./appErrorSource";
 import type { AppErrorSurface } from "./appErrorSurface";
 
 /**
- * An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere.
+ * An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere. Where it happened is said only by the route's pattern, the page's and browser's languages and the browser's and operating system's names and major versions, never by an address, an ID or anything on the page.
  */
 export interface AppError {
   /** How the app caught it. error_boundary when its error screen was shown, window_error for an error the page threw, and unhandled_rejection for a promise nobody handled. */
@@ -35,4 +35,55 @@ export interface AppError {
    * @pattern ^v?\d+(?:\.\d+){1,3}(?:-[a-z]+(?:\.\d{1,9})?)?$
    */
   appVersion?: string;
+  /**
+   * The pattern of the app's route the page was on, such as /bots/$botId, never its address. No IDs, query or fragment.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern ^/[A-Za-z0-9_$./~{}*-]*$
+   */
+  route?: string;
+  /**
+   * The page's language, from the lang attribute of its html element, such as en. A page translated in the browser often says the language it was translated into.
+   * @minLength 1
+   * @maxLength 35
+   * @pattern ^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$
+   */
+  pageLanguage?: string;
+  /** Whether the browser had translated the page when the error happened, by the marks a page translator leaves on it. */
+  pageTranslated?: boolean;
+  /**
+   * The browser's preferred language, such as pt-BR.
+   * @minLength 1
+   * @maxLength 35
+   * @pattern ^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$
+   */
+  browserLanguage?: string;
+  /**
+   * The browser's name, such as Chrome or Safari.
+   * @minLength 1
+   * @maxLength 64
+   * @pattern ^[A-Za-z0-9 ._()-]+$
+   */
+  browserName?: string;
+  /**
+   * The browser's major version, such as 141.
+   * @minLength 1
+   * @maxLength 6
+   * @pattern ^\d{1,6}$
+   */
+  browserVersion?: string;
+  /**
+   * The operating system's name, such as Windows or macOS.
+   * @minLength 1
+   * @maxLength 64
+   * @pattern ^[A-Za-z0-9 ._()-]+$
+   */
+  osName?: string;
+  /**
+   * The operating system's major version, such as 11, when the browser says it.
+   * @minLength 1
+   * @maxLength 6
+   * @pattern ^\d{1,6}$
+   */
+  osVersion?: string;
 }
