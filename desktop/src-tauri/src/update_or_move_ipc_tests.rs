@@ -137,6 +137,26 @@ mod update_or_move_ipc {
         assert!(page.shown().is_empty());
     }
 
+    /**
+    Found on the Mac box (2026-12-04): moved at update time, OpenBot stopped as for an update, which
+    leaves the local backend running, and quit without Quit's cleanup. The backend's sign-in worker,
+    started by the command-line tool inside the disk image, went on running from the ejected image
+    and held the backend's port, and the moved app's Start failed. The move quits through Quit, whose
+    cleanup stops the backend, and never through an update's stop or a quit marked done.
+    */
+    #[test]
+    fn a_move_at_update_time_quits_through_quit_so_nothing_runs_from_the_image() {
+        let main = include_str!("main.rs");
+        let body = &main[main.find("\nasync fn move_for_update<").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(!body.contains("stop_for_update("), "{body}");
+        assert!(!body.contains("QuitPhase::Complete"), "{body}");
+        assert!(body.trim_end().ends_with("app.exit(0);\n    true"), "{body}");
+        // `app.exit` reaches the exit handler, whose Quit runs its whole cleanup.
+        let handler = &main[main.find("tauri::RunEvent::ExitRequested { api, code, .. } =>").unwrap()..];
+        assert!(handler[..2_000].contains("move || quit_cleanup_shown(&cleaning_app)"));
+    }
+
     /// Every Update and restart reaches the install through `update_or_move`, which asks to move
     /// first where the install can't work: the page's command, the setup window's and Check for
     /// Updates…. Nothing else calls `install_app_update_now`.

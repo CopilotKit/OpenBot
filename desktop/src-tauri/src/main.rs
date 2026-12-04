@@ -3851,10 +3851,17 @@ async fn offer_move_for_update<R: tauri::Runtime>(
 
 /**
 Move to Applications chosen at update time, with OpenBot running: the copy first, so a copy that
-fails leaves everything running as it was, and says so. Then OpenBot is stopped as for an update
-(the local backend keeps running), and this copy quits without Quit's cleanup; the moved app opens
-once it has, and its Start finds whatever is left. It offers the update again from there. Whether
-it moved: when it did, this copy is quitting.
+fails leaves everything running as it was, and says so. Then this copy quits through Quit itself,
+cleanup and all, and the moved app opens once it has and starts everything again.
+
+Not an update's stop, which leaves the local backend running for the version that restarts in the
+same place. Here the backend's own helpers were started by the command-line tool inside the disk
+image, and on the Mac box (2026-12-04) its sign-in worker went on running from the ejected image,
+holding the backend's port: the moved app's Start then failed with "No recorded local stack was
+found", and again with "Another app is using a network port". Quit stops the backend and its helpers
+as it always does, so nothing runs from the image when it is ejected. As LetsMove and Electron's
+move do, the app quits and the moved copy starts fresh. It offers the update again from there.
+Whether it moved: when it did, this copy is quitting.
 */
 async fn move_for_update<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -3876,18 +3883,8 @@ async fn move_for_update<R: tauri::Runtime>(
         show_prompt(&app, app_location::move_failed(), |_| {});
         return false;
     }
-    let handle = app.clone();
-    match tauri::async_runtime::spawn_blocking(move || {
-        stop_for_update(&handle, &stack::default_root())
-    })
-    .await
-    {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => log::warn!("[move to Applications] stopping OpenBot first: {error}"),
-        Err(error) => log::warn!("[move to Applications] stopping OpenBot first: {error}"),
-    }
     drop(guard);
-    *app.state::<Shell>().quit.phase.lock().unwrap() = QuitPhase::Complete(0);
+    // Quit, as the menu's Quit does: its cleanup stops OpenBot and the local backend, then exits.
     app.exit(0);
     true
 }
