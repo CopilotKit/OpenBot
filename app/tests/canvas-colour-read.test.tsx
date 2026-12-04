@@ -160,8 +160,11 @@ type Opened = { page: Page; errors: string[] };
 /**
  * The fixture's screen, with the pixel read failing or not. Calendly is a page of our own at
  * Calendly's origin that says it loaded, as Calendly's does, and shows the colours it was given.
- * It says so again every 250ms, as Calendly reports its height again: said once, a frame that
- * loaded before the calendar was listening (WebKit, under CI's load) was never heard.
+ * It says what the real embed was seen to say (4 December 2026, Chromium and WebKit): a height of
+ * 26px and then 2px while it starts, then `event_type_viewed` with its full height about two
+ * seconds after the frame is made, and a height again only on a resize. Here the full height
+ * comes after a second. The first version said it all at once, while the frame's document was
+ * still being read, and under CI's load WebKit read it before the calendar was listening.
  */
 async function open(
   browser: Browser,
@@ -181,7 +184,7 @@ async function open(
       .join("<br>");
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><body style="margin:0;padding:24px;font:16px sans-serif;background:#${url.searchParams.get("background_color") ?? "fff"};color:#${url.searchParams.get("text_color") ?? "000"}"><h1>Calendly</h1><p>${colours}</p><script>const say=()=>parent.postMessage({event:"calendly.page_height",payload:{height:"480px"}},"*");say();setInterval(say,250)</script></body>`,
+      body: `<!doctype html><body style="margin:0;padding:24px;font:16px sans-serif;background:#${url.searchParams.get("background_color") ?? "fff"};color:#${url.searchParams.get("text_color") ?? "000"}"><h1>Calendly</h1><p>${colours}</p><script>const say=(event,payload)=>parent.postMessage({event,payload},"*");say("calendly.page_height",{height:"26px"});setTimeout(()=>say("calendly.page_height",{height:"2px"}),500);setTimeout(()=>{say("calendly.event_type_viewed",{});say("calendly.page_height",{height:"480px"})},1000);addEventListener("resize",()=>say("calendly.page_height",{height:"480px"}))</script></body>`,
     });
   });
   await page.route(`${ORIGIN}/**`, (route) => {
