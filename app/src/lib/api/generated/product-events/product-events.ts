@@ -11,6 +11,7 @@ import type {
 
 import type {
   AppError,
+  DesktopInstallation,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
@@ -19,6 +20,7 @@ import type {
   PayloadTooLargeResponse,
   ProductEvent,
   RecordAppErrorHeaders,
+  RecordDesktopInstallationHeaders,
   RecordNudgeEventHeaders,
   RecordProductEventHeaders,
   RecordSignedOutAppErrorHeaders,
@@ -36,6 +38,155 @@ type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+export const getRecordDesktopInstallationUrl = () => {
+  return `/api/v2/people/me/desktop-installations`;
+};
+
+/**
+ * Tell OpenBot that the caller signed in from this OpenBot Desktop installation, by the random id its usage data is sent under at the sign-in, so usage data can join what the installation did before the sign-in with what the caller does after it. One operation serves both ways Desktop signs in. Where Desktop's window holds the sign-in, Desktop hands the window's page the id with the sign-in's code, and the page sends it with its own session once it has traded the code, with keepalive, so it still leaves when the page goes on. Where Desktop signs in itself, Desktop sends it with that sign-in. Desktop hands the id over only while the person shares usage data, and nothing is sent without that. An installation is the person's, not an organization's, and the page has just signed in and names none, so the address names none either. The id is a random (version 4) UUID, made by the installation, and names nothing about the person or the computer; any other version, which could carry a time or a hardware address, is refused. It is best effort: a client sends it once per sign-in with a new Idempotency-Key, waits on nothing, and treats any answer but 204 alike, never retrying, so an older OpenBot that answers 404 changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id, and its event id repeats for the same caller and installation, so distinct ids count each link once however often it is sent. It joins the two; it merges no one. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
+ * @summary Record the OpenBot Desktop installation the caller signed in from
+ */
+export const recordDesktopInstallation = async (
+  desktopInstallation: DesktopInstallation,
+  headers: RecordDesktopInstallationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(getRecordDesktopInstallationUrl(), {
+    ...options,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(desktopInstallation),
+  });
+};
+
+export const getRecordDesktopInstallationMutationKey = () =>
+  ["recordDesktopInstallation"] as const;
+
+export const getRecordDesktopInstallationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordDesktopInstallation>>,
+    TError,
+    RecordDesktopInstallationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordDesktopInstallation>>,
+  TError,
+  RecordDesktopInstallationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRecordDesktopInstallationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordDesktopInstallation>>,
+    RecordDesktopInstallationMutationVariables
+  > = (props) => {
+    const { data, headers } = props ?? {};
+
+    return recordDesktopInstallation(data, headers, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordDesktopInstallationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordDesktopInstallation>>
+>;
+export type RecordDesktopInstallationMutationBody = DesktopInstallation;
+export type RecordDesktopInstallationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | IdempotencyConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RecordDesktopInstallationMutationVariables = {
+  data: DesktopInstallation;
+  headers: RecordDesktopInstallationHeaders;
+};
+
+/**
+ * @summary Record the OpenBot Desktop installation the caller signed in from
+ */
+export const useRecordDesktopInstallation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | IdempotencyConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof recordDesktopInstallation>>,
+      TError,
+      RecordDesktopInstallationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof recordDesktopInstallation>>,
+  TError,
+  RecordDesktopInstallationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRecordDesktopInstallationMutationOptions(options),
+    queryClient,
+  );
+};
 export const getRecordProductEventUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/product-events`;
 };
