@@ -70,6 +70,7 @@ export function ConversationView({
   kept = false,
   intro,
   starterSuggestions,
+  blank,
   onSubmit,
   onStop,
   voiceCall,
@@ -182,6 +183,11 @@ export function ConversationView({
    * the composer, and not drawn while `attached` is out.
    */
   starterSuggestions?: ReactNode;
+  /**
+   * Drawn in the transcript's place, centred, while the conversation has no message and nothing
+   * queued: a new conversation's card of who to start with.
+   */
+  blank?: ReactNode;
   onSubmit: (draft: ComposerDraft) => void | Promise<void>;
   /** Stop the Bot mid-answer; forwarded to turn the send button into a stop button. */
   onStop?: () => void;
@@ -576,28 +582,36 @@ export function ConversationView({
          * array would give every message a new prop identity on each refetch and re-render the whole
          * conversation to change nothing.
          */}
-        <ChatTranscript
-          threadId={threadId}
-          busy={busy}
-          commandLabels={skillLabels(commands ?? [])}
-          {...(orbs && intro ? { intro } : {})}
-          messages={messages}
-          onRemoveQueued={(id) => {
-            apply({ id, type: "remove" });
-          }}
-          onSendQueuedNow={disabled ? undefined : sendQueuedNow}
-          queued={queued}
-          restoring={restoring}
-          readOnly={readOnly}
-          kept={kept}
-          {...(stopped ? { stopped } : {})}
-          {...(refusals ? { refusals } : {})}
-          {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
-          {...(stopped && onCarryOn && !disabled ? { onCarryOn } : {})}
-          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
-          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
-          working={working}
-        />
+        {blank && messages.length === 0 && queued.length === 0 ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto py-6">
+            {blank}
+          </div>
+        ) : (
+          <ChatTranscript
+            threadId={threadId}
+            busy={busy}
+            commandLabels={skillLabels(commands ?? [])}
+            {...(orbs && intro ? { intro } : {})}
+            messages={messages}
+            onRemoveQueued={(id) => {
+              apply({ id, type: "remove" });
+            }}
+            onSendQueuedNow={disabled ? undefined : sendQueuedNow}
+            queued={queued}
+            restoring={restoring}
+            readOnly={readOnly}
+            kept={kept}
+            {...(stopped ? { stopped } : {})}
+            {...(refusals ? { refusals } : {})}
+            {...((stopped || refusals) && stoppedNotice
+              ? { stoppedNotice }
+              : {})}
+            {...(stopped && onCarryOn && !disabled ? { onCarryOn } : {})}
+            {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+            {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+            working={working}
+          />
+        )}
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
       <ComposerColumn>
