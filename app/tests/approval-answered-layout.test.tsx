@@ -397,6 +397,8 @@ const workLine = (page: Page) =>
       // After the app's mark (Google's "G" here), so not anchored to the start.
       hasText: /[Ww]orked through \d+ steps?/,
     })
+    // Every turn of a conversation has its line (`TurnLine`); the allowance was given in the first.
+    .first()
     .locator("..");
 
 /** Opens the finished turn's work line, so the answer folded into it is in view. */
