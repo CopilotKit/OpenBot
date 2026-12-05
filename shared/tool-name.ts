@@ -19,6 +19,7 @@ import {
   artifactShareAsk,
 } from "./artifacts/tools";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
+import { CURRENT_TIME_TOOL } from "./clock";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GENERATE_IMAGE_TOOL } from "./generate-image";
 import {
@@ -1111,6 +1112,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   [SHOW_APP_ACCESS_TOOL]: {
     running: "Checking app access",
     done: "Checked app access",
+    answersTheModel: true,
+  },
+  // The time now, which a Bot reads before judging what is due or new on a long run.
+  [CURRENT_TIME_TOOL]: {
+    running: "Checking the time",
+    done: "Checked the time",
     answersTheModel: true,
   },
   [SEARCH_TOOLS]: {
