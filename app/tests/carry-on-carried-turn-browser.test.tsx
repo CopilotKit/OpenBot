@@ -562,7 +562,8 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
               },
             ];
             scene.going = "carried-on";
-            await page.getByText(DONE).waitFor({ timeout: 15_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
             // Once the server is done, the page asks how its last run here ended before it says
             // anything about the cut-off turn: that answer is what this step waits for.
             const ended = page.waitForResponse(
