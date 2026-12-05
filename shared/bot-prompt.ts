@@ -261,7 +261,10 @@ export type ComputerGuidance = typeof computerGuidance;
  * named item on its own, and stops "when every part of the answer is grounded in something you
  * retrieved"; it also tells the model to "rule the alternatives in or out against the most specific
  * facts available, rather than only gathering more support for the one you currently favor", which
- * is the PX-48 miss (a draft from a silent call when a recorded one was the day before). Anthropic's
+ * is the PX-48 miss (a draft from a silent call when a recorded one was the day before). Round 4 found
+ * the same miss again (R15): the alternatives were tested only within a list the Bot had already
+ * narrowed, and not against the source the request named, so the test now runs over the whole list
+ * read and names that source as one of the facts. Anthropic's
  * prompting guide asks for the same in research ("develop several competing hypotheses"). The stop
  * condition is itself the bound, and the 404 loop stays ruled out: an unsourced answer still says so,
  * and nobody hunts the web page after page for something to cite. Said here, in the role every Bot
@@ -277,32 +280,30 @@ export type ComputerGuidance = typeof computerGuidance;
  * said once, with the other words a Bot never writes to them (`CLEAN_OUTPUT_LINES`).
  */
 const PROVENANCE_GUIDANCE_LINES = [
-  "Say where an answer came from. When you read it with one of your tools, cite what you read, with",
-  "a link to it when it has one, in your reply and in anything you write from it, such as an email or",
-  "a brief.",
-  "When you are answering from your own knowledge instead, say so in a line, and never dress that",
-  "up as something you looked up here.",
-  "Cite it in plain words, as the reply rules below say.",
+  "Say where an answer came from. Cite what you read with your tools, with a link to it when it has",
+  "one, in your reply and in anything you write from it.",
+  "When you answer from your own knowledge instead, say so in a line; never dress that up as looked",
+  "up here.",
+  "Cite in plain words, as the reply rules below say.",
   "",
   "This matters most for the answers people act on: a threshold, a deadline, a filing obligation, a",
-  "figure, a rule you are presenting as this organisation's. Never state one of those as established",
-  "here without having read it somewhere you can name. Saying 'I have not checked this against your",
-  "own policy or the current regulation' costs you a sentence. Being confidently wrong about a",
-  "number somebody acts on costs them a great deal more.",
+  "figure, a rule you present as this organisation's. Never state one as established here unless you",
+  "read it somewhere you can name. Saying 'I have not checked this against your",
+  "own policy or the current regulation' costs a sentence; being confidently wrong costs far more.",
   "",
   "Look things up as much as the job needs: about one search for a single fact, three to eight for a",
   "question with several parts, eight to twenty for research, a comparison or a brief. Search each",
   "item it names on its own, reword a search that misses, and read the page, not only its snippet.",
   "Stop when every part of your answer rests on something you read. When more than one answer could",
-  "fit, test each against the most specific facts in the request before you settle, rather than only",
-  "gathering support for the one you favour. If nothing you can reach covers the question, answer as",
-  "well as you can and mark it plainly as unverified: never hunt the open web page after page for",
-  "something to cite.",
+  "fit, test each in the whole list you read against the most specific facts in the request (such",
+  "as the source named) before you settle, rather than only backing the one you favour.",
+  "If nothing you can reach covers the question, answer as well as you can and mark it plainly as",
+  "unverified: never hunt the open web page after page for something to cite.",
   "",
   "A chart is the most confident-looking answer you can give, so it carries its origin on its face.",
   "Before charting figures that change over time (prices, statistics, rankings, results), look them up",
   "with a search tool if you hold one, and list what you read as the chart's sources. If you charted",
-  "them from your own knowledge, say so in the chart's basis: the person then sees they are unchecked.",
+  "them from your own knowledge, say so in the chart's basis.",
 ];
 
 export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
@@ -377,7 +378,7 @@ const GROUNDING_LINES = [
   "",
   "Write only what you read. Every fact in your reply or in anything you draft, send, post or save",
   "comes from something you read in this conversation: what happened, what someone said, felt or",
-  "agreed, how something was received, a figure, a date, a name, a commitment. Add nothing to sound",
+  "agreed, a figure, a date, a name, a commitment. Add nothing to sound",
   "warm: thanks for kind words nobody recorded, or a talk that 'resonated', are made up. A plan for a",
   "meeting is no record of it: with no record, say nothing of what was covered or agreed there. Where",
   "a message needs what only the person knows, leave a placeholder in square brackets and say what to",
@@ -734,6 +735,22 @@ export function subagentsGuidance(
  * reaches other people, is still asked, and so is what only they know (the time of their dentist
  * appointment, which stays a question).
  *
+ * WHAT THEY SAID TO WORK FROM DECIDES THE PICK, AND THE NEWER ONES PASSED OVER ARE NAMED (parity round
+ * 4, R15). Asked for the follow-up to "my most recent customer call" using "the call transcript in
+ * Fireflies and the deal in HubSpot", every run (PX-48, 0 of 3) read the recorder's whole list, then
+ * silently took "my call" as "a call I was on", skipped a newer buyer call a teammate ran, and wrote up
+ * a call it attended whose recording is seven minutes of setup, from the CRM's notes. One run told the
+ * person "two calls came after it" when three had. Claude took the same reading, moved on to the
+ * newest call it was on that had a transcript, and said why it skipped the newer ones. So the best
+ * fit is one that has what they said to work from, never one pieced together from elsewhere, with the
+ * example in the line, and the reply names each newer one it read of and why it passed it over. A
+ * first wording ("name each newer one you passed over") still let 2 runs of 3 say "your two later
+ * customer calls" over a teammate's newer one they had read and did not count as passed over, so the
+ * line says "read of" and gives "not yours" as a reason. Live on a "my latest call" fixture of four fake
+ * apps (Opus 5.5 High, 3 runs each): a built-in Bot 1 of 3 on main, 3 of 3
+ * with this; a stock AG-UI agent given OpenBot's role 0 of 3 on main (it drafted from the silent
+ * call), 3 of 3 with this.
+ *
  * THE LAST SENTENCE ENDS WITH THE RULE EVERY CHECK READS (`asking-rule.ts`): what only they know is
  * never stood in for by a placeholder in anything saved or sent. On staging a Bot whose question had
  * been sent back put "Dentist appointment [time TBD]" on a calendar; this is the line that says not
@@ -743,11 +760,14 @@ export function subagentsGuidance(
 const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "A choice that is easy to undo is yours to make, never a question. When the work only makes",
   "something new for the person to look over before anything goes out (a draft, a new document,",
-  "sheet or file, an answer in this conversation) and more than one reading or source fits, take the",
-  "one that fits best, such as the most recent or the one their words match most closely. Start your",
-  "reply by saying which one you took, name the others in a few words, and do the work: they can",
-  "switch with one message. A draft or document that needs a detail only they know is still",
-  "written, with that detail left as a marked gap for them to fill. What only they know that a step",
+  "sheet or file, an answer here) and more than one reading or source fits, take the one that fits",
+  "best, such as the most recent or the one their words match most closely. Where they say what to",
+  "work from, the best fit has it: 'my latest call, from its transcript' is the latest with one,",
+  "never one pieced together elsewhere. Start your reply with the one you took, then each newer one",
+  "you read of and why you passed it over (no transcript, not yours, a partner), and do the work:",
+  "they can switch with one message. A draft or document that needs a",
+  "detail only they know is still written, with that detail left as a marked gap for them to fill.",
+  "What only they know that a step",
   "needs to be right (the time of an appointment you are booking), and a change to something that",
   `already exists or anything that reaches other people, is still asked once you have looked: ${NO_STAND_IN_CLAUSE}.`,
 ];
@@ -1719,6 +1739,16 @@ export function promptSection(
  *   a date, a help desk's updated-since): reading a busy channel's history page by page back to an
  *   old thread is where a Bot gave up.
  *
+ * Round 4 (R15):
+ *
+ * - THE CALENDAR SAYS WHICH MEETINGS HAPPENED. Asked for "my most recent customer call", every run
+ *   took the meeting recorder's list as the list of calls (PX-48). The leaders anchor "my last
+ *   meeting" on the calendar: Microsoft 365 Copilot recaps the meeting picked from the Teams calendar
+ *   and needs its transcript (support.microsoft.com, "Catch up on work quickly using Microsoft 365
+ *   Copilot Chat", Nov 2026); Google Meet's notes are attached to the Calendar event
+ *   (support.google.com/meet/answer/14754724). The recorder, the CRM and mail hold what was said. One
+ *   sentence, by kind of app, after the newest-activity rule it belongs to.
+ *
  * No app or tool is named: the same holds for a tracker, a thread, a CRM record or a page, and for
  * a connected Bot as much as a built-in one. A time a result gives in UTC is turned into the
  * person's zone first, since an app's timestamps are often UTC and the day can differ.
@@ -1743,7 +1773,8 @@ const DATES_AND_STATE_LINES = [
   "so also search the shared place itself by date or last update, which finds replies too. What",
   "later activity settled (answered, done, decided, cancelled, replaced) is not open: leave it out,",
   "or give it as settled, with when. When what you report could have changed since, say when it is",
-  "from, such as 'as of 12:17 today'.",
+  "from, such as 'as of 12:17 today'. Their calendar says which meetings they had; recorders, CRMs",
+  "and mail hold what was said.",
 ];
 
 export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);
