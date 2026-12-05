@@ -33,8 +33,7 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both.
  * With OPENBOT_APP_SHOTS=<dir> it saves the panel, light and dark, in a desktop window with Chief of
- * Staff pressed and a narrow one, as bots-panel-<engine>-<width>-<theme>.png, and the sheet on a
- * phone, the Bots panel and Chats, as sidebar-phone-<engine>-<panel>.png. With
+ * Staff pressed and a narrow one, as bots-panel-<engine>-<width>-<theme>.png. With
  * OPENBOT_APP_VIDEOS=<dir> it records the panel opening, switching and closing Bots, light and dark,
  * as bots-panel-<engine>-<theme>.webm.
  */
