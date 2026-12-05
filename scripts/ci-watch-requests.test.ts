@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -51,6 +53,7 @@ type Issue = {
 function watch(
   watched: Recorded,
   world: { issues?: Issue[]; fail?: boolean; earlier?: Recorded[] } = {},
+  args: string[] = [],
 ) {
   const name = `${watched.run.id}-${Math.random().toString(36).slice(2)}`;
   const worldFile = join(dir, `${name}.world.json`);
@@ -66,7 +69,7 @@ function watch(
   );
   writeFileSync(log, "");
   writeFileSync(event, JSON.stringify({ workflow_run: watched.run }));
-  const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts"], {
+  const result = Bun.spawnSync(["bun", "scripts/ci-watch.ts", ...args], {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -148,9 +151,12 @@ describe("a run in the merge queue", () => {
     const body = update?.find((a) => a.startsWith("body=")) ?? "";
     // The record now holds this run's time first.
     expect(body).toContain(`"run":${newest.run.id}`);
-    // Over budget, its issues already open: CI watch is red, and says so without a request more.
+    // Over budget, its issues already open: CI watch says so without a request more, as a warning
+    // and the issue, and stays green. A red CI watch marks main not green, and Staging deploys only
+    // a green commit of main (backend's scripts/staging-green.ts reads this repository too).
     expect(out).toContain("still over, #2790");
-    expect(exit).toBe(1);
+    expect(out).toContain("::warning title=CI over budget::");
+    expect(exit).toBe(0);
   });
 
   test("with no record yet, starts one, and closes nothing it has not measured", () => {
@@ -192,6 +198,34 @@ test("a pull request's run reads its own jobs and nothing more", () => {
   const { exit, requests } = watch(run);
   expect(requests.length).toBeLessThanOrEqual(2);
   expect(exit).toBe(0);
+});
+
+test("a pull request from a branch older than the budget's limits is not counted, and does not crash", () => {
+  // In openbot-backend, run 47517953953 crashed CI watch: the pull request's own
+  // .github/ci-budgets.json, from a branch cut before the limits (#2988 here), had none ("undefined
+  // is not an object (evaluating 'file.limits[key]')"). This is this repository's file as it was
+  // then, with this repository's workflows beside it.
+  const [run] = pullRequests as [Recorded];
+  const tree = mkdtempSync(join(dir, "old-branch-"));
+  mkdirSync(join(tree, ".github"), { recursive: true });
+  cpSync(
+    join(ROOT, ".github", "workflows"),
+    join(tree, ".github", "workflows"),
+    {
+      recursive: true,
+    },
+  );
+  writeFileSync(
+    join(tree, ".github", "ci-budgets.json"),
+    readFileSync(
+      join(import.meta.dir, "ci-budget.fixtures", "budgets-before-limits.json"),
+      "utf8",
+    ),
+  );
+  const { exit, out, err } = watch(run, {}, ["--tree", tree]);
+  expect(err).not.toContain("TypeError");
+  expect(exit).toBe(0);
+  expect(out).toContain("predates them");
 });
 
 test("when GitHub refuses (a rate limit), CI watch warns and stops green", () => {
