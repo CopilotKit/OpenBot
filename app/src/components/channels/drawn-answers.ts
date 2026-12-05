@@ -1,0 +1,218 @@
+import type { ActivityMessage, ToolCall } from "@ag-ui/core";
+import { NOT_SHOWN } from "@openbot/shared/component-markers";
+import type { TranscriptItem } from "./tool-activity";
+
+/**
+ * THE ANSWERS A BOT DREW IN THE CONVERSATION, AND WHAT "MAKE THIS AN ARTIFACT" SAYS FOR EACH.
+ *
+ * A drawn answer lives in the conversation only, as Claude's custom visuals do ("ephemeral by
+ * default": support.claude.com/en/articles/13979539). Claude offers "Save as artifact" on each
+ * visual; OpenBot offers "Make this an artifact" under each drawn answer. Pressing it sends the Bot
+ * an ordinary message from the person, which every Bot answers the same way, over plain AG-UI, with
+ * the `artifact_create` it already holds. Nothing here talks to the server.
+ *
+ * Drawn means one of:
+ * - an interface from the native catalog (`render_ui`), which arrives as a `generative-ui-surface`
+ *   activity (`a2ui-surface` from older runtimes);
+ * - an HTML interface (`generateSandboxedUi`), an `open-generative-ui` activity;
+ * - a component call that put something on screen: a gallery chart or card, or a component published
+ *   in the Playground. Each of those answers its call by saying it is on screen for the person when
+ *   it drew, and with something else when it didn't (refused, wrong arguments, or a decision, whose
+ *   answer is the person's choice). So that sentence is what says it drew, whichever drew it.
+ *
+ * Never a text answer and never an artifact's own card: an artifact is already kept.
+ */
+
+/** The activities that are an interface a Bot drew. */
+const DRAWN_ACTIVITIES: ReadonlySet<string> = new Set([
+  "generative-ui-surface",
+  "a2ui-surface",
+  "open-generative-ui",
+]);
+
+/**
+ * How every component that drew answers its call (`gallery-tools.tsx`, `sandboxed-tools.tsx`): its
+ * first sentence says it is on screen for the person ("It is now on screen for the person.", "The
+ * report is on screen for the person, filled with…"). A refusal, wrong arguments and a call made too
+ * early each open with what went wrong instead, and say nothing is on screen later, if at all.
+ */
+const SAYS_ON_SCREEN =
+  /^(?!Nothing\b)[^.]*\b(?:is|are) (?:now )?on screen for the person\b/;
+
+/** A tool result's words: frontend tools' strings sometimes arrive JSON-quoted. */
+function resultWords(result: string): string {
+  if (!result.startsWith('"')) return result;
+  try {
+    const parsed: unknown = JSON.parse(result);
+    return typeof parsed === "string" ? parsed : result;
+  } catch {
+    return result;
+  }
+}
+
+/** Whether a component call put something on screen. */
+export function drewOnScreen(result: string | undefined): boolean {
+  if (result === undefined) return false;
+  const words = resultWords(result).trim();
+  return !words.startsWith(NOT_SHOWN) && SAYS_ON_SCREEN.test(words);
+}
+
+/** The longest title the message names; a longer one is cut at a word. */
+const TITLE_MAX = 60;
+
+function tidy(title: unknown): string | undefined {
+  if (typeof title !== "string") return undefined;
+  const words = title.replace(/\s+/g, " ").trim();
+  if (words === "") return undefined;
+  if (words.length <= TITLE_MAX) return words;
+  const cut = words.slice(0, TITLE_MAX);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+function parsedArgs(call: ToolCall): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(call.function.arguments || "{}");
+    return parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+type SurfaceComponent = Record<string, unknown> & { component?: unknown };
+
+/** The components an A2UI surface was given, in the order the Bot wrote them. */
+function surfaceComponents(content: unknown): SurfaceComponent[] {
+  const operations = (content as { operations?: unknown } | null)?.operations;
+  if (!Array.isArray(operations)) return [];
+  return operations.flatMap((operation) => {
+    const update = (
+      operation as { updateComponents?: { components?: unknown } }
+    )?.updateComponents;
+    return Array.isArray(update?.components)
+      ? (update.components as SurfaceComponent[])
+      : [];
+  });
+}
+
+const HEADING_SIZES = new Set(["lg", "xl", "2xl", "3xl", "4xl"]);
+
+/** An A2UI surface's heading: a Card's title, or its first strong or large line of text. */
+function surfaceTitle(content: unknown): string | undefined {
+  const components = surfaceComponents(content);
+  for (const component of components)
+    if (component.component === "Card") {
+      const title = tidy(component.title);
+      if (title) return title;
+    }
+  for (const component of components) {
+    if (component.component !== "Text") continue;
+    const heading =
+      component.strong === true ||
+      (typeof component.size === "string" &&
+        HEADING_SIZES.has(component.size)) ||
+      (typeof component.variant === "string" &&
+        /^h[1-3]$/.test(component.variant));
+    if (!heading) continue;
+    const title = tidy(component.text);
+    if (title) return title;
+  }
+  return undefined;
+}
+
+/** An HTML interface's heading: its first `<h1>` to `<h3>`, as words. */
+function htmlTitle(content: unknown): string | undefined {
+  const html = (content as { html?: unknown } | null)?.html;
+  const source = Array.isArray(html) ? html.join("") : "";
+  const match = /<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i.exec(source);
+  return tidy(match?.[1]?.replace(/<[^>]*>/g, ""));
+}
+
+/** A drawn answer, by its row, with the title it shows when one can be read. */
+export type DrawnAnswer = { id: string; title?: string };
+
+function drawnActivity(message: ActivityMessage): DrawnAnswer | undefined {
+  if (!DRAWN_ACTIVITIES.has(message.activityType)) return undefined;
+  const content = message.content as Record<string, unknown> | undefined;
+  // Not while it is still being drawn, nor once it failed to draw.
+  if (content?.generating === true) return undefined;
+  if (content?.status === "error" || content?.status === "failed")
+    return undefined;
+  const title =
+    message.activityType === "open-generative-ui"
+      ? htmlTitle(content)
+      : surfaceTitle(content);
+  return { id: message.id, ...(title ? { title } : {}) };
+}
+
+function drawnCall(
+  id: string,
+  call: ToolCall,
+  result: string | undefined,
+): DrawnAnswer | undefined {
+  if (!drewOnScreen(result)) return undefined;
+  const args = parsedArgs(call);
+  const title = tidy(args.title) ?? tidy(args.heading);
+  return { id, ...(title ? { title } : {}) };
+}
+
+/** The drawn answers among a transcript's rows, top to bottom. */
+export function drawnAnswers(items: readonly TranscriptItem[]): DrawnAnswer[] {
+  return items.flatMap((item) => {
+    if (item.kind === "activity") return drawnActivity(item.message) ?? [];
+    if (item.kind === "tool")
+      return drawnCall(item.id, item.toolCall, item.result) ?? [];
+    // A lone call is drawn alone; a folded run of steps is not one drawn answer.
+    if (item.kind === "tools" && item.steps.length === 1) {
+      const [step] = item.steps;
+      return step ? (drawnCall(item.id, step.toolCall, step.result) ?? []) : [];
+    }
+    return [];
+  });
+}
+
+const ORDINALS = [
+  "first",
+  "second",
+  "third",
+  "fourth",
+  "fifth",
+  "sixth",
+  "seventh",
+  "eighth",
+  "ninth",
+  "tenth",
+];
+
+/**
+ * What the person asks, for each drawn answer, by its row: short, in their voice, and naming which
+ * one when there are several. By its title where it has one no other drawn answer shares, else by
+ * where it is: the only one, the last one, or the second.
+ */
+export function makeArtifactAsks(
+  items: readonly TranscriptItem[],
+): Map<string, string> {
+  const drawn = drawnAnswers(items);
+  const titles = new Map<string, number>();
+  for (const answer of drawn)
+    if (answer.title)
+      titles.set(answer.title, (titles.get(answer.title) ?? 0) + 1);
+  return new Map(
+    drawn.map((answer, index) => {
+      const named =
+        answer.title !== undefined && titles.get(answer.title) === 1
+          ? answer.title
+          : undefined;
+      const ask = named
+        ? `Make “${named}” an artifact.`
+        : drawn.length === 1
+          ? "Make what you drew an artifact."
+          : index === drawn.length - 1
+            ? "Make the last thing you drew an artifact."
+            : `Make the ${ORDINALS[index] ?? `number ${index + 1}`} thing you drew an artifact.`;
+      return [answer.id, ask];
+    }),
+  );
+}
