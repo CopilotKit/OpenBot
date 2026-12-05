@@ -32,9 +32,9 @@ describe("a question settled instead of asked", () => {
       settledInstead(JSON.stringify({ error: true, content: stored })),
     ).toBe(true);
     // Any other refusal is still drawn as one.
-    expect(
-      settledInstead("Refused. This run no longer has permission."),
-    ).toBe(false);
+    expect(settledInstead("Refused. This run no longer has permission.")).toBe(
+      false,
+    );
   });
 
   test("a question put to the person, a refusal and one still running are drawn as before", () => {
