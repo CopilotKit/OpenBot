@@ -39,7 +39,6 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [390, 1000] as const;
 const THEMES = ["light", "dark"] as const;
 const FILE_READ = /^\/api\/v2\/organizations\/[^/]+\/attachments\/([^/]+)$/;
-const WORK = "Read 1 file, ran 3 commands and tried to send 2 files";
 const CARD = `figure[aria-label="File from the Bot: ${KITE_FILE.name}"]`;
 
 async function bundle(): Promise<string> {
@@ -213,42 +212,48 @@ describe.skipIf(!asked)("a file a Bot tried to send that never arrived", () => {
     for (const theme of THEMES)
       for (const width of WIDTHS)
         for (const tool of [undefined, SEND_FILE_CONTENTS_TOOL])
-          test(`is a row of the Bot's one line of work, and only the file that arrived is in view, in ${engine}, ${theme}, at ${width}px${tool ? ", sent by its contents" : ""}`, async () => {
+          test(`is a row of the turn's one line of work, which stays open with it, and only the file that arrived is in view, in ${engine}, ${theme}, at ${width}px${tool ? ", sent by its contents" : ""}`, async () => {
             const page = await open(engine, theme, width, tool);
             const name = `failed-send-${tool ? "contents-" : ""}${engine}-${theme}-${width}`;
             try {
-              await shoot(page, `${name}-folded`);
-              // No miss stands as a line of its own.
+              await shoot(page, `${name}-turn`);
+              // No miss stands as a line of its own: each is a row of the turn's one line of work.
               expect(await page.getByText("Didn't send a file").count()).toBe(
                 0,
               );
               expect(await page.getByText("Blocked: Send a file").count()).toBe(
                 0,
               );
+              // The line, its issues counted on it; with issues in it, it stays open once the turn
+              // is done, so what went wrong is in view (`TurnLine`).
+              const turn = page.locator('details[data-slot="turn-line"]');
+              await turn.waitFor();
+              expect(
+                await turn.evaluate((line) => line.hasAttribute("open")),
+              ).toBe(true);
+              const said = await turn.locator(":scope > summary").textContent();
+              expect(said).toContain("Worked through 6 steps");
+              expect(said).toContain("3 issues");
+              // Each miss is a row: what was tried, at what, and why nothing arrived.
+              const steps = turn.getByRole("list", { name: "Tool steps" });
+              await steps.waitFor();
+              expect(await steps.getByText("Send a file").count()).toBe(2);
+              expect(await steps.getByText("Blocked").count()).toBe(
+                tool ? 2 : 1,
+              );
+              // The file that arrived is under the line, not in it, after what the Bot said first.
               expect(
                 await page
-                  .getByText("There's no file at", { exact: false })
-                  .count(),
-              ).toBe(0);
-              // The one line of work, its issues beside it, then the file.
-              const line = page.getByText(WORK, { exact: true });
-              await line.waitFor();
-              // Beside it at a desktop's width; at a phone's the wrapped label takes the line, as
-              // it does for any folded run.
-              expect(await page.getByText("3 issues").count()).toBe(1);
-              if (width >= 1000)
-                expect(await page.getByText("3 issues").isVisible()).toBe(true);
+                  .locator(CARD)
+                  .evaluate((card) => card.closest("details") === null),
+              ).toBe(true);
               const words = (await page.locator("body").innerText()).replace(
                 /\s+/g,
                 " ",
               );
-              // WebKit leaves out of the page's words a count squeezed to nothing at a phone's width.
-              expect(words).toContain(
-                `I'll draw this myself as an illustration. ${WORK} `,
-              );
-              expect(words).toMatch(
-                new RegExp(`${WORK}( 3 issues)? ${KITE_FILE.name}`),
-              );
+              expect(
+                words.indexOf("I'll draw this myself as an illustration."),
+              ).toBeLessThan(words.indexOf(KITE_FILE.name));
               // The line and the card sit in the chat column, nothing wider than the page.
               const overflow = await page.evaluate(
                 () =>
@@ -256,16 +261,7 @@ describe.skipIf(!asked)("a file a Bot tried to send that never arrived", () => {
                   document.documentElement.clientWidth,
               );
               expect(overflow).toBe(false);
-
-              // Opened, each miss is a row: what was tried, at what, and why nothing arrived.
-              await line.click();
-              const steps = page.getByRole("list", { name: "Tool steps" });
-              await steps.waitFor();
-              expect(await steps.getByText("Send a file").count()).toBe(2);
-              expect(await steps.getByText("Blocked").count()).toBe(
-                tool ? 2 : 1,
-              );
-              await shoot(page, `${name}-opened`);
+              await shoot(page, `${name}-rows`);
               // Each row fits its line at a phone's width: the reason is cut, not wrapped wide.
               const widest = await steps.evaluate(
                 (list) => list.scrollWidth - list.clientWidth,
