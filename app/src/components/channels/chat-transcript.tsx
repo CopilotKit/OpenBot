@@ -165,6 +165,10 @@ import {
   type SlackNames,
   slackNamesIn,
 } from "@/lib/slack/mentions";
+import {
+  publishThreadSubtasks,
+  subtasksOf,
+} from "@/lib/subagents/thread-subtasks";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
@@ -195,6 +199,7 @@ import { mendedSends } from "./mended-sends";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
+import { SubtaskAskContext } from "./subtask-ask";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
@@ -579,6 +584,8 @@ function Stopped({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const at = event.target instanceof Element ? event.target : null;
       if (at?.closest(ESCAPE_BELONGS_TO)) return;
+      // A subtask's page over the conversation takes Escape: it goes back (`SubtaskPage`).
+      if (document.querySelector('[data-slot="subtask-page"]')) return;
       onDismiss();
     };
     document.addEventListener("keydown", onKey);
@@ -1243,6 +1250,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
 }) {
   const isUser = role === "user";
   const live = useArrivedLive();
+  const subtaskAsk = useContext(SubtaskAskContext);
   const [mode] = useState(() => messageMode(live, streaming));
   // A person's message arrives whole; only a Bot's reply is paced.
   const revealed = usePacedReveal(text, {
@@ -1263,13 +1271,18 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * A task thread's first message is the Bot's brief, not something the person typed: drawn as sent
    * from the Bot, without the words that frame it for the model. See `frameBrief`.
    */
-  const brief = isUser ? readBrief(text) : null;
+  const asked = isUser && subtaskAsk?.messageId === messageId;
+  const brief = asked ? text : isUser ? readBrief(text) : null;
   if (brief !== null) {
     return (
       <MessageRow align="end">
         <MessageContent>
           <Arriving>
-            <SentFromBot brief={brief} threadId={threadId} />
+            <SentFromBot
+              brief={brief}
+              threadId={threadId}
+              {...(asked && subtaskAsk ? { from: subtaskAsk.from } : {})}
+            />
           </Arriving>
         </MessageContent>
       </MessageRow>
@@ -2788,6 +2801,15 @@ export function ChatTranscript({
   useEffect(() => {
     if (taskThread && threadId)
       publishThreadWork(threadId, threadWorkOf(visible));
+  });
+  /*
+   * Its subtasks, for the view that opens one of them (`thread-subtasks.ts`), once it draws the live
+   * conversation: not while its history is on its way, nor while it draws a copy of it (what was
+   * kept from last time, or the history the join replays), which may not hold every turn yet.
+   */
+  useEffect(() => {
+    if (threadId && !restoring && !readOnly && !kept)
+      publishThreadSubtasks(threadId, subtasksOf(visible, busy));
   });
   const taskWork = {
     folds,

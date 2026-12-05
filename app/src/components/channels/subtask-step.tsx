@@ -7,6 +7,7 @@ import { TurnInFlightContext } from "@/components/gallery/streaming";
 import { IconChevronRight } from "@/components/icons";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { toVisibleChatItems, type VisibleChatItem } from "./chat-messages";
+import { useOpenSubtask } from "./open-subtask";
 import {
   foldRereads,
   type StepDetails,
@@ -51,6 +52,7 @@ export function SubtaskStep({
   active: boolean;
 }) {
   const chat = useCopilotChatConfiguration();
+  const opens = useOpenSubtask();
   const [open, setOpen] = useState(false);
   const toolCallId = step.subtask?.toolCallId ?? step.id;
   const result = step.subtask?.result ?? null;
@@ -85,6 +87,71 @@ export function SubtaskStep({
   const handedBack =
     result && "handedBack" in result ? result.handedBack : null;
 
+  const line = (
+    <>
+      {/* The chevron every line that opens wears (`ToolLine`). */}
+      <span
+        aria-hidden
+        className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
+      >
+        <IconChevronRight className="size-3.5" />
+      </span>
+      <span className="flex min-w-0 items-center gap-2">
+        <StepIcon kind="subtask" />
+        {/* Shimmers while it works, as every running step does. See `StepRow`. */}
+        <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
+          {step.label}
+        </span>
+        {step.detail ? (
+          <span className="truncate text-muted-foreground">{step.detail}</span>
+        ) : null}
+        <SubtaskStatus
+          answered={result !== null && "answer" in result}
+          count={count}
+          handedBack={handedBack !== null}
+          model={result && "model" in result ? result.model : undefined}
+          bot={
+            (result && "bot" in result ? result.bot : undefined) ??
+            step.subtask?.bot
+          }
+          running={running}
+          step={step}
+          doing={running ? steps.at(-1)?.label : undefined}
+        />
+      </span>
+    </>
+  );
+  /*
+   * A ROW THAT OPENS THE SUBTASK'S OWN VIEW, WHERE THERE IS ONE. Opened in place, a subtask's
+   * steps were a list under its row, drawn smaller and without the Bot's words between them: a
+   * subagent that worked for ten minutes read as a column of lines under one row. Its view reads it
+   * as the conversation reads the Bot (`SubtaskView`). A link, so it opens in a new tab too.
+   */
+  if (opens)
+    return (
+      <li className="min-w-0">
+        <a
+          className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          href={opens.hrefOf(toolCallId)}
+          onClick={(event) => {
+            // A new tab or window is the browser's, as for any link.
+            if (
+              event.defaultPrevented ||
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return;
+            event.preventDefault();
+            opens.open(toolCallId);
+          }}
+        >
+          {line}
+        </a>
+      </li>
+    );
   return (
     <li className="min-w-0">
       <details
@@ -92,40 +159,7 @@ export function SubtaskStep({
         onToggle={(event) => setOpen(event.currentTarget.open)}
       >
         <summary className="flex cursor-pointer list-none items-center gap-1.5">
-          {/* The chevron every line that opens wears (`ToolLine`). */}
-          <span
-            aria-hidden
-            className="tool-line-chevron shrink-0 text-muted-foreground motion-safe:transition-transform"
-          >
-            <IconChevronRight className="size-3.5" />
-          </span>
-          <span className="flex min-w-0 items-center gap-2">
-            <StepIcon kind="subtask" />
-            {/* Shimmers while it works, as every running step does. See `StepRow`. */}
-            <span
-              className={running ? "shrink-0 tool-line-running" : "shrink-0"}
-            >
-              {step.label}
-            </span>
-            {step.detail ? (
-              <span className="truncate text-muted-foreground">
-                {step.detail}
-              </span>
-            ) : null}
-            <SubtaskStatus
-              answered={result !== null && "answer" in result}
-              count={count}
-              handedBack={handedBack !== null}
-              model={result && "model" in result ? result.model : undefined}
-              bot={
-                (result && "bot" in result ? result.bot : undefined) ??
-                step.subtask?.bot
-              }
-              running={running}
-              step={step}
-              doing={running ? steps.at(-1)?.label : undefined}
-            />
-          </span>
+          {line}
         </summary>
         <div className="mt-1.5 space-y-2 pl-5">
           {step.subtask?.task ? (
@@ -260,7 +294,7 @@ function SubtaskStatus({
  * The action the subagent stopped before, said plainly. Nothing was done and nobody was asked. The
  * Bot does it itself if it still needs doing, and the person is asked then, on the Bot's own card.
  */
-function HandedBack({ tool, args }: { tool: string; args: unknown }) {
+export function HandedBack({ tool, args }: { tool: string; args: unknown }) {
   const { label, detail } = tool.startsWith("mcp__")
     ? readToolName(tool)
     : { label: humanise(tool.replace(/^computer_/, "")), detail: undefined };
