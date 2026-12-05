@@ -619,13 +619,22 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain(
       "unless the change's own result already shows what changed, such as a sent message with its link",
     );
-    expect(said).toContain("say 'all' only if you checked every item");
-    // No aside about what was never looked at: a Slack summary said "no thread replies" with no
-    // replies fetched.
-    expect(said).toContain("leave out what you did not look at");
+    // A claim about how the work behaves, or an all, only, none or not found, stands only on a check
+    // in this run that could have shown it false (parity round 3 on staging: "the sheet never shows
+    // divide-by-zero errors" after testing only a full row; "the only customer call before this one"
+    // from a search narrowed to two customers; "I didn't find your answer" without reading what
+    // followed the question). It also covers the older aside: "no thread replies" with none fetched.
     expect(said).toContain(
-      "no replies, nothing else or nothing newer unless a result showed that",
+      "a claim about how your work behaves ('it never errors', 'every link works') needs a try of that case in this run, blank or partly filled inputs included",
     );
+    // The answer to a question in a chat is a later message there, not only a thread reply: a Bot
+    // that fetched only the question's empty thread called two answered questions unanswered.
+    expect(said).toContain(
+      "a claim that nothing else is there needs a read of every place that could hold it, such as the later messages after a question, not just its thread, and never only a search you narrowed",
+    );
+    // Named by what the claim says, not by its words: listing "all, only, none" as words to say
+    // after a check had Bots add sweeping "everything else was internal" lines.
+    expect(said).not.toContain("say 'all'");
     // Never the general plea Anthropic says makes its newest models over-verify.
     expect(said).not.toContain("double-check");
     expect(said).not.toContain("verify your work");
@@ -855,7 +864,9 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(howTo).toContain(
         "only when a tool result in this conversation showed it",
       );
-      expect(howTo).toContain("do not say there were no replies");
+      expect(howTo).toContain(
+        "a claim that nothing else is there needs a read of every place that could hold it",
+      );
       expect(howTo).toContain(
         "end with what you could not confirm, if anything",
       );
@@ -1029,12 +1040,13 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain("in your answer, never in a line while you work");
       expect(said).toContain("'no transcript, so i went by the invite list'");
       // Round 3 (staging): "I found no item" for a Complete item, after one search whose pattern could
-      // not match its title. Missing is said only after a search that could have found it.
+      // not match its title. Missing is said only after a search that could have found it: now one
+      // clause of the claims rule in <how_to_work>, beside the try-other-words line it leaned on.
       expect(said).toContain(
-        "say something is missing only after a search that could have found it",
+        "a claim that nothing else is there needs a read of every place that could hold it",
       );
       expect(said).toContain(
-        "try the other words it may go by, or read the whole list",
+        "a search that finds nothing has not shown there is nothing: try it another way, with fewer or different words",
       );
       // Every factual claim traces to a source read in this conversation, drafts included.
       expect(said).toContain("write only what you read");
