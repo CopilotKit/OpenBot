@@ -102,8 +102,14 @@ export function ToolLine({
   openKey,
   live,
   drawnWhenOpened,
+  chevronRoom,
   children,
 }: {
+  /**
+   * A line with nothing to open yet that will come to open (a turn's line before its first step)
+   * keeps the chevron's room, so its mark and words don't move when the chevron arrives.
+   */
+  chevronRoom?: boolean;
   /**
    * What it opens to is drawn only once it is opened (`useDrawnOnceOpened`), for a line holding
    * nothing that must be on the page while folded: a group's list of steps, which can run to
@@ -259,7 +265,15 @@ export function ToolLine({
    * is done (a page read, then the pages it read) does not move. As a block, a line with an icon
    * taller than its words sat two or three pixels lower than the same line opening to something.
    */
-  if (!children) return <div className="my-1.5 flex min-w-0">{text}</div>;
+  if (!children)
+    return chevronRoom ? (
+      <div className="my-1.5 flex min-w-0 items-center gap-1.5">
+        <span aria-hidden className="w-3.5 shrink-0" />
+        {text}
+      </div>
+    ) : (
+      <div className="my-1.5 flex min-w-0">{text}</div>
+    );
 
   const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
     const open = event.currentTarget.open;

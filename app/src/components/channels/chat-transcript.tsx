@@ -78,9 +78,10 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork } from "@/components/tasks/turn-work";
+import { foldTurnWork, type TurnWork } from "@/components/tasks/turn-work";
 import {
   isTaskThread,
+  TurnLine,
   useWaitingToolCalls,
   WorkedFor,
 } from "@/components/tasks/worked-for";
@@ -201,6 +202,7 @@ import {
   appOfCall,
   attachmentReadName,
   dropRepeatedAppCards,
+  FoldGrid,
   groupToolSteps,
   LineShowsApp,
   onlyApp,
@@ -2080,6 +2082,8 @@ const ToolRow = memo(function ToolRow({
   folds,
 }: ToolRowProps) {
   const [only] = steps;
+  // Inside a conversation turn's line, whose rows keep one grid (`FoldGrid`).
+  const inTurnLine = useContext(FoldGrid) !== undefined;
   useReportsDesktopActivity(steps, active);
   return (
     <TurnInFlightContext.Provider value={inFlight}>
@@ -2088,8 +2092,13 @@ const ToolRow = memo(function ToolRow({
         only &&
         !isBrowserStep(only) &&
         // Drawn open among a "Worked for" line's rows, a lone app call is a step as theirs are, not
-        // a muted line of its own beside them (`ToolActivity`).
-        !(expanded && folds && appOfCall(only.toolCall.function.name)) &&
+        // a muted line of its own beside them (`ToolActivity`). Inside a conversation turn's line,
+        // every lone call is: "Looked for a tool" drew its wrench where the steps drew chevrons.
+        !(
+          expanded &&
+          folds &&
+          (inTurnLine || appOfCall(only.toolCall.function.name))
+        ) &&
         // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
         only.toolCall.function.name !== SUBAGENT_TOOL ? (
           <ArgumentsArrivingContext.Provider value={active}>
@@ -2687,7 +2696,13 @@ export function ChatTranscript({
   const waiting = useWaitingToolCalls(queryClient);
   const folds = taskThread
     ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
+    : foldTurnWork(
+        items,
+        busy || Boolean(stopped),
+        waiting,
+        "conversation",
+        isDrawn.known,
+      );
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -2809,6 +2824,12 @@ export function ChatTranscript({
    * says it is still working then, so the live line comes back under them until the Bot carries on.
    */
   const reconnectingNow = busy && reconnecting;
+  /*
+   * A conversation turn's line says "Thinking…" (or "Reconnecting…") itself while nothing has been
+   * said after its last step, in its own place under the person's message: not a second time below.
+   */
+  const lastLine = [...folds.under.values()].at(-1);
+  const lineSaysIt = lastLine?.running === true && !lastLine.answered;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
@@ -3186,6 +3207,52 @@ export function ChatTranscript({
    * inside that row.
    */
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
+  /* The rows a turn's work holds, drawn inside its line as they would be on their own. */
+  const foldedRows = (work: TurnWork) => (
+    <LineShowsApp.Provider value={onlyApp(work.rows.map((row) => row.item))}>
+      {work.rows.map((row, at) => {
+        // App steps the Bot's words had split into rows of their own sit as one list: its
+        // words are drawn outside this line, and the gap they left says nothing in here. Only
+        // rows drawn alike: a call on a line of its own is a muted line, a list's steps aren't.
+        const above = work.rows[at - 1];
+        const shape = stepsShape(row.item);
+        const joins =
+          above !== undefined &&
+          stepsShape(above.item) === shape &&
+          rowApps(above.item).last !== undefined &&
+          rowApps(row.item).first !== undefined;
+        const drawn = rowContent(row.item, row.index, !taskThread);
+        // What the Bot said on the way is muted in here: it is not the answer.
+        const muted = row.item.kind === "text";
+        return (
+          <Fragment key={row.item.id}>
+            {joins ? (
+              <div className={JOINED[shape]}>{drawn}</div>
+            ) : muted && !taskThread ? (
+              <div className="text-muted-foreground [&_*]:text-inherit">
+                {drawn}
+              </div>
+            ) : (
+              drawn
+            )}
+          </Fragment>
+        );
+      })}
+    </LineShowsApp.Provider>
+  );
+  /* A conversation turn's one line, drawn under the person's message from the moment they send. */
+  const turnLine = (work: TurnWork, opening: string) => (
+    <MessageScrollerItem
+      key={work.id}
+      messageId={work.id}
+      {...openingProps(opening)}
+      {...rowGuard}
+    >
+      <TurnLine busy={busy} reconnecting={reconnectingNow} work={work}>
+        {foldedRows(work)}
+      </TurnLine>
+    </MessageScrollerItem>
+  );
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);
     if (work)
@@ -3201,36 +3268,24 @@ export function ChatTranscript({
             threadId={taskThread ? threadId : undefined}
             work={work}
           >
-            <LineShowsApp.Provider
-              value={onlyApp(work.rows.map((row) => row.item))}
-            >
-              {work.rows.map((row, at) => {
-                // App steps the Bot's words had split into rows of their own sit as one list: its
-                // words are drawn outside this line, and the gap they left says nothing in here. Only
-                // rows drawn alike: a call on a line of its own is a muted line, a list's steps aren't.
-                const above = work.rows[at - 1];
-                const shape = stepsShape(row.item);
-                const joins =
-                  above !== undefined &&
-                  stepsShape(above.item) === shape &&
-                  rowApps(above.item).last !== undefined &&
-                  rowApps(row.item).first !== undefined;
-                const drawn = rowContent(row.item, row.index, !taskThread);
-                return (
-                  <Fragment key={row.item.id}>
-                    {joins ? (
-                      <div className={JOINED[shape]}>{drawn}</div>
-                    ) : (
-                      drawn
-                    )}
-                  </Fragment>
-                );
-              })}
-            </LineShowsApp.Provider>
+            {foldedRows(work)}
           </WorkedFor>
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;
+    /*
+     * The person's message, and under it their turn's line: one fragment for every row, so the
+     * line arriving with the send (or a moment after it) never redraws the message above it.
+     */
+    const line = taskWork.folds.under.get(item.id);
+    return (
+      <Fragment key={item.id}>
+        {ownRow(item, index)}
+        {line ? turnLine(line, line.rows[0]?.item.id ?? item.id) : null}
+      </Fragment>
+    );
+  };
+  const ownRow = (item: TranscriptItem, index: number) => {
     // A refused turn's notice, under the last row of the person's message it answered.
     const refusal = refusedUnder.get(item.id);
     return (
@@ -3263,10 +3318,18 @@ export function ChatTranscript({
     );
   };
 
-  const hasConnector = visible.some(
-    (item) =>
-      item.kind === "tool" && item.toolCall.function.name.startsWith("mcp__"),
-  );
+  /*
+   * The apps' names and logos, looked up once an app's step is in the conversation, and from the
+   * moment a turn starts: its line names the app it is using ("Using Google Calendar…") the instant
+   * the step starts. Looked up only then, the line read "Using Googlecalendar…" beside a letter for
+   * a beat, and then changed to the name and logo.
+   */
+  const hasConnector =
+    busy ||
+    visible.some(
+      (item) =>
+        item.kind === "tool" && item.toolCall.function.name.startsWith("mcp__"),
+    );
   return (
     <ArrivalsLive hasConnector={hasConnector}>
       {hasActivities ? (
@@ -3384,7 +3447,8 @@ export function ChatTranscript({
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel || reconnectingNow ? (
+                      ) : (waitingOnTheModel || reconnectingNow) &&
+                        !lineSaysIt ? (
                         <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}

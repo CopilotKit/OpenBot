@@ -15,14 +15,21 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  BareStepMark,
+  FoldGrid,
+  foldGrid,
+  foldRereads,
   onlyApp,
+  stepDetailsIn,
   stepsUnderWay,
   type TranscriptItem,
+  underWayLabel,
   useAppName,
   WorkAppIcons,
   WorkingNow,
 } from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
+import { IconSparkles } from "@/components/icons";
 import { type ApprovalQueueData, approvalQueueOptions } from "@/lib/approvals";
 import { briefDuration, useSecondsSince } from "@/lib/elapsed";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
@@ -272,6 +279,120 @@ function WorkLine({
         live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}
       >
         <div className="space-y-3 py-1 text-sm">{children}</div>
+      </ToolLine>
+    </div>
+  );
+}
+
+/** The apps a turn's steps were on, in the order it first used them, for the line's logos. */
+function appsOf(work: TurnWork): string[] {
+  return work.rows.flatMap(({ item }) => {
+    const tools =
+      item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
+    return tools.flatMap(({ toolCall }) => {
+      const name = toolCall.function.name;
+      const [namespace, appId, action] = name.split("__");
+      return namespace === "mcp" && appId && action && !researchRoleOfCall(name)
+        ? [appId]
+        : [];
+    });
+  });
+}
+
+/**
+ * A conversation turn's one line, from the moment the person sends to long after the answer
+ * (`foldTurnWork`'s "conversation" scope draws it under their message).
+ *
+ * ONE LINE, AND ONLY ITS WORDS AND MARK CHANGE. Filmed from a real run, the turn used to be a
+ * "Thinking" paragraph, then a line per step in two styles, then "Thinking" again between steps, then
+ * a "Worked through 2 steps" line rebuilt above the Bot's words once it ended. Now one line says, in
+ * one place: "Thinking…", "Looking for a tool…", "Using Google Calendar…", and once the answer
+ * starts, "Google Calendar  Worked through 2 steps". Its mark is the step's under way (the last
+ * step's while the Bot thinks between steps), and once it is done, the apps it used. The chevron's
+ * room is kept from the first frame, so nothing moves when there comes to be something to open.
+ */
+export function TurnLine({
+  work,
+  busy,
+  reconnecting = false,
+  children,
+}: {
+  work: TurnWork;
+  /** The Bot is working on the conversation now: a stopped turn is in flight but not moving. */
+  busy: boolean;
+  /** The Bot is waiting to try its model again: said in place of "Thinking…". */
+  reconnecting?: boolean;
+  /** The folded rows, drawn as they would be on their own. */
+  children: ReactNode;
+}) {
+  const folders = useContext(FolderNamesContext);
+  const appName = useAppName();
+  const items = work.rows.map((row) => row.item);
+  const live = work.running && busy;
+  const underWay = live ? stepsUnderWay(items, folders, appName) : [];
+  // The last step taken, for the line's mark while the Bot thinks after it.
+  const details = stepDetailsIn(folders, live, appName);
+  const last = items
+    .flatMap((item) =>
+      item.kind === "tools"
+        ? foldRereads(item.steps.map(details))
+        : item.kind === "tool"
+          ? [details(item)]
+          : [],
+    )
+    .at(-1);
+  const apps = appsOf(work);
+  const app = onlyApp(items);
+  const steps = stepsIn(work);
+  const thinking = live && !underWay.length && !work.answered;
+  /*
+   * WHAT IT HAS DONE SO FAR, WHILE THE BOT IS TALKING. Its words after a step may be the answer or
+   * only a remark before the next step, and nobody knows which until a step starts or the run ends.
+   * The line says what it has done ("Google Calendar  Worked through 2 steps"), shimmering while the
+   * run goes on: if the words were the answer, the run's end only stills it; if a step follows, the
+   * line says that step. Said as done and still, it read as finished, and then started again.
+   */
+  const done = !underWay.length && (!live || work.answered);
+  const label = underWay.length
+    ? underWayLabel(underWay)
+    : thinking
+      ? reconnecting
+        ? "Reconnecting…"
+        : "Thinking…"
+      : steps === 0
+        ? "Worked on it"
+        : `Worked through ${steps} ${steps === 1 ? "step" : "steps"}`;
+  const grid = foldGrid(items, folders, appName);
+  const mark = underWay[0] ? (
+    <BareStepMark step={underWay[0]} />
+  ) : done && apps.length ? (
+    <WorkAppIcons names={apps} />
+  ) : last ? (
+    <BareStepMark step={last} />
+  ) : (
+    <IconSparkles aria-hidden className="size-4 shrink-0" stroke={2} />
+  );
+  // Subtasks run for minutes: each one under way says how far along it is, beneath the line.
+  const subtasks = underWay.filter((step) => step.kind === "subtask");
+  return (
+    <div data-slot="worked-for" data-running={live || undefined}>
+      <ToolLine
+        bare
+        chevronRoom
+        // Drawn once opened when it is over; while it runs, a step under way reports from its row.
+        drawnWhenOpened={!live}
+        icon={mark}
+        label={label}
+        {...(done && app ? { lead: appName(app) } : {})}
+        running={live}
+        openKey={work.id}
+        live={subtasks.length ? <WorkingNow steps={subtasks} /> : undefined}
+      >
+        {work.rows.length ? (
+          <div className="space-y-3 py-1 text-sm">
+            <FoldGrid.Provider value={grid}>{children}</FoldGrid.Provider>
+          </div>
+        ) : undefined}
       </ToolLine>
     </div>
   );

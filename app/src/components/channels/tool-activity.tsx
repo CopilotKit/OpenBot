@@ -290,7 +290,10 @@ const NOTHING_DRAWN: readonly { name: string }[] = [];
  * throws outside a provider and the transcript is drawn without one in places. With no provider
  * nothing is drawn. A `*` renderer draws every tool it is asked about, so nothing outside MCP folds.
  */
-export function useDrawnTool(): (name: string) => boolean {
+export function useDrawnTool(): ((name: string) => boolean) & {
+  /** Any renderer is in: until then a card the app draws can't be told from a step it folds. */
+  known: boolean;
+} {
   const copilotkit = useContext(CopilotKitContext)?.copilotkit;
   const subscribe = useCallback(
     (onChange: () => void) =>
@@ -306,7 +309,10 @@ export function useDrawnTool(): (name: string) => boolean {
   );
   return useMemo(() => {
     const names = new Set(renderers.map((renderer) => renderer.name));
-    return names.has("*") ? () => true : (name) => names.has(name);
+    const drawn = names.has("*")
+      ? () => true
+      : (name: string) => names.has(name);
+    return Object.assign(drawn, { known: names.size > 0 });
   }, [renderers]);
 }
 
@@ -1288,6 +1294,20 @@ export function ActivityAppMarks({
     },
     client ?? appQueryClient,
   );
+  /*
+   * EVERY APP'S LOGO FETCHED ONCE THE LIST IS IN, before a step needs it. A turn's line shows the
+   * logo of the app it is using the moment the step starts ("Using Google Calendar…"), and a logo
+   * fetched only then left the mark's square empty for a beat beside the words.
+   */
+  useEffect(() => {
+    if (typeof Image === "undefined") return;
+    for (const app of data ?? []) {
+      if (!app.logo) continue;
+      const image = new Image();
+      image.referrerPolicy = "no-referrer";
+      image.src = app.logo;
+    }
+  }, [data]);
   return <ActivityApps.Provider value={data}>{children}</ActivityApps.Provider>;
 }
 
@@ -1302,10 +1322,17 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
   const icons = Array.from(
     new Map(marks.map((mark) => [mark.appId ?? mark.kind, mark])).values(),
   );
+  /*
+   * ONE MARK STYLE: A BARE 16PX ICON OR LOGO. A step on no app was drawn in a gray disc ("Looking
+   * for a tool"), while the app step after it drew its logo bare, so the same line changed shape
+   * between one step and the next. One mark is drawn bare, whatever it is; only marks stacked on
+   * each other sit on a ring of the page, so each is told from the one behind it.
+   */
   if (icons.length === 1) {
     const [mark] = icons;
     if (mark?.appId)
       return <AppMark appId={mark.appId} name={appName(mark.appId)} />;
+    if (mark) return <StepIcon kind={mark.kind} />;
   }
   /*
    * AN APP'S LOGO NAMES IT WHEREVER IT IS. A step's row named its app on hover (`AppMark`), but the
@@ -1316,8 +1343,8 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
     <span className="flex items-center">
       {icons.map(({ kind, appId }, index) => {
         const style = { zIndex: icons.length - index };
-        const shape = `relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
-          index > 0 ? "-ml-1.5" : ""
+        const shape = `relative flex size-5 items-center justify-center rounded-full bg-background ring-2 ring-background ${
+          index > 0 ? "-ml-1" : ""
         }`;
         const icon = (
           <StepIcon
@@ -1386,9 +1413,53 @@ export function ServerStepIcon({ name }: { name: string }) {
   );
 }
 
+/** Where each of several apps' logos sits in one mark's square: two corner to corner, more in a grid. */
+const CLUSTER = {
+  2: ["left-0 top-0 z-10 size-[11px]", "bottom-0 right-0 size-[11px]"],
+  4: [
+    "left-0 top-0 size-[7px]",
+    "right-0 top-0 size-[7px]",
+    "bottom-0 left-0 size-[7px]",
+    "bottom-0 right-0 size-[7px]",
+  ],
+} as const;
+
+/**
+ * The apps a turn's line worked on, as its mark: one app's logo, or several apps' logos in the room
+ * of one.
+ *
+ * THE SAME ROOM HOWEVER MANY APPS. Several apps' logos side by side were wider than the one mark the
+ * line had while it worked ("Using Gmail…"), so when it ended the words beside them moved over. Two
+ * logos now sit corner to corner in one mark's square, and three or four in its corners, each named
+ * on hover; opened, every row draws its own app's logo full size.
+ */
 export function WorkAppIcons({ names }: { names: string[] }) {
+  const appName = useAppName();
+  const apps = [...new Set(names)];
+  if (apps.length <= 1)
+    return (
+      <IconStack marks={names.map((appId) => ({ kind: "connector", appId }))} />
+    );
+  const places = apps.length === 2 ? CLUSTER[2] : CLUSTER[4];
   return (
-    <IconStack marks={names.map((appId) => ({ kind: "connector", appId }))} />
+    <span className="relative block size-4 shrink-0">
+      {apps.slice(0, places.length).map((appId, index) => (
+        <Tooltip key={appId}>
+          <TooltipTrigger
+            render={
+              <span
+                aria-label={appName(appId)}
+                className={`absolute flex ${places[index]}`}
+                role="img"
+              />
+            }
+          >
+            <StepIcon appId={appId} kind="connector" size="size-full" />
+          </TooltipTrigger>
+          <TooltipContent>{appName(appId)}</TooltipContent>
+        </Tooltip>
+      ))}
+    </span>
   );
 }
 
@@ -1424,6 +1495,38 @@ export function StepStatus({
  * they are told apart.
  */
 export const LineShowsApp = createContext<string | undefined>(undefined);
+
+/**
+ * The columns every row inside one turn's line keeps, worked out over all its steps at once
+ * (`foldGrid`): the chevron's, and whether a row that doesn't open draws its mark in it.
+ *
+ * ONE GRID PER LINE. Opened, a turn's line lists the runs of steps the Bot's words had split apart,
+ * and each run worked out its own columns: "Looked for a tool" drew its wrench where "Find free
+ * slots" below it drew its chevron, so the two marks, and the two labels, sat a column apart.
+ */
+export const FoldGrid = createContext<
+  { chevronRoom: boolean; markInChevron: boolean } | undefined
+>(undefined);
+
+/** The columns for the rows of one turn's line (`FoldGrid`), from every step in it. */
+export function foldGrid(
+  items: readonly TranscriptItem[],
+  folders: FolderNames,
+  appName: AppName,
+): { chevronRoom: boolean; markInChevron: boolean } {
+  const details = stepDetailsIn(folders, false, appName);
+  const steps = items.flatMap((item) =>
+    item.kind === "tools" ? foldRereads(item.steps.map(details)) : [],
+  );
+  const shown = onlyApp(items);
+  const chevronRoom = steps.some(stepOpens);
+  return {
+    chevronRoom,
+    markInChevron:
+      chevronRoom &&
+      !steps.some((step) => stepOpens(step) && drawsMark(step, shown)),
+  };
+}
 
 /**
  * The one app the steps in `items` are on, leaving out steps on no app ("Looked for a tool"); none
@@ -1490,6 +1593,11 @@ export function drawsMark(
 function StepMark({ step }: { step: StepDetails }) {
   const shown = useContext(LineShowsApp);
   if (!drawsMark(step, shown)) return null;
+  return <BareStepMark step={step} />;
+}
+
+/** A step's mark wherever it is drawn: its app's logo, named on hover, or the icon for its kind. */
+export function BareStepMark({ step }: { step: StepDetails }) {
   return step.kind === "connector" && step.appId ? (
     <AppMark
       appId={step.appId}
@@ -1498,6 +1606,29 @@ function StepMark({ step }: { step: StepDetails }) {
   ) : (
     <StepIcon appId={step.appId} kind={step.kind} />
   );
+}
+
+/**
+ * What a line says while `steps` are under way: the one app they are on ("Using Google Calendar…"),
+ * how many subtasks are working, or the step itself ("Looking for a tool…"). The words a folded run
+ * of steps says while it runs (`ToolActivity`), for a turn's line too.
+ */
+export function underWayLabel(steps: readonly StepDetails[]): string {
+  const subtasks = steps.filter((step) => step.kind === "subtask").length;
+  if (subtasks)
+    return subtasks === 1
+      ? "Working on a subtask…"
+      : `Working on ${subtasks} subtasks…`;
+  const apps = [
+    ...new Set(
+      steps.map((step) => (step.kind === "connector" ? step.connector : null)),
+    ),
+  ];
+  if (apps.length && apps.every(Boolean))
+    return apps.length === 1
+      ? `Using ${apps[0]}…`
+      : `Using ${plural(apps.length, "app", "apps")}…`;
+  return `${steps[0]?.label ?? "Working"}…`;
 }
 
 /**
@@ -1886,13 +2017,18 @@ export function ToolActivity({
   const live = running
     ? rows.filter((step) => step.pending && !step.interrupted)
     : [];
-  const chevronRoom = rows.some(stepOpens);
   const oneApp = appsOnly && apps.length === 1 ? rows[0]?.appId : undefined;
   // The app the line above these rows shows: their own line's, or, drawn open, the one around them.
   const shown = expanded ? lineShows : oneApp;
+  // Drawn open inside a turn's line, the rows keep the line's columns, worked out over all its steps.
+  const grid = useContext(FoldGrid);
+  const chevronRoom =
+    expanded && grid ? grid.chevronRoom : rows.some(stepOpens);
   const markInChevron =
-    chevronRoom &&
-    !rows.some((step) => stepOpens(step) && drawsMark(step, shown));
+    expanded && grid
+      ? grid.markInChevron
+      : chevronRoom &&
+        !rows.some((step) => stepOpens(step) && drawsMark(step, shown));
   const rowsList = (
     // One size wherever it is opened: a folded line's own body is drawn smaller, a "Worked for"
     // line's isn't, and the same steps read at two sizes in one conversation.

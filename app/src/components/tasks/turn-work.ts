@@ -40,17 +40,30 @@ export type TurnWork = {
   rows: { item: TranscriptItem; index: number }[];
   /** The turn is still under way. */
   running: boolean;
+  /**
+   * A conversation's turn: the person's row its line is drawn under, from the moment they send to the
+   * answer and after. A task's fold is drawn where its first row is, and has none.
+   */
+  under?: string;
+  /** The Bot has said something after the line's last step: its answer, or what may yet be it. */
+  answered?: boolean;
 };
 
 export type TurnWorkFolds = {
-  /** Each fold, by the id of the first row it holds, which is where it is drawn. */
+  /** Each task fold, by the id of the first row it holds, which is where it is drawn. */
   at: Map<string, TurnWork>;
+  /** Each conversation turn's line, by the id of the person's row it is drawn under. */
+  under: Map<string, TurnWork>;
   /** Every row inside a fold, drawn there and not on its own. */
   inside: Set<string>;
 };
 
 /** No folds: a thread that is not a task's. */
-export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
+export const NO_TURN_WORK: TurnWorkFolds = {
+  at: new Map(),
+  under: new Map(),
+  inside: new Set(),
+};
 
 /**
  * Whether a call drawn on its own is a step of the work: Claude Code's own tools, the Bot computer's
@@ -130,8 +143,18 @@ export function foldTurnWork(
   running: boolean,
   waiting: ReadonlySet<string> = new Set(),
   scope: "task" | "conversation" = "task",
+  /**
+   * A conversation's words on the way fold into its line. Not while the app can't yet tell a card it
+   * draws from a step (`useDrawnTool`'s `known`): a picture would read as a step for one render, the
+   * words before it would fold, and come back out a render later replaying their arrival.
+   */
+  foldWords = true,
 ): TurnWorkFolds {
-  const folds: TurnWorkFolds = { at: new Map(), inside: new Set() };
+  const folds: TurnWorkFolds = {
+    at: new Map(),
+    under: new Map(),
+    inside: new Set(),
+  };
   // Where each turn starts: just after what the person (or the brief) said.
   const starts: { askId: string; at: number; from: number }[] = [];
   items.forEach((item, index) => {
@@ -148,6 +171,20 @@ export function foldTurnWork(
   starts.forEach((start, turn) => {
     const end = starts[turn + 1]?.at ?? items.length;
     const inFlight = running && turn === starts.length - 1;
+    if (scope === "conversation") {
+      const work = conversationTurn(
+        items,
+        start,
+        end,
+        inFlight,
+        waiting,
+        foldWords,
+      );
+      if (!work) return;
+      if (work.under !== undefined) folds.under.set(work.under, work);
+      for (const row of work.rows) folds.inside.add(row.item.id);
+      return;
+    }
     const said: number[] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
@@ -160,21 +197,16 @@ export function foldTurnWork(
         ? end - 1
         : -1
       : (said.at(-1) ?? -1);
-    // Every piece of a conversation reply stays visible, including text around a chart.
-    // Leave work visible while the turn is live or when the Bot never produced an answer.
-    if (scope === "conversation" && (inFlight || answer === -1)) return;
     const rows: TurnWork["rows"] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
       if (!item || index === answer) continue;
       // The plan stays in view while its turn runs: it is how the person sees how far along it is.
       if (inFlight && isPlanStep(item)) continue;
-      // Keep existing refusal and issue notices at their original place in conversation replies.
-      if (scope === "conversation" && hasVisibleOutcome(item)) continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" && isWorkStep(item)) ||
-        (scope === "task" && item.kind === "text" && item.role === "assistant")
+        (item.kind === "text" && item.role === "assistant")
       )
         rows.push({ item, index });
     }
@@ -189,7 +221,76 @@ export function foldTurnWork(
     folds.at.set(first.item.id, work);
     for (const row of rows) folds.inside.add(row.item.id);
   });
-  return folds.at.size ? folds : NO_TURN_WORK;
+  return folds.at.size || folds.under.size ? folds : NO_TURN_WORK;
+}
+
+/**
+ * A conversation's turn, as one line under the person's message, from the moment they send.
+ *
+ * ONE LINE, MADE AT SEND, NEVER REBUILT. A turn was drawn one way while the Bot worked ("Thinking",
+ * then a line per step, each styled by where it came from) and rebuilt another way once it ended:
+ * one "Worked through 2 steps" line that swallowed the steps and moved above what the Bot had said
+ * on the way. Filmed from a real run, every frame was plausible and every transition jumped. Now the
+ * line is there from the send ("Thinking…"), says what is under way ("Using Google Calendar…"), and
+ * ends as what was done, in the same place; the answer is drawn under it.
+ *
+ * What folds: every step of the work, and what the Bot said before its last step (said on the way,
+ * not the answer). What the Bot said after its last step stays out, since it is the answer or may yet
+ * be: while the turn runs, its newest words are the answer until a step starts after them, and then
+ * they go into the line. What is drawn for the person (a chart, a card, a plan, a question, an
+ * approval still waiting, a step that went wrong) stays where it is.
+ *
+ * A turn that took no step and said nothing yet is still a line while it runs: "Thinking…" is that
+ * line, not an element of its own. Once its answer starts with no step taken, it has no line, and
+ * its words are drawn where the line was.
+ */
+function conversationTurn(
+  items: readonly TranscriptItem[],
+  start: { askId: string; from: number },
+  end: number,
+  inFlight: boolean,
+  waiting: ReadonlySet<string>,
+  foldWords: boolean,
+): TurnWork | undefined {
+  const steps: number[] = [];
+  const said: number[] = [];
+  for (let index = start.from; index < end; index += 1) {
+    const item = items[index];
+    if (!item) continue;
+    if (item.kind === "text" && item.role === "assistant") said.push(index);
+    // A refusal or an issue keeps its place, said where it happened.
+    if (hasVisibleOutcome(item)) continue;
+    /*
+     * Only runs of steps: a call drawn on its own in a conversation is drawn for the person (a
+     * card, a chart, a picture, a plan, a change Claude Code made, a command it ran), and stays in
+     * view, in its place under the line. Folded at the end, the plan was the turn rebuilt again.
+     */
+    if (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting))
+      steps.push(index);
+  }
+  const lastStep = steps.at(-1) ?? -1;
+  const rows: TurnWork["rows"] = [];
+  for (let index = start.from; index < end; index += 1) {
+    const item = items[index];
+    if (!item) continue;
+    if (
+      steps.includes(index) ||
+      (foldWords && index < lastStep && said.includes(index))
+    )
+      rows.push({ item, index });
+  }
+  const answered = said.some((index) => index > lastStep);
+  // No step and no words yet, while it runs: the line is the turn's "Thinking…".
+  if (!rows.length && !(inFlight && !said.length)) return undefined;
+  const ask = items[start.from - 1];
+  return {
+    id: `work:${start.askId}`,
+    askId: start.askId,
+    rows,
+    running: inFlight,
+    under: ask?.id,
+    answered,
+  };
 }
 
 /** How many steps a fold holds: each tool call in it, a run of them counted call by call. */
