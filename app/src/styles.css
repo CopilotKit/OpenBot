@@ -826,6 +826,47 @@
 }
 
 /*
+ * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
+ * row with no orb of its own): the waiting arcs a Bot's orb wears, mirrored to face left, hung just
+ * left of the title, where the row's dot used to end it. In the dot's color (`--primary`: near
+ * black in light, near white in dark), the far arc a shade fainter, both fading out at their ends
+ * as the orb's do. The same arcs as round a 24px orb, at the same reach and weight, drawn round a
+ * point a little inside the title's start and below its middle, so they sweep the 60° about half
+ * past ten and sit in the gap between the Bot's guide line and the title, touching neither. The box
+ * hangs off a place of no width before the title.
+ */
+.waiting-arcs-left {
+  /* The orb's arcs, as drawn round a 24px orb, mirrored: their centre is the box's right foot. */
+  --arcs-centre: 18.25px;
+  position: absolute;
+  right: -3px;
+  top: calc(50% - 7.85px);
+  width: var(--arcs-centre);
+  height: var(--arcs-centre);
+  pointer-events: none;
+  background: radial-gradient(
+    circle at var(--arcs-centre) var(--arcs-centre),
+    transparent 13.75px,
+    var(--primary) 14.25px 15.25px,
+    transparent 15.75px 16.75px,
+    color-mix(in oklab, var(--primary) 75%, transparent) 17.25px 17.75px,
+    transparent 18.25px
+  );
+  -webkit-mask-image: conic-gradient(
+    from 285deg at var(--arcs-centre) var(--arcs-centre),
+    transparent 0deg,
+    #000 9deg 51deg,
+    transparent 60deg
+  );
+  mask-image: conic-gradient(
+    from 285deg at var(--arcs-centre) var(--arcs-centre),
+    transparent 0deg,
+    #000 9deg 51deg,
+    transparent 60deg
+  );
+}
+
+/*
  * The field behind the OpenBot for Business orb (components/edition/business-orb.tsx): a tile of
  * orbs repeated, one tile taller than its box. It drifts up by exactly one tile per loop, so it
  * never jumps.

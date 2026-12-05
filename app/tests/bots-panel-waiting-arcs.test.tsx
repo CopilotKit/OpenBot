@@ -558,9 +558,11 @@ describe.skipIf(!asked)(
 
     /*
      * Opening a Bot answers nothing that waits on the person, so its arcs stay while it is open. Its
-     * conversations under it have no orb of their own, so the unread one keeps its dot.
+     * conversations under it have no orb of their own, so the unread one says it with the same arcs,
+     * mirrored, just left of its title, in the dot's color: between the guide line and the title,
+     * touching neither, and standing out from the surface.
      */
-    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it keeps its dot", async () => {
+    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has mirrored arcs left of its title", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -589,15 +591,95 @@ describe.skipIf(!asked)(
               upperRight: true,
               standsOut: true,
             });
-            const unreadDots = await panel(page)
-              .locator(
-                '[data-slot="bot-conversation-row"] [data-slot="unread-dot"]',
-              )
-              .count();
-            expect({ engine, theme, unreadDots }).toEqual({
+            const rows = panel(page).locator(
+              '[data-slot="bot-conversation-row"]',
+            );
+            // Where the arcs' ink falls, in CSS pixels across the gap from the guide line to the
+            // title's start, and how dark (light) or light (dark) it gets.
+            const where = await rows
+              .filter({ hasText: "Which vendors to shortlist" })
+              .evaluate((row) => {
+                const title = row.querySelector(
+                  "[data-slot=unread-arcs] + span",
+                );
+                const guide = row.closest(".border-l");
+                if (!title || !guide) return null;
+                const t = title.getBoundingClientRect();
+                const g = guide.getBoundingClientRect();
+                return {
+                  titleLeft: t.left,
+                  guideLeft: g.left,
+                  top: t.top - 8,
+                  bottom: t.bottom + 4,
+                };
+              });
+            if (!where) throw new Error("no row");
+            const clip = {
+              x: where.guideLeft + 1,
+              y: where.top,
+              width: where.titleLeft - (where.guideLeft + 1),
+              height: where.bottom - where.top,
+            };
+            const shot = await page.screenshot({ clip });
+            const ink = await page.evaluate(
+              async ({ base64, theme, width }) => {
+                const image = new Image();
+                image.src = `data:image/png;base64,${base64}`;
+                await image.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = image.naturalWidth;
+                canvas.height = image.naturalHeight;
+                const context = canvas.getContext("2d");
+                if (!context) throw new Error("no 2d context");
+                context.drawImage(image, 0, 0);
+                const { data } = context.getImageData(
+                  0,
+                  0,
+                  canvas.width,
+                  canvas.height,
+                );
+                const scale = canvas.width / width;
+                const level = (at: number) =>
+                  ((data[at] ?? 0) +
+                    (data[at + 1] ?? 0) +
+                    (data[at + 2] ?? 0)) /
+                  3;
+                const surface = level(0);
+                let first = Infinity;
+                let last = -Infinity;
+                let best = surface;
+                for (let y = 0; y < canvas.height; y++)
+                  for (let x = 0; x < canvas.width; x++) {
+                    const value = level((y * canvas.width + x) * 4);
+                    if (Math.abs(value - surface) < 40) continue;
+                    first = Math.min(first, x / scale);
+                    last = Math.max(last, (x + 1) / scale);
+                    best =
+                      theme === "light"
+                        ? Math.min(best, value)
+                        : Math.max(best, value);
+                  }
+                return { first, last, best };
+              },
+              { base64: shot.toString("base64"), theme, width: clip.width },
+            );
+            const gap = where.titleLeft - (where.guideLeft + 1);
+            expect({
               engine,
               theme,
-              unreadDots: 1,
+              dots: await rows.locator('[data-slot="unread-dot"]').count(),
+              arcs: await rows.locator('[data-slot="unread-arcs"]').count(),
+              clearOfGuide: ink.first >= 1,
+              clearOfTitle: ink.last <= gap - 1,
+              inked: theme === "light" ? ink.best < 90 : ink.best > 165,
+            }).toEqual({
+              engine,
+              theme,
+              dots: 0,
+              arcs: 1,
+              clearOfGuide: true,
+              clearOfTitle: true,
+              inked: true,
             });
 
             await research.getByRole("button", { name: /^Research/ }).click();
