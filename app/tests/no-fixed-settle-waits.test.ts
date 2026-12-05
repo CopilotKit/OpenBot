@@ -31,6 +31,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "lets the socket's retry clock run, to prove an address that isn't there is not asked again",
   },
+  "bots-panel-start-conversation.test.tsx": {
+    most: 1,
+    why: "paces the panel's recording (OPENBOT_APP_VIDEOS) as a person presses, so its moves can be watched",
+  },
   "carry-on-carried-turn-browser.test.tsx": {
     most: 1,
     why: "proves a queued Carry on goes once when the turn ends, and no second run follows",
