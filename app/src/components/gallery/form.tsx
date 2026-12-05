@@ -332,7 +332,7 @@ function FormEntry({
                 ) : field.type === "select" ? (
                   /*
                    * The app's Select, as every other choice in OpenBot is drawn, not the browser's
-                   * own: that one took the system's menu and, in the dark theme, its light list.
+                   * own, whose closed box and open list were the system's rather than the app's.
                    * The value goes into the same map the other fields use, so checking it and what
                    * is sent to the Bot are unchanged.
                    */
