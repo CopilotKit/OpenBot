@@ -90,8 +90,8 @@ The colors and the rules for using them are in
 changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`. On top of that:
 
 - **The token set is shadcn's.** The color pairs, the chart and sidebar sets and `--radius`, plus
-  our `success` and `warning`. A new token needs agreeing first, a light and a dark value, and one
-  meaning.
+  our `success`, `warning` and `in-progress`. A new token needs agreeing first, a light and a dark
+  value, and one meaning.
 - **No token for a component or for a state.** Not `--color-primary-hover`, not
   `--spacing-menu-item-x`, not `--radius-card`. A stock shadcn theme doesn't set them, so they stay
   at our values while everything else changes, and the theme is broken. A state is made from the
