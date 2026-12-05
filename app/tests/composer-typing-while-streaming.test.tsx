@@ -241,6 +241,33 @@ describe.skipIf(!asked)(
         }
       }, 60_000);
 
+      test(`words typed into the middle of the box are never drawn twice, in ${engine}`, async () => {
+        const page = await open(engine, "thread");
+        try {
+          const after = "keep the tone warm but direct";
+          await editor(page).click();
+          await type(page, `Actually, ${after}`);
+          // Back in front of "keep", and the words that were missing typed there while the answer
+          // streams.
+          for (let i = 0; i < after.length; i++)
+            await page.keyboard.press("ArrowLeft");
+          await stream(page, true);
+          await watchRedraws(page);
+          await type(page, "make the second section shorter and ");
+          const box = await read(page);
+          await stream(page, false);
+
+          expect(box.text).toBe(SENTENCE);
+          expect(box.caret).toBe(SENTENCE.length - after.length);
+          // Drawn again with the words from a key ago, the caret lands back where it was in the
+          // middle of the words, so they come out right: but the box is drawn twice for that key, and
+          // seen to jump.
+          expect(box.redraws).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
       test(`every key lands where it was typed in Home's box locked to a Bot, in ${engine}`, async () => {
         const page = await open(engine, "home");
         try {

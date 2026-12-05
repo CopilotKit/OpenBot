@@ -621,8 +621,8 @@ jobs:
   # while a task it handed out works on. And Return in the message box starting a new line on a
   # phone's touch keyboard while a computer's Enter still sends, never on the Enter that confirms
   # a composed character. And every key typed in the message box landing where it was typed while a
-  # Bot's answer streams in, as it starts and ends, and in Home's box locked to a Bot, the box never
-  # drawn again under the keys. And a Bot's instructions at 5000 characters, held whole by its Setup
+  # Bot's answer streams in, as it starts and ends, typed into the middle of the words, and in Home's
+  # box locked to a Bot, the box never drawn again under the keys. And a Bot's instructions at 5000 characters, held whole by its Setup
   # page and the New Bot sheet, and a 5001st refused in view. And push notifications in this
   # browser, turned on and off in Settings and saved through the API, a push shown by the service
   # worker and a click on it opening its conversation, and on an iPhone in Safari the Home Screen
