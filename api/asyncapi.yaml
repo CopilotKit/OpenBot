@@ -222,6 +222,8 @@ channels:
         $ref: "#/components/messages/ScreenError"
       screenInputError:
         $ref: "#/components/messages/ScreenInputError"
+      screenCursor:
+        $ref: "#/components/messages/ScreenCursor"
       screenFrameReceived:
         $ref: "#/components/messages/ScreenFrameReceived"
       screenViewSize:
@@ -654,6 +656,7 @@ operations:
       - $ref: "#/channels/botScreen/messages/screenFrame"
       - $ref: "#/channels/botScreen/messages/screenError"
       - $ref: "#/channels/botScreen/messages/screenInputError"
+      - $ref: "#/channels/botScreen/messages/screenCursor"
   receiveBotScreenInput:
     action: receive
     title: Take a person's mouse and keyboard
@@ -1055,6 +1058,15 @@ components:
       summary: The person's input was not applied, and why.
       payload:
         $ref: "#/components/schemas/ScreenInputError"
+    ScreenCursor:
+      name: screenCursor
+      title: Cursor
+      summary: >-
+        The pointer's shape where the person's mouse is on the page, as the
+        page sets it: a hand over a link, a text cursor over text. Sent while
+        the person has control, each time the shape changes.
+      payload:
+        $ref: "#/components/schemas/ScreenCursor"
     ScreenFrameReceived:
       name: screenFrameReceived
       title: Frame received
@@ -1653,8 +1665,8 @@ components:
         confirmFrames:
           type: boolean
           description: >-
-            When true, the next frame is sent only after the viewer says it
-            received the last.
+            When true, frames are paced by the viewer saying it received each
+            one: no more are on their way at once than its connection carries.
         viewSize:
           type: boolean
           description: >-
@@ -1712,6 +1724,56 @@ components:
         error:
           type: string
           description: Why, in words a person can read.
+    ScreenCursor:
+      type: object
+      required:
+        - type
+        - cursor
+      properties:
+        type:
+          type: string
+          const: cursor
+        cursor:
+          type: string
+          x-extensible-enum:
+            - default
+            - pointer
+            - text
+            - vertical-text
+            - wait
+            - progress
+            - help
+            - context-menu
+            - cell
+            - crosshair
+            - alias
+            - copy
+            - move
+            - no-drop
+            - not-allowed
+            - grab
+            - grabbing
+            - all-scroll
+            - col-resize
+            - row-resize
+            - n-resize
+            - e-resize
+            - s-resize
+            - w-resize
+            - ne-resize
+            - nw-resize
+            - se-resize
+            - sw-resize
+            - ew-resize
+            - ns-resize
+            - nesw-resize
+            - nwse-resize
+            - zoom-in
+            - zoom-out
+          description: >-
+            The shape, as a CSS cursor keyword. A page's own picture of a
+            cursor is sent as the keyword it falls back to, and a pointer the
+            page hides as default. A shape the viewer doesn't know is default.
     ScreenFrameReceived:
       type: object
       required:

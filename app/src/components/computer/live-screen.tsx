@@ -111,6 +111,52 @@ function isCharacter(key: string): boolean {
   return [...key].length === 1;
 }
 
+/**
+ * The shapes the pointer takes over the screen while driving, as the Bot's page sets them: a hand over a link, a text
+ * cursor over text (the computer's `cursor` message, sent as the shape changes under the person's mouse).
+ *
+ * The canvas showed the default arrow everywhere, so nothing under the mouse said what it was until a frame came back a
+ * round trip later with the page's hover on it, which on a slow link read as a mouse that lagged behind the hand. Only
+ * these keywords are taken: whatever else the computer sends is the default arrow, and nothing it sends can name a
+ * picture to load.
+ */
+const CURSORS = new Set([
+  "default",
+  "pointer",
+  "text",
+  "vertical-text",
+  "wait",
+  "progress",
+  "help",
+  "context-menu",
+  "cell",
+  "crosshair",
+  "alias",
+  "copy",
+  "move",
+  "no-drop",
+  "not-allowed",
+  "grab",
+  "grabbing",
+  "all-scroll",
+  "col-resize",
+  "row-resize",
+  "n-resize",
+  "e-resize",
+  "s-resize",
+  "w-resize",
+  "ne-resize",
+  "nw-resize",
+  "se-resize",
+  "sw-resize",
+  "ew-resize",
+  "ns-resize",
+  "nesw-resize",
+  "nwse-resize",
+  "zoom-in",
+  "zoom-out",
+]);
+
 /** What a page can ask of its live screen: to take the keyboard, as a click on the screen does. */
 export type LiveScreenHandle = { focus: () => void };
 
@@ -198,6 +244,8 @@ export function LiveScreen({
   /** Monotonic guard so a slow older decode cannot replace a newer frame. */
   const latestFrameId = useRef(0);
   const [connected, setConnected] = useState(false);
+  /** The pointer's shape where the mouse is on the Bot's page, while driving. See `CURSORS`. */
+  const [cursor, setCursor] = useState<string | null>(null);
   /**
    * The last input that was refused or did not land, said for a few seconds in a corner of the screen.
    *
@@ -424,6 +472,13 @@ export function LiveScreen({
         setInputProblem(message.error ?? "That input didn't reach the page.");
         return;
       }
+      if (message.type === "cursor") {
+        const shape = (message as { cursor?: unknown }).cursor;
+        setCursor(
+          typeof shape === "string" && CURSORS.has(shape) ? shape : null,
+        );
+        return;
+      }
       if (message.type !== "frame" || !message.data) return;
       // Live-run JSON only checks `typeof type === "string"` upstream. Non-finite or negative
       // dimensions would poison frameSize and every coordinate scaled from it; a huge payload
@@ -522,6 +577,7 @@ export function LiveScreen({
         frameSize.current = null;
         latestFrame.current = null;
         hiddenFrame = null;
+        setCursor(null);
         latestFrameId.current++;
         const canvas = canvasRef.current;
         if (canvas)
@@ -948,6 +1004,7 @@ export function LiveScreen({
               tabIndex: 0,
             }
           : {})}
+        style={driving && cursor ? { cursor } : undefined}
         aria-label={driving ? label : "The Bot's screen, live"}
         data-connected={connected}
       />
