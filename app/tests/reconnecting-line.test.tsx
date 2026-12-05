@@ -194,7 +194,7 @@ test("while the Bot waits to reconnect, the live line says Reconnecting…, then
     running = bot.runAgent().catch(() => undefined);
     bot.started();
   });
-  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking…"));
+  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking"));
 
   // The model's connection dropped: the same line, same shimmer, same role, says so.
   await act(async () => bot.reconnecting(1));
@@ -206,7 +206,7 @@ test("while the Bot waits to reconnect, the live line says Reconnecting…, then
 
   // The retried call answers.
   await act(async () => bot.reconnected());
-  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking…"));
+  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking"));
   expect(view.queryByText("Reconnecting…")).toBeNull();
 
   await act(async () => {

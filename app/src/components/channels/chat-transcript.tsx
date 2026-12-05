@@ -2706,7 +2706,7 @@ export function ChatTranscript({
    */
   const wereInLineRef = useRef(new Set<string>());
   for (const id of folds.inside) wereInLineRef.current.add(id);
-  // The newest turn's line says "Thinking…" itself, so the line of its own under the turn isn't drawn.
+  // The newest turn's line says "Thinking" itself, so the line of its own under the turn isn't drawn.
   const turnLineLive = [...(folds.after?.values() ?? [])].some(
     (work) => work.running,
   );
@@ -3296,7 +3296,7 @@ export function ChatTranscript({
       row,
       /*
        * A ROW OF ITS OWN, AFTER THE PERSON'S MESSAGE, FROM THE MOMENT THEY SEND. Keyed by the turn, so
-       * it is the same line from "Thinking…" to "Worked through 2 steps". The column's gap under it is
+       * it is the same line from "Thinking" to "Worked through 2 steps". The column's gap under it is
        * taken back: the line keeps its own, twelve pixels, the gap between the rows inside it, so the
        * Bot's words below it, once they join it, are where they were, and a line that folds away
        * takes its gap with it.

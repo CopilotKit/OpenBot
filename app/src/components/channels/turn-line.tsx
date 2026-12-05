@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { IconChevronRight, IconSparkles } from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import { stepsIn, type TurnWork } from "@/components/tasks/turn-work";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
 import {
@@ -35,7 +35,7 @@ import { chosenTurnLines, DrawnWhenOpened } from "./tool-line";
  * Bot had said. Each frame was plausible; the turn, watched, was not.
  *
  * So the turn is one line, made when the person sends and never moved. It says what is happening:
- * "Thinking…", "Looking for a tool…", "Using Google Calendar…". While the Bot works it is open, and
+ * "Thinking", "Working…", "Using Google Calendar…". While the Bot works it is open, and
  * each step and each thing the Bot says on the way is added beneath it, in order, every step on one
  * row grammar with its mark from the first frame. When the turn ends it folds up in place over what
  * it holds, once, and says what was done: "Google Calendar  Worked through 2 steps". The answer is
@@ -234,7 +234,8 @@ export function TurnLine({
           : // The Bot's newest words are streaming in just below the line.
             work.answered
             ? "Writing…"
-            : "Thinking…"
+            : // As the conversation has always said it: the one word, no ellipsis.
+              "Thinking"
     : steps === 0
       ? "Worked on it"
       : `Worked through ${steps} ${steps === 1 ? "step" : "steps"}`;
@@ -249,14 +250,17 @@ export function TurnLine({
         : [],
   );
   /*
-   * ONE MARK, THERE FROM THE FIRST FRAME, ALWAYS 16PX AND BARE: the step under way's, a spark while
-   * the Bot thinks, and once it is done the logo of each app it used, side by side.
+   * ONE MARK, ALWAYS 16PX AND BARE: the step under way's, and once the turn is done the logo of each
+   * app it used, side by side. WHILE THE BOT THINKS, NONE: "Thinking" stands alone, as it always has
+   * (a spark beside it was disliked), with the mark's room kept empty, so the words don't move when a
+   * step's mark comes.
    */
+  const noMark = <span aria-hidden className="size-4 shrink-0" />;
   const mark = running ? (
     current ? (
       <MarkOf step={current} />
     ) : (
-      <IconSparkles aria-hidden className="size-4 shrink-0" stroke={2} />
+      noMark
     )
   ) : apps.length ? (
     <span className="flex shrink-0 items-center gap-1">
@@ -267,7 +271,7 @@ export function TurnLine({
   ) : firstStep ? (
     <MarkOf step={firstStep} />
   ) : (
-    <IconSparkles aria-hidden className="size-4 shrink-0" stroke={2} />
+    noMark
   );
 
   const toggle = (event: SyntheticEvent<HTMLDetailsElement>) => {
@@ -313,8 +317,13 @@ export function TurnLine({
           >
             <IconChevronRight className="size-3.5" />
           </span>
+          {/*
+           * THE LINE'S WORDS LOOK AS "THINKING" ALWAYS HAS: small, muted, and shimmering across the
+           * whole width of the line, as the conversation's own "Thinking" line did. Shimmered across
+           * the words alone, the band never left them, and "Thinking" read as a different face.
+           */}
           <span
-            className={`inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground text-sm ${
+            className={`flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground text-sm ${
               running ? "tool-line-running" : ""
             }`}
           >

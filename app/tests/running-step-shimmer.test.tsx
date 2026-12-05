@@ -172,7 +172,7 @@ test("the running app step shimmers in the turn's open line, beside the steps al
   // Answered: the step stays where it is, its progress indicator goes, and the line says the Bot is
   // thinking again.
   view.rerender(transcript(run(true), true));
-  await waitFor(() => expect(said(turnLine())).toContain("Thinking…"));
+  await waitFor(() => expect(said(turnLine())).toContain("Thinking"));
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);
@@ -188,10 +188,10 @@ test("once every step has its answer and the model is still going, the turn's li
   // The turn's own line says it, shimmering, and tells a screen reader, which hears no shimmer: no
   // second line of its own says it again under the steps.
   await view.findByText("Fetch thread messages");
-  expect(said(turnLine())).toContain("Thinking…");
+  expect(said(turnLine())).toContain("Thinking");
   expect(turnLine().querySelector(`.${SHIMMER}`)).not.toBeNull();
   const statuses = view.getAllByRole("status");
-  expect(statuses.map((status) => status.textContent)).toEqual(["Thinking…"]);
+  expect(statuses.map((status) => status.textContent)).toEqual(["Thinking"]);
 
   // The turn ends: nothing says it is still working.
   view.rerender(transcript(run(true), false));

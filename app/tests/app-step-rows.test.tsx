@@ -252,7 +252,7 @@ test("answered, a step stops running and nothing else about its row changes", as
   view.rerender(transcript(turn(true), true));
   await waitFor(() =>
     expect(said(turnLine(view).querySelector("summary") as Element)).toContain(
-      "Thinking…",
+      "Thinking",
     ),
   );
   const steps = view.getByRole("list", { name: "Tool steps" });

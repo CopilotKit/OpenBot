@@ -17,7 +17,7 @@ import { test } from "./renderer-crash";
  *
  * The real transcript is drawn in a real browser, stage by stage as the run sends it (the fixture
  * beside this file), with the app's stylesheet: the turn's line stands where it stood when the
- * person sent from "Thinking…" to "Google Calendar  worked through 2 steps"; what the Bot says on the way is where it
+ * person sent from "Thinking" to "Google Calendar  worked through 2 steps"; what the Bot says on the way is where it
  * was when a next step makes it part of the line; and when the turn ends the line folds over its
  * rows and the answer is what is left under it. Light and dark, a phone's width and a laptop's.
  *
@@ -279,6 +279,52 @@ async function oneList(page: Page) {
   expect(looked.circled).toBe(false);
 }
 
+/**
+ * How "Thinking" looks on the turn's line, against the conversation's own "Thinking" line as main
+ * draws it: a paragraph, small and muted, shimmering across the column.
+ */
+function thinkingLook(page: Page) {
+  return page.evaluate(() => {
+    const summary = document.querySelector('[data-slot="turn-line"] > summary');
+    const words = summary?.querySelector('[role="status"]');
+    const band = words?.closest(".tool-line-running");
+    if (!summary || !words || !band) throw new Error("no shimmering Thinking");
+    // main's own line, drawn beside it for the comparison, then taken away.
+    const main = document.createElement("p");
+    main.className = "tool-line-running text-muted-foreground text-sm";
+    main.textContent = "Thinking";
+    summary.parentElement?.after(main);
+    const look = (element: Element) => {
+      const style = getComputedStyle(element);
+      return [
+        style.fontSize,
+        style.lineHeight,
+        style.color,
+        style.fontWeight,
+        style.fontFamily,
+      ];
+    };
+    const ours = look(words);
+    const theirs = look(main);
+    main.remove();
+    // Every mark drawn beside the words: nothing but the chevron's hidden room.
+    const marks = [...summary.querySelectorAll("svg, img")].filter(
+      (mark) =>
+        getComputedStyle(mark.closest(".tool-line-chevron") ?? mark)
+          .visibility !== "hidden" && !mark.closest(".tool-line-chevron"),
+    ).length;
+    return {
+      word: words.textContent,
+      same: JSON.stringify(ours) === JSON.stringify(theirs),
+      shimmer: getComputedStyle(band).animationName,
+      bandShare:
+        band.getBoundingClientRect().width /
+        summary.getBoundingClientRect().width,
+      marks,
+    };
+  });
+}
+
 describe.skipIf(!asked)("a conversation's turn, from send to done", () => {
   for (const engine of engines)
     for (const theme of THEMES)
@@ -294,6 +340,13 @@ describe.skipIf(!asked)("a conversation's turn, from send to done", () => {
             for (let at = 0; at < stages; at += 1) {
               await stage(page, at);
               lines.push(await turnLine(page));
+              // Sent: "Thinking" alone, in the conversation's own face, shimmering across the line.
+              if (at === 0)
+                expect(await thinkingLook(page)).toMatchObject({
+                  word: "Thinking",
+                  same: true,
+                  marks: 0,
+                });
               // From when it is said until the turn ends and the line folds over it.
               if (at >= 3 && at < stages - 1)
                 saidOnTheWay.push(await wordsTop(page, "Tomorrow is Sunday"));
@@ -303,7 +356,7 @@ describe.skipIf(!asked)("a conversation's turn, from send to done", () => {
             const [first] = lines;
             if (!first) throw new Error("no stages");
             // Made when the person sent, saying so, and the only thing that says it.
-            expect(first.text).toContain("Thinking…");
+            expect(first.text).toContain("Thinking");
             for (const line of lines) {
               expect(Math.abs(line.top - first.top)).toBeLessThan(0.5);
               expect(line.thinkingLines).toBe(0);

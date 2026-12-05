@@ -10,7 +10,7 @@ import { test } from "./renderer-crash";
  *
  * A Bot whose model connection drops tries again by itself, and its run says so
  * (`openbot.reconnecting`, then `openbot.reconnected`). The turn's line (`TurnLine`) says
- * "Reconnecting…" while it waits: the line that said "Thinking…", in the same place, size, colour and
+ * "Reconnecting…" while it waits: the line that said "Thinking", in the same place, size, colour and
  * shimmer, and nothing else on the page changes. Mid-turn it says so in the same place, above what
  * the Bot already said, and says "Writing…" again when the Bot carries on. reconnecting-line.test.tsx holds the behaviour; this is how it looks, in the
  * app's stylesheet, in a wide window and a phone-width one.
@@ -172,7 +172,7 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?theme=${theme}`);
   await page.getByText(ASKED).waitFor({ timeout: 15_000 });
-  await page.getByText("Thinking…", { exact: true }).waitFor();
+  await page.getByText("Thinking", { exact: true }).waitFor();
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   return page;
@@ -253,7 +253,7 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
           const name = `${engine}-${theme}-${window.width}`;
           try {
             const thinking = await liveLine(page);
-            expect(thinking).toMatchObject({ count: 1, text: "Thinking…" });
+            expect(thinking).toMatchObject({ count: 1, text: "Thinking" });
             await shoot(page, "1-thinking", name);
 
             // The model's connection dropped: the same line, drawn the same, says so.
@@ -270,7 +270,7 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
 
             // Back: Thinking again, in the same place.
             await say(page, "back");
-            await page.getByText("Thinking…", { exact: true }).waitFor();
+            await page.getByText("Thinking", { exact: true }).waitFor();
             expect(await liveLine(page)).toEqual(thinking);
 
             // The Bot speaks: the same line, in the same place, says it is writing.
