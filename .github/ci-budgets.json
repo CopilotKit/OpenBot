@@ -7,6 +7,7 @@
       "API spec": 3,
       "native types": 3,
       "app (real browser)": 8,
+      "app (real browser, Chromium) (shard N of N)": 15,
       "app (real browser, WebKit) (shard N of N)": 15,
       "app (real browser, desktop setup window)": 12,
       "tests (shard N of N)": 7,
