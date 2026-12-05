@@ -148,7 +148,7 @@ export function ChannelItemContent({
         {/*
          * Under its Bot, something new: the waiting arcs at the end of the title. The title is only
          * as wide as its text there, so they hang right where it ends, or after its ellipsis when it
-         * is cut short, from a place 4px wide that keeps them clear of what comes after.
+         * is cut short, from a place 6px wide that keeps them clear of what comes after.
          */}
         {underItsBot && unread ? (
           <span className="flex min-w-0 flex-1 items-center">
@@ -161,7 +161,7 @@ export function ChannelItemContent({
             </span>
             <span
               aria-hidden="true"
-              className="relative w-1 shrink-0 self-stretch"
+              className="relative w-1.5 shrink-0 self-stretch"
               data-slot="unread-arcs"
             >
               <span className="waiting-arcs-right" />

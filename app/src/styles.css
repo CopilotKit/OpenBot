@@ -831,14 +831,14 @@
  * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
  * row with no orb of its own): the waiting arcs a Bot's orb wears, facing the same way, coming out
  * of the end of the title as the orb's come out of the orb. They are drawn round a point in the
- * title's last letter (4.5px in from where the text ends, at the line's middle) and sit at that
+ * title's last letter (2.5px in from where the text ends, at the line's middle) and sit at that
  * letter's upper-right corner, as the orb's sit at the orb's: the same 60° about twenty to two.
- * Their shape is the orb's, scaled to a letter: the near arc 2.25px clear of the letter's corner
- * (6.6px out), as the orb's is of the orb's edge, the far one 3px past it, so the pair reads as
- * short as it does round an orb. In the dot's color (`--primary`: near black in light, near white
+ * Their shape is the orb's, scaled to a letter, the near arc about 3.5px clear of the letter's
+ * corner, a little more than the orb's 2.25px, as letters have corners and an orb has none; the
+ * far one 3px past it, so the pair reads as short as it does round an orb. In the dot's color (`--primary`: near black in light, near white
  * in dark), the far arc a shade fainter and half the weight, both fading out at their ends as the
- * orb's do. They reach 1-2px above the line, into the row's own padding, and about 8px past the
- * text, where the row keeps them 4px of their own before its gap (`ChannelItemContent`), so they
+ * orb's do. They reach 1-2px above the line, into the row's own padding, and about 10px past the
+ * text, where the row keeps them 6px of their own before its gap (`ChannelItemContent`), so they
  * stay clear of the age, the pin or the row's edge after them. When the title is cut short, they
  * come out of its ellipsis.
  */
@@ -846,7 +846,7 @@
   /* How far the far arc reaches from the centre, which is the box's left foot. */
   --arcs-reach: 12.85px;
   position: absolute;
-  left: -4.5px;
+  left: -2.5px;
   top: calc(50% - var(--arcs-reach));
   width: var(--arcs-reach);
   height: var(--arcs-reach);
