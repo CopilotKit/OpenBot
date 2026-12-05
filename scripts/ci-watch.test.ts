@@ -2,15 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  type Budgets,
-  budgetFor,
   failingTests,
   flakyAcrossRuns,
   flakyInRun,
   type Issue,
   type Job,
   keeperOf,
-  overBudget,
   quiet,
 } from "./ci-watch";
 
@@ -73,44 +70,6 @@ describe("the tests a failed job's log names", () => {
         "2026-11-25T04:13:47.5963824Z (pass) Routines on the strip > opened directly [949.74ms]\n",
       ),
     ).toEqual([]);
-  });
-});
-
-describe("budgets", () => {
-  const budgets: Budgets = {
-    CI: {
-      run: 15,
-      jobs: {
-        "app (real browser, WebKit)": 6,
-        "tests (shard N of N)": 7,
-        "component dockerfile (*)": 10,
-      },
-    },
-  };
-
-  test("a job over its budget is named with how long it took", () => {
-    const over = overBudget("CI", rerun, 2, budgets);
-    expect(over.map((o) => o.job)).toEqual(["app (real browser, WebKit)"]);
-    expect(over[0]?.minutes).toBeCloseTo(7.88, 1);
-  });
-
-  test("the whole run is held to its budget on a first attempt only", () => {
-    const firstAttempt = rerun.filter((job) => job.run_attempt === 1);
-    expect(
-      overBudget("CI", firstAttempt, 1, {
-        CI: { run: 5, jobs: {} },
-      }).map((o) => o.job),
-    ).toEqual(["(whole run)"]);
-    expect(overBudget("CI", rerun, 2, { CI: { run: 5, jobs: {} } })).toEqual(
-      [],
-    );
-  });
-
-  test("every shard shares one budget, and a matrix read at run time shares its wildcard", () => {
-    expect(budgetFor(budgets.CI?.jobs ?? {}, "tests (shard 3 of 5)")).toBe(7);
-    expect(
-      budgetFor(budgets.CI?.jobs ?? {}, "component dockerfile (agent-adk)"),
-    ).toBe(10);
   });
 });
 
