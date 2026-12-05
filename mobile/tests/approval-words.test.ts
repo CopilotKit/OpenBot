@@ -11,6 +11,11 @@
  * The phone's copies are held to the web's originals (shared/tool-name.ts, shared/standing-rule.ts).
  */
 import { expect, test } from "bun:test";
+import {
+  DOCS_LAYOUT,
+  DOCS_PAGE_BREAK,
+  SHEETS_RULE,
+} from "../../app/tests/approval-edit-payloads";
 import { offersStandingRule as webOffersStandingRule } from "../../shared/standing-rule";
 import {
   approvalDetails as webApprovalDetails,
@@ -177,6 +182,21 @@ test("another action's arguments read as labelled lines, as on the web", () => {
     { recipientIds: ["a", "b"], url: "https://example.test", nested: { a: 1 } },
     null,
     ["not", "an", "object"],
+    // Google Docs and Sheets edits as the parity runs' cards were given them (PX-22, PX-28).
+    DOCS_LAYOUT,
+    DOCS_PAGE_BREAK,
+    SHEETS_RULE,
+    {
+      blocks: [{ type: "section", text: { type: "mrkdwn", text: "Thanks" } }],
+      requests: [
+        { insertText: { location: { index: 12 }, text: "3. Risks" } },
+        {
+          repeatCell: {
+            fields: "userEnteredFormat(backgroundColor,textFormat.bold)",
+          },
+        },
+      ],
+    },
   ];
   for (const each of args)
     expect(approvalDetails(each)).toEqual(webApprovalDetails(each));

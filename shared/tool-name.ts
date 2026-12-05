@@ -470,6 +470,16 @@ const INTERNAL_ARGS = new Set([
   "contentDigest",
 ]);
 
+/**
+ * Whether an argument is OpenBot's or the run's, never the app's. A key that starts with two
+ * underscores is reserved: `__version` is the app version OpenBot pins a call to, which no app
+ * publishes and which is taken off before the call leaves. FOUND IN THE PARITY RUNS (PX-22, PX-28):
+ * a Google Docs card read "Version: 20261125_00".
+ */
+function internalArg(key: string): boolean {
+  return INTERNAL_ARGS.has(key) || key.startsWith("__");
+}
+
 /** How OpenBot asks before a Bot shares something private with other people. */
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 /** How OpenBot asks before a Bot hands work to another Bot. */
@@ -486,16 +496,24 @@ export function approvalDetails(
 ): { label: string; value: string }[] {
   if (!args || typeof args !== "object" || Array.isArray(args)) return [];
   return Object.entries(args).flatMap(([key, value]) => {
-    if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
-      return [];
+    if (internalArg(key) || value === undefined || value === null) return [];
     const text = readableValue(value);
     if (!text) return [];
-    const words = wordsOf(key)
-      .map((word) => ACRONYMS[word] ?? word)
-      .join(" ");
-    const label = words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+    const words = keyWords(key);
+    const label = words ? upperFirst(words) : key;
     return [{ label, value: text }];
   });
+}
+
+/** An argument's name in words, initialisms in capitals: `sheetId` as "sheet ID". */
+function keyWords(key: string): string {
+  return wordsOf(key)
+    .map((word) => ACRONYMS[word] ?? word)
+    .join(" ");
+}
+
+function upperFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**
@@ -511,10 +529,12 @@ const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
  */
 export function readableValue(value: unknown, depth = 0): string {
   if (value === undefined || value === null || depth > 6) return "";
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return value === CUT ? "" : value;
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") return String(value);
   if (Array.isArray(value)) {
+    if (value.length > 0 && value.every(operationOf))
+      return operationLines(value, depth).join("\n");
     const flat = value.every(
       (entry) => typeof entry !== "object" || entry === null,
     );
@@ -523,13 +543,245 @@ export function readableValue(value: unknown, depth = 0): string {
       .filter(Boolean)
       .join(flat ? ", " : "\n");
   }
-  if (typeof value === "object")
+  if (typeof value === "object") {
+    if (!carriesWords(value, undefined, depth))
+      return settingLines(value as Record<string, unknown>, depth).join("\n");
     return Object.entries(value)
-      .filter(([key]) => !STRUCTURE_KEYS.has(key) && !INTERNAL_ARGS.has(key))
+      .filter(([key]) => !STRUCTURE_KEYS.has(key) && !internalArg(key))
       .map(([, entry]) => readableValue(entry, depth + 1))
       .filter(Boolean)
       .join("\n");
+  }
   return "";
+}
+
+/*
+ * SETTINGS READ BY THEIR NAMES. FOUND IN THE PARITY RUNS (PX-22, PX-28): a Google Docs edit card read
+ * "pageBreakBefore,spaceAbove …" and a Google Sheets one a column of bare numbers. Those arguments
+ * hold no words for a person: they are a list of edits (`{ updateTextStyle: { fields: "fontSize" } }`)
+ * or a structure of settings (a rule's ranges, condition and format), and the numbers, flags and
+ * codes in them, cut short for the card besides, mean nothing without the names they sit under. So
+ * a structure that carries no words is read by its names, "Start row index 9", "Format (text format,
+ * background color)", and a list of edits as one line per kind of edit with what it changes,
+ * "Update text style: font size (8 times)". A structure that carries words (a Slack message's
+ * blocks) still reads as its words. Any app, any shape: nothing here names an app.
+ */
+
+/** What the server shows in place of a value too deep to put on a card (`approvalPreview`). */
+const CUT = "…";
+
+/**
+ * Whether a structure carries words a person wrote: a phrase anywhere in it, or a single word under
+ * a name for text (`text: "Thanks"`). An id, a code, a list of field names or a number is not words.
+ */
+function carriesWords(
+  value: unknown,
+  key: string | undefined,
+  depth: number,
+): boolean {
+  if (depth > 6) return false;
+  if (typeof value === "string")
+    return (
+      /\s/.test(value.trim()) ||
+      (key !== undefined &&
+        value !== CUT &&
+        wordsOf(key).some(
+          (word) => MESSAGE_WORDS.has(word) || TITLE_WORDS.has(word),
+        ))
+    );
+  if (Array.isArray(value))
+    return value.some((entry) => carriesWords(entry, key, depth + 1));
+  if (value && typeof value === "object")
+    return Object.entries(value).some(
+      ([name, entry]) =>
+        !STRUCTURE_KEYS.has(name) &&
+        !internalArg(name) &&
+        carriesWords(entry, name, depth + 1),
+    );
+  return false;
+}
+
+/** Whether a value holds anything the card can show, rather than only what was cut from it. */
+function known(value: unknown, depth = 0): boolean {
+  if (value === undefined || value === null || depth > 6) return false;
+  if (typeof value === "string") return value !== CUT && value !== "";
+  if (Array.isArray(value))
+    return value.some((entry) => known(entry, depth + 1));
+  if (typeof value === "object")
+    return Object.entries(value).some(
+      ([key, entry]) => !internalArg(key) && known(entry, depth + 1),
+    );
+  return true;
+}
+
+/** An app's code as words, `CUSTOM_FORMULA` as "custom formula"; anything else as it is. */
+function codeWords(text: string): string {
+  return /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/.test(text)
+    ? wordsOf(text).join(" ")
+    : text;
+}
+
+/** Whether an argument names which fields an edit changes: Google's `fields`, a REST `updateMask`. */
+function namesFields(key: string): boolean {
+  return wordsOf(key).some((word) => word === "fields" || word === "mask");
+}
+
+/**
+ * A list of field names as words: "pageBreakBefore,spaceAbove" as "page break before, space above",
+ * and "userEnteredFormat(backgroundColor,textFormat.bold)" as "background color, bold". Kept as it
+ * is when it isn't such a list.
+ */
+function fieldNames(text: string): string {
+  let flat = text.replace(/\s+/g, "");
+  for (let pass = 0; pass < 4 && flat.includes("("); pass++)
+    flat = flat.replace(/[\w.]+\(([^()]*)\)/g, "$1");
+  if (!/^[A-Za-z*][\w.*]*(?:,[A-Za-z*][\w.*]*)*$/.test(flat)) return text;
+  const names = flat
+    .split(",")
+    .map((path) => path.split(".").pop() ?? "")
+    .map((leaf) => (leaf === "*" ? "everything" : wordsOf(leaf).join(" ")))
+    .filter(Boolean);
+  return [...new Set(names)].join(", ");
+}
+
+/** One setting: its name in words and what it is set to, if the card was given that. */
+type Setting = { label: string; detail: string; nested: boolean };
+
+function settingOf(
+  key: string,
+  value: unknown,
+  depth: number,
+  keepUnknown: boolean,
+): Setting | undefined {
+  if (internalArg(key) || value === undefined || value === null) return;
+  // A structure's kind, "type: CUSTOM_FORMULA", is said as the kind alone: "custom formula".
+  if (key === "type")
+    return typeof value === "string" && known(value)
+      ? { label: codeWords(value), detail: "", nested: false }
+      : undefined;
+  if (STRUCTURE_KEYS.has(key)) return;
+  const label = keyWords(key);
+  if (!known(value) && !keepUnknown) return;
+  // Cut, or a group of values all cut ("background color" with its red, green and blue cut): its
+  // name says what it sets.
+  const leaves =
+    typeof value !== "object" ||
+    Object.values(value).every(
+      (entry) => typeof entry !== "object" || entry === null,
+    );
+  if (depth > 6 || (leaves && !known(value)))
+    return { label, detail: "", nested: false };
+  if (typeof value === "string")
+    return {
+      label,
+      detail: namesFields(key)
+        ? fieldNames(value)
+        : /\s/.test(value.trim())
+          ? `“${value.trim()}”`
+          : codeWords(value),
+      nested: false,
+    };
+  if (typeof value === "boolean")
+    return { label, detail: value ? "yes" : "no", nested: false };
+  if (typeof value === "number")
+    return { label, detail: String(value), nested: false };
+  return {
+    label,
+    detail: settingsPhrase(value, depth, keepUnknown),
+    nested: true,
+  };
+}
+
+function phraseOf(setting: Setting | undefined): string {
+  if (!setting) return "";
+  if (!setting.detail) return setting.label;
+  if (!setting.label) return setting.detail;
+  return setting.nested
+    ? `${setting.label} (${setting.detail})`
+    : `${setting.label} ${setting.detail}`;
+}
+
+/** A structure's settings as one phrase: "sheet ID 0, start row index 9, end row index 24". */
+function settingsPhrase(
+  value: unknown,
+  depth: number,
+  keepUnknown: boolean,
+): string {
+  if (depth > 6) return "";
+  if (Array.isArray(value))
+    return value
+      .map((entry) => settingsPhrase(entry, depth + 1, keepUnknown))
+      .filter(Boolean)
+      .join("; ");
+  if (value && typeof value === "object")
+    return Object.entries(value)
+      .map(([key, entry]) =>
+        phraseOf(settingOf(key, entry, depth + 1, keepUnknown)),
+      )
+      .filter(Boolean)
+      .join(", ");
+  if (!known(value)) return "";
+  if (typeof value === "string") return codeWords(value);
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return String(value);
+}
+
+/** A structure of settings as one line per setting: "Ranges: sheet ID 0, start row index 9". */
+function settingLines(value: Record<string, unknown>, depth: number): string[] {
+  return Object.entries(value).flatMap(([key, entry]) => {
+    const setting = settingOf(key, entry, depth + 1, true);
+    if (!setting) return [];
+    const label = upperFirst(setting.label);
+    return [setting.detail ? `${label}: ${setting.detail}` : label];
+  });
+}
+
+/**
+ * An entry of a list of edits, as its name and what it carries: `{ updateTextStyle: {…} }`. Google
+ * Docs, Sheets and Slides take their edits this way, and so do other apps' batch calls. The name is
+ * an action of more than one word, so a structure such as `{ text: { content } }` is not taken for one.
+ */
+function operationOf(
+  entry: unknown,
+): [string, Record<string, unknown>] | undefined {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
+  const keys = Object.keys(entry);
+  if (keys.length !== 1) return;
+  const name = keys[0] ?? "";
+  const body = (entry as Record<string, unknown>)[name];
+  if (
+    wordsOf(name).length < 2 ||
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body)
+  )
+    return;
+  return [name, body as Record<string, unknown>];
+}
+
+/**
+ * A list of edits, one line per kind of edit and what it changes: the fields it names where it names
+ * them, its settings otherwise. The same edit made in several places is one line with a count.
+ */
+function operationLines(value: unknown[], depth: number): string[] {
+  const counted = new Map<string, number>();
+  for (const entry of value) {
+    const operation = operationOf(entry);
+    if (!operation) continue;
+    const [name, body] = operation;
+    const fields = Object.entries(body).find(
+      ([key, field]) => namesFields(key) && typeof field === "string",
+    );
+    const detail =
+      typeof fields?.[1] === "string"
+        ? fieldNames(fields[1])
+        : settingsPhrase(body, depth + 2, false);
+    const line = detail ? `${humanise(name)}: ${detail}` : humanise(name);
+    counted.set(line, (counted.get(line) ?? 0) + 1);
+  }
+  return [...counted].map(([line, times]) =>
+    times > 1 ? `${line} (${times} times)` : line,
+  );
 }
 
 /** Argument words that name where an action goes: a person, a channel, a page, a folder. */
