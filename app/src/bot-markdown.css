@@ -153,3 +153,26 @@
 [data-streamdown="code-block-actions"] button:focus-visible {
   outline: 2px solid var(--ring);
 }
+
+/*
+ * A code block's Download and Copy show while the pointer is on the block or focus is in it, as a
+ * table's do (lib/markdown-table.tsx), and always where there is no hover (a touch screen). They fade
+ * rather than leave, so nothing moves, and they stay in the tab order.
+ */
+@media (hover: hover) {
+  [data-streamdown="code-block-actions"] {
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+
+  [data-streamdown="code-block"]:is(:hover, :focus-within)
+    [data-streamdown="code-block-actions"] {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-streamdown="code-block-actions"] {
+    transition: none;
+  }
+}
