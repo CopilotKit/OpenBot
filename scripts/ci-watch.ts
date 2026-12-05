@@ -191,6 +191,18 @@ export function quiet(text: string, max = 200): string {
  */
 export class ApiError extends Error {}
 
+/** The failed job can belong to a different run than the passing job. */
+export function failedJobUrl(
+  repository: string,
+  currentRunId: number,
+  job: Job,
+): string {
+  return (
+    job.html_url ??
+    `https://github.com/${repository}/actions/runs/${job.run_id ?? currentRunId}/job/${job.id}`
+  );
+}
+
 function gh(args: string[], input?: string): string {
   const result = Bun.spawnSync(["gh", "api", ...args], {
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
@@ -478,7 +490,7 @@ async function main() {
       for (const job of flaky) {
         const log = await jobLog(repository, job.id);
         const tests = failingTests(log);
-        const failedAt = `https://github.com/${repository}/actions/runs/${run.id}/job/${job.id}`;
+        const failedAt = failedJobUrl(repository, run.id, job);
         if (tests.length) {
           for (const test of tests) {
             say(
