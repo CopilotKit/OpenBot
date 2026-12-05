@@ -357,10 +357,15 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "a choice that is easy to undo is yours to make, never a question",
       );
       expect(said).toContain(
-        "when the work only makes something new for the person to look over before anything goes out (a draft, a new document, sheet or file, an answer in this conversation)",
+        "when the work only makes something new for the person to look over before anything goes out (a draft, a new document, sheet or file, an answer here)",
+      );
+      // Parity round 4, PX-48: what the request says to work from decides the pick, and the newer
+      // ones passed over are named with the reading taken, never left out as if there were none.
+      expect(said).toContain(
+        "where they say what to work from, the best fit has it: 'my latest call, from its transcript' is the latest with one, never one pieced together elsewhere",
       );
       expect(said).toContain(
-        "start your reply by saying which one you took, name the others",
+        "start your reply with the one you took, then each newer one you read of and why you passed it over (no transcript, not yours, a partner)",
       );
       // A draft needing what only they know is written with a marked gap, not asked first.
       expect(said).toContain(
@@ -853,7 +858,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // Said once, in the reply rules: the sources section points at it rather than saying it again.
     expect(flat(PROVENANCE_GUIDANCE)).not.toContain("never name a tool");
     expect(flat(PROVENANCE_GUIDANCE)).toContain(
-      "cite it in plain words, as the reply rules below say",
+      "cite in plain words, as the reply rules below say",
     );
   });
 
@@ -949,7 +954,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain("never hunt the open web page after page");
       // The other answers are tested against the most specific facts.
       expect(said).toContain(
-        "test each against the most specific facts in the request before you settle",
+        "test each in the whole list you read against the most specific facts in the request (such as the source named) before you settle",
       );
       // Figures in code, large data in a file.
       expect(said).toContain(
