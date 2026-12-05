@@ -718,26 +718,22 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // Claude Opus 5.5, and gone with these lines.
     const said = flat(REPLY_GUIDANCE);
     expect(said).toContain(
-      "a line you write while you work is read by someone who has not seen your reasoning or your tool results.",
+      "a line you write while you work is for someone who has not seen your reasoning. say what you are doing with what you found.",
     );
     expect(said).toContain(
-      "keep how you decided to yourself: which of several matches they meant, that a name matches",
+      "never say which of several near matches you picked or that one matched ('exactly one matches', 'the name matches'): that is your reasoning, not news for them.",
     );
+    expect(said).toContain("never 'the user', never an id they did not give.");
     expect(said).toContain(
-      "a line that only says what matched tells them nothing; say what you are doing with it.",
-    );
-    expect(said).toContain("never call them 'the user'");
-    expect(said).toContain(
-      "never 'the name matches (west) exactly, so that's the one.'",
+      "not: 'the name matches (west) exactly, so that's the one.'",
     );
     // Every app, no app named: the field's own word for its format, else plain words.
     expect(said).toContain(
-      "where an action or field says which format it takes, such as markdown, write that.",
+      "write into an app in the format it shows: markdown where the action or field takes it,",
     );
     expect(said).toContain(
-      "use the app's action that takes markdown or rich text when it has one.",
+      "the app's markdown or rich-text action for a formatted document or email, plain words with no ** or # elsewhere.",
     );
-    expect(said).toContain("with no markdown symbols such as ** or #.");
   });
 
   test("a long job gets a line now and then, a quick one none, and never a running commentary", () => {

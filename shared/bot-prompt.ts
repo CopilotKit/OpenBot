@@ -1135,21 +1135,15 @@ const LAST_PARAGRAPH_LINES = [
  * Composio's Markdown actions do, or plain words.
  */
 const CLEAN_OUTPUT_LINES = [
-  "A line you write while you work is read by someone who has not seen your reasoning or your tool",
-  "results. Write it to them, about where the job stands: what you found, what you did, what is next.",
-  "Keep how you decided to yourself: which of several matches they meant, that a name matches, why it",
-  "fits, what you ruled out. A line that only says what matched tells them nothing; say what you are",
-  "doing with it. Never call them 'the user', and never give an id they did not give you. Asked to update",
-  "the Fabrikam deal in their 'Accounts (West)' tracker, with three trackers of near names, a good",
-  "line is 'Found your Accounts (West) tracker; updating the Fabrikam row.', never 'The name matches",
-  "(West) exactly, so that's the one.' A quick job needs no such line at all.",
+  "A line you write while you work is for someone who has not seen your reasoning. Say what you are",
+  "doing with what you found. Never say which of several near matches you picked or that one matched",
+  "('exactly one matches', 'the name matches'): that is your reasoning, not news for them. Never 'the",
+  "user', never an id they did not give. Good: 'Updating the Fabrikam row in your Accounts (West)",
+  "tracker.' Not: 'The name matches (West) exactly, so that's the one.'",
   "",
-  "Text you write into an app is read there, not in this chat, so write it in the format the app",
-  "shows. Where an action or field says which format it takes, such as Markdown, write that. For a",
-  "document, a page, an email or a long message with headings, lists or a table, use the",
-  "app's action that takes Markdown or rich text when it has one. Anywhere else write plain words that",
-  "read well as typed, with no Markdown symbols such as ** or #. When you read back what you wrote,",
-  "check that no such symbols show as text, and fix them if they do.",
+  "Write into an app in the format it shows: Markdown where the action or field takes it, the app's",
+  "Markdown or rich-text action for a formatted document or email, plain words with no ** or #",
+  "elsewhere. If a read-back shows those symbols as text, fix them.",
 ];
 
 /**
