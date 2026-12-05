@@ -47,8 +47,8 @@ export function testPaths(json: string | undefined, name: string): string[] {
   });
 }
 
-/** The tests set aside (open flaky-test issues), read once for every group. */
-let quarantine: Promise<Quarantine> | undefined;
+/** The tests set aside, from the job's list (FLAKY_TESTS_QUARANTINE), read once for every group. */
+let quarantine: Quarantine | undefined;
 
 async function runGroup(
   label: string,
@@ -69,7 +69,7 @@ async function runGroup(
   });
   const stderr = await new Response(proc.stderr).text();
   process.stderr.write(stderr);
-  const setAside = await quarantine;
+  const setAside = quarantine;
   const verdict = judge(
     parseBunOutput(stderr, options.cwd ?? ""),
     await proc.exited,

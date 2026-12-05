@@ -56,11 +56,14 @@ const older = (number: number, name: string) => ({
 });
 let server: ReturnType<typeof Bun.serve>;
 let summaryDir: string;
+/** Every request the fake GitHub was sent. */
+let requests = 0;
 
 beforeAll(() => {
   server = Bun.serve({
     port: 0,
     fetch(request) {
+      requests += 1;
       const url = new URL(request.url);
       if (
         url.pathname !== `/repos/${REPOSITORY}/issues` ||
@@ -103,23 +106,65 @@ afterAll(() => {
   rmSync(summaryDir, { recursive: true, force: true });
 });
 
-/** CI's wrapped step: `bun scripts/flaky-tests.ts run -- bun test --retry=1 <files>`. */
-async function wrapped(files: string[], quarantine: boolean) {
-  const summary = join(summaryDir, `${crypto.randomUUID()}.md`);
+/** A child's environment: none of the runner's own GitHub settings, unless a test gives them. */
+function childEnv(extra: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = {
     ...readableBunEnv(),
-    GITHUB_STEP_SUMMARY: summary,
     GITHUB_API_URL: `http://127.0.0.1:${server.port}`,
+    ...extra,
   };
-  delete env.GITHUB_ACTIONS;
-  if (quarantine) {
-    env.GITHUB_REPOSITORY = REPOSITORY;
-    env.GH_TOKEN = "test-token";
-  } else {
-    delete env.GITHUB_REPOSITORY;
-    delete env.GH_TOKEN;
-    delete env.GITHUB_TOKEN;
+  for (const name of [
+    "GITHUB_ACTIONS",
+    "GITHUB_REPOSITORY",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "FLAKY_TESTS_QUARANTINE",
+    "RUNNER_TEMP",
+    "GITHUB_STEP_SUMMARY",
+  ]) {
+    if (!(name in extra)) delete env[name];
   }
+  return env;
+}
+
+/**
+ * CI's test job: the flaky-tests-quarantine step (`bun scripts/flaky-tests.ts quarantine <file>`,
+ * with the job's token) when `quarantine`, then the wrapped step
+ * (`bun scripts/flaky-tests.ts run -- bun test --retry=1 <files>`), which holds no token unless
+ * `tokenInStep` puts one there.
+ */
+async function wrapped(
+  files: string[],
+  quarantine: boolean,
+  tokenInStep = false,
+) {
+  const summary = join(summaryDir, `${crypto.randomUUID()}.md`);
+  const list = join(summaryDir, `${crypto.randomUUID()}.json`);
+  if (quarantine) {
+    // Not spawnSync: the fake GitHub answers from this process's event loop.
+    const read = Bun.spawn(
+      ["bun", "scripts/flaky-tests.ts", "quarantine", list],
+      {
+        cwd: ROOT,
+        env: childEnv({
+          GITHUB_REPOSITORY: REPOSITORY,
+          GH_TOKEN: "test-token",
+        }),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const said = await new Response(read.stdout).text();
+    expect(await read.exited).toBe(0);
+    expect(said).not.toContain("could not read");
+  }
+  const env = childEnv({
+    GITHUB_STEP_SUMMARY: summary,
+    ...(quarantine ? { FLAKY_TESTS_QUARANTINE: list } : {}),
+    ...(tokenInStep
+      ? { GITHUB_REPOSITORY: REPOSITORY, GH_TOKEN: "test-token" }
+      : {}),
+  });
   const proc = Bun.spawn(
     [
       "bun",
@@ -252,6 +297,69 @@ describe("a CI test step wrapped by scripts/flaky-tests.ts", () => {
       },
     ]);
   }, 60_000);
+});
+
+describe("the token stays out of the test steps", () => {
+  test("a test step never asks GitHub, even with a token in its environment", async () => {
+    // Regression, 5 December: the steps held GH_TOKEN, the tests they ran inherited it, and
+    // scripts/ci-run-tests.test.ts's run of ci-run-tests.ts asked GitHub through the suite's
+    // closed network until its tests timed out. A test step only reads the job's list.
+    openIssues = [watched(101, "a broken test > fails every time")];
+    const before = requests;
+    const run = await wrapped(["broken.fixture.ts"], false, true);
+    expect(requests - before).toBe(0);
+    expect(run.exitCode).toBe(1);
+    expect(run.stdout).toContain("no list of them was written");
+  }, 60_000);
+
+  test("ci.yml: every job that runs tests reads the list first, and no step that runs tests holds a token", () => {
+    // Regression, 5 December: a token in the test shard's step also broke the upstream upgrade,
+    // which runs that job's `run` steps itself and refuses a value it cannot read
+    // (scripts/integrate-upstream.ts, ciChecks).
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          steps?: {
+            uses?: string;
+            run?: string;
+            env?: Record<string, unknown>;
+          }[];
+        }
+      >;
+    };
+    const runsTests = /flaky-tests\.ts run|bun run test:ci|ci-run-tests\.ts/;
+    const jobs = Object.entries(workflow.jobs).filter(([, job]) =>
+      (job.steps ?? []).some((step) => runsTests.test(step.run ?? "")),
+    );
+    expect(jobs.map(([id]) => id).sort()).toEqual([
+      "app-browser",
+      "app-browser-desktop",
+      "app-browser-webkit",
+      "changed-tests",
+      "test",
+    ]);
+    for (const [id, job] of jobs) {
+      const steps = job.steps ?? [];
+      const list = steps.findIndex(
+        (step) => step.uses === "$/.github/actions/flaky-tests-quarantine",
+      );
+      const first = steps.findIndex((step) => runsTests.test(step.run ?? ""));
+      expect({ id, listFirst: list >= 0 && list < first }).toEqual({
+        id,
+        listFirst: true,
+      });
+      for (const step of steps) {
+        if (!runsTests.test(step.run ?? "")) continue;
+        const tokens = Object.entries(step.env ?? {})
+          .filter(([, value]) => String(value).includes("token"))
+          .map(([name]) => name);
+        expect({ id, tokens }).toEqual({ id, tokens: [] });
+      }
+    }
+  });
 });
 
 describe("reading bun's output", () => {

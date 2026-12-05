@@ -21,14 +21,27 @@
  * the runs a test set aside passes in a row, and closes its issue once it has passed enough of them.
  * The job's summary lists every test set aside, so none is set aside unseen.
  *
+ *   bun scripts/flaky-tests.ts quarantine <file>
+ *
+ * reads the tests set aside from GITHUB_REPOSITORY's issues with GH_TOKEN (issues: read) and writes
+ * them to <file>. Each test job does that once, first, in a step of its own
+ * (.github/actions/flaky-tests-quarantine), to flaky-tests-quarantine.json in the runner's temporary
+ * folder, where the test steps read it (FLAKY_TESTS_QUARANTINE names another file). When the read
+ * fails, the file says why, nothing is set aside, and every failure counts.
+ *
  *   bun scripts/flaky-tests.ts run [--root <dir>] -- <command...>
  *
- * runs a `bun test` command (directly, or inside `docker run`) under these rules. `--root` is the
- * folder bun ran in, from the repository's root, when it was not the root itself. The quarantine is
- * read from GITHUB_REPOSITORY's issues with GH_TOKEN (issues: read); without them, or when the read
- * fails, nothing is set aside and every failure counts.
+ * runs a `bun test` command (directly, or inside `docker run`) under these rules, with the list from
+ * that file (scripts/test-ci.ts and scripts/ci-run-tests.ts apply them the same way). `--root` is
+ * the folder bun ran in, from the repository's root, when it was not the root itself.
  */
-import { appendFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 
 export const LABEL = "flaky-test";
 export const TITLE_PREFIX = "Flaky test: ";
@@ -157,12 +170,67 @@ type IssueListing = {
 };
 
 /**
- * The open `flaky-test` issues named "Flaky test: <name>" that the watch opened, reopened or took
- * on (marked()), every page of them. An issue without the mark (ci-watch.ts's, or one from before
- * the watch) sets nothing aside until a run records its test failing and then passing. A failure to
- * read them is said, not thrown: CI then sets nothing aside, and every failure counts.
+ * The environment variable that names the file the list of tests set aside is read from. Unset, it
+ * is the file the job's flaky-tests-quarantine step writes: flaky-tests-quarantine.json in the
+ * runner's temporary folder.
  */
-export async function readQuarantine(
+export const QUARANTINE_FILE = "FLAKY_TESTS_QUARANTINE";
+
+/** Where the list is read from, or nothing outside a job that wrote one. */
+export function quarantinePath(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  if (env[QUARANTINE_FILE]) return env[QUARANTINE_FILE];
+  if (!env.RUNNER_TEMP) return undefined;
+  const path = join(env.RUNNER_TEMP, "flaky-tests-quarantine.json");
+  return existsSync(path) ? path : undefined;
+}
+
+type QuarantineFile = {
+  tests: Record<string, QuarantineEntry>;
+  error?: string;
+};
+
+/**
+ * The tests set aside, as the job's `flaky-tests-quarantine` step wrote them
+ * (.github/actions/flaky-tests-quarantine, `bun scripts/flaky-tests.ts quarantine <file>`), from
+ * quarantinePath(). A test runner never asks GitHub itself: no step that runs tests holds a token,
+ * and the tests it runs, which inherit its environment, never reach the network for it. No file, or
+ * one that cannot be read, sets nothing aside, and every failure counts.
+ */
+export function readQuarantine(
+  env: Record<string, string | undefined> = process.env,
+): Quarantine {
+  const path = quarantinePath(env);
+  if (!path) {
+    return {
+      tests: new Map(),
+      error:
+        "no list of them was written (the job has no flaky-tests-quarantine step)",
+    };
+  }
+  try {
+    const file = JSON.parse(readFileSync(path, "utf8")) as QuarantineFile;
+    return {
+      tests: new Map(Object.entries(file.tests ?? {})),
+      ...(file.error ? { error: file.error } : {}),
+    };
+  } catch (error) {
+    return {
+      tests: new Map(),
+      error: `the list at ${path} could not be read: ${(error as Error).message}`,
+    };
+  }
+}
+
+/**
+ * The open `flaky-test` issues named "Flaky test: <name>" that the watch opened, reopened or took
+ * on (marked()), every page of them, read from GitHub with GH_TOKEN (issues: read). An issue without
+ * the mark (ci-watch.ts's, or one from before the watch) sets nothing aside until a run records its
+ * test failing and then passing. A failure to read them is said, not thrown: CI then sets nothing
+ * aside, and every failure counts.
+ */
+export async function fetchQuarantine(
   env: Record<string, string | undefined> = process.env,
 ): Promise<Quarantine> {
   const repository = env.GITHUB_REPOSITORY;
@@ -457,20 +525,43 @@ async function runPassingThrough(
   return { exitCode: await proc.exited, stderr: chunks.join("") };
 }
 
+/** Writes the list fetchQuarantine() read to `path`, as readQuarantine() reads it. */
+export async function writeQuarantine(
+  path: string,
+  env: Record<string, string | undefined> = process.env,
+): Promise<Quarantine> {
+  const quarantine = await fetchQuarantine(env);
+  const file: QuarantineFile = {
+    tests: Object.fromEntries(quarantine.tests),
+    ...(quarantine.error ? { error: quarantine.error } : {}),
+  };
+  writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`);
+  return quarantine;
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
+  if (args[0] === "quarantine" && args[1]) {
+    const quarantine = await writeQuarantine(args[1]);
+    console.log(
+      quarantine.error
+        ? `Flaky tests: could not read the tests set aside (${quarantine.error}); every failure counts.`
+        : `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues the watch marked).`,
+    );
+    process.exit(0);
+  }
   const split = args.indexOf("--");
   const own = split >= 0 ? args.slice(0, split) : args;
   const command = split >= 0 ? args.slice(split + 1) : [];
   if (own[0] !== "run" || command.length === 0) {
     console.error(
-      "Usage: bun scripts/flaky-tests.ts run [--root <dir>] -- <command...>",
+      "Usage: bun scripts/flaky-tests.ts quarantine <file>\n       bun scripts/flaky-tests.ts run [--root <dir>] -- <command...>",
     );
     process.exit(2);
   }
   const rootAt = own.indexOf("--root");
   const root = rootAt >= 0 ? (own[rootAt + 1] ?? "") : "";
-  const quarantine = await readQuarantine();
+  const quarantine = readQuarantine();
   const { exitCode, stderr } = await runPassingThrough(command);
   const verdict = judge(
     parseBunOutput(stderr, root),

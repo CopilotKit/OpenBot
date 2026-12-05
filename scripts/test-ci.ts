@@ -77,7 +77,7 @@ if (shard) {
 
 // The tests set aside (open flaky-test issues, scripts/flaky-tests.ts): they run, and their failures
 // do not fail the shard.
-const quarantine = await readQuarantine();
+const quarantine = readQuarantine();
 
 // `bun run test` rather than `bun test`, so the pretest hook fires and the generated application
 // config exists before route imports need it. A failed test runs once more, and one that then

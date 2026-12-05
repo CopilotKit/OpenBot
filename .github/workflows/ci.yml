@@ -459,6 +459,9 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
+      # The tests set aside, read once with the job's token; the test steps hold none
+      # (.github/actions/flaky-tests-quarantine). As in every job that runs tests.
+      - uses: $/.github/actions/flaky-tests-quarantine
       # The app's real-browser tests: a running step's words
       # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
       # step's orb drawn whole under the step dashes, onboarding's reels playing each scene on their
@@ -561,8 +564,6 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel --retry=1 "${files[@]}"
-        env:
-          GH_TOKEN: ${{ github.token }}
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -734,6 +735,7 @@ jobs:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
+      - uses: $/.github/actions/flaky-tests-quarantine
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
@@ -887,8 +889,6 @@ jobs:
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
             bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
-        env:
-          GH_TOKEN: ${{ github.token }}
       # This shard's own durations, which the run wrote over the engine's record: download every
       # shard's and merge them to refresh it (scripts/browser-timings.ts).
       - if: ${{ !cancelled() }}
@@ -901,8 +901,6 @@ jobs:
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \
@@ -944,12 +942,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      - uses: $/.github/actions/flaky-tests-quarantine
       # A list, as in the jobs above, so scripts/ci-changes.ts can tell this job covers the file and a
       # change to it does not run it a second time in `tests (changed files)`. Paths from desktop/.
       # Under scripts/flaky-tests.ts, as the lists above.
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+      - run: |
           files=(
             src/setupLayout.approved.browser.test.ts
             src/setupLayout.browser.test.ts
@@ -964,9 +961,7 @@ jobs:
             bun test --parallel --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+      - run: |
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
@@ -1026,12 +1021,14 @@ jobs:
       # pinned by the desktop lockfile rather than the root one.
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      # The tests set aside, read once with the job's token (.github/actions/flaky-tests-quarantine).
+      # A `uses` step: the upstream upgrade runs this job's `run` steps without it, and the suite
+      # below, which they run, holds no token.
+      - uses: $/.github/actions/flaky-tests-quarantine
       # This shard's tests, failing on a failed test or on a count it cannot read. The floor under the
       # count is the suite's, so the `tests` job checks it on the sum of the shards. A failed test
       # runs once more, and a test set aside does not fail the shard (scripts/flaky-tests.ts).
       - run: bun run test:ci
-        env:
-          GH_TOKEN: ${{ github.token }}
       # The shard's count, and how long each of its files took.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1120,6 +1117,7 @@ jobs:
         working-directory: agent-mastra
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      - uses: $/.github/actions/flaky-tests-quarantine
       - name: Install Chromium
         if: needs.changes.outputs.browser_tests != '[]' || needs.changes.outputs.desktop_browser_tests != '[]'
         run: bunx playwright-core install --with-deps --no-shell chromium
@@ -1136,8 +1134,6 @@ jobs:
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
           DESKTOP_BROWSER_TESTS: ${{ needs.changes.outputs.desktop_browser_tests }}
-          # The tests set aside, read from the open flaky-test issues (scripts/flaky-tests.ts).
-          GH_TOKEN: ${{ github.token }}
         run: bun scripts/ci-run-tests.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
