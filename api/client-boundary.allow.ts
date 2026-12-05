@@ -165,6 +165,12 @@ export const ALLOWED: Allowed[] = [
     why: "the app's one request function, which the generated client's mutator calls",
   },
   {
+    file: "app/src/lib/client.ts",
+    what: "new XMLHttpRequest()",
+    rule: "transport",
+    why: "the app's one request function, sending a request whose caller follows its upload's progress, which fetch reports in no browser",
+  },
+  {
     file: "app/serve.ts",
     what: /^\/api(\/|\/v2\/organizations\/\[\^\/\]\+)?$/,
     rule: "transport",

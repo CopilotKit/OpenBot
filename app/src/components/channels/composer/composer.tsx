@@ -42,6 +42,8 @@ import {
   mediaTypeOf,
   shouldClaimPaste,
 } from "@/lib/channels/attachments";
+import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
+import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -78,6 +80,7 @@ import {
 } from "./draft";
 import { MESSAGE_BOX_FRAME } from "./frame";
 import { screenPickedFiles } from "./picked-files";
+import { usePlaceholderFiles } from "./placeholder-files";
 import { type RejectedFile, RejectedFiles } from "./rejected-files";
 import {
   loadHeldFiles,
@@ -610,6 +613,21 @@ export function Composer({
    * would never arrive. Every upload refusal in the app comes through here.
    */
   const limits = attachmentLimits?.limits ?? DEFAULT_ATTACHMENT_LIMITS;
+  /*
+   * THE LIMITS A PICK IS SCREENED AGAINST, AND THE SDK'S OWN `maxSize` WITH THEM: what this render
+   * was given, except while the deployment answer is still on its way (`pending`), when those are
+   * only the defaults standing in. Then a pick waits for the answer (`stageFiles`) and puts it here,
+   * and the SDK's backstop reads it here too, so a file the screen passed isn't refused by the SDK
+   * before the render that brings the answer has happened.
+   */
+  const limitsPending = useRef(false);
+  limitsPending.current = attachmentLimits?.pending === true;
+  const screeningLimits = useRef(limits);
+  if (!limitsPending.current) screeningLimits.current = limits;
+  /** The gesture waiting to be screened, which the next one waits for (`stageFiles`). */
+  const screening = useRef<Promise<void>>(Promise.resolve());
+  /** How many gestures are waiting their turn to be screened. */
+  const waitingTurns = useRef(0);
   // Whether the Bot can read a large text file to its end: then nothing on the tile warns it is cut.
   const readsWhole = attachmentLimits?.readsWhole === true;
   /*
@@ -620,6 +638,8 @@ export function Composer({
   refreshLimits.current = attachmentLimits?.refresh;
 
   const recordRejection = useCallback((failure: UploadFailure) => {
+    // Stopped because the person removed it: what they asked for, so nothing to say.
+    if (wasCancelled(failure.file)) return;
     setRejected((current) => [
       ...current,
       {
@@ -717,11 +737,15 @@ export function Composer({
             uploadGroup,
             recordRejection,
             recordUpload,
-            limits,
+            () => screeningLimits.current,
             recordHeld,
           )
         : holdsFilesUntilSent
-          ? heldAttachmentsConfig(recordRejection, recordHeld, limits)
+          ? heldAttachmentsConfig(
+              recordRejection,
+              recordHeld,
+              () => screeningLimits.current,
+            )
           : undefined,
     [
       channelId,
@@ -730,7 +754,6 @@ export function Composer({
       recordRejection,
       recordUpload,
       recordHeld,
-      limits,
     ],
   );
 
@@ -777,6 +800,20 @@ export function Composer({
     handleDragLeave,
     removeAttachment,
   } = useAttachments({ config: attachmentsConfig });
+
+  /*
+   * Which `File` each uploading tile is, so a file sent in parts shows how far it has got and stops
+   * when it is removed. Every file reaches `processFiles` through `processNoted`, which notes it
+   * first; see `usePlaceholderFiles`.
+   */
+  const { willProcess, fileOf } = usePlaceholderFiles(attachments);
+  const processNoted = useCallback(
+    (files: File[]) => {
+      willProcess(files);
+      return processFiles(files);
+    },
+    [willProcess, processFiles],
+  );
 
   /**
    * THERE IS A CHANNEL TO UPLOAD TO **AND** THIS CONVERSATION CAN STILL TAKE A MESSAGE.
@@ -847,8 +884,20 @@ export function Composer({
   const discardAttachment = useCallback(
     // Unconditional: the person asked for the chip to be gone, and nothing here is allowed to make
     // that wait on a round trip.
-    (id: string) => removeAttachment(id),
-    [removeAttachment],
+    (id: string) => {
+      /*
+       * A file still going up in parts stops, so it no longer holds the line every file's parts
+       * share. Its tile is the one being removed, so nothing is said about it (`recordRejection`).
+       */
+      const uploading = attachments.find(
+        (attachment) =>
+          attachment.id === id && attachment.status === "uploading",
+      );
+      const file = uploading ? fileOf(uploading) : undefined;
+      if (file) cancelUpload(file);
+      removeAttachment(id);
+    },
+    [attachments, fileOf, removeAttachment],
   );
 
   /**
@@ -992,40 +1041,88 @@ export function Composer({
       if (disabled) {
         return;
       }
-      const screened = screenPickedFiles(picked, {
-        // What is on the composer, not what the hook is holding: an attachment riding on a send
-        // in flight belongs to that message's count, not to the one being built now.
-        //
-        // WHICH IS TRUE OF A SEND THAT LANDS AND NOT OF ONE THAT FAILS, and this number cannot
-        // tell them apart at the moment it is read — the send is still out. A failure hands the
-        // riding files back onto a strip that has filled up behind them, and the draft is then
-        // over the cap however carefully this counted. `tooManyStaged` is what catches that,
-        // because it asks about the strip as it actually is rather than predicting it.
-        //
-        // PLUS WHAT IS PARKED, which is on nobody's strip and is still counted by the server —
-        // see `queuedAttachmentCount`. Without the second half the client accepts a pick the
-        // server then refuses with a 409 the person was given no chance to avoid.
-        alreadyStaged: stagedCount.current + queuedAttachmentCount,
-        limits,
-      });
-      if (screened.rejected.length > 0) {
-        setRejected((current) => [...current, ...screened.rejected]);
-        refreshLimits.current?.();
+      /*
+       * EACH GESTURE IS SCREENED IN TURN, AFTER THE ONE BEFORE IT HAS COUNTED ITS FILES.
+       *
+       * A pick made while the deployment answer is still on its way, holding a file the defaults
+       * standing in for it might refuse on size, waits for the answer, so it is screened against
+       * this OpenBot's limits (a 10MB PDF was refused at 8MB on an OpenBot that takes 100MB).
+       * Waiting would let a second gesture screen against a count that doesn't yet hold the first
+       * one's files, so a gesture that arrives while another waits queues behind it: each
+       * screens, and bumps the counts, only once the one before it has.
+       *
+       * Every other pick is screened here and now, in the event that brought it, as it always
+       * was, so its tile is drawn in that same event. Screened a moment later, the tile came a
+       * task after the pick in WebKit, and anything reading the strip straight after the pick
+       * found nothing on it.
+       */
+      const mayWait = () =>
+        limitsPending.current &&
+        picked.some(
+          (file) =>
+            file.size > Math.min(...Object.values(screeningLimits.current)),
+        );
+      /** Screen the pick against `screeningLimits`, and count what it accepts. */
+      const screenAndCount = (): File[] | undefined => {
+        const screened = screenPickedFiles(picked, {
+          // What is on the composer, not what the hook is holding: an attachment riding on a
+          // send in flight belongs to that message's count, not to the one being built now.
+          //
+          // WHICH IS TRUE OF A SEND THAT LANDS AND NOT OF ONE THAT FAILS, and this number cannot
+          // tell them apart at the moment it is read — the send is still out. A failure hands
+          // the riding files back onto a strip that has filled up behind them, and the draft is
+          // then over the cap however carefully this counted. `tooManyStaged` is what catches
+          // that, because it asks about the strip as it actually is rather than predicting it.
+          //
+          // PLUS WHAT IS PARKED, which is on nobody's strip and is still counted by the server —
+          // see `queuedAttachmentCount`. Without the second half the client accepts a pick the
+          // server then refuses with a 409 the person was given no chance to avoid.
+          alreadyStaged: stagedCount.current + queuedAttachmentCount,
+          limits: screeningLimits.current,
+        });
+        if (screened.rejected.length > 0) {
+          setRejected((current) => [...current, ...screened.rejected]);
+          refreshLimits.current?.();
+        }
+        if (screened.accepted.length === 0) {
+          return undefined;
+        }
+        // Both bumps happen as the pick is screened, so the next gesture screens against a
+        // number that already includes these.
+        stagedCount.current += screened.accepted.length;
+        staging.current += screened.accepted.length;
+        return screened.accepted;
+      };
+      let accepted: File[] | undefined;
+      if (waitingTurns.current === 0 && !mayWait()) {
+        accepted = screenAndCount();
+      } else {
+        waitingTurns.current += 1;
+        const turn = screening.current.then(async () => {
+          try {
+            if (mayWait())
+              screeningLimits.current = (await attachmentLimitsNow()).limits;
+            return screenAndCount();
+          } finally {
+            waitingTurns.current -= 1;
+          }
+        });
+        screening.current = turn.then(
+          () => undefined,
+          () => undefined,
+        );
+        accepted = await turn;
       }
-      if (screened.accepted.length === 0) {
+      if (!accepted) {
         return;
       }
-      // Both bumps happen BEFORE the await, so a second gesture in this same tick screens against
-      // a number that already includes these.
-      stagedCount.current += screened.accepted.length;
-      staging.current += screened.accepted.length;
       try {
-        await processFiles(screened.accepted.map(withMediaTypeOnly));
+        await processNoted(accepted.map(withMediaTypeOnly));
       } finally {
-        staging.current -= screened.accepted.length;
+        staging.current -= accepted.length;
       }
     },
-    [disabled, processFiles, queuedAttachmentCount, limits],
+    [disabled, processNoted, queuedAttachmentCount],
   );
 
   /** `initialFiles` has been put back once, and is not owed again for the life of this composer. */
@@ -1080,7 +1177,7 @@ export function Composer({
           stagedCount.current += restorable.length;
           staging.current += restorable.length;
           try {
-            await processFiles(restorable.map(restoringFile));
+            await processNoted(restorable.map(restoringFile));
           } finally {
             staging.current -= restorable.length;
           }
@@ -1099,7 +1196,7 @@ export function Composer({
     canAttach,
     channelId,
     holdsFilesUntilSent,
-    processFiles,
+    processNoted,
     savedKey,
     stageFiles,
   ]);
@@ -1429,6 +1526,18 @@ export function Composer({
     [stageFiles],
   );
 
+  /*
+   * The `File` behind each uploading tile, read for every attachment in the order the SDK added
+   * them (which is what `fileOf` matches on), so a tile sent in parts shows how far it has got.
+   */
+  const uploadingFiles = useMemo(
+    () =>
+      new Map(
+        attachments.map((attachment) => [attachment.id, fileOf(attachment)]),
+      ),
+    [attachments, fileOf],
+  );
+
   /**
    * PromptArea already draws an attachment strip, so these map onto its props rather than adding a
    * second one. An upload in flight has no preview to show — its placeholder source is an empty
@@ -1462,6 +1571,7 @@ export function Composer({
         .filter((attachment) => stagedModality(attachment) === "image")
         .map((attachment) => ({
           id: attachment.id,
+          uploadingFile: uploadingFiles.get(attachment.id),
           // Where the tile loads the picture from. While it uploads that is the browser's own
           // preview; once the server has it, the upload answers with the form a sent message
           // stores, and the file is read from the API's address for it.
@@ -1478,7 +1588,7 @@ export function Composer({
             ? { mimeType: attachment.source.mimeType }
             : {}),
         })),
-    [staged],
+    [staged, uploadingFiles],
   );
 
   /**
@@ -1500,6 +1610,7 @@ export function Composer({
           size: attachment.size,
           mimeType: stagedMimeType(attachment),
           loading: attachment.status === "uploading",
+          uploadingFile: uploadingFiles.get(attachment.id),
           /*
            * Warned, never refused. The server accepts the whole file and the
            * model reads its first MAX_EXTRACTED_CHARACTERS; mayBeTruncatedForModel
@@ -1532,7 +1643,7 @@ export function Composer({
             !stagedIsDocument(attachment) &&
             mayBeTruncatedForModel(attachment.size),
         })),
-    [staged, readsWhole],
+    [staged, readsWhole, uploadingFiles],
   );
 
   const isBusy = pending || isSubmitting;

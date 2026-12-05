@@ -24,8 +24,16 @@ import type {
   Attachment,
   AttachmentConflictResponse,
   AttachmentNotFoundResponse,
+  AttachmentTooLargeResponse,
   AttachmentUpload,
+  AttachmentUploadConflictResponse,
+  AttachmentUploadNotFoundResponse,
+  AttachmentUploadPart,
+  AttachmentUploadSession,
+  AttachmentUploadStart,
   BotNotFoundResponse,
+  CancelAttachmentUploadHeaders,
+  CompleteAttachmentUploadHeaders,
   ConversationActivity,
   ConversationBusy,
   ConversationConflictResponse,
@@ -40,6 +48,7 @@ import type {
   ConversationRunResponse,
   ConversationThread,
   ConversationThreadStatus,
+  CreateAttachmentUploadHeaders,
   CreateConversationHeaders,
   CreateConversationJoinTokenHeaders,
   CreateConversationRequest,
@@ -84,6 +93,7 @@ import type {
   UpdateConversationHeaders,
   UpdateConversationRequest,
   UpdatedConversation,
+  UploadAttachmentPartHeaders,
   UploadConversationAttachmentHeaders,
 } from "../model";
 
@@ -4720,6 +4730,669 @@ export const useStopConversationRun = <
 > => {
   return useMutation(
     getStopConversationRunMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCreateAttachmentUploadUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/attachment-uploads`;
+};
+
+/**
+ * Start an upload of one file to send with the caller's next message in the conversation, sent in parts so that no one request has to carry the whole file. Send each part with uploadAttachmentPart, in any order, then completeAttachmentUpload. The answer says how large each part is (partBytes) and how many there are; every part is exactly partBytes except the last, which holds what is left. An upload not completed by expiresAt is removed with its parts. A file larger than the largest the deployment takes (its attachmentLimits) is refused here (422), before any part is sent. The file is checked when the upload is completed, as uploadConversationAttachment checks it. Offered where the deployment's attachmentUploadsInParts is true.
+ * @summary Start uploading a file in parts
+ */
+export const createAttachmentUpload = async (
+  organizationId: string,
+  conversationId: string,
+  attachmentUploadStart: AttachmentUploadStart,
+  headers: CreateAttachmentUploadHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AttachmentUploadSession> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AttachmentUploadSession>(
+    getCreateAttachmentUploadUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(attachmentUploadStart),
+    },
+  );
+};
+
+export const getCreateAttachmentUploadMutationKey = () =>
+  ["createAttachmentUpload"] as const;
+
+export const getCreateAttachmentUploadMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | AttachmentConflictResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createAttachmentUpload>>,
+    TError,
+    CreateAttachmentUploadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createAttachmentUpload>>,
+  TError,
+  CreateAttachmentUploadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateAttachmentUploadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createAttachmentUpload>>,
+    CreateAttachmentUploadMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return createAttachmentUpload(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateAttachmentUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createAttachmentUpload>>
+>;
+export type CreateAttachmentUploadMutationBody = AttachmentUploadStart;
+export type CreateAttachmentUploadMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | AttachmentConflictResponse
+  | AttachmentTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CreateAttachmentUploadMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: AttachmentUploadStart;
+  headers: CreateAttachmentUploadHeaders;
+};
+
+/**
+ * @summary Start uploading a file in parts
+ */
+export const useCreateAttachmentUpload = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | AttachmentConflictResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createAttachmentUpload>>,
+      TError,
+      CreateAttachmentUploadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createAttachmentUpload>>,
+  TError,
+  CreateAttachmentUploadMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCreateAttachmentUploadMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCancelAttachmentUploadUrl = (
+  organizationId: string,
+  uploadId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/attachment-uploads/${encodeURIComponent(String(uploadId))}`;
+};
+
+/**
+ * Stop an upload the caller started and has not completed, and remove the parts already sent. Stopping one that is already stopped answers 204 again. A completed upload is a file now; remove it with deleteAttachment.
+ * @summary Stop an upload
+ */
+export const cancelAttachmentUpload = async (
+  organizationId: string,
+  uploadId: string,
+  headers: CancelAttachmentUploadHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getCancelAttachmentUploadUrl(organizationId, uploadId),
+    {
+      ...options,
+      method: "DELETE",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCancelAttachmentUploadMutationKey = () =>
+  ["cancelAttachmentUpload"] as const;
+
+export const getCancelAttachmentUploadMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+    TError,
+    CancelAttachmentUploadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+  TError,
+  CancelAttachmentUploadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCancelAttachmentUploadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+    CancelAttachmentUploadMutationVariables
+  > = (props) => {
+    const { organizationId, uploadId, headers } = props ?? {};
+
+    return cancelAttachmentUpload(
+      organizationId,
+      uploadId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CancelAttachmentUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cancelAttachmentUpload>>
+>;
+
+export type CancelAttachmentUploadMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AttachmentUploadConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CancelAttachmentUploadMutationVariables = {
+  organizationId: string;
+  uploadId: string;
+  headers: CancelAttachmentUploadHeaders;
+};
+
+/**
+ * @summary Stop an upload
+ */
+export const useCancelAttachmentUpload = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+      TError,
+      CancelAttachmentUploadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof cancelAttachmentUpload>>,
+  TError,
+  CancelAttachmentUploadMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCancelAttachmentUploadMutationOptions(options),
+    queryClient,
+  );
+};
+export const getUploadAttachmentPartUrl = (
+  organizationId: string,
+  uploadId: string,
+  partNumber: number,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/attachment-uploads/${encodeURIComponent(String(uploadId))}/parts/${encodeURIComponent(String(partNumber))}`;
+};
+
+/**
+ * Send one part of an upload started with createAttachmentUpload, as its bytes. Every part is exactly the upload's partBytes except the last, which holds what is left; a part of any other size is refused. Parts go in any order. Sending a part again replaces it, so after a dropped connection an app sends the part again, with the same Idempotency-Key.
+ * @summary Send one part of a file
+ */
+export const uploadAttachmentPart = async (
+  organizationId: string,
+  uploadId: string,
+  partNumber: number,
+  uploadAttachmentPartBody: Blob,
+  headers: UploadAttachmentPartHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AttachmentUploadPart> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AttachmentUploadPart>(
+    getUploadAttachmentPartUrl(organizationId, uploadId, partNumber),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: uploadAttachmentPartBody,
+    },
+  );
+};
+
+export const getUploadAttachmentPartMutationKey = () =>
+  ["uploadAttachmentPart"] as const;
+
+export const getUploadAttachmentPartMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof uploadAttachmentPart>>,
+    TError,
+    UploadAttachmentPartMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof uploadAttachmentPart>>,
+  TError,
+  UploadAttachmentPartMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUploadAttachmentPartMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof uploadAttachmentPart>>,
+    UploadAttachmentPartMutationVariables
+  > = (props) => {
+    const { organizationId, uploadId, partNumber, data, headers } = props ?? {};
+
+    return uploadAttachmentPart(
+      organizationId,
+      uploadId,
+      partNumber,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UploadAttachmentPartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof uploadAttachmentPart>>
+>;
+export type UploadAttachmentPartMutationBody = Blob;
+export type UploadAttachmentPartMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AttachmentUploadNotFoundResponse
+  | AttachmentUploadConflictResponse
+  | PayloadTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type UploadAttachmentPartMutationVariables = {
+  organizationId: string;
+  uploadId: string;
+  partNumber: number;
+  data: Blob;
+  headers: UploadAttachmentPartHeaders;
+};
+
+/**
+ * @summary Send one part of a file
+ */
+export const useUploadAttachmentPart = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | PayloadTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof uploadAttachmentPart>>,
+      TError,
+      UploadAttachmentPartMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof uploadAttachmentPart>>,
+  TError,
+  UploadAttachmentPartMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUploadAttachmentPartMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCompleteAttachmentUploadUrl = (
+  organizationId: string,
+  uploadId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/attachment-uploads/${encodeURIComponent(String(uploadId))}/complete`;
+};
+
+/**
+ * Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+ * @summary Finish an upload
+ */
+export const completeAttachmentUpload = async (
+  organizationId: string,
+  uploadId: string,
+  headers: CompleteAttachmentUploadHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Attachment> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<Attachment>(
+    getCompleteAttachmentUploadUrl(organizationId, uploadId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCompleteAttachmentUploadMutationKey = () =>
+  ["completeAttachmentUpload"] as const;
+
+export const getCompleteAttachmentUploadMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | UnsupportedFileResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof completeAttachmentUpload>>,
+    TError,
+    CompleteAttachmentUploadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof completeAttachmentUpload>>,
+  TError,
+  CompleteAttachmentUploadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCompleteAttachmentUploadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof completeAttachmentUpload>>,
+    CompleteAttachmentUploadMutationVariables
+  > = (props) => {
+    const { organizationId, uploadId, headers } = props ?? {};
+
+    return completeAttachmentUpload(
+      organizationId,
+      uploadId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CompleteAttachmentUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof completeAttachmentUpload>>
+>;
+
+export type CompleteAttachmentUploadMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | AttachmentUploadNotFoundResponse
+  | AttachmentUploadConflictResponse
+  | UnsupportedFileResponse
+  | AttachmentTooLargeResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | ServiceUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CompleteAttachmentUploadMutationVariables = {
+  organizationId: string;
+  uploadId: string;
+  headers: CompleteAttachmentUploadHeaders;
+};
+
+/**
+ * @summary Finish an upload
+ */
+export const useCompleteAttachmentUpload = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | AttachmentUploadNotFoundResponse
+    | AttachmentUploadConflictResponse
+    | UnsupportedFileResponse
+    | AttachmentTooLargeResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | ServiceUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof completeAttachmentUpload>>,
+      TError,
+      CompleteAttachmentUploadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof completeAttachmentUpload>>,
+  TError,
+  CompleteAttachmentUploadMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCompleteAttachmentUploadMutationOptions(options),
     queryClient,
   );
 };
