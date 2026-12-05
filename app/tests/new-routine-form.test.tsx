@@ -207,6 +207,102 @@ test("a draft the Routines box read fills in the form", async () => {
   );
 });
 
+/**
+ * `browserTimeZone` reads `resolvedOptions().timeZone`. One test pins the browser so a draft's
+ * zone and the page's own zone are different.
+ */
+function pinBrowserTimeZone(timeZone: string): () => void {
+  const original = Intl.DateTimeFormat.prototype.resolvedOptions;
+  Intl.DateTimeFormat.prototype.resolvedOptions = function (
+    this: Intl.DateTimeFormat,
+  ) {
+    return { ...original.call(this), timeZone };
+  };
+  return () => {
+    Intl.DateTimeFormat.prototype.resolvedOptions = original;
+  };
+}
+
+test("Finish saves 09:00 in the draft's time zone, not the browser's", async () => {
+  const restore = pinBrowserTimeZone("America/Los_Angeles");
+  try {
+    serving();
+    const view = draw({
+      draft: {
+        instruction: "Send me yesterday's leads",
+        title: "",
+        does: "act",
+        starts: "unsaid",
+        cron: null,
+        timezone: "America/New_York",
+        doneWhen: "",
+        conversationId: "c1",
+        intervalMinutes: null,
+      },
+    });
+    const user = userEvent.setup({ document });
+    // The sentence named New York and left the time out. The form shows that zone.
+    await view.findByLabelText("When");
+    expect(view.container.textContent).toContain(
+      "your time (America/New_York)",
+    );
+    await choose(view, user, "When", "Every day");
+    expect(
+      ((await view.findByLabelText("Time")) as HTMLInputElement).value,
+    ).toBe("09:00");
+    await user.click(
+      await view.findByRole("button", { name: "Create routine" }),
+    );
+    await waitFor(() => expect(writes()).not.toHaveLength(0));
+    await settleReactWork();
+    const created = writes().find(
+      ([method, path]) =>
+        method === "POST" && path === "/api/v2/organizations/default/routines",
+    );
+    expect(created?.[2]).toMatchObject({
+      cron: "0 9 * * *",
+      timezone: "America/New_York",
+    });
+
+    cleanup();
+    queryClient.clear();
+    serving();
+    const plain = draw();
+    await user.type(
+      await plain.findByLabelText("What to do"),
+      "Send me yesterday's leads",
+    );
+    await plain.findByLabelText("When");
+    expect(plain.container.textContent).toContain(
+      "your time (America/Los_Angeles)",
+    );
+    await choose(plain, user, "When", "Every day");
+    await user.click(
+      await plain.findByRole("button", { name: "Create routine" }),
+    );
+    await waitFor(() =>
+      expect(
+        writes().some(
+          ([method, path]) =>
+            method === "POST" &&
+            path === "/api/v2/organizations/default/routines",
+        ),
+      ).toBe(true),
+    );
+    await settleReactWork();
+    const local = writes().find(
+      ([method, path]) =>
+        method === "POST" && path === "/api/v2/organizations/default/routines",
+    );
+    expect(local?.[2]).toMatchObject({
+      cron: "0 9 * * *",
+      timezone: "America/Los_Angeles",
+    });
+  } finally {
+    restore();
+  }
+});
+
 test("the default answers make a routine", async () => {
   serving();
   const view = draw();

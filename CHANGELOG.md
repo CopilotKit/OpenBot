@@ -1228,6 +1228,13 @@ Tests (Windows-only tests run in real Windows PowerShell on CI's Windows job):
   address anybody else can open.
 - **Moving to OpenBot Cloud carries artifacts,** each with every version and the files it uses.
 
+**Bots.**
+
+- **Finish keeps the time zone a sentence already named.** Completing New routine from Finish
+  saved the time you picked in the browser's time zone, even when the sentence had named another.
+  The form now shows and saves that zone, the same one the box uses when it makes the routine
+  itself. A routine started from the form, with no sentence, still uses the browser's zone.
+
 **Security.**
 
 - **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser

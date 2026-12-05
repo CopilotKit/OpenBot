@@ -147,7 +147,9 @@ No line has a close button. A line goes when the next sentence is sent or the pa
 
 **What it sends to the form.** When the sentence is a routine but isn't enough to make one, the line
 says what is missing in the Bot's words and **Finish** opens New routine with the answers so far and
-the Bot already chosen:
+the Bot already chosen. The time zone is one of those answers: a time added on the form is shown and
+saved in it, the same zone the box writes when the sentence was already complete. A New routine
+opened with no sentence still uses the browser's zone.
 
 - **No when**: "*Bot* needs to know when for "*name*"".
 - **An event**: it starts when something happens, and the sentence didn't say which: "*Bot* needs to
