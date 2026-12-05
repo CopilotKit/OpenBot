@@ -141,8 +141,10 @@ test("a result in several text parts reads as those parts, a paragraph each", as
 
   const view = draw(read.messages);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
-  fireEvent.click(view.getByText("Worked through 1 step"));
-  expect(await view.findByText("Search")).toBeTruthy();
+  // On an app, the line names it and goes on in lower case: "<app>  worked through 1 step".
+  fireEvent.click(view.getByText("worked through 1 step"));
+  // An app's step in the line is a row that opens to its answer, as a person opens it.
+  fireEvent.click(await view.findByText("Search"));
   // Each part its own paragraph: run together, they read "Found 2 pages Ribbon diagrams …".
   expect(view.getByText("Found 2 pages").tagName).toBe("P");
   expect(view.getByText("Ribbon diagrams Protein folds").tagName).toBe("P");

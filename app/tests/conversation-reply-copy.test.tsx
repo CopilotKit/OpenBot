@@ -149,9 +149,8 @@ test("a finished reply in a conversation has one Copy, which copies the reply's 
 
   fireEvent.click(copy);
   await flush();
-  expect(copied).toEqual([
-    "Let me look at your calendar.\n\nYou have **nothing** booked today.",
-  ]);
+  // The reply's words: what the Bot said on the way is in the turn's line, with the steps it took.
+  expect(copied).toEqual(["You have **nothing** booked today."]);
   expect(events).toEqual([
     {
       kind: "result_copied",

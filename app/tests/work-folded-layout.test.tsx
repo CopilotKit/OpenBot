@@ -149,13 +149,13 @@ async function open(
   await page
     .getByRole("region", { name: "Conversation" })
     .waitFor({ timeout: 15_000 });
-  // The work's one line, and beside it the side rail's commands. What the line holds is drawn only
-  // once it is opened (`useDrawnOnceOpened`, tool-line.tsx, #2782).
-  await page
-    .locator("summary", {
-      hasText: state === "done" ? WORK_LINE : "Running a command…",
-    })
-    .waitFor({ timeout: 15_000 });
+  // The turn's one line (`TurnLine`), and beside it the side rail's commands. Done, what the line
+  // holds is drawn only once it is opened (`useDrawnOnceOpened`, tool-line.tsx, #2782); running, it
+  // is open, and the command under way is a row of it.
+  await (state === "done"
+    ? page.locator("summary", { hasText: WORK_LINE })
+    : page.locator('[data-slot="turn-line"][data-running]')
+  ).waitFor({ timeout: 15_000 });
   await page
     .locator('aside[aria-label="Computer activity"] section[aria-label="Ran"]')
     .first()
@@ -356,7 +356,7 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
           }
         }, 90_000);
 
-        test(`shimmers on the work's line and names the command while it runs, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`shimmers on the turn's line, and its open list names the command while it runs, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window, "running");
           try {
             // The rows' entrances over, and the band caught part-way across, for the picture.
@@ -387,10 +387,11 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
               name: "Conversation",
             });
 
-            // One line for the run, shimmering, saying a command is running.
-            const line = conversation.locator("summary .tool-line-running", {
-              hasText: "Running a command…",
-            });
+            // One line for the turn, shimmering, saying the Bot is at work.
+            const turn = conversation.locator(
+              '[data-slot="turn-line"][data-running]',
+            );
+            const line = turn.locator(":scope > summary .tool-line-running");
             expect(await line.count()).toBe(1);
             expect(await line.isVisible()).toBe(true);
             expect(
@@ -398,17 +399,15 @@ describe.skipIf(!asked)("a Bot's work in a conversation", () => {
                 (element) => getComputedStyle(element).animationName,
               ),
             ).toBe("tool-line-shimmer");
-            // Under it, the command running now, shimmering too.
-            const now = conversation.getByRole("list", { name: "Working now" });
+            // Under it, open, the command running now: a row of the line naming what runs, shimmering.
+            const now = turn
+              .locator("li")
+              .filter({ hasText: "python3 save_csv.py top-articles.csv" })
+              .last();
             expect(await now.isVisible()).toBe(true);
-            expect(await now.textContent()).toContain(
-              "python3 save_csv.py top-articles.csv",
+            expect(await now.locator(".tool-line-running").isVisible()).toBe(
+              true,
             );
-            expect(
-              await now
-                .locator(".tool-line-running", { hasText: "Running a command" })
-                .isVisible(),
-            ).toBe(true);
             // What the commands printed stays behind the fold in the conversation.
             expect(
               (

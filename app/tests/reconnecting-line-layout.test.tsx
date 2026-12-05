@@ -6,13 +6,13 @@ import { compile } from "tailwindcss";
 import { test } from "./renderer-crash";
 
 /**
- * "Reconnecting…" on a turn's live line, in a real browser.
+ * "Reconnecting…" on a turn's line, in a real browser.
  *
  * A Bot whose model connection drops tries again by itself, and its run says so
- * (`openbot.reconnecting`, then `openbot.reconnected`). The live line says "Reconnecting…" while it
- * waits: the line that said "Thinking", in the same place, size, colour and shimmer, and nothing
- * else on the page changes. Mid-turn it comes back under what the Bot already said, and goes when
- * the Bot carries on. reconnecting-line.test.tsx holds the behaviour; this is how it looks, in the
+ * (`openbot.reconnecting`, then `openbot.reconnected`). The turn's line (`TurnLine`) says
+ * "Reconnecting…" while it waits: the line that said "Thinking", in the same place, size, colour and
+ * shimmer, and nothing else on the page changes. Mid-turn it says so in the same place, above what
+ * the Bot already said, and says "Writing…" again when the Bot carries on. reconnecting-line.test.tsx holds the behaviour; this is how it looks, in the
  * app's stylesheet, in a wide window and a phone-width one.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/reconnecting-line-layout.test.tsx
@@ -210,9 +210,10 @@ type LiveLine = {
 
 function liveLine(page: Page): Promise<LiveLine> {
   return page.evaluate((): LiveLine => {
+    // What the running turn's line says, shimmering (`TurnLine`).
     const lines = [
       ...document.querySelectorAll<HTMLElement>(
-        '[role="status"].tool-line-running',
+        '[data-slot="turn-line"][data-running] > summary .tool-line-running [role="status"]',
       ),
     ];
     const line = lines[0];
@@ -234,11 +235,11 @@ function liveLine(page: Page): Promise<LiveLine> {
   });
 }
 
-/** Where the Bot's words end, to see the live line sits under them. */
-const wordsBottom = (page: Page) =>
+/** Where the Bot's words start, to see the turn's line sits above them. */
+const wordsTop = (page: Page) =>
   page
     .getByText(SAID)
-    .evaluate((element) => Math.round(element.getBoundingClientRect().bottom));
+    .evaluate((element) => Math.round(element.getBoundingClientRect().top));
 
 describe.skipIf(!asked)("Reconnecting… on the live line", () => {
   for (const engine of engines)
@@ -272,14 +273,17 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
             await page.getByText("Thinking", { exact: true }).waitFor();
             expect(await liveLine(page)).toEqual(thinking);
 
-            // The Bot speaks; nothing else says it is working.
+            // The Bot speaks: the same line, in the same place, says it is writing.
             await say(page, "words");
             await page.getByText(SAID).waitFor();
             await style(page);
-            expect(await liveLine(page)).toEqual({ count: 0 });
+            expect(await liveLine(page)).toEqual({
+              ...thinking,
+              text: "Writing…",
+            });
             await shoot(page, "3-words", name);
 
-            // Its next model call drops: the line comes back under its words.
+            // Its next model call drops: the same line, above its words, says so.
             await say(page, "dropped");
             await page.getByText("Reconnecting…").waitFor();
             await style(page);
@@ -288,6 +292,7 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
             expect(midTurn).toMatchObject({
               count: 1,
               text: "Reconnecting…",
+              top: thinking.top,
               left: thinking.left,
               size: thinking.size,
               color: thinking.color,
@@ -296,17 +301,21 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
               sideways: false,
             });
             expect(
-              (midTurn as { top: number }).top >= (await wordsBottom(page)),
+              (midTurn as { top: number }).top < (await wordsTop(page)),
             ).toBe(true);
 
-            // It carries on: the line is gone, and the turn ends.
+            // It carries on: the line says it is writing again, and the turn ends.
             await say(page, "more");
             await page.getByText("Costs held flat.").waitFor();
             await page
               .getByText("Reconnecting…")
               .waitFor({ state: "detached" });
             await style(page);
-            expect(await liveLine(page)).toEqual({ count: 0 });
+            expect(await liveLine(page)).toMatchObject({
+              count: 1,
+              text: "Writing…",
+              top: thinking.top,
+            });
             // The new words finish fading in before they are shot.
             await page.waitForFunction(() =>
               [

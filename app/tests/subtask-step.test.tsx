@@ -405,7 +405,7 @@ test("subtasks started together share one line that counts them while their turn
  * minutes each line said only "Working", which reads the same as a Bot that has stopped. Its line,
  * closed, now says how many steps it has taken and what it is doing, and keeps up as it works.
  */
-test("while it works, the folded line shows the subtask under way: what it was asked, the step it is on and how many it has taken", async () => {
+test("while it works, the turn's line, folded, shows the subtask under way: what it was asked, the step it is on and how many it has taken", async () => {
   const threadId = await subagentThreadId(
     answered.parentThreadId,
     answered.call.id,
@@ -414,10 +414,12 @@ test("while it works, the folded line shows the subtask under way: what it was a
     ...answered.subagent.slice(0, 2),
   ]);
   expect(await view.findByText("Working on a subtask…")).toBeTruthy();
-  // Nothing opened: the turn's line is folded, and what is under way shows beneath it.
+  // The turn's line is open while it works; folded by the person, what is under way shows beneath it.
   const group = view
     .getByText("Working on a subtask…")
     .closest("details") as HTMLDetailsElement;
+  expect(group.open).toBe(true);
+  fireEvent.click(group.querySelector("summary") as HTMLElement);
   expect(group.open).toBe(false);
   const line = () => within(view.getByRole("list", { name: "Working now" }));
   expect(line().getByText(/For customer account Birch Labs/)).toBeTruthy();
@@ -510,9 +512,9 @@ test("a working subagent with hundreds of steps, whose thread takes seconds to r
     { settled: false, busy: true },
     longThread(300),
   );
-  const line = () => within(view.getByRole("list", { name: "Working now" }));
+  // Its row, open in the turn's line while it works, says how many steps it has taken.
   expect(
-    await line().findByText("300 steps", {}, { timeout: 6_000 }),
+    await view.findByText(/300 steps/, {}, { timeout: 6_000 }),
   ).toBeTruthy();
 }, 15_000);
 

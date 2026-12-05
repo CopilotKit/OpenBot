@@ -11,13 +11,14 @@ export function openEveryFold(root: ParentNode): void {
 }
 
 /**
- * Each finished turn's "Worked for" line under `root` opened, and nothing inside it: what the turn
- * did on the way to its answer, as a person opens it to read it. Its rows are drawn once it is.
+ * Each finished turn's line under `root` opened, and nothing inside it: what the turn did on the way
+ * to its answer, as a person opens it to read it. Its rows are drawn once it is. A task's turn folds
+ * into "Worked for" (`WorkedFor`), a conversation's into its turn line (`TurnLine`).
  */
 export function openWorkedFor(root: ParentNode): void {
   openFolds(
     root,
-    '[data-slot="worked-for"] > details:not([open]) > summary, [data-slot="worked-for"] > div > details:not([open]) > summary',
+    '[data-slot="worked-for"] > details:not([open]) > summary, [data-slot="worked-for"] > div > details:not([open]) > summary, details[data-slot="turn-line"]:not([open]) > summary',
   );
 }
 

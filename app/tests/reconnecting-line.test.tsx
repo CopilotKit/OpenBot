@@ -173,8 +173,17 @@ function open(agent: DroppingBot) {
 const SHIMMER = "tool-line-running";
 
 /** The turn's live line, the one `role="status"` line that shimmers. */
+/**
+ * What the turn's line says while the run is going, as a screen reader is told it (`TurnLine`): the
+ * line itself shimmers. Nothing while nothing is going.
+ */
 function liveLine(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`[role="status"].${SHIMMER}`);
+  const status = document.querySelector<HTMLElement>(
+    '[data-slot="turn-line"][data-running] > summary [role="status"]',
+  );
+  if (!status) return null;
+  expect(status.closest(`.${SHIMMER}`)).not.toBeNull();
+  return status;
 }
 
 test("while the Bot waits to reconnect, the live line says Reconnecting…, then Thinking again once it is back", async () => {
@@ -207,7 +216,7 @@ test("while the Bot waits to reconnect, the live line says Reconnecting…, then
   await waitFor(() => expect(liveLine()).toBeNull());
 });
 
-test("mid-turn, under what the Bot already said, Reconnecting… shows and goes when the Bot speaks again or the run ends", async () => {
+test("mid-turn, the turn's line above what the Bot already said says Reconnecting…, and stops when the Bot speaks again or the run ends", async () => {
   const bot = new DroppingBot();
   const view = open(bot);
   let running: Promise<unknown> = Promise.resolve();
@@ -218,8 +227,8 @@ test("mid-turn, under what the Bot already said, Reconnecting… shows and goes 
     bot.wordsEnd("a1");
   });
   await view.findByText("Revenue grew 12% this quarter.");
-  // The Bot's words are the last thing on screen: nothing else says it is working.
-  expect(liveLine()).toBeNull();
+  // The Bot's words are the last thing on screen, and the turn's line above them says it is writing.
+  expect(liveLine()?.textContent).toBe("Writing…");
 
   // Its next model call dropped.
   await act(async () => bot.reconnecting(1));
