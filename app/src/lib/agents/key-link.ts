@@ -1,5 +1,3 @@
-import { keepCameFrom } from "@/lib/came-from";
-
 /**
  * The way to a Bot's key: the screen under its Setup where the key is added, replaced or removed
  * (`/bots/$agentId/setup/key`). Only for whoever manages the Bot; anybody else is linked nothing.
@@ -11,8 +9,6 @@ export function botKeyLink(agentId: string) {
   return {
     to: "/bots/$agentId/setup/key",
     params: { agentId },
-    // From the Key row on Setup, the Bot's page keeps its way back (lib/came-from.ts).
-    state: keepCameFrom,
   } as const;
 }
 

@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { useBotPageLink } from "@/lib/came-from";
 
 /**
  * OpenDots' coworker home: the Bot you are about to talk to, centred above an empty conversation.
@@ -14,7 +13,6 @@ import { useBotPageLink } from "@/lib/came-from";
  */
 export function CoworkerPersona({ botId }: { botId: string }) {
   const agents = useQuery(agentListQueryOptions());
-  const toBotPage = useBotPageLink();
   const bot = agents.data?.find((agent) => agent.id === botId);
   if (!bot) return null;
   return (
@@ -37,7 +35,8 @@ export function CoworkerPersona({ botId }: { botId: string }) {
         ) : null}
         <Link
           className="pointer-events-auto inline-flex items-center gap-[5px] rounded-md text-[12px] text-(--opendots-text-button) outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          {...toBotPage(bot.id)}
+          params={{ agentId: bot.id }}
+          to="/bots/$agentId"
         >
           Edit Bot <IconDots className="size-3.5" />
         </Link>

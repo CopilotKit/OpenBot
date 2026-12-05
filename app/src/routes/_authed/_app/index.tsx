@@ -27,7 +27,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
 import { firstConversationGreeting } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { useNamesThisPage } from "@/lib/came-from";
 import {
   beginPendingStart,
   endPendingStart,
@@ -187,8 +186,6 @@ function RouteComponent() {
   const { ask, bot } = useSearch({ strict: false });
   /** The Bot the box is locked to (`?bot=`), from the person's own roster: a stale id is no Bot. */
   const lockedBot = bot ? agents?.find((agent) => agent.id === bot) : undefined;
-  // A Bot's page opened from here says so on its Back: a locked box is the sidebar's New conversation.
-  useNamesThisPage(lockedBot ? "New conversation" : "Home");
   /*
    * Where the box keeps its unsent words: home's own, and each locked Bot's box its own. One key for
    * the box and for the start that sends from it, so a sent message's words are let go: the start

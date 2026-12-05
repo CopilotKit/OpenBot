@@ -26,7 +26,6 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { approvalSettingsOptions, ruleCoversBot } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { keepCameFrom } from "@/lib/came-from";
 import { destinationsQueryOptions } from "@/lib/delivery";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -231,14 +230,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
           <Fragment key={to}>
             {index > 0 ? <Separator /> : null}
             <Item
-              // The Bot's page keeps its way back for when the person comes back up to it.
-              render={
-                <Link
-                  params={{ agentId: agent.id }}
-                  state={keepCameFrom}
-                  to={to}
-                />
-              }
+              render={<Link params={{ agentId: agent.id }} to={to} />}
               size="sm"
             >
               <ItemContent>

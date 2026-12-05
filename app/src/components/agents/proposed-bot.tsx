@@ -10,7 +10,6 @@ import {
   type ProposedBot,
   wasCreated,
 } from "@/lib/agents/proposal";
-import { useBotPageLink } from "@/lib/came-from";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 
 /**
@@ -225,11 +224,11 @@ function TalkToIt({
   agentId: string;
   name: string | undefined;
 }) {
-  const toBotPage = useBotPageLink();
   return (
     <Link
       className="mt-2 inline-block text-sm underline underline-offset-4"
-      {...toBotPage(agentId)}
+      params={{ agentId }}
+      to="/bots/$agentId"
     >
       Open {name?.trim() || "the Bot"}
     </Link>

@@ -34,7 +34,6 @@ import {
   type BotAttention,
   botAttentionQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
-import { useBotPageLink } from "@/lib/came-from";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { loadFailure } from "@/lib/load-failure";
 
@@ -239,7 +238,6 @@ function RosterRow({
   state: BotAttention | undefined;
 }) {
   const stopped = useStoppedTasks();
-  const toBotPage = useBotPageLink();
   /*
    * A Bot nobody owns is the organization's, used by everyone in it, and only an admin gives it
    * apps: said on its row, so nobody takes it for a Bot of their own (found in dogfooding).
@@ -254,7 +252,10 @@ function RosterRow({
     : "";
   const waiting = state ? waitingOnYou(state) : 0;
   return (
-    <Item render={<Link {...toBotPage(agent.id)} />} size="sm">
+    <Item
+      render={<Link params={{ agentId: agent.id }} to="/bots/$agentId" />}
+      size="sm"
+    >
       <ItemMedia>
         <AbstractAvatar name={agent.name} seed={agent.avatarSeed} size={28} />
       </ItemMedia>

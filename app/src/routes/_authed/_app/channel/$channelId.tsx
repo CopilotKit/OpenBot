@@ -29,7 +29,6 @@ import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
-import { useNamesConversationPage } from "@/lib/channels/names-page";
 import {
   type AgentChannel,
   channelQueryOptions,
@@ -85,8 +84,6 @@ function RouteComponent() {
    */
   const listed = listedChannel(useQueryClient(), channelId);
   const named = channel.data ?? listed;
-  // A Bot's page opened from here says the conversation's title on its Back.
-  useNamesConversationPage(channelId);
   // The connection line says why nothing loads; the pane says only that the conversation will show.
   const { lost } = useConnectionLost();
   // Named in a failure only for somebody with another organization the conversation could be in.

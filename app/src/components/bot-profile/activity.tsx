@@ -52,7 +52,6 @@ import type {
   ActivityKind,
   BotActivity,
 } from "@/lib/bot-lifecycle/queries";
-import { keepCameFrom } from "@/lib/came-from";
 import { conversationTitle } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -92,21 +91,13 @@ function linkFor(item: ActivityItem, agentId: string) {
       <Link to="/channel/$channelId" params={{ channelId: item.channelId }} />
     );
   switch (item.kind) {
-    // The Bot's own pages: its page keeps its way back (lib/came-from.ts).
     case "approval":
     case "question":
-      return (
-        <Link params={{ agentId }} state={keepCameFrom} to="/bots/$agentId" />
-      );
+      return <Link params={{ agentId }} to="/bots/$agentId" />;
     case "responsibility":
+      return <Link params={{ agentId }} to="/bots/$agentId/routines" />;
     case "routine":
-      return (
-        <Link
-          params={{ agentId }}
-          state={keepCameFrom}
-          to="/bots/$agentId/routines"
-        />
-      );
+      return <Link params={{ agentId }} to="/bots/$agentId/routines" />;
     default:
       return null;
   }
@@ -339,13 +330,7 @@ function AllActivityItem({
 }) {
   return (
     <Item
-      render={
-        <Link
-          params={{ agentId }}
-          state={keepCameFrom}
-          to="/bots/$agentId/activity"
-        />
-      }
+      render={<Link params={{ agentId }} to="/bots/$agentId/activity" />}
       size="sm"
     >
       <ItemContent>

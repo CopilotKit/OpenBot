@@ -43,7 +43,6 @@ import {
   orderBots,
   useOpenBot,
 } from "@/lib/bots/panel";
-import { useBotPageLink } from "@/lib/came-from";
 import { untitledLine } from "@/lib/channels/label";
 import {
   botConversationsInfiniteQueryOptions,
@@ -222,8 +221,6 @@ function BotRow({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  // Its page's Back comes back to the page the person is on (lib/came-from.ts).
-  const toBotPage = useBotPageLink();
   const reduceMotion = useReducedMotion();
   return (
     <li className="flex flex-col">
@@ -250,7 +247,14 @@ function BotRow({
             </button>
           </ContextMenuTrigger>
           <ContextMenuContent>
-            <ContextMenuItem onClick={() => void navigate(toBotPage(bot.id))}>
+            <ContextMenuItem
+              onClick={() =>
+                void navigate({
+                  params: { agentId: bot.id },
+                  to: "/bots/$agentId",
+                })
+              }
+            >
               <IconSettings />
               Manage {bot.name}
             </ContextMenuItem>
@@ -270,7 +274,8 @@ function BotRow({
               <Link
                 aria-label={`${bot.name} settings`}
                 className={BOT_ROW_SQUARE}
-                {...toBotPage(bot.id)}
+                params={{ agentId: bot.id }}
+                to="/bots/$agentId"
               >
                 <IconSettings aria-hidden="true" className="size-4" />
               </Link>

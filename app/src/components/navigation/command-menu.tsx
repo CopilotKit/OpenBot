@@ -19,7 +19,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { useBotPageLink } from "@/lib/came-from";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
@@ -158,7 +157,6 @@ export function CommandMenu() {
 
 function CommandMenuBody({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
-  const toBotPage = useBotPageLink();
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -216,7 +214,13 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
           <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
         </span>
       ),
-      go: go(() => void navigate(toBotPage(bot.id))),
+      go: go(
+        () =>
+          void navigate({
+            to: "/bots/$agentId",
+            params: { agentId: bot.id },
+          }),
+      ),
     }));
 
   const channels: ChannelSummary[] = searching

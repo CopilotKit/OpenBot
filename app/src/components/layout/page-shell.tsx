@@ -1,7 +1,6 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
 import type * as React from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
-import { useNamesThisPage } from "@/lib/came-from";
 import { cn } from "@/lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -77,8 +76,6 @@ export function PageShell({
    */
   const showToggle = useSidebarToggleVisible();
   const bar = showToggle || !!backButton;
-  // A Bot's page opened from here says this page's title on its Back (lib/came-from.ts).
-  useNamesThisPage(title);
 
   const header = (
     <PageHeader
