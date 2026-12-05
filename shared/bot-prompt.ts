@@ -1407,9 +1407,68 @@ export function promptSection(
   return trimmed ? [`<${tag}>\n${trimmed}\n</${tag}>`] : [];
 }
 
+/*
+ * ---------------------------------------------------------------------------------------------
+ * DATES AND THE LATEST STATE (parity round 2, R3). Its own section, so the rules about time sit
+ * together and apart from the rest.
+ * ---------------------------------------------------------------------------------------------
+ */
+
+/**
+ * How a Bot reads dates against now, and reports the state of something as it stands now.
+ *
+ * Found in the side by side with Claude on Opus 5.5 (2026-12-04, re-measured on staging), each with
+ * the date and the person's time zone already in the prompt ({@link todayGuidance}):
+ *
+ * - DUE TODAY IS NOT LATE. Asked whether the roadmap was behind, a Bot said "Yes, some of it is
+ *   behind. The current cycle ... ends today", and counted that cycle's open items as behind. Claude
+ *   framed the same items as due today. So the rule names the boundary: due or ending today is due
+ *   today, late only once its day (or its time, when it has one) has passed, and what is due today
+ *   is kept apart from what is behind.
+ * - A RELATIVE WINDOW IS WORKED OUT FROM NOW, AND SAID. Asked about "last week", both products took
+ *   the calendar week before this one and said so; the dates were the Bot's guess, saved only by being
+ *   stated. So every relative window is worked out from now in the person's zone, its dates are said,
+ *   and where it could mean more than one span the usual reading is taken and named, never asked:
+ *   OpenBot asks fewer needless questions than Claude, and that has to hold.
+ * - THE NEWEST ACTIVITY BEFORE THE STATE. Asked to brief three customers, a Bot missed one customer's
+ *   newest ask, posted at 12:17 that day, and listed a follow-up David had already settled at 09:03.
+ *   It reported state from what it found first. So before a state or an open item is reported, its
+ *   newest activity up to now is read, wherever it could be, and what later activity settled is not
+ *   reported as open.
+ *
+ * No app or tool is named: the same holds for a tracker, a thread, a CRM record or a page, and for
+ * a connected Bot as much as a built-in one. A time a result gives in UTC is turned into the
+ * person's zone first, since an app's timestamps are often UTC and the day can differ.
+ */
+const DATES_AND_STATE_LINES = [
+  "Read every date and time against now: today's date and the time you are told below, in the",
+  "person's time zone. Turn a time a result gives in UTC or another zone into theirs before you compare",
+  "it, since the day can differ.",
+  "",
+  "Something due or ending today is due today, not late, overdue or behind, and so is anything due",
+  "later. It is late only once its day has passed, or its time of day when it has one. When you report",
+  "what is late or behind, count only what is past its date and still not done, and give what is due",
+  "today apart from it, as due today.",
+  "",
+  "Work out a relative window, such as 'today', 'yesterday', 'this morning', 'the last 24 hours', 'this",
+  "week', 'last week' or 'this cycle', from now in the person's time zone, and say the dates you used,",
+  "such as 'last week (Mon Nov 23 to Sun Nov 29)'. Where it could mean more than one span, take the",
+  "usual reading, say which, and carry on.",
+  "",
+  "Before you report how something stands, such as its status, what is still open, or what someone is",
+  "waiting on, read its newest activity up to now: the latest messages, replies, comments, edits and",
+  "updates in every source you hold that could have them, not only the first results you found.",
+  "Results are often sorted by relevance or oldest first, so look for the newest. Something that later",
+  "activity settled (answered, done, decided, cancelled or replaced) is not open: leave it out, or give",
+  "it as settled, with when. Anything newer, today's included, goes in. When what you report could have",
+  "changed since, say when it is from, such as 'as of 12:17 today'.",
+];
+
+export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);
+
 /**
  * The working rules every Bot gets, in their fixed order, after its role: how to work, when to ask,
- * where answers come from, how to answer, how it delivers substantial work (for a run that holds the
+ * where answers come from, how to answer, how it reads dates against now, how it delivers substantial work (for a run that holds the
  * artifact tools), how long a reply is, what a spreadsheet or document looks like, when to use
  * subagents, and what untrusted content is.
  *
@@ -1438,6 +1497,7 @@ export function workingGuidance(options: {
     ),
     ...promptSection("sources", PROVENANCE_GUIDANCE),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
+    ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
     ...artifactsGuidance(options.tools ?? []),
     ...promptSection("replies", REPLY_GUIDANCE),
     ...promptSection("documents", DOCUMENT_GUIDANCE),
@@ -1511,7 +1571,7 @@ export function frameworkGuidance(name: string): string {
 }
 
 /**
- * What day it is, which a model cannot know.
+ * What day and time it is, and where, which a model cannot know.
  *
  * Without it a Bot asked for announcements "this quarter" guessed a quarter from its training data,
  * drew a table for the wrong one, and then reached for `date -I` on the computer, which is a command
@@ -1521,35 +1581,52 @@ export function frameworkGuidance(name: string): string {
  * In the person's own time zone when the run carries it (`person-time-zone.ts`), and said to be, so
  * "tomorrow" late on a Friday in California is Saturday and not the Sunday it already is in UTC,
  * and "9am" is their nine o'clock. In UTC, and said to be, when it does not: a run nobody started
- * from a browser, or a zone this runtime does not know.
+ * from a browser, or a zone this runtime does not know. Then the Bot is told to say which zone its
+ * dates are in, since they may not be the person's.
  *
- * Only the day, so the prompt changes once a day and not on every run, which keeps a provider's
- * prompt cache warm. Last in the prompt for the same reason: everything before it stays a stable
- * prefix.
+ * THE TIME, TO THE HOUR, AND THE ZONE'S OFFSET. Only the day used to be said, as Claude Code and
+ * claude.ai say only the day. A day is not enough to judge what is late or new within it: a task due
+ * at 9am is overdue at 4pm and not at 8am, "the last three hours" and "this morning" have no edges,
+ * and given a routine's next run in UTC a Bot told the person it was tomorrow, six minutes before it
+ * ran. Claude Code's users ask for the same (anthropics/claude-code #55793, #84145: it reasons about
+ * the time of day in UTC). The offset is said beside the zone's name, so a time a result gives in UTC
+ * is turned into the person's without the Bot recalling the zone's rules.
+ *
+ * To the hour and not the minute, so the prompt changes once an hour at most: Anthropic's prompt
+ * cache matches the exact prefix, and a run's whole conversation sits after this line, so a line
+ * that changed on every run would have every turn written to the cache again instead of read from
+ * it. Last in the prompt for the same reason: everything before it stays a stable prefix.
  */
 export function todayGuidance(now: Date, timeZone?: string): string {
-  const local = timeZone ? dayIn(now, timeZone) : undefined;
+  const local = timeZone ? clockIn(now, timeZone) : undefined;
   if (local) {
     return [
-      `Today is ${local.day}, ${local.date} in the person's time zone, ${timeZone}. Use this date for`,
-      `anything relative to now, such as "tomorrow", "this quarter", "last week" or "recent", and this`,
-      `time zone for any time of day the person gives, such as "9am", unless they name another. Do`,
-      "not run a command or start a subagent to find either out.",
+      `Today is ${local.day}, ${local.date} in the person's time zone, ${timeZone} (${local.offset}),`,
+      `and the time there is ${local.hour}. Use this date and time for anything relative to now, such`,
+      `as "tomorrow", "this morning", "this quarter", "last week" or "recent", and this time zone for`,
+      `any time of day the person gives, such as "9am", unless they name another. Do not run a`,
+      "command or start a subagent to find either out.",
     ].join(" ");
   }
+  const utc = clockIn(now, "UTC");
   const day = WEEKDAYS[now.getUTCDay()];
   const date = now.toISOString().slice(0, 10);
   return [
-    `Today is ${day}, ${date} (UTC). Use this date for anything relative to now, such as "this quarter",`,
-    `"last week" or "recent", and do not run a command or start a subagent to find it out.`,
+    `Today is ${day}, ${date} (UTC), and the time is ${utc?.hour ?? "not known"} UTC. Use this date and`,
+    `time for anything relative to now, such as "this quarter", "last week" or "recent", and do not run`,
+    "a command or start a subagent to find it out. The person's own time zone is not known, so say",
+    "which time zone the dates and times you give are in.",
   ].join(" ");
 }
 
-/** The weekday and ISO date `now` falls on in `timeZone`, or undefined when Intl cannot say. */
-function dayIn(
+/**
+ * The weekday, ISO date, hour and UTC offset `now` falls on in `timeZone`, or undefined when Intl
+ * cannot say. The hour is a span ("between 16:00 and 17:00"), so nobody reads it as the minute.
+ */
+function clockIn(
   now: Date,
   timeZone: string,
-): { day: string; date: string } | undefined {
+): { day: string; date: string; hour: string; offset: string } | undefined {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone,
@@ -1557,17 +1634,32 @@ function dayIn(
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "longOffset",
     }).formatToParts(now);
     const part = (type: Intl.DateTimeFormatPartTypes) =>
       parts.find((entry) => entry.type === type)?.value;
-    const [day, year, month, date] = [
+    const [day, year, month, date, hour, zone] = [
       part("weekday"),
       part("year"),
       part("month"),
       part("day"),
+      part("hour"),
+      part("timeZoneName"),
     ];
-    if (!day || !year || !month || !date) return undefined;
-    return { day, date: `${year}-${month}-${date}` };
+    if (!day || !year || !month || !date || !hour || !zone) return undefined;
+    const from = Number(hour);
+    const to =
+      from === 23 ? "midnight" : `${String(from + 1).padStart(2, "0")}:00`;
+    // "GMT-08:00", or a bare "GMT" for UTC itself.
+    const offset = zone === "GMT" ? "UTC+00:00" : zone.replace("GMT", "UTC");
+    return {
+      day,
+      date: `${year}-${month}-${date}`,
+      hour: `between ${String(from).padStart(2, "0")}:00 and ${to}`,
+      offset,
+    };
   } catch {
     return undefined;
   }

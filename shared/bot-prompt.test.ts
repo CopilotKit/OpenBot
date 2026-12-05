@@ -847,6 +847,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "asking",
         "sources",
         "answer_format",
+        "dates_and_state",
         "replies",
         "documents",
         "subagents",
