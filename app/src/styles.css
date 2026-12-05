@@ -25,6 +25,65 @@
 @source "../node_modules/@streamdown/math/dist/*.js";
 
 /*
+ * The menus, selects, popovers, dialogs and tooltips open and close with tw-animate-css's `enter` and
+ * `exit`, which animate opacity, a transform and `filter: blur()` together. tw-animate-css writes only
+ * one end of each: `enter` starts at `blur(0)` and runs to the element's own filter, which is `none`;
+ * `exit` runs the other way. A filter animated to or from `none` with a transform beside it is what
+ * crashes WebKit on Linux (WPE, which the WebKit browser tests run in, and WebKitGTK, which OpenBot
+ * Desktop draws with on Linux): a null pointer in its compositor thread (`ThreadedCompositor`) as it
+ * paints the layers. Home's rise did the same and was fixed the same way (`home-rise` below). Under
+ * the WebKit job's load it crashed or stalled the page as a menu opened: Help in the account menu
+ * (desktop-versions), and Add filter's menus on the audit log (organization-unavailable-chat).
+ *
+ * So both are written whole here, with the blur ending (and starting) at `blur(0)`, which draws the
+ * same. Each fills only as far as it did, so once it is over nothing of it is left on the element.
+ * Written in `@theme`, as tw-animate-css writes them, so Tailwind puts these after its own, and a
+ * browser uses the last `@keyframes` of a name (keyframes-filter-never-none.test.ts holds this).
+ */
+@theme inline {
+  @keyframes enter {
+    from {
+      opacity: var(--tw-enter-opacity, 1);
+      transform: translate3d(
+          var(--tw-enter-translate-x, 0),
+          var(--tw-enter-translate-y, 0),
+          0
+        )
+        scale3d(
+          var(--tw-enter-scale, 1),
+          var(--tw-enter-scale, 1),
+          var(--tw-enter-scale, 1)
+        )
+        rotate(var(--tw-enter-rotate, 0));
+      filter: blur(var(--tw-enter-blur, 0));
+    }
+    to {
+      filter: blur(0);
+    }
+  }
+  @keyframes exit {
+    from {
+      filter: blur(0);
+    }
+    to {
+      opacity: var(--tw-exit-opacity, 1);
+      transform: translate3d(
+          var(--tw-exit-translate-x, 0),
+          var(--tw-exit-translate-y, 0),
+          0
+        )
+        scale3d(
+          var(--tw-exit-scale, 1),
+          var(--tw-exit-scale, 1),
+          var(--tw-exit-scale, 1)
+        )
+        rotate(var(--tw-exit-rotate, 0));
+      filter: blur(var(--tw-exit-blur, 0));
+    }
+  }
+}
+
+/*
  * When less motion is asked for, the menus, selects, popovers and tooltips keep their fade and lose
  * their zoom and slide. tw-animate-css's classes set these in Tailwind's utilities layer, and a rule
  * outside any layer wins over a layer, so no `!important` is needed.
