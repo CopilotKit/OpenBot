@@ -1228,6 +1228,16 @@ Tests (Windows-only tests run in real Windows PowerShell on CI's Windows job):
   address anybody else can open.
 - **Moving to OpenBot Cloud carries artifacts,** each with every version and the files it uses.
 
+**OpenBot Desktop.**
+
+- **On Windows, setup makes its Podman machine with WSL.** Podman's Windows installer asks whether
+  to use WSL or Hyper-V and remembers the answer. With Hyper-V remembered, the machine could not
+  be made on a Windows that has no Hyper-V, such as Windows 11 Home, and setup stopped with
+  `could not find virtual machine: failure advancing enumeration`. On the Windows editions that do
+  have Hyper-V, it made a machine OpenBot could not use, because the user-mode networking that
+  follows belongs to the WSL provider. OpenBot now asks Podman for WSL itself, which is what the
+  rest of the Windows setup expects.
+
 **Security.**
 
 - **The web app turns on Trusted Types** (`require-trusted-types-for 'script'`), so the browser
