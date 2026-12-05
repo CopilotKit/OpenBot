@@ -714,8 +714,8 @@ describe("how a Bot asks, and how an unattended run ends", () => {
 
   test("a line said while working is written to the person, and text written into an app is in its format", () => {
     // Staging, Claude Opus 5.5: "The user named "(S)" exactly, so that's the one." (PX-45) and "The
-    // name matches (S) exactly. Reading its tabs." (PX-46) stood in the chat. Reproduced live, and
-    // gone with these lines (backend `progress-lines-for-the-person.live.test.ts`).
+    // name matches (S) exactly. Reading its tabs." (PX-46) stood in the chat. Reproduced live on
+    // Claude Opus 5.5, and gone with these lines.
     const said = flat(REPLY_GUIDANCE);
     expect(said).toContain(
       "a line you write while you work is read by someone who has not seen your reasoning or your tool results.",

@@ -1129,10 +1129,10 @@ const LAST_PARAGRAPH_LINES = [
  *
  * TEXT WRITTEN INTO AN APP IS IN THAT APP'S FORMAT. A model writes Markdown by habit, and an email,
  * an event, a CRM note or a document written through a plain-text action shows every `**` and `#`.
- * The server fits Markdown to every field whose schema says what it takes (`destination-format.ts` in
- * the back end, at the door every app call passes, for every Bot); this covers the fields that don't
- * say, where only the Bot can choose: the app's action that takes Markdown or rich text, as Claude's
- * own Docs and Slack connectors and Composio's Markdown actions do, or plain words.
+ * The server fits Markdown to every field whose schema says what it takes, at the door every app
+ * call passes, for every Bot; this covers the fields that don't say, where only the Bot can choose:
+ * the app's action that takes Markdown or rich text, as Claude's own Docs and Slack connectors and
+ * Composio's Markdown actions do, or plain words.
  */
 const CLEAN_OUTPUT_LINES = [
   "A line you write while you work is read by someone who has not seen your reasoning or your tool",
