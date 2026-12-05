@@ -30,15 +30,7 @@ import {
 import { pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
-/*
- * A Bot's page has no Back.
- *
- * Reported by Atai: "when clicking on bot, the bot settings page opens. it has a navigate back to all
- * bots which makes no sense since we did not come from all bots page." It said "‹ Bots" whichever way
- * it was opened, and it is mostly opened from the sidebar's gear or from a conversation. Like the
- * other pages the sidebar opens, it now has none. The Bot's own pages (Activity, Memory, Setup and
- * the rest) still lead back up to it by name.
- */
+/** A Bot's page has no Back, however it is opened; the Bot's own pages lead back up to it. */
 
 const originalFetch = globalThis.fetch;
 const clients: QueryClient[] = [];
@@ -114,7 +106,6 @@ function drawAt(path: string) {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
     routeTree: root.addChildren([
-      // Where a Bot's page is mostly opened from: a conversation, by its Bot.
       page("/channel/$channelId", () => (
         <Link params={{ agentId: EXPENSES.id }} to="/bots/$agentId">
           Open Expenses

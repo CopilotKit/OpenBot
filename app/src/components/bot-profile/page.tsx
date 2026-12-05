@@ -6,15 +6,7 @@ import { useBot } from "@/components/bot-profile/use-bot-reads";
 import { PageShell } from "@/components/layout/page-shell";
 import { loadFailure } from "@/lib/load-failure";
 
-/**
- * A Bot's own page: its profile, its settings and what can be done to it.
- *
- * No Back. It said "‹ Bots", but the page is mostly opened from the sidebar's gear or from a
- * conversation, and seldom from the roster, so it offered a page the person had never been on. Like
- * the other pages the sidebar opens, it has none: the sidebar is there to go anywhere else, and the
- * browser's own Back goes where the person was. The Bot's own pages (Memory, Setup and the rest)
- * still lead back up to it by name.
- */
+/** A Bot's own page: its profile, its settings and what can be done to it. */
 export function BotProfileRoutePage({ agentId }: { agentId: string }) {
   const navigate = useNavigate();
   const agent = useBot(agentId);
