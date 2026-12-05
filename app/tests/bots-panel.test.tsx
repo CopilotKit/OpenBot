@@ -641,6 +641,9 @@ test("an open Bot has New conversation first, selected while it is the page", as
     name: "New conversation with Invoice Review",
   });
   expect(fresh.getAttribute("href")).toBe("/?bot=invoice");
+  // The compose mark first, then the words.
+  expect(fresh.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+  expect(fresh.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
   await waitFor(() => expect(fresh.getAttribute("data-status")).toBe("active"));
 });
 

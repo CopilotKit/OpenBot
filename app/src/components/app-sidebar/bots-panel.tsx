@@ -16,6 +16,7 @@ import { BotOrb } from "@/components/agents/bot-orb";
 import { attentionSummary } from "@/components/bot-profile/attention";
 import {
   IconChevronDown,
+  IconPencil,
   IconPlus,
   IconSearch,
   IconSettings,
@@ -334,11 +335,13 @@ function BotRow({
             className={cn(
               buttonVariants({ size: "sm", variant: "ghost" }),
               BOT_LIST_ACTION_ROW,
-              "data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
+              "gap-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
             )}
             search={{ bot: bot.id }}
             to="/"
           >
+            {/* The compose mark: a square and a pencil, as a new message is drawn. */}
+            <IconPencil aria-hidden="true" className="size-4" />
             New conversation
           </Link>
           <BotConversations botId={bot.id} />
