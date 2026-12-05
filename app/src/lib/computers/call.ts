@@ -414,7 +414,7 @@ export function failedComputerCall(
    * being sent round again for as long as a start can take. Whether the person's Try again may work rides along.
    */
   if (body?.cantStart === true) {
-    // The server's own sentence ("The computer can't start. Its disk is full. This call was not performed.").
+    // The server's own sentence ("The computer can't start. It stopped each time it started. This call was not performed.").
     const said =
       typeof body.error === "string" && body.error.length > 0
         ? body.error

@@ -747,7 +747,7 @@ export function ComputerView({
    */
   const computerState: string | undefined = polledState ?? status.data?.state;
   /**
-   * A computer that tried to start and can't (a crash it keeps repeating, its disk full, past its start deadline), as
+   * A computer that tried to start and can't (a crash it keeps repeating, a disk it can't write to, past its start deadline), as
    * the server says it: why, and whether trying again may work. Not a computer on its way up, so nothing waits on it.
    */
   const failure: ComputerFailure | null =

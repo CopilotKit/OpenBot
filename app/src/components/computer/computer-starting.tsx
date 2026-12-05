@@ -86,7 +86,7 @@ export function ComputerStarting({
  * Sized by the frame it is in (a container query): in the small frame beside a conversation the
  * icon is left out, so the heading, the sentence and the buttons fit.
  *
- * A COMPUTER THAT CAN'T START, for a reason starting it again won't change (its disk is full, say), gets no Try
+ * A COMPUTER THAT CAN'T START, for a reason starting it again won't change (it can't write to its own disk, say), gets no Try
  * again: pressed, it would fail the same way. The way to Computers, or asking an admin, is the next step.
  */
 export function ComputerTrouble({

@@ -101,7 +101,7 @@ export type ComputerStatus = {
    * `failed`, why it can't start, written for the person looking at it.
    */
   reason?: string;
-  /** Set when `state` is `failed`: why, as a code (`disk_full`, `crash_loop`, ...). One this app doesn't know is `start_failed`. */
+  /** Set when `state` is `failed`: why, as a code (`crash_loop`, `not_writable`, ...). One this app doesn't know is `start_failed`. */
   reasonCode?: string;
   /** Set when `state` is `failed`: whether starting it again may work, which is when the screen offers Try again. */
   recoverable?: boolean;
