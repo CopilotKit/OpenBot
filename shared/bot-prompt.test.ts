@@ -997,36 +997,34 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain("<grounding>");
       // Decide from the content, never the proxy, for every item the decision turns on.
       expect(said).toContain("decide from the content itself");
+      expect(said).toContain("open it and read that part");
       expect(said).toContain(
-        "open the item and read that part before you decide",
-      );
-      expect(said).toContain(
-        "can tell you which items to open first, but it never settles the question either way",
+        "says which items to open first, never the answer either way",
       );
       expect(said).toContain(
         "open every item that could qualify, however long the list",
       );
       expect(said).toContain(
-        "only when it plainly could not qualify whatever it says inside",
+        "leave unopened only what plainly could not, whatever it says inside",
       );
-      // Where it can't be read, say what the decision rested on.
+      // Where it can't be read, say what the decision rested on: in the answer, never a working
+      // line, which would leak the Bot's deciding into the chat (R4's rule).
+      expect(said).toContain("in your answer, never in a line while you work");
       expect(said).toContain("'no transcript, so i went by the invite list'");
       // Every factual claim traces to a source read in this conversation, drafts included.
       expect(said).toContain("write only what you read");
       expect(said).toContain(
         "in anything you draft, send, post or save comes from something you read in this conversation",
       );
-      expect(said).toContain(
-        "nothing is added to make a message sound natural or warm",
-      );
+      expect(said).toContain("add nothing to sound warm");
       expect(said).toContain("leave a placeholder in square brackets");
       // A plan before a meeting is no record of what happened in it.
       expect(said).toContain(
-        "with no record of the meeting, say nothing about what was covered or agreed there",
+        "with no record, say nothing of what was covered or agreed there",
       );
       // Anthropic's check, bounded to once.
       expect(said).toContain(
-        "read it once against what you read and take out any statement of fact that nothing supports",
+        "read it once against your sources and take out any fact nothing supports",
       );
     },
   );
