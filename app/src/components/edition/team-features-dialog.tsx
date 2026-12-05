@@ -97,10 +97,10 @@ export const TEAM_FEATURES = TEAM_FEATURE_GROUPS.flatMap(
 export type TeamFeaturesView = "business" | "self-hosted";
 
 /**
- * The dialog's title as Self-hosted OpenBot: OpenBot for Business, run by the company itself, with
- * the trademark sign after OpenBot as the sign-in screen marks it.
+ * The dialog's title as Self-hosted OpenBot: OpenBot run by the company itself, with the trademark
+ * sign after OpenBot as the sign-in screen marks it.
  */
-export const SELF_HOSTED_DIALOG_TITLE = "Self-hosted OpenBot for Business";
+export const SELF_HOSTED_DIALOG_TITLE = "Self-hosted OpenBot";
 
 /** Self-hosted OpenBot's line under its title: where it runs. */
 export const SELF_HOSTED_SUMMARY =

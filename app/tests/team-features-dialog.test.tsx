@@ -248,13 +248,13 @@ describe("the team features dialog", () => {
     const view = render(<TeamFeaturesDialog />);
     act(() => openTeamFeatures("sign_in", "self-hosted"));
     const dialog = await view.findByRole("dialog", {
-      name: "Self-hosted OpenBot for Business",
+      name: "Self-hosted OpenBot",
     });
     // Its name, with the sign after OpenBot; and OpenBot Cloud, the other choice, is not in it.
     expect(
       document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")
         ?.textContent,
-    ).toBe("Self-hosted OpenBot™ for Business");
+    ).toBe("Self-hosted OpenBot™");
     expect(dialog.textContent).not.toMatch(/OpenBot™? Cloud/);
     const line = document.getElementById(
       dialog.getAttribute("aria-describedby") ?? "",
@@ -296,7 +296,7 @@ describe("the team features dialog", () => {
     const view = render(<TeamFeaturesDialog />);
     act(() => openTeamFeatures("sign_in", "self-hosted"));
     await view.findByRole("dialog", {
-      name: "Self-hosted OpenBot for Business",
+      name: "Self-hosted OpenBot",
     });
     fireEvent.click(view.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());

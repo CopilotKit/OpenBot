@@ -202,16 +202,20 @@ test("OpenBot Cloud's signed-out screen offers three choices: sign in, Self-host
   expect(document.body.textContent?.match(/trial/gi)).toEqual(["trial"]);
   expect(view.queryByText(/Sign-in isn't set up yet/)).toBeNull();
   expect(document.body.textContent).not.toMatch(SELF_CONTAINED);
-  // Every OpenBot on the screen carries the trademark sign, the business row's too.
-  expect(document.body.textContent).not.toMatch(/OpenBot(?!™)/);
+  // Every OpenBot on the screen carries the trademark sign, the business row's too, except the
+  // plain question under Self-hosted.
+  expect(
+    document.body.textContent?.replace("Already have OpenBot at work?", ""),
+  ).not.toMatch(/OpenBot(?!™)/);
+  expect(document.body.textContent).toContain("Already have OpenBot at work?");
   expect(business.textContent).toContain("OpenBot™ for Business");
 
-  // Self-hosted opens the dialog as Self-hosted OpenBot for Business: where it runs, the guide to
+  // Self-hosted opens the dialog as Self-hosted OpenBot: where it runs, the guide to
   // set it up yourself in a new tab, and beside them the calendar, for a demo or an onboarding
   // session.
   fireEvent.click(selfHosted);
   const dialog = await view.findByRole("dialog", {
-    name: "Self-hosted OpenBot for Business",
+    name: "Self-hosted OpenBot",
   });
   expect(dialog.textContent).toContain(
     "Run it in your own cloud or on-prem, on AWS, Azure, Google Cloud or Kubernetes.",

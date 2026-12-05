@@ -175,7 +175,7 @@ export function CloudSignIn({
         <GoToCompanyOpenBot />
       ) : (
         <p className="mt-4 text-center text-muted-foreground text-sm">
-          <Trademarked>Already have OpenBot at work?</Trademarked>{" "}
+          Already have OpenBot at work?{" "}
           <button
             className="underline underline-offset-4 hover:text-foreground"
             onClick={() => setGoingElsewhere(true)}

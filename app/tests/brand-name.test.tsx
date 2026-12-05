@@ -45,13 +45,13 @@ test.each(["Acme Assistant", "OpenBot is ready", "Bots"])(
 );
 
 /*
- * Where every OpenBot is marked (OpenBot Cloud's sign-in screen and the OpenBot for Business dialog),
- * the sign follows each OpenBot, in prose as in names, and is never read aloud.
+ * Where OpenBot is marked in running words (OpenBot Cloud's sign-in screen and the OpenBot for
+ * Business dialog), the sign follows each OpenBot, in prose as in names, and is never read aloud.
  */
 test.each([
   ["OpenBot for Business", "OpenBot™ for Business"],
-  ["Self-hosted OpenBot for Business", "Self-hosted OpenBot™ for Business"],
-  ["Already have OpenBot at work?", "Already have OpenBot™ at work?"],
+  ["Self-hosted OpenBot", "Self-hosted OpenBot™"],
+  ["Go to your company's OpenBot", "Go to your company's OpenBot™"],
   [
     "That's OpenBot Cloud. Sign in above.",
     "That's OpenBot™ Cloud. Sign in above.",
