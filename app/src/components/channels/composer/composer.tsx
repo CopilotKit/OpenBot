@@ -98,6 +98,8 @@ import { useDictation } from "./use-dictation";
 
 /** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
 const NO_COMMANDS: readonly CommandOption[] = [];
+/** The same for a box with no Bots to mention. */
+const NO_AGENTS: readonly AgentOption[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
 const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
@@ -461,8 +463,8 @@ export function Composer({
   compact = false,
   voiceCall,
   modelPicker,
-  agents = [],
-  lockedAgent,
+  agents: givenAgents = NO_AGENTS,
+  lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
   onQueue,
@@ -482,6 +484,27 @@ export function Composer({
   queuedAttachmentCount = 0,
   draftKey,
 }: ComposerProps) {
+  /*
+   * THE BOTS, AND THE BOT THE BOX IS LOCKED TO, KEPT THE SAME OBJECTS WHILE THEY SAY THE SAME THING.
+   *
+   * The screens build them afresh on every render (`toAgentOptions(...)` in `channel-chat.tsx` and
+   * on Home), and a conversation renders again for every word of an answer as it streams in. Each
+   * new list was a new `triggers` for prompt-area, and a new locked Bot a new `value`, and either
+   * makes prompt-area draw the box again from `value`, after the render that brought them. A key
+   * pressed in that moment is not in that `value` yet: the box was drawn without the letter just
+   * typed, then with it, and the caret was left where the shorter words ended. So the next letters
+   * went in front of the last one ("teh"), and in an empty box the caret went to the start, with
+   * everything typed after it landing ahead of the first letter. Kept the same, they change only
+   * when a Bot does, so an answer streaming in never draws the box again under somebody typing.
+   */
+  const agents = useKeptWhileSame(
+    givenAgents,
+    JSON.stringify(givenAgents.map(agentKey)),
+  );
+  const lockedAgent = useKeptWhileSame(
+    givenLockedAgent,
+    givenLockedAgent ? JSON.stringify(agentKey(givenLockedAgent)) : "",
+  );
   /*
    * Where this composer keeps its unsent message, and what it had kept, read once as it mounts.
    * Words handed in by the caller (`initialValue`, `initialFiles`) are a message being put back on
@@ -2509,6 +2532,21 @@ export function Composer({
       </div>
     </div>
   );
+}
+
+/** What a Bot shows in the box: its chip and its line in the `@` menu. */
+function agentKey(agent: AgentOption) {
+  return [agent.id, agent.name, agent.description ?? null, agent.avatarSeed];
+}
+
+/**
+ * `value`, or the one kept before it while `key` is the same: a new object only once it says
+ * something new. Kept as `chat-transcript.tsx` keeps the names its steps found.
+ */
+function useKeptWhileSame<T>(value: T, key: string): T {
+  const kept = useRef({ key, value });
+  if (kept.current.key !== key) kept.current = { key, value };
+  return kept.current.value;
 }
 
 /** The locked Bot's chip, as `@` would have made it. */
