@@ -1,0 +1,26 @@
+name: Flaky tests set aside
+description: >-
+  Writes the tests set aside, as CI's `changes` job read them once for the whole run (the open
+  flaky-test issues scripts/flaky-tests-watch.ts marked), to flaky-tests-quarantine.json in the
+  runner's temporary folder, where the job's test steps read them (scripts/flaky-tests.ts). It asks
+  GitHub nothing: the test steps hold no token, and neither does a test they run. An empty or
+  missing list sets nothing aside.
+
+# The caller checks the repository out first.
+
+inputs:
+  list:
+    description: The tests set aside, as JSON (`changes`'s `flaky_tests` output).
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: The tests set aside
+      shell: bash
+      env:
+        LIST: ${{ inputs.list }}
+      run: |
+        if [ -n "$LIST" ]; then printf '%s\n' "$LIST"; else echo '{"tests":{}}'; fi \
+          > "$RUNNER_TEMP/flaky-tests-quarantine.json"

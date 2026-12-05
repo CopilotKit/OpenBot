@@ -82,9 +82,9 @@ test("the orb is the large one, named once", () => {
   const view = draw(<ConversationIntro agent={expenseReview} />);
   const orb = view.getByRole("img");
   expect(orb.getAttribute("aria-label")).toBe("Expense Review");
-  // 96px, large enough for its folds.
+  // 96px, with the designers' silk folds.
   expect(orb.style.width).toBe("96px");
-  expect(orb.querySelector(".bot-orb-folds")).not.toBeNull();
+  expect(orb.querySelector(".bot-orb-silk")).not.toBeNull();
 });
 
 test("a paragraph-long role is held to two lines, with the whole text on hover", () => {

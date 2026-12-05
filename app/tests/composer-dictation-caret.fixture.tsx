@@ -22,6 +22,7 @@ import { installDesktopShell } from "./desktop-shell.fixture";
  *
  * `&draft=<words>` opens the box with those words already in it. `&layout=default` draws the full
  * composer Home uses instead of a conversation's compact one. `&theme=dark` draws it dark.
+ * `&locked=1` locks the box to one Bot, as home's box is when a Bot in the Bots panel is pressed.
  */
 const params = new URLSearchParams(location.search);
 if (params.get("theme") === "dark")
@@ -67,6 +68,14 @@ if (source === "desktop") {
   });
 }
 
+/** The Bot a locked box sends to, its chip first in the words. */
+const LOCKED = {
+  id: "general-assistant",
+  name: "General Assistant",
+  avatarSeed: "General Assistant",
+};
+const locked = params.get("locked") === "1";
+
 const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
@@ -78,6 +87,7 @@ if (root) {
               className="relative w-full mt-auto"
               compact={params.get("layout") !== "default"}
               initialValue={params.get("draft") ?? undefined}
+              {...(locked ? { agents: [LOCKED], lockedAgent: LOCKED } : {})}
               onSubmit={() => {}}
             />
           </div>

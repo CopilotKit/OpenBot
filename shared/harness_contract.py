@@ -139,16 +139,133 @@ def gateway_environment(wire: str):
     return environment
 
 
-def with_run_key(body: dict, wire: str) -> dict:
-    """`body` as the server sends a harness it runs: with the run's own gateway token."""
+def with_run_key(body: dict, wire: str, refresh: str | None = None) -> dict:
+    """`body` as the server sends a harness it runs: with the run's own gateway token.
+
+    With `refresh`, the route also carries the credential that renews the token when it runs out.
+    """
+    route = {"via": wire, "token": RUN_KEY, **({"refresh": refresh} if refresh else {})}
     return {
         **body,
         "forwardedProps": {
             **(body.get("forwardedProps") or {}),
-            "openbotModelRoute": {"via": wire, "token": RUN_KEY},
+            "openbotModelRoute": route,
             "openbotOrganization": "contract-organization",
         },
     }
+
+
+# A run's pass that runs out part way, the credential that renews it, and the pass it is renewed to.
+REFRESH_KEY = "obgr_contract-refresh-credential"
+FRESH_KEY = "obgw_contract-fresh-run-token"
+# What the gateway answers a pass that ran out with, on each wire (and `x-openbot-pass: expired`).
+EXPIRED_BODIES = {
+    "anthropic": {
+        "type": "error",
+        "error": {
+            "type": "authentication_error",
+            "message": "OpenBot couldn't tell who sent this model request.",
+        },
+    },
+    "openai": {
+        "error": {
+            "message": "OpenBot couldn't tell who sent this model request.",
+            "type": "authentication_error",
+            "code": "openbot_gateway_401",
+        }
+    },
+}
+
+
+class PassGate:
+    """OpenBot's model gateway's passes, in front of `fake_provider`.
+
+    A model call on a pass in `expired` is refused with the gateway's 401 for a pass that ran out
+    (`x-openbot-pass: expired`, unless not `flagged`: then a bare 401, as a provider's own refusal
+    of a key passes through). `POST /api/model-provider/pass` with `refresh` as its bearer answers
+    `fresh`, unless `refuse_pass`; every credential it was offered is in `passes`. As the server
+    does, it renews only for the engine that holds the pass: the request must also carry `engine`,
+    the engine's `MANAGED_AGENT_TOKEN`, as `x-openbot-agent-token` (each one offered is in
+    `engines`); a model call that carries it is in `leaked`. `renew_delay` holds each renewal that
+    long, so calls that ran out together are seen to wait on one.
+    """
+
+    def __init__(
+        self,
+        *,
+        expired: tuple[str, ...] = (RUN_KEY,),
+        refresh: str = REFRESH_KEY,
+        fresh: str = FRESH_KEY,
+        engine: str = "contract-token",
+        flagged: bool = True,
+        refuse_pass: bool = False,
+        renew_delay: float = 0.0,
+    ):
+        self.expired = set(expired)
+        self.refresh = refresh
+        self.fresh = fresh
+        self.engine = engine
+        self.flagged = flagged
+        self.refuse_pass = refuse_pass
+        self.renew_delay = renew_delay
+        self.passes: list[str] = []
+        self.engines: list[str | None] = []
+        self.leaked: list[str] = []
+
+    async def renew(self, bearer: str, engine: str | None):
+        import asyncio
+
+        from fastapi.responses import JSONResponse
+
+        self.passes.append(bearer)
+        self.engines.append(engine)
+        if self.renew_delay:
+            await asyncio.sleep(self.renew_delay)
+        if self.refuse_pass or bearer != self.refresh or engine != self.engine:
+            return JSONResponse(EXPIRED_BODIES["openai"], status_code=401)
+        return JSONResponse({"token": self.fresh})
+
+    def refusal(self, key: str, path: str):
+        from fastapi.responses import JSONResponse
+
+        if key not in self.expired:
+            return None
+        wire = "anthropic" if path.endswith("/messages") else "openai"
+        headers = {"x-openbot-pass": "expired"} if self.flagged else {}
+        return JSONResponse(EXPIRED_BODIES[wire], status_code=401, headers=headers)
+
+
+def check_pass_refresh(app_for, wire: str, *, path: str = "/", token: str = "contract-token") -> None:
+    """A run whose pass runs out part way renews it once and finishes with its answer.
+
+    The run's first model call is refused because its pass ran out. The harness asks the gateway for
+    a fresh one with the run's refresh credential, once, sends the call again with it, and every
+    later call of the run carries the fresh pass. See `shared/run_model_key.py`.
+    """
+    from fastapi.testclient import TestClient
+
+    keys: list[str] = []
+    gate = PassGate(engine=token)
+    with fake_provider(keys, gate) as (base, bodies):
+        with TestClient(app_for(gateway_environment(wire)(base))) as client:
+            started = len(keys)
+            response = client.post(
+                path,
+                json=with_run_key(conversation(), wire, refresh=REFRESH_KEY),
+                headers={"x-openbot-agent-token": token},
+            )
+            assert response.status_code == 200, response.text
+            types = [e["type"] for e in run_events(response.text)]
+            assert "RUN_FINISHED" in types and "RUN_ERROR" not in types, response.text
+    ran = keys[started:]
+    assert gate.passes == [REFRESH_KEY], gate.passes
+    # The renewal, and only the renewal, carried the engine's own secret.
+    assert gate.engines == [token] and gate.leaked == [], (gate.engines, gate.leaked)
+    assert ran[:1] == [RUN_KEY], ran
+    assert ran[1:] and set(ran[1:]) == {FRESH_KEY}, ran
+    assert bodies, "the model was never answered"
+    text = json.dumps(bodies)
+    assert REFRESH_KEY not in text and FRESH_KEY not in text and RUN_KEY not in text
 
 
 def check_run_keys(keys: list[str], ran_with_token: int, bodies: list[dict]) -> None:
@@ -193,13 +310,16 @@ def check_gateway_keys(app_for, wire: str, *, path: str = "/", token: str = "con
 
 
 @contextmanager
-def fake_provider(keys: list[str] | None = None) -> Iterator[tuple[str, list[dict]]]:
+def fake_provider(
+    keys: list[str] | None = None, gate: PassGate | None = None
+) -> Iterator[tuple[str, list[dict]]]:
     """An OpenAI- and Anthropic-compatible model on localhost that answers "ok" and records bodies.
 
     Yields `(base_url, bodies)`: every request body in arrival order. Serves Chat Completions,
     Responses and Messages, streamed and not, since which one a framework uses is its own choice.
-    Given `keys`, also writes down the key each request presented, as OpenAI's SDK sends it
-    (`Authorization: Bearer`) or Anthropic's (`x-api-key`).
+    Given `keys`, also writes down the key each model request presented, as OpenAI's SDK sends it
+    (`Authorization: Bearer`) or Anthropic's (`x-api-key`). Given `gate`, the gateway's passes
+    stand in front of it (`PassGate`).
     """
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse, StreamingResponse
@@ -207,17 +327,25 @@ def fake_provider(keys: list[str] | None = None) -> Iterator[tuple[str, list[dic
     bodies: list[dict] = []
     app = FastAPI()
 
-    if keys is not None:
+    if keys is not None or gate is not None:
 
         @app.middleware("http")
         async def presented(request: Request, call_next):
             bearer = request.headers.get("authorization", "")
-            keys.append(
+            key = (
                 bearer[len("Bearer ") :]
                 if bearer.startswith("Bearer ")
                 else request.headers.get("x-api-key", "")
             )
-            return await call_next(request)
+            engine = request.headers.get("x-openbot-agent-token")
+            if gate is not None and request.url.path == "/pass":
+                return await gate.renew(key, engine)
+            if gate is not None and engine is not None:
+                gate.leaked.append(request.url.path)
+            if keys is not None:
+                keys.append(key)
+            refused = gate.refusal(key, request.url.path) if gate is not None else None
+            return refused or await call_next(request)
 
     def sse(lines):
         async def stream():

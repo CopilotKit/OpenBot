@@ -187,14 +187,19 @@ import {
 import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
+import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { mendedSends } from "./mended-sends";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
-import { ReplyToolbar } from "./telemetry-assistant-message";
+import {
+  MakeArtifactToolbar,
+  ReplyToolbar,
+} from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
   AppMark,
@@ -293,6 +298,12 @@ type ChatTranscriptProps = {
    */
   onCarryOn?: () => void;
   /**
+   * Send the Bot the person's ask to keep one drawn answer as an artifact, drawn as "Make this an
+   * artifact" under each answer the Bot drew (`drawn-answers.ts`). Absent where nothing can be
+   * sent: no button is drawn.
+   */
+  onMakeArtifact?: (ask: string) => void;
+  /**
    * The person dismissed `stopped` for this turn: it is not drawn, though the turn is still the one
    * that stopped (its work stays unfolded, as it was under the notice).
    */
@@ -316,6 +327,7 @@ type ChatTranscriptProps = {
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
+const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
 
 /*
  * HELD, NOT INERT, AND PER ROW. A read-only row has to stop every press in it, including ones no
@@ -1451,6 +1463,45 @@ const TranscriptMessage = memo(function TranscriptMessage({
   );
 });
 
+/**
+ * "Make this an artifact" under an answer the Bot drew, sending the person's ask for it.
+ *
+ * Laid out as the toolbar under a reply is, a little closer to what it is under: a drawn answer
+ * ends in its own frame, not in a last line of words. The newest drawn answer's stays shown, as the
+ * newest reply's Copy does; an earlier one's shows on hover, so a conversation of charts is not a
+ * column of buttons.
+ *
+ * Its room is kept while the turn is still going, unseen and out of reach, as the reply toolbar's
+ * is: what the Bot says after the drawing does not move down when the turn ends and this shows.
+ */
+const MakeArtifactAction = memo(function MakeArtifactAction({
+  ask,
+  newest,
+  onMakeArtifact,
+  settled,
+}: {
+  ask: string;
+  newest: boolean;
+  onMakeArtifact: (ask: string) => void;
+  /** The drawn answer's turn is over. */
+  settled: boolean;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn(
+        "mt-1",
+        !settled && "invisible",
+        settled && !newest && ON_HOVER,
+      )}
+      data-drawn-actions=""
+      inert={!settled}
+    >
+      <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+    </div>
+  );
+});
+
 /** Whose answer this is, by the name the person knows the Bot by. */
 function AnswererName({ botId }: { botId: string }) {
   const { data: bots } = useQuery(agentListQueryOptions());
@@ -2038,6 +2089,11 @@ type ToolRowProps = {
   expanded?: boolean;
   /** A run of calls drawn as plain lines (a `tools` group), which folds, even a run of one. */
   folds?: boolean;
+  /**
+   * A lone step drawn as the folded line of work rather than as its own line: a send that delivered
+   * nothing and that its reply made good (`mendedSends`).
+   */
+  workAlone?: boolean;
 };
 
 /**
@@ -2056,6 +2112,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.spokeAfter === b.spokeAfter &&
     a.expanded === b.expanded &&
     a.folds === b.folds &&
+    a.workAlone === b.workAlone &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
       const other = b.steps[index];
@@ -2079,6 +2136,7 @@ const ToolRow = memo(function ToolRow({
   spokeAfter,
   expanded,
   folds,
+  workAlone,
 }: ToolRowProps) {
   const [only] = steps;
   useReportsDesktopActivity(steps, active);
@@ -2087,6 +2145,7 @@ const ToolRow = memo(function ToolRow({
       <Arriving>
         {steps.length === 1 &&
         only &&
+        !workAlone &&
         !isBrowserStep(only) &&
         // Drawn open among a turn line's rows, a lone app call is a step as theirs are, not a line of
         // its own beside them (`ToolActivity`). Any other lone call keeps the line that says what it
@@ -2655,6 +2714,7 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onMakeArtifact,
   stoppedDismissed = false,
   onDismissStopped,
   working,
@@ -2682,6 +2742,8 @@ export function ChatTranscript({
     dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
+  const mended = mendedSends(visible);
   // Task threads fold narration too. Regular conversation only folds completed tool work.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
@@ -2729,6 +2791,14 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  /*
+   * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
+   * stays shown, as the newest reply's Copy does; earlier ones show on hover.
+   */
+  const artifactAsks = onMakeArtifact
+    ? makeArtifactAsks(items)
+    : NO_ARTIFACT_ASKS;
+  const newestDrawn = [...artifactAsks.keys()].at(-1);
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -3171,6 +3241,9 @@ export function ChatTranscript({
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
+          workAlone={mended.has(
+            item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
+          )}
         />
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
@@ -3256,6 +3329,13 @@ export function ChatTranscript({
     // A refused turn's notice, under the last row of the person's message it answered.
     const refusal = refusedUnder.get(item.id);
     const turnLine = taskWork.folds.after?.get(item.id);
+    /*
+     * Under an answer the Bot drew: the way to keep it as an artifact, once its turn is over. Not on
+     * a read-only row, whose presses go nowhere.
+     */
+    const ask = artifactAsks.get(item.id);
+    const offersArtifact =
+      ask !== undefined && onMakeArtifact !== undefined && !readOnly;
     const row = (
       <MessageScrollerItem
         key={item.id}
@@ -3266,6 +3346,12 @@ export function ChatTranscript({
             : undefined
         }
         {...openingProps(item.id)}
+        // The row is the hover that brings out an earlier drawn answer's action.
+        {...(offersArtifact
+          ? {
+              className: cn(openingProps(item.id).className, "group/message"),
+            }
+          : {})}
         {...rowGuard}
       >
         {wereInLineRef.current.has(item.id) ? (
@@ -3275,6 +3361,18 @@ export function ChatTranscript({
         ) : (
           rowContent(item, index)
         )}
+        {/*
+         * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
+         * the interface again, and an interface drawn in a frame would load again.
+         */}
+        {offersArtifact ? (
+          <MakeArtifactAction
+            ask={ask}
+            newest={item.id === newestDrawn}
+            onMakeArtifact={onMakeArtifact}
+            settled={!busy || index < turnStart}
+          />
+        ) : null}
         {/*
          * Inside the message's own row, not a row of its own: the scroller counts its rows by
          * position, and a row added beside a message would read as a new one arriving. The gap is
@@ -3309,6 +3407,7 @@ export function ChatTranscript({
         {...rowGuard}
       >
         <TurnLine
+          mended={mended}
           reconnecting={turnLine.running && reconnectingNow}
           work={turnLine}
         >

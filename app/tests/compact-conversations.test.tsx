@@ -16,6 +16,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { type BotLook, BotLookProvider } from "@/components/agents/bot-look";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChannelItemContent } from "@/components/app-sidebar/channel-item-content";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -92,18 +93,21 @@ function client() {
 
 function compactRow(
   props: Partial<Parameters<typeof ChannelItemContent>[0]> = {},
+  look: BotLook = "face",
 ) {
   return render(
     <QueryClientProvider client={client()}>
-      <ChannelItemContent
-        emphasis="thread"
-        lastMessageAt="2m"
-        name="Personal Assistant"
-        participantIds={["bot-1"]}
-        title="Trip budget for Lisbon"
-        view="compact"
-        {...props}
-      />
+      <BotLookProvider value={look}>
+        <ChannelItemContent
+          emphasis="thread"
+          lastMessageAt="2m"
+          name="Personal Assistant"
+          participantIds={["bot-1"]}
+          title="Trip budget for Lisbon"
+          view="compact"
+          {...props}
+        />
+      </BotLookProvider>
     </QueryClientProvider>,
   );
 }
@@ -143,6 +147,77 @@ test("a compact row keeps the unread dot and the pin", () => {
   const plain = compactRow({ unread: false, pinned: false });
   expect(plain.container.querySelector("[data-slot=unread-dot]")).toBeNull();
   expect(plain.container.querySelector("[data-slot=pinned]")).toBeNull();
+});
+
+/*
+ * Reported with a screenshot: on a pinned row the pin came after the unread dot and pushed it out of
+ * the column the other rows' dots are in. The dot is last, in a place kept on every row; the pin is
+ * before it.
+ */
+test("the unread dot is last in its row, in a place kept when nothing is unread, and the pin is before it", () => {
+  const pinned = compactRow({ unread: true, pinned: true });
+  const dot = pinned.container.querySelector("[data-slot=unread-dot]");
+  expect(dot?.parentElement?.lastElementChild).toBe(dot);
+  expect(dot?.previousElementSibling?.getAttribute("data-slot")).toBe("pinned");
+
+  const read = compactRow({ unread: false, pinned: true });
+  const place = read.container.querySelector("[data-slot=pinned]")
+    ?.nextElementSibling as HTMLElement;
+  expect(place.getAttribute("aria-hidden")).toBe("true");
+  expect(place.className).toContain("size-2");
+  expect(place.parentElement?.lastElementChild).toBe(place);
+});
+
+/*
+ * Where Bots are orbs, an unread conversation's orb wears the waiting arcs, as a Bot waiting on the
+ * person does in the Bots panel, and the row has no dot, nor a place kept for one. Where there is no
+ * lone orb to wear them, the dot stays: a group's avatar, and a row under its Bot, which has none.
+ */
+test("where Bots are orbs, an unread conversation's orb wears the arcs and its row has no dot", () => {
+  for (const view of ["compact", "detailed"] as const) {
+    const unread = compactRow({ unread: true, pinned: true, view }, "orb");
+    const orb = unread.container.querySelector(".bot-orb") as HTMLElement;
+    expect({ view, state: orb.dataset.state }).toEqual({
+      view,
+      state: "waiting",
+    });
+    expect(unread.container.querySelector("[data-slot=unread-dot]")).toBeNull();
+    // The pin ends the line: no place kept for a dot after it.
+    const pin = unread.container.querySelector("[data-slot=pinned]");
+    expect(pin?.parentElement?.lastElementChild).toBe(pin);
+    unread.unmount();
+
+    const read = compactRow({ unread: false, view }, "orb");
+    expect(
+      (read.container.querySelector(".bot-orb") as HTMLElement).dataset.state,
+    ).toBe("idle");
+    expect(
+      read.container.querySelector("[aria-hidden=true].size-2"),
+    ).toBeNull();
+    read.unmount();
+  }
+});
+
+test("where there is no lone orb to wear the arcs, an unread row keeps its dot", () => {
+  const group = compactRow(
+    { unread: true, participantIds: ["bot-1", "bot-2"] },
+    "orb",
+  );
+  expect(
+    group.container.querySelector("[data-slot=unread-dot]"),
+  ).not.toBeNull();
+  for (const each of group.container.querySelectorAll(".bot-orb"))
+    expect((each as HTMLElement).dataset.state).toBe("idle");
+  group.unmount();
+
+  const underItsBot = compactRow({ unread: true, avatar: false }, "orb");
+  expect(
+    underItsBot.container.querySelector("[data-slot=unread-dot]"),
+  ).not.toBeNull();
+  underItsBot.unmount();
+
+  const face = compactRow({ unread: true }, "face");
+  expect(face.container.querySelector("[data-slot=unread-dot]")).not.toBeNull();
 });
 
 test("the view this browser remembers, Compact unless Detailed was chosen", () => {

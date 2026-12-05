@@ -458,6 +458,31 @@ export function useCarryingOnAfterApproval(threadId: string): boolean {
   );
 }
 
+/**
+ * The requests of this conversation the server has finished carrying on from, as one key that
+ * changes whenever another finishes.
+ *
+ * FOUND IN THE PARITY RUNS (PX-45): after Allow once on an email, the conversation showed neither the
+ * Slack card the Bot asked next nor its last reply until the page was reloaded. Its history was read
+ * again only when "carrying on" went from true to false, and a carried-on turn short enough to end
+ * before the first read of the queue after the decision went straight to `completed`, so "carrying
+ * on" was never true and nothing was read. A request reaching `completed` is the server's word that
+ * its turn has ended, whether or not this tab saw it running.
+ */
+export function finishedInConversation(
+  inbox: Pick<ApprovalQueueData, "requests"> | undefined,
+  threadId: string,
+): string {
+  return (inbox?.requests ?? [])
+    .filter(
+      (request) =>
+        request.action.threadId === threadId && request.status === "completed",
+    )
+    .map((request) => request.id)
+    .sort()
+    .join(" ");
+}
+
 /** A call whose decision the server could not carry the conversation on from, with its answer. */
 export type LeftCall = { toolCallId: string; answer: string };
 

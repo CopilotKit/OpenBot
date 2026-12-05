@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { ownBrowsersAsked } from "./browser-engines";
 
 /**
  * A real-browser test the browser's renderer crashed in runs again, up to twice, and so does one where
@@ -14,7 +15,8 @@ import { join } from "node:path";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/renderer-crash.test.ts
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 
 /*
  * Each of the fixture's tests gets this long, all its goes together. Three crashes and three new

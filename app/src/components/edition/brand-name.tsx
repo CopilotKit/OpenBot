@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+
 /**
  * The names that carry the trademark sign where they stand as a brand: beside the logo, as a
  * heading, as a menu entry. Prose that mentions OpenBot ("OpenBot is ready") stays plain.
@@ -34,6 +36,32 @@ export function BrandName({ children }: { children: string }) {
     <span>
       {children}
       <Trademark />
+    </span>
+  );
+}
+
+/**
+ * Words with the trademark sign after every "OpenBot" in them, in prose as in names. OpenBot
+ * Cloud's sign-in screen and the OpenBot for Business dialog it opens mark each one, prose too; the
+ * sign follows OpenBot itself there, so OpenBot for Business reads "OpenBot™ for Business". One box,
+ * as BrandName's, and words without OpenBot are drawn as they are.
+ */
+export function Trademarked({ children }: { children: string }) {
+  const parts = children.split(/\b(OpenBot)\b/);
+  if (parts.length === 1) return children;
+  return (
+    <span>
+      {parts.map((part, at) =>
+        at % 2 === 1 ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed string
+          <Fragment key={at}>
+            {part}
+            <Trademark />
+          </Fragment>
+        ) : (
+          part
+        ),
+      )}
     </span>
   );
 }

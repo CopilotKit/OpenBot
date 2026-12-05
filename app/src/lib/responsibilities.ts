@@ -201,7 +201,8 @@ export type TriggerConfig = GoalTriggerConfig;
 /**
  * A registered way for an outside event to start a run of a goal: the API's `GoalTrigger`. A trigger
  * that is off acknowledges deliveries but never starts a run. `path` is where a webhook or provider
- * posts, and `address` where mail is sent when the deployment has inbound email.
+ * posts, `url` that path on the address the server gives programs, and `address` where mail is sent
+ * when the deployment has inbound email.
  */
 export type TriggerRecord = GoalTrigger;
 /** Which trigger, and the goal it belongs to: the API addresses a trigger under its goal. */

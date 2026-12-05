@@ -79,8 +79,11 @@ function appsIn(items: readonly TranscriptItem[]): string[] {
   return apps;
 }
 
-/** How many of the steps in `items` were blocked or didn't work. */
-function issuesIn(items: readonly TranscriptItem[]): number {
+/** How many of the steps in `items` were blocked or didn't work, leaving out those in `skip`. */
+function issuesIn(
+  items: readonly TranscriptItem[],
+  skip: ReadonlySet<string>,
+): number {
   return items
     .flatMap((item) =>
       item.kind === "tools"
@@ -89,7 +92,8 @@ function issuesIn(items: readonly TranscriptItem[]): number {
           ? [stepDetails(item)]
           : [],
     )
-    .filter((step) => step.failed || step.refused).length;
+    .filter((step) => (step.failed || step.refused) && !skip.has(step.id))
+    .length;
 }
 
 /** A step's mark, bare and 16px: its app's logo, named on hover, or the icon for its kind. */
@@ -101,12 +105,17 @@ function MarkOf({ step }: { step: StepDetails }) {
   );
 }
 
+const NOTHING_MENDED: ReadonlySet<string> = new Set();
+
 export function TurnLine({
   work,
   reconnecting = false,
+  mended = NOTHING_MENDED,
   children,
 }: {
   work: TurnWork;
+  /** Sends that delivered nothing and that the reply then made good (`mendedSends`). */
+  mended?: ReadonlySet<string>;
   /** The Bot is waiting to reach its model again: the line says so, as "Thinking" did. */
   reconnecting?: boolean;
   /** The rows the line holds, drawn as they are on their own. */
@@ -121,9 +130,14 @@ export function TurnLine({
   const subtasks = underWay.filter((step) => step.kind === "subtask").length;
   const apps = appsIn(items);
   const steps = stepsIn(work);
-  const failures = issuesIn(items);
-  // Said on the line once the turn is done; while it runs, each row says its own.
-  const issues = running ? 0 : failures;
+  /*
+   * Every step that was blocked or didn't work is counted on the line once the turn is done (while
+   * it runs, each row says its own). Only those nobody made good keep it open: a send made good a
+   * moment later (`mendedSends`) is counted, as its quiet line counts it, and what came of it is the
+   * file, in view under the line.
+   */
+  const failures = issuesIn(items, mended);
+  const issues = running ? 0 : issuesIn(items, NOTHING_MENDED);
 
   /*
    * OPEN WHILE IT WORKS, FOLDED ONCE IT IS DONE, UNLESS THE PERSON SAID OTHERWISE. A turn with no
