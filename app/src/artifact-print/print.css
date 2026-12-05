@@ -132,7 +132,8 @@ thead {
   @apply px-3 py-2;
 }
 
-.print-markdown [data-streamdown="table-row"] {
+.print-markdown [data-streamdown="table-row"],
+.print-markdown.typeset-document tr {
   break-inside: avoid;
 }
 

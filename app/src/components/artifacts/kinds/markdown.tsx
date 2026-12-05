@@ -12,7 +12,6 @@ import {
   replyMarkdownComponents,
   replyRemarkPlugins,
 } from "@/lib/markdown";
-import { DocumentTable } from "@/lib/markdown-table";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import { cn } from "@/lib/utils";
 import { ImagePlaceholder } from "./image-placeholder";
@@ -35,34 +34,11 @@ const STAND_IN = "https://artifact-image.openbot.invalid/";
 const STORED_IMAGE =
   /asset:[0-9a-f]{64}|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+/g;
 
-/** A table's parts with no classes of their own, so the typeset rules set them. */
-function bareTablePart<Tag extends "thead" | "tbody" | "tr" | "th" | "td">(
-  Tag: Tag,
-) {
-  return function Bare({
-    node: _node,
-    ...props
-  }: ComponentProps<Tag> & { node?: unknown }) {
-    const Element = Tag as "td";
-    return <Element {...(props as ComponentProps<"td">)} />;
-  };
-}
-
 /**
  * A document's words, set as a page: the typeset rules a Bot's reply is set by (`typeset.css`, tuned
- * for a document by `.typeset-document` in styles.css), with headings, lists and tables drawn bare
- * so those rules reach them, and a table drawn as part of the page (`DocumentTable`).
+ * for a document by `.typeset-document` in styles.css), with headings and lists drawn bare so those
+ * rules reach them, and tables and code as a reply draws them.
  */
-const DOCUMENT_COMPONENTS = {
-  ...replyMarkdownComponents,
-  table: DocumentTable,
-  thead: bareTablePart("thead"),
-  tbody: bareTablePart("tbody"),
-  tr: bareTablePart("tr"),
-  th: bareTablePart("th"),
-  td: bareTablePart("td"),
-};
-
 export const DOCUMENT_TYPESET_CLASS = "typeset typeset-reply typeset-document";
 
 export function ArtifactMarkdown({
@@ -88,7 +64,7 @@ export function ArtifactMarkdown({
   }, [text]);
   const components = useMemo(
     () => ({
-      ...(page ? DOCUMENT_COMPONENTS : markdownComponents),
+      ...(page ? replyMarkdownComponents : markdownComponents),
       img: ({ src, alt }: ComponentProps<"img">) => (
         <MarkdownImage
           alt={alt ?? ""}
@@ -112,6 +88,8 @@ export function ArtifactMarkdown({
       )}
       components={components}
       controls={!onPaper}
+      // A document's tables show every row; the page scrolls, not the table.
+      tableMaxHeight={page ? "none" : undefined}
       lineNumbers={onPaper ? false : undefined}
       mode="static"
       plugins={onPaper ? undefined : markdownPlugins}

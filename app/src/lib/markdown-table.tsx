@@ -25,9 +25,15 @@ import { cn } from "@/lib/utils";
  * alone: asked for a table of links, a person downloaded `| Release | OpenBot release notes |` and
  * lost every address in it (reported on 1.2.0-rc.4). Streamdown 2.8.1, its newest release, still
  * reads the text only, and its controls take no way to say how a cell is written out. So the table
- * is drawn here: the same wrapper, buttons, menus, icons and fullscreen view, class for class, with
- * a link written as `[words](address)` in Markdown and as `words (address)` in CSV and TSV. Its
- * body cells sit at the top of their row, where Streamdown's sit in the middle (`CELLS_AT_TOP`).
+ * is drawn here: the same buttons, menus, icons and fullscreen view, class for class, with a link
+ * written as `[words](address)` in Markdown and as `words (address)` in CSV and TSV. Its body cells
+ * sit at the top of their row, where Streamdown's sit in the middle (`CELLS_AT_TOP`).
+ *
+ * OUR LOOK, NOT STREAMDOWN'S. Streamdown frames a table in a box inside a box and fills its heading
+ * row. Here it is part of the words around it, wherever they are drawn (a reply, a document, a card):
+ * no box and no fill (`MarkdownTableHead`), lines between the rows, the first and last columns in
+ * line with the text, figures in even widths. A conversation's reply drew it so with styles of its
+ * own while every other place kept Streamdown's box; the look now lives here, once.
  *
  * Everything else follows Streamdown's own table: the `controls` and `tableMaxHeight` a caller
  * gives Streamdown, the buttons held while a reply is still arriving, and the copy's rich form,
@@ -240,7 +246,7 @@ function useMenu() {
  * icons ignore).
  */
 const BUTTON =
-  "cursor-pointer rounded-md p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-grid min-h-7 min-w-7 cursor-pointer place-items-center rounded-md p-1 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
 const MENU =
   "absolute top-full right-0 z-20 mt-1 min-w-[120px] overflow-hidden rounded-md border border-border bg-background shadow-lg";
 const MENU_ITEM =
@@ -254,6 +260,17 @@ const MENU_ITEM =
  * cells never wrap, as Streamdown draws them, and the app's other tables centre theirs too.
  */
 const CELLS_AT_TOP = "[&_td]:align-top";
+
+/** The first and last columns line up with the words above and below the table. */
+const FLUSH_EDGES =
+  "[&_:is(th,td):first-child]:pl-0 [&_:is(th,td):last-child]:pr-0";
+
+/*
+ * A heading wraps when the table runs out of room, sitting on the line under it. Streamdown keeps a
+ * heading on one line, so one long heading pushed its column out of sight: a document's table of
+ * three wordy columns lost its third to a sideways scroll.
+ */
+const HEADINGS_WRAP = "[&_th]:whitespace-normal [&_th]:align-bottom";
 
 function Icon({ d, ...props }: SVGProps<SVGSVGElement> & { d: string }) {
   return (
@@ -594,6 +611,17 @@ function useFollowNewRows(
   return ref;
 }
 
+/** A table's heading row, as Streamdown draws one but with no fill: the rows' lines mark it. */
+export function MarkdownTableHead({
+  className,
+  node: _node,
+  ...props
+}: ComponentProps<"thead"> & { node?: unknown }) {
+  return (
+    <thead className={className} data-streamdown="table-header" {...props} />
+  );
+}
+
 export function MarkdownTable({
   children,
   className,
@@ -609,10 +637,7 @@ export function MarkdownTable({
   const showFullscreen = shows(controls, "fullscreen");
 
   return (
-    <div
-      className="my-4 flex flex-col gap-2 rounded-lg border border-border bg-sidebar p-2"
-      data-streamdown="table-wrapper"
-    >
+    <div className="my-4 flex min-w-0 flex-col" data-streamdown="table-wrapper">
       {showCopy || showDownload || showFullscreen ? (
         <div
           className="flex items-center justify-end gap-1"
@@ -641,67 +666,21 @@ export function MarkdownTable({
        * a routine's daily briefing).
        */}
       <div
-        className="relative border-collapse overflow-x-auto overflow-y-auto rounded-md border border-border bg-background"
+        className="relative overflow-x-auto overflow-y-auto"
         ref={scroller}
         style={height ? { maxHeight: height } : undefined}
       >
         <table
           className={cn(
-            "w-full divide-y divide-border",
+            "w-full divide-y divide-border tabular-nums",
+            FLUSH_EDGES,
+            HEADINGS_WRAP,
             CELLS_AT_TOP,
+            showCopy || showDownload || showFullscreen
+              ? "[&_th]:pt-0.5"
+              : undefined,
             className,
           )}
-          data-streamdown="table"
-          {...props}
-        >
-          {children}
-        </table>
-      </div>
-    </div>
-  );
-}
-
-/**
- * A table in a document artifact: drawn as part of the page, not as a box on it.
- *
- * WHY NOT THE CHAT'S. A reply's table sits in a framed box (a grey ground, a bordered inner box, its
- * buttons always above it, its rows cut to `tableMaxHeight`), which marks it off inside a message.
- * In a document that box was the heaviest thing on the page: every table a box in a box, its rows
- * cut off mid-sentence and a column pushed out of sight. A document's table is set by the typeset
- * rules the document's words use: no fill, a hairline under the heading row and between rows, the
- * first column in line with the text, every row shown. Copy, Download and Full screen are the same
- * buttons as the chat's, over the heading row's end while the pointer is on the table or focus is
- * in it, and always on a screen with no pointer.
- */
-export function DocumentTable({
-  children,
-  className,
-  node: _node,
-  ...props
-}: ComponentProps<"table"> & { node?: unknown }) {
-  const { controls } = useContext(StreamdownContext);
-  const showCopy = shows(controls, "copy");
-  const showDownload = shows(controls, "download");
-  const showFullscreen = shows(controls, "fullscreen");
-  return (
-    <div className="group/table relative" data-streamdown="table-wrapper">
-      {showCopy || showDownload || showFullscreen ? (
-        <div
-          className="absolute top-0 right-0 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 opacity-0 transition-opacity group-focus-within/table:opacity-100 group-hover/table:opacity-100 [@media(hover:none)]:opacity-100"
-          data-slot="markdown-table-actions"
-        >
-          {showCopy ? <CopyMenu /> : null}
-          {showDownload ? <DownloadMenu /> : null}
-          {showFullscreen ? (
-            <Fullscreen showCopy={showCopy} showDownload={showDownload}>
-              {children}
-            </Fullscreen>
-          ) : null}
-        </div>
-      ) : null}
-      <div className="relative overflow-x-auto">
-        <table
-          className={cn("w-full", CELLS_AT_TOP, className)}
           data-streamdown="table"
           {...props}
         >

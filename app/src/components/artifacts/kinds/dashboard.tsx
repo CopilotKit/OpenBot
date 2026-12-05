@@ -290,18 +290,20 @@ export function DashboardView({
 
   if (thumbnail) {
     return (
-      <ArtifactThemeScope theme={merged}>
-        <ScaledThumbnail kind="dashboard">
-          <div className="@container">{grid}</div>
-        </ScaledThumbnail>
-      </ArtifactThemeScope>
+      <UnboxedFrames.Provider value>
+        <ArtifactThemeScope theme={merged}>
+          <ScaledThumbnail kind="dashboard">
+            <div className="@container">{grid}</div>
+          </ScaledThumbnail>
+        </ArtifactThemeScope>
+      </UnboxedFrames.Provider>
     );
   }
 
   return (
     <UnboxedFrames.Provider value>
       <ArtifactThemeScope
-        className="px-2 py-4 sm:px-6"
+        className={onPaper ? undefined : "px-2 py-4 sm:px-6"}
         surfaceClassName="rounded-xl bg-background"
         theme={merged}
       >

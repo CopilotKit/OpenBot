@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
 import { MermaidDiagram } from "./diagram";
 import { ArtifactMarkdown } from "./markdown";
+import { useArtifactMedium } from "./medium";
 import { changeTone, metricText } from "./metric";
 import { ArtifactTable } from "./table";
 import { ArtifactThemeScope, mergeThemes } from "./theme";
@@ -158,12 +159,15 @@ export function DocumentView({
   mode,
 }: KindViewProps<DocumentContent>) {
   const merged = mergeThemes(content.theme, theme);
+  const onPaper = useArtifactMedium() === "print";
   if (mode === "thumbnail") {
     return (
       <ArtifactThemeScope theme={merged}>
         <ScaledThumbnail kind="document" width={720}>
           <article className="text-sm">
-            <DocumentBody content={content} />
+            <UnboxedFrames.Provider value>
+              <DocumentBody content={content} />
+            </UnboxedFrames.Provider>
           </article>
         </ScaledThumbnail>
       </ArtifactThemeScope>
@@ -171,10 +175,14 @@ export function DocumentView({
   }
   return (
     <ArtifactThemeScope
-      // A document is drawn on the viewer's own page; a theme with a background of its own is drawn
-      // on that.
-      className="mx-auto w-full max-w-4xl rounded-xl px-2 py-4 sm:px-8 sm:py-8"
-      surfaceClassName="bg-background"
+      // Drawn straight on the viewer's page, with no edge of its own; a theme with a background of its
+      // own gives it that ground. On paper the print page sets the margins.
+      className={
+        onPaper
+          ? undefined
+          : "mx-auto w-full max-w-4xl px-2 py-4 sm:px-8 sm:py-8"
+      }
+      surfaceClassName="rounded-xl bg-background"
       theme={merged}
     >
       <article

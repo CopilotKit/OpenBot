@@ -159,9 +159,7 @@
 
 /*
  * A document artifact, set by the same rules as a reply (`.typeset-reply`), as a page rather than a
- * message: a title the size of a page's, and tables drawn as part of the text (`DocumentTable`). A
- * heading row is the muted words the app's own tables head their columns with, and wraps rather than
- * pushing a column out of sight; rows are split by hairlines, and nothing is filled.
+ * message: headings on a page's scale.
  */
 @layer components {
   .typeset-document :where(h1) {
@@ -179,28 +177,6 @@
     font-size: 1.125em;
     margin-block-start: 1.75em;
   }
-
-  .typeset-document :where(thead th) {
-    font-size: 0.875em;
-    font-weight: 500;
-    color: var(--typeset-muted);
-    white-space: normal;
-    vertical-align: bottom;
-    /* The body's 1em, measured in this smaller type, so a heading lines up with its column. */
-    padding: 0 calc(1em / 0.875) 0.6em;
-  }
-
-  .typeset-document :where(tbody :is(td, th)) {
-    padding: 0.7em 1em;
-  }
-
-  .typeset-document :where(th:first-child, td:first-child) {
-    padding-inline-start: 0;
-  }
-
-  .typeset-document :where(th:last-child, td:last-child) {
-    padding-inline-end: 0;
-  }
 }
 
 /*
@@ -214,16 +190,20 @@
   }
 }
 
-/* Embedded code and tables keep to one surface in a conversation's reply. */
-[data-reply-prose] [data-streamdown="code-block"] {
+/*
+ * A code block in a Bot's words, wherever they are drawn (a reply, a document, a card): one surface,
+ * its body on the block's own ground and its buttons in the header, not a box in a box. Streamdown
+ * draws the block and its parts; these keep its look to ours. A table's look is its own component's
+ * (`lib/markdown-table.tsx`).
+ */
+[data-streamdown="code-block"] {
   background: var(--card);
   gap: 0;
   padding: 0;
 }
 
-[data-reply-prose] [data-streamdown="code-block-header"],
-[data-reply-prose]
-  [data-streamdown="code-block"]
+[data-streamdown="code-block-header"],
+[data-streamdown="code-block"]
   > div:has(> [data-streamdown="code-block-actions"]) {
   height: 2.5rem;
   padding-inline: 0.75rem;
@@ -231,18 +211,17 @@
 
 /* Streamdown positions its sticky toolbar over a padded header. Match the header
  * height here so the toolbar stays centered when the outer padding is removed. */
-[data-reply-prose]
-  [data-streamdown="code-block"]
-  > div:has(> [data-streamdown="code-block-actions"]) {
+[data-streamdown="code-block"]
+> div:has(> [data-streamdown="code-block-actions"]) {
   margin-block-start: -2.5rem;
 }
 
-[data-reply-prose] [data-streamdown="code-block-body"] {
+[data-streamdown="code-block-body"] {
   background: transparent;
   border: 0;
 }
 
-[data-reply-prose] [data-streamdown="code-block-actions"] {
+[data-streamdown="code-block-actions"] {
   background: var(--card);
   border: 0;
   gap: 0.25rem;
@@ -250,67 +229,18 @@
   backdrop-filter: none;
 }
 
-[data-reply-prose] [data-streamdown="table-wrapper"] {
-  min-width: 0;
-  gap: 0;
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
-[data-reply-prose] [data-streamdown="table-wrapper"] > div:has(> table) {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-[data-reply-prose] [data-streamdown="table-header"] {
-  background: transparent;
-}
-
-[data-reply-prose] [data-slot="markdown-table-actions"] + div th {
-  padding-block-start: 0.125rem;
-}
-
-[data-reply-prose]
-  :is(
-    [data-streamdown="code-block-actions"],
-    [data-slot="markdown-table-actions"]
-  )
-  button:has(> svg) {
+[data-streamdown="code-block-actions"] button:has(> svg) {
   display: inline-grid;
   min-width: 1.75rem;
   min-height: 1.75rem;
   place-items: center;
 }
 
-/* Figures in a reply's table line up down their column. */
-[data-reply-prose] [data-streamdown="table"] {
-  font-variant-numeric: tabular-nums;
-}
-
-[data-reply-prose] [data-streamdown="table"] :is(th, td):first-child {
-  padding-inline-start: 0;
-}
-
-[data-reply-prose] [data-streamdown="table"] :is(th, td):last-child {
-  padding-inline-end: 0;
-}
-
-[data-reply-prose]
-  :is([data-streamdown="code-block-actions"], [data-streamdown="table-wrapper"])
-  button {
+[data-streamdown="code-block-actions"] button {
   border-radius: var(--radius-md);
 }
 
-:is(
-    [data-reply-actions],
-    [data-reply-prose]
-      :is(
-        [data-streamdown="code-block-actions"],
-        [data-streamdown="table-wrapper"]
-      )
-  )
+:is([data-reply-actions], [data-streamdown="code-block-actions"])
   button:focus-visible {
   outline: 2px solid var(--ring);
 }
