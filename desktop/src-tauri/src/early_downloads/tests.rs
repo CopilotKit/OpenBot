@@ -285,6 +285,49 @@ fn a_server_that_sends_the_whole_file_again_starts_the_download_again() {
     let _ = std::fs::remove_dir_all(&cache);
 }
 
+/// A download that has to start again still reports progress that never goes backwards: the bytes
+/// it already had are progress made, not progress lost.
+#[test]
+fn a_download_that_starts_again_reports_bytes_that_never_go_back() {
+    #[derive(Default)]
+    struct Reported {
+        bytes: Mutex<Vec<u64>>,
+    }
+
+    impl Progress for Reported {
+        fn bytes(&self, bytes: u64) {
+            self.bytes.lock().unwrap().push(bytes);
+        }
+    }
+
+    let (body, sha) = file(200_000);
+    let served = body.clone();
+    let server = Server::start(move |_, index| match index {
+        0 => whole(&served, Some(120_000)),
+        _ => whole(&served, None),
+    });
+    let cache = temp_root("early-progress-again");
+    let reported = Reported::default();
+
+    let path = fetch_waiting(
+        &pinned("f", &sha, body.len(), vec![server.url("/f")]),
+        &cache,
+        &reported,
+        &[Duration::from_millis(1)],
+    )
+    .expect("the whole file");
+    assert_eq!(std::fs::read(&path).unwrap(), body);
+
+    let seen = server.seen();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(seen[1].range.as_deref(), Some("bytes=120000-"), "{seen:?}");
+
+    let bytes = reported.bytes.lock().unwrap();
+    assert!(bytes.windows(2).all(|pair| pair[1] >= pair[0]), "{bytes:?}");
+    assert_eq!(*bytes.last().unwrap(), body.len() as u64, "{bytes:?}");
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
 /// The part already there was not the start of the file (a disk error, another file). The digest
 /// check at the end refuses it, nothing is kept under the file's name, and the next try downloads
 /// the whole file.
