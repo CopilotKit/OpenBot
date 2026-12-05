@@ -89,6 +89,7 @@ export function ToolLine({
   label,
   attempted,
   detail,
+  lead,
   running,
   refused,
   failed,
@@ -101,8 +102,27 @@ export function ToolLine({
   openKey,
   live,
   drawnWhenOpened,
+  chevronRoom,
+  status,
+  wide,
   children,
 }: {
+  /**
+   * Its words shimmer across the whole width of the line, as the "Thinking" line under a message
+   * does (`Thinking` in chat-transcript.tsx): the band is sized to what it sweeps, so on the few
+   * words alone it crossed them fast and often, and read as another thing from that line.
+   */
+  wide?: boolean;
+  /**
+   * Its words are the conversation's progress, said to a screen reader as they change ("Thinking",
+   * "Using Gmail…"), as the "Thinking" line under a message used to be.
+   */
+  status?: boolean;
+  /**
+   * A line with nothing to open yet that will come to open (a turn's line before its first step)
+   * keeps the chevron's room, so its mark and words don't move when the chevron arrives.
+   */
+  chevronRoom?: boolean;
   /**
    * What it opens to is drawn only once it is opened (`useDrawnOnceOpened`), for a line holding
    * nothing that must be on the page while folded: a group's list of steps, which can run to
@@ -128,6 +148,8 @@ export function ToolLine({
    * step, where it is the reason and wraps in full.
    */
   detail?: string;
+  /** What the line is about, said before what was done ("Google Calendar  Worked through 2 steps"). */
+  lead?: string;
   running?: boolean;
   /** A policy or a boundary said no. Final: nothing the Bot does differently will help. */
   refused?: boolean;
@@ -203,10 +225,11 @@ export function ToolLine({
   const text = (
     <span
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
-        running ? "tool-line-running tabular-nums" : ""
-      } ${saysWhy ? "flex-wrap" : ""}`}
+        running ? `tool-line-running ${wide ? "" : "tabular-nums"}` : ""
+      } ${saysWhy ? "flex-wrap" : ""} ${wide ? "flex-1" : ""}`}
     >
       {icon ? <span className="shrink-0 self-center">{icon}</span> : null}
+      {lead ? <span className="shrink-0 whitespace-nowrap">{lead}</span> : null}
       {/*
        * Free to shrink, so a long label (a folded run's "Read 1 file, searched for 2 patterns and
        * listed 1 directory") wraps in a phone-width column instead of running past it. The detail
@@ -218,6 +241,8 @@ export function ToolLine({
         className={
           label.length <= SHORT_LABEL ? "shrink-0 whitespace-nowrap" : "min-w-0"
         }
+        // `status` rather than `alert`: progress, not something that interrupts.
+        {...(status ? { role: "status" } : {})}
       >
         {refused
           ? `Blocked: ${attempted ?? label}`
@@ -242,6 +267,11 @@ export function ToolLine({
           {detail}
         </span>
       ) : null}
+      {/*
+       * Said to a screen reader, which hears no shimmer: the same "In progress" a step in a list
+       * says beside its label (`StepStatus`), on every line still running, whatever it does.
+       */}
+      {running ? <span className="sr-only">In progress</span> : null}
     </span>
   );
 
@@ -250,7 +280,15 @@ export function ToolLine({
    * is done (a page read, then the pages it read) does not move. As a block, a line with an icon
    * taller than its words sat two or three pixels lower than the same line opening to something.
    */
-  if (!children) return <div className="my-1.5 flex min-w-0">{text}</div>;
+  if (!children)
+    return chevronRoom ? (
+      <div className="my-1.5 flex min-w-0 items-center gap-1.5">
+        <span aria-hidden className="w-3.5 shrink-0" />
+        {text}
+      </div>
+    ) : (
+      <div className="my-1.5 flex min-w-0">{text}</div>
+    );
 
   const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
     const open = event.currentTarget.open;

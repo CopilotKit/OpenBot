@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
@@ -19,6 +20,8 @@ setCurrentOrganization("default");
  * said a line on the way, as Bots now do on a long job, and then read one more page on its own: a
  * single "Read web pages" line between the Bot's words. `?state=running`: that page is still being
  * read, in a turn that is still going. `?state=done`: it was read and the Bot answered.
+ * `?state=tool-then-app`: another turn, which looked for a tool (a step that opens to nothing) and
+ * then listed events on Google Calendar, and answered.
  */
 
 type Call = { id: string; name: string; args: unknown; result?: unknown };
@@ -137,9 +140,26 @@ const before: Message[] = [
 ];
 
 const messages: Message[] =
-  state === "running"
-    ? [...before, ...call(10, { ...READ_ONE, result: undefined })]
-    : [...before, ...call(10, READ_ONE), ANSWER];
+  state === "tool-then-app"
+    ? [
+        ASKED,
+        ...call(20, {
+          id: "search",
+          name: "search_tools",
+          args: {},
+          result: "",
+        }),
+        ...call(21, {
+          id: "list",
+          name: "mcp__googlecalendar__list_events",
+          args: { timeMin: "2026-12-06" },
+          result: { events: [{ summary: "Design review" }] },
+        }),
+        ANSWER,
+      ]
+    : state === "running"
+      ? [...before, ...call(10, { ...READ_ONE, result: undefined })]
+      : [...before, ...call(10, READ_ONE), ANSWER];
 
 /** The server, as far as this conversation asks it anything: no approvals are waiting. */
 const realFetch = window.fetch.bind(window);
@@ -174,6 +194,8 @@ if (root)
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="/api/copilotkit" enableInspector={false}>
         <TooltipProvider>
+          {/* The app's own renderers, so the transcript knows which tools it draws itself. */}
+          <ComputerTools />
           <main
             className="flex h-svh flex-col bg-background text-foreground"
             data-state={state}

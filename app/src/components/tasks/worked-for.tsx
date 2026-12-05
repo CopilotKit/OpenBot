@@ -15,8 +15,16 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  BareStepMark,
+  FoldGrid,
+  foldGrid,
+  foldRereads,
+  onlyApp,
+  stepDetailsIn,
   stepsUnderWay,
   type TranscriptItem,
+  underWayLabel,
+  useAppName,
   WorkAppIcons,
   WorkingNow,
 } from "@/components/channels/tool-activity";
@@ -225,10 +233,12 @@ function WorkLine({
    * the step it is on and how many it has taken. Opened, the rows inside say the same and more.
    */
   const folders = useContext(FolderNamesContext);
+  const appName = useAppName();
   const underWay = running
     ? stepsUnderWay(
         work.rows.map((row) => row.item),
         folders,
+        appName,
       )
     : [];
   const apps = work.rows.flatMap(({ item }) => {
@@ -242,6 +252,8 @@ function WorkLine({
         : [];
     });
   });
+  // The one app the line's logo shows, if it shows one: named on the line, not again on its rows.
+  const app = onlyApp(work.rows.map((row) => row.item));
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
@@ -253,12 +265,154 @@ function WorkLine({
          */
         drawnWhenOpened={!running}
         icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
-        label={text}
+        // After the app's name, what was done goes on the sentence: "Google Calendar  worked for 2m".
+        label={app ? text.charAt(0).toLowerCase() + text.slice(1) : text}
+        /*
+         * THE ONE APP, NAMED. "Worked through 2 steps" beside Google Calendar's logo said which app
+         * only to someone who knew the logo; its rows don't name it (`LineShowsApp`). Where the
+         * line's logo is one app's, the line names it beside the logo, before what was done:
+         * "Google Calendar  Worked through 2 steps".
+         */
+        {...(app ? { lead: appName(app) } : {})}
         running={running}
         openKey={work.id}
         live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}
       >
         <div className="space-y-3 py-1 text-sm">{children}</div>
+      </ToolLine>
+    </div>
+  );
+}
+
+/** The apps a turn's steps were on, in the order it first used them, for the line's logos. */
+function appsOf(work: TurnWork): string[] {
+  return work.rows.flatMap(({ item }) => {
+    const tools =
+      item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
+    return tools.flatMap(({ toolCall }) => {
+      const name = toolCall.function.name;
+      const [namespace, appId, action] = name.split("__");
+      return namespace === "mcp" && appId && action && !researchRoleOfCall(name)
+        ? [appId]
+        : [];
+    });
+  });
+}
+
+/**
+ * A conversation turn's one line, from the moment the person sends to long after the answer
+ * (`foldTurnWork`'s "conversation" scope draws it under their message).
+ *
+ * ONE LINE, AND ONLY ITS WORDS AND MARK CHANGE. Filmed from a real run, the turn used to be a
+ * "Thinking" paragraph, then a line per step in two styles, then "Thinking" again between steps, then
+ * a "Worked through 2 steps" line rebuilt above the Bot's words once it ended. Now one line says, in
+ * one place: "Thinking", "Looking for a tool…", "Using Google Calendar…", and once the answer
+ * starts, "Google Calendar  worked through 2 steps". Its mark is the step's under way, none while
+ * the Bot thinks, and once it is done, the apps it used. The chevron's
+ * room is kept from the first frame, so nothing moves when there comes to be something to open.
+ */
+export function TurnLine({
+  work,
+  busy,
+  reconnecting = false,
+  children,
+}: {
+  work: TurnWork;
+  /** The Bot is working on the conversation now: a stopped turn is in flight but not moving. */
+  busy: boolean;
+  /** The Bot is waiting to try its model again: said in place of "Thinking". */
+  reconnecting?: boolean;
+  /** The folded rows, drawn as they would be on their own. */
+  children: ReactNode;
+}) {
+  const folders = useContext(FolderNamesContext);
+  const appName = useAppName();
+  const items = work.rows.map((row) => row.item);
+  const live = work.running && busy;
+  const underWay = live ? stepsUnderWay(items, folders, appName) : [];
+  // The last step taken, for the line's mark while the Bot thinks after it.
+  const details = stepDetailsIn(folders, live, appName);
+  const last = items
+    .flatMap((item) =>
+      item.kind === "tools"
+        ? foldRereads(item.steps.map(details))
+        : item.kind === "tool"
+          ? [details(item)]
+          : [],
+    )
+    .at(-1);
+  const apps = appsOf(work);
+  const app = onlyApp(items);
+  const steps = stepsIn(work);
+  const thinking = live && !underWay.length && !work.answered;
+  /*
+   * WHAT IT HAS DONE SO FAR, WHILE THE BOT IS TALKING. Its words after a step may be the answer or
+   * only a remark before the next step, and nobody knows which until a step starts or the run ends.
+   * The line says what it has done ("Google Calendar  Worked through 2 steps"), shimmering while the
+   * run goes on: if the words were the answer, the run's end only stills it; if a step follows, the
+   * line says that step. Said as done and still, it read as finished, and then started again.
+   */
+  const done = !underWay.length && (!live || work.answered);
+  const said = underWay.length
+    ? underWayLabel(underWay)
+    : thinking
+      ? reconnecting
+        ? "Reconnecting…"
+        : "Thinking"
+      : steps === 0
+        ? "Worked on it"
+        : `Worked through ${steps} ${steps === 1 ? "step" : "steps"}`;
+  // After the app's name, what was done goes on the sentence: "Google Calendar  worked through 2
+  // steps". With no app named, it starts it: "Worked through 4 steps".
+  const lead = done && app ? appName(app) : undefined;
+  const label = lead ? said.charAt(0).toLowerCase() + said.slice(1) : said;
+  const grid = foldGrid(items, folders, appName);
+  /*
+   * "THINKING" IS THE WORD ALONE, AS IT IS UNDER A MESSAGE. A sparkle beside it, and then the last
+   * step's logo beside it between steps, put a picture by a state that has none. The mark's room is
+   * kept, empty, so the words stay where a step's will be and nothing moves when one starts.
+   */
+  const mark = thinking ? (
+    <span aria-hidden className="block size-4" />
+  ) : underWay[0] ? (
+    <BareStepMark step={underWay[0]} />
+  ) : done && apps.length ? (
+    <WorkAppIcons names={apps} />
+  ) : last ? (
+    <BareStepMark step={last} />
+  ) : (
+    <span aria-hidden className="block size-4" />
+  );
+  // Subtasks run for minutes: each one under way says how far along it is, beneath the line.
+  const subtasks = underWay.filter((step) => step.kind === "subtask");
+  return (
+    <div data-slot="worked-for" data-running={live || undefined}>
+      <ToolLine
+        bare
+        chevronRoom
+        // Drawn once opened when it is over; while it runs, a step under way reports from its row.
+        drawnWhenOpened={!live}
+        icon={mark}
+        label={label}
+        {...(lead ? { lead } : {})}
+        running={live}
+        // Thinking shimmers as it does under a message: across the line, not on its one word.
+        wide={thinking}
+        status={live}
+        openKey={work.id}
+        live={subtasks.length ? <WorkingNow steps={subtasks} /> : undefined}
+      >
+        {work.rows.length ? (
+          /*
+           * ONE GAP BETWEEN EVERYTHING IN THE LINE. Rows of one run sat 8px apart, a run and the
+           * Bot's words between runs 16px, so "Looked for a tool" stood off from the steps under it
+           * as if it were something else. Every row and every line said on the way is 8px from the
+           * next.
+           */
+          <div className="space-y-2 py-1 text-sm">
+            <FoldGrid.Provider value={grid}>{children}</FoldGrid.Provider>
+          </div>
+        ) : undefined}
       </ToolLine>
     </div>
   );

@@ -169,7 +169,7 @@ function lineOf(fold: HTMLDetailsElement): string {
   return summary.textContent ?? "";
 }
 
-test("regular chat folds finished app calls and keeps all answer text outside", async () => {
+test("a conversation turn is one line from the start, which folds its app calls and what was said on the way, and keeps the answer outside", async () => {
   const [ask, ...steps] = conversation([
     {
       id: "notion-1",
@@ -191,25 +191,37 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
     ...steps,
     { id: "after", role: "assistant", content: "The busiest day was Tuesday." },
   ];
-  const view = render(transcript([ask, ...steps.slice(0, 1)], true));
-  expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
-  expect(view.container.querySelector('img[src*="notion.svg"]')).not.toBeNull();
-  expect(view.getByText("Notion")).toBeTruthy();
-  expect(view.getByText("Search pages")).toBeTruthy();
-  expect(view.getByText("In progress")).toBeTruthy();
+  // Sent: the turn's line says it is thinking, in its place under the message (`TurnLine`).
+  const view = render(transcript([ask], true));
+  const lines = () =>
+    view.container.querySelectorAll('[data-slot="worked-for"]');
+  expect(await view.findByText("Thinking")).toBeTruthy();
+  expect(lines()).toHaveLength(1);
 
+  // A step runs: the same line says the app it is using, by its logo, which says its name.
+  view.rerender(transcript([ask, ...steps.slice(0, 1)], true));
+  expect(await view.findByText("Using Notion…")).toBeTruthy();
+  expect(view.getByRole("img", { name: "Notion" })).toBeTruthy();
+  expect(lines()).toHaveLength(1);
+
+  // Two calls on Notion while the turn runs: the line opens to its steps.
   view.rerender(transcript([ask, ...steps.slice(0, 3)], true));
+  fireEvent.click(await view.findByText("Using Notion…"));
   const liveSteps = view.getByRole("list", { name: "Tool steps" });
   expect(liveSteps.textContent).toContain("Get page");
   expect(view.getAllByText("Get page")).toHaveLength(1);
+  fireEvent.click(view.getByText("Using Notion…"));
 
+  // Answered: still the one line, saying what was done beside Notion's logo. What the Bot said
+  // before its steps is inside it, said on the way; its answer, after them, is outside.
   view.rerender(transcript(messages));
+  expect(lines()).toHaveLength(1);
   const fold = view.container.querySelector<HTMLDetailsElement>(
     '[data-slot="worked-for"] details',
   );
   expect(fold?.open).toBe(false);
   expect(fold?.querySelector("summary")?.textContent).toContain(
-    "Worked through 2 steps",
+    "Notionworked through 2 steps",
   );
   expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
   fireEvent.click(fold?.querySelector("summary") as HTMLElement);
@@ -218,7 +230,7 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
   expect(completedSteps.textContent).toContain("Get page");
   expect(
     (await view.findByText("Here are the figures.")).closest("details"),
-  ).toBeNull();
+  ).toBe(fold);
   expect(
     (await view.findByText("The busiest day was Tuesday.")).closest("details"),
   ).toBeNull();
@@ -267,7 +279,8 @@ test("a command still running shimmers on its line, and goes still when it is do
   const view = render(transcript(conversation([ranCommand("run-3")]), true));
   const running = await foldOf(view, "Ran a command");
   expect(running.open).toBe(false);
-  expect(lineOf(running)).toBe(`Running a command${COMMAND}`);
+  // A screen reader, which hears no shimmer, is told it is under way.
+  expect(lineOf(running)).toBe(`Running a command${COMMAND}In progress`);
   expect(
     running.querySelector("summary .tool-line-running")?.textContent,
   ).toContain("Running a command");

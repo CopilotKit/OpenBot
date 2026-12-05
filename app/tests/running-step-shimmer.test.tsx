@@ -3,7 +3,7 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
@@ -130,41 +130,63 @@ function transcript(messages: Message[], busy: boolean) {
 
 const SHIMMER = "tool-line-running";
 
-test("the running app step shows one progress indicator until it has an answer", async () => {
+/** What a row says, as read: its icon is drawn, not read. */
+function said(row: HTMLElement): string {
+  const copy = row.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll("[aria-hidden]")) hidden.remove();
+  return copy.textContent ?? "";
+}
+
+test("the running app step shimmers, beside the steps already done, until it has an answer", async () => {
   const view = render(transcript(run(false), true));
+
+  // While it works, the turn is one line saying it is using the app, shimmering, folded until it is
+  // opened (`TurnLine`).
+  const line = await view.findByText("Using Gmail…");
+  expect(line.closest(`.${SHIMMER}`)).not.toBeNull();
+  expect(line.closest("details")?.open).toBe(false);
+  fireEvent.click(line);
 
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
   const running = await view.findByText("Fetch thread messages");
-  const indicator = running.closest('[data-slot="live-connector-step"]');
-  expect(indicator?.textContent).toContain("Gmail");
-  expect(indicator?.textContent).toContain("In progress");
+  expect(running.classList.contains(SHIMMER)).toBe(true);
+  // Its row says what the finished rows say, in the same order, and that it is under way. The line
+  // above already shows Gmail, so the row doesn't draw its logo again.
+  const row = running.parentElement as HTMLElement;
+  expect(said(row)).toBe("Fetch thread messagesIn progress");
+  expect(row.querySelector('[role="img"]')).toBeNull();
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);
-  for (const step of finished)
+  for (const step of finished) {
     expect(step.classList.contains(SHIMMER)).toBe(false);
+    expect(step.parentElement?.className).toBe(row.className);
+  }
 
-  // Answered: the step stays in the group and its progress indicator goes away.
+  // Answered: the step stays in the list and its progress indicator goes, while the line says the
+  // Bot is thinking about what came back.
   view.rerender(transcript(run(true), true));
-  // The group folds once every step has its answer: opened, the step is in it, still.
-  fireEvent.click(await view.findByText("Used Gmail"));
+  expect(await view.findByText("Thinking")).toBeTruthy();
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);
-  expect(view.queryByText("In progress")).toBeNull();
+  const steps = view.getByRole("list", { name: "Tool steps" });
+  expect(within(steps).queryByText("In progress")).toBeNull();
   expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
 });
 
 test("once every step has its answer and the model is still going, the transcript says it is thinking", async () => {
   const view = render(transcript(run(true), true));
 
-  expect(await view.findByText("Used Gmail")).toBeTruthy();
-  const thinking = view.getByText("Thinking");
+  // The turn's line says it, in its own place: not a second line below it.
+  const thinking = await view.findByText("Thinking");
   expect(thinking.getAttribute("role")).toBe("status");
-  expect(thinking.classList.contains(SHIMMER)).toBe(true);
+  expect(thinking.closest(`.${SHIMMER}`)).not.toBeNull();
+  expect(view.getAllByRole("status")).toHaveLength(1);
 
-  // The turn ends: nothing says it is still working.
+  // The turn ends: the line says what it did, and nothing says it is still working.
   view.rerender(transcript(run(true), false));
+  expect(await view.findByText("worked through 5 steps")).toBeTruthy();
   expect(view.queryByText("Thinking")).toBeNull();
   expect(document.querySelector(`.${SHIMMER}`)).toBeNull();
 });

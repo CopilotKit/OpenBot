@@ -311,6 +311,7 @@ test("a turn that is only an attachment is still waited on", () => {
     { busy: true },
   );
 
+  // The turn's line, under the attachment, from the moment it is sent (`TurnLine`).
   expect(getByRole("status").textContent).toBe("Thinking");
 });
 

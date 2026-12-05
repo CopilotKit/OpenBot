@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { toVisibleChatItems } from "../src/components/channels/chat-messages";
 import {
   groupToolSteps,
@@ -172,8 +172,16 @@ for (const [who, tool] of [
     expect(view.getByText("Used Fireflies")).toBeDefined();
     // Each read says, in words, which answer it read on in and which part.
     expect(lines(view)).toEqual([
-      "Get transcriptFireflies",
-      "Read the next part of an answerGet transcript on Fireflies, part 2 of 3",
-      "Read the next part of an answerGet transcript on Fireflies, part 3 of 3",
+      "Get transcript",
+      "Read the next part of an answerGet transcript, part 2 of 3",
+      "Read the next part of an answerGet transcript, part 3 of 3",
     ]);
+    // The line above already shows Fireflies, its logo naming it, so no row draws that logo again.
+    expect(view.getAllByRole("img", { name: "Fireflies" })).toHaveLength(1);
+    expect(
+      within(view.getByRole("list", { name: "Tool steps" })).queryAllByRole(
+        "img",
+        { name: "Fireflies" },
+      ),
+    ).toHaveLength(0);
   });
