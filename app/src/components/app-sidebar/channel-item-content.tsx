@@ -22,6 +22,10 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css), and keeps no
  * place for a dot either.
  *
+ * A conversation a routine spoke in last, with nothing written since (`routine`), has a small clock
+ * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
+ * the person's own at a glance. Like the arcs it needs a lone orb, and draws nothing elsewhere.
+ *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
  * height when a Bot starts or stops and the rows under it don't move.
@@ -40,6 +44,7 @@ export function ChannelItemContent({
   busy = false,
   status,
   unread = false,
+  routine = false,
   pinned = false,
   revealing = false,
   view = "detailed",
@@ -55,6 +60,8 @@ export function ChannelItemContent({
   /** What the Bot is doing, said in place of the age. "Working" while `busy` if not given. */
   status?: string;
   unread?: boolean;
+  /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
+  routine?: boolean;
   pinned?: boolean;
   revealing?: boolean;
   view?: ConversationView;
@@ -124,6 +131,7 @@ export function ChannelItemContent({
           <div className="shrink-0">
             <ChannelAvatar
               participantIds={participantIds}
+              routine={routine}
               size={20}
               typing={busy}
               waiting={unread}
@@ -173,6 +181,7 @@ export function ChannelItemContent({
       <div className="shrink-0">
         <ChannelAvatar
           participantIds={participantIds}
+          routine={routine}
           size={32}
           typing={busy}
           waiting={unread}

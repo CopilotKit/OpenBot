@@ -270,6 +270,18 @@ export function BotOrbArt({
 export type BotOrbState = "idle" | "working" | "waiting";
 
 /**
+ * What started what the orb's Bot said last, when that is worth showing, drawn inside the orb
+ * (styles.css, `.bot-orb[data-started-by]`) beside whatever its state draws around it.
+ *
+ * - `routine`: a routine (a schedule, a check-in, a goal) spoke last, and nobody has written since.
+ *   A small clock inside the orb: a pale, soft dial and one slim hand at one o'clock, a shade deeper
+ *   than the orb, so a routine's conversation reads apart from the person's own.
+ *
+ * A trigger's run can be one more name here, or wear the same clock.
+ */
+export type BotOrbStartedBy = "routine";
+
+/**
  * The one color an orb reads as from a step back: halfway between its ground's two colors, the
  * sweep from the top left to the foot that the rest of the drawing lights. What a state draws in the
  * Bot's own color (its waiting arcs) is drawn in this.
@@ -284,19 +296,22 @@ export function orbColor({ silk: { from, to } }: OrbLook): string {
  * color. One drawing at every size, folds and all, so a Bot is the same in the sidebar, at the top
  * of its page and at the top of a conversation.
  *
- * Its `state` is drawn around it (`BotOrbState`). The orb names the Bot alone: what a state means
- * in words is the caller's to say, where it says the rest. Nothing moves under reduced motion.
+ * Its `state` is drawn around it (`BotOrbState`), and what started what it said last inside it
+ * (`startedBy`). The orb names the Bot alone: what either means in words is the caller's to say,
+ * where it says the rest. Nothing moves under reduced motion.
  */
 export function BotOrb({
   seed,
   name,
   size = 32,
   state = "idle",
+  startedBy,
 }: {
   seed: string;
   name: string;
   size?: number;
   state?: BotOrbState;
+  startedBy?: BotOrbStartedBy;
 }) {
   const look = orbLook(seed);
   return (
@@ -304,6 +319,7 @@ export function BotOrb({
       aria-label={name}
       className="bot-orb inline-block shrink-0 rounded-full"
       data-palette={look.name}
+      data-started-by={startedBy}
       data-state={state}
       data-variant={state === "working" ? "live" : "static"}
       role="img"

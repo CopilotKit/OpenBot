@@ -224,6 +224,12 @@ export const ListConversationsResponse = zod.object({
           .string()
           .nullable()
           .describe("The Bot that said it, or null when a person did."),
+        lastTurnInitiator: zod
+          .string()
+          .nullish()
+          .describe(
+            "Who started the turn the last thing said in it belongs to: the person (person), a routine, check-in or goal (routine), or a task a Bot handed the work to (task). With a Bot's message last, routine means a routine spoke last and nobody has written since. Null when nothing has been said, or when the last message is older than the server's keeping it. Absent from a server that predates it. An app reads null, absence and a value it doesn't know alike: as nothing known about who started it.",
+          ),
         createdAt: zod.iso
           .datetime({ offset: true })
           .describe("When it was started."),
