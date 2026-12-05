@@ -295,3 +295,19 @@ test("sent from a Bot's own box, its words are gone when the box is opened again
     window.localStorage.clear();
   }
 });
+
+/*
+ * Pressing a Bot in the Bots panel opens home's box for it, to write to: the caret is in it, as a
+ * conversation's box has it when the conversation opens. Home's own box leaves the caret alone.
+ */
+test("a Bot's own box has the caret in it when it opens; home's own box does not take it", async () => {
+  const home = renderAt("/", { home: true });
+  const plain = await home.findByRole("textbox", { name: "Message" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(plain.ownerDocument.activeElement).not.toBe(plain);
+  home.unmount();
+
+  const view = renderAt("/?bot=knowledge", { home: true });
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(box.ownerDocument.activeElement).toBe(box));
+});

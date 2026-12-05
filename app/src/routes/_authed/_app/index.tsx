@@ -429,6 +429,9 @@ function RouteComponent() {
               lockedAgent={
                 lockedBot ? toAgentOptions([lockedBot])[0] : undefined
               }
+              // Pressing a Bot in the Bots panel opens this box for it to write to: the caret is in
+              // it, after the Bot's chip, as a conversation's box has it when the conversation opens.
+              autoFocus={lockedBot !== undefined}
               commands={skillCommands}
               className="w-full max-w-2xl"
               disabled={!fallback}
