@@ -139,8 +139,9 @@ for (const engine of engines)
           (probe) => getComputedStyle(probe).color,
         );
         const lines = await painted(page);
+        // A running line also says "In progress" to a screen reader, which sees no shimmer.
         expect(lines.map((line) => line.text)).toEqual([
-          "Asked youWhich city should I search?",
+          "Asked youWhich city should I search?In progress",
           "Asking Ana…",
         ]);
         for (const line of lines) {
