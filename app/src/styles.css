@@ -826,6 +826,73 @@
 }
 
 /*
+ * A Bot whose routine spoke last (`BotOrb`'s `startedBy` "routine"): a small clock inside its orb,
+ * so a routine's conversation reads apart from the person's own. Two fine hands, a short one to nine
+ * and a long one standing on twelve, the plainest clock there is; behind the long hand, a faint
+ * sweep over the 81° it has just crossed, darkest where it meets the hand, so the hand reads as a
+ * sweep caught as it reaches the hour: the time came, and the routine ran.
+ *
+ * It is inked in the orb's own foot color (`--bot-orb-foot`, set on the orb) pressed deep: a Bot's
+ * colors are the same in light and dark, so the clock drawn on them is too, and `black` is only the
+ * mixing partner for that depth, never drawn alone. The ink fills a disc a little past the long
+ * hand's tip, cut to the hands and the sweep by a mask (black there is only alpha), so nothing is
+ * drawn past the orb's edge and nothing meets the waiting arcs (`::before`). Both hands lie on the
+ * pixel grid (nine and twelve), so they stay crisp at 20px. Sizes are in 24ths of the orb.
+ *
+ * It comes in once, over the app's entrance (200ms, lib/motion.ts); under reduced motion it is
+ * simply there.
+ */
+.bot-orb[data-started-by="routine"] {
+  --bot-orb-ink: color-mix(in oklab, var(--bot-orb-foot) 60%, black);
+}
+.bot-orb[data-started-by="routine"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle closest-side,
+    var(--bot-orb-ink) calc(var(--bot-orb-unit) * 8.8),
+    transparent calc(var(--bot-orb-unit) * 9.15)
+  );
+  -webkit-mask-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-linecap='round' fill='none'%3E%3Cpath d='M12 12V4' stroke-width='1.6'/%3E%3Cpath d='M12 12H7.8' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E"),
+    conic-gradient(
+      from 279deg,
+      transparent 0deg,
+      rgb(0 0 0 / 0.1) 30deg,
+      rgb(0 0 0 / 0.32) 60deg,
+      rgb(0 0 0 / 0.68) 81deg,
+      transparent 81deg
+    );
+  mask-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-linecap='round' fill='none'%3E%3Cpath d='M12 12V4' stroke-width='1.6'/%3E%3Cpath d='M12 12H7.8' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E"),
+    conic-gradient(
+      from 279deg,
+      transparent 0deg,
+      rgb(0 0 0 / 0.1) 30deg,
+      rgb(0 0 0 / 0.32) 60deg,
+      rgb(0 0 0 / 0.68) 81deg,
+      transparent 81deg
+    );
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-orb[data-started-by="routine"]::after {
+    transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  @starting-style {
+    .bot-orb[data-started-by="routine"]::after {
+      opacity: 0;
+    }
+  }
+}
+
+/*
  * The field behind the OpenBot for Business orb (components/edition/business-orb.tsx): a tile of
  * orbs repeated, one tile taller than its box. It drifts up by exactly one tile per loop, so it
  * never jumps.
