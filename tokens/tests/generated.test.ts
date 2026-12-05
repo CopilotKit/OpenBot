@@ -92,27 +92,44 @@ describe("oklch to hex", () => {
 
 describe("an RGB copy of a translucent color", () => {
   /*
-   * An RGB copy (the desktop window's first paint) has no opacity. A translucent color, such as a
-   * line drawn as the text color at 12%, is written as it shows on a card: blended over `card`,
-   * the surface every line in the first paint sits on. Dropping the opacity would draw the line at
-   * full strength.
+   * An RGB copy (the desktop window's first paint) has no opacity. A translucent color, such as the
+   * sidebar's highlighted row (`sidebar-accent`, lavender at 30% in light and 12% in dark), is
+   * written as it shows on a card: blended over `card`. Dropping the opacity would draw it at full
+   * strength. The lines are opaque (`border`), so they are written as they are.
    */
   test.each(["light", "dark"] as const)(
-    "%s: the border is written blended over the card",
+    "%s: a translucent color is written blended over the card",
+    (mode) => {
+      const region = [
+        `    // tokens/src/scheme.ts, ${mode}: tint=sidebar-accent (bun run tokens:generate)`,
+        "    // end of tokens/src/scheme.ts",
+      ].join("\n");
+      const written = fillRegions(region, "example.rs");
+      const tint = oklchToRgb(scheme[mode]["sidebar-accent"]);
+      const card = oklchToRgb(scheme[mode].card);
+      expect(tint.alpha).toBeLessThan(1);
+      const blend = (top: number, under: number) =>
+        Math.round(top * tint.alpha + under * (1 - tint.alpha));
+      const hex = (n: number) => `0x${n.toString(16).padStart(2, "0")}`;
+      const expected = `tint: (${hex(blend(tint.r, card.r))}, ${hex(blend(tint.g, card.g))}, ${hex(blend(tint.b, card.b))}),`;
+      expect(written).toContain(expected);
+    },
+  );
+
+  test.each(["light", "dark"] as const)(
+    "%s: the opaque border is written as it is",
     (mode) => {
       const region = [
         `    // tokens/src/scheme.ts, ${mode}: edge=border (bun run tokens:generate)`,
         "    // end of tokens/src/scheme.ts",
       ].join("\n");
-      const written = fillRegions(region, "example.rs");
       const line = oklchToRgb(scheme[mode].border);
-      const card = oklchToRgb(scheme[mode].card);
-      expect(line.alpha).toBeLessThan(1);
-      const blend = (top: number, under: number) =>
-        Math.round(top * line.alpha + under * (1 - line.alpha));
-      const hex = (n: number) => `0x${n.toString(16).padStart(2, "0")}`;
-      const expected = `edge: (${hex(blend(line.r, card.r))}, ${hex(blend(line.g, card.g))}, ${hex(blend(line.b, card.b))}),`;
-      expect(written).toContain(expected);
+      expect(line.alpha).toBe(1);
+      const hex = (n: number) =>
+        `0x${Math.round(n).toString(16).padStart(2, "0")}`;
+      expect(fillRegions(region, "example.rs")).toContain(
+        `edge: (${hex(line.r)}, ${hex(line.g)}, ${hex(line.b)}),`,
+      );
     },
   );
 });

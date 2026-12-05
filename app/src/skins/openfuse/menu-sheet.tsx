@@ -250,7 +250,7 @@ function ConversationRow({
     <div className="flex flex-col gap-2.5 border-border border-b py-3">
       <Item
         className={cn(
-          "flex-nowrap items-start gap-2.5 border-0 p-0 [a]:hover:bg-transparent",
+          "flex-nowrap items-start gap-2.5 border-0 p-0 [a,button]:hover:bg-transparent",
           channel.id === openId && "[&_[data-slot=item-title]]:underline",
         )}
         render={
