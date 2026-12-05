@@ -1995,15 +1995,14 @@ components:
     ComputerFailureReason:
       type: string
       x-extensible-enum:
-        - disk_full
         - not_writable
         - crash_loop
         - start_timeout
         - image_unavailable
         - start_failed
       description: >-
-        Why a computer can't start. disk_full: its disk is full. not_writable:
-        it can't write to its own disk. crash_loop: it stopped again each time
+        Why a computer can't start. not_writable: it can't write to its own
+        disk. crash_loop: it stopped again each time
         it was started. start_timeout: it didn't come up by its start deadline.
         image_unavailable: what it runs can't be fetched. start_failed: any
         other reason the computer gave. Read a value you don't know as
@@ -3334,13 +3333,13 @@ components:
                 type: https://open.bot/errors/computer-cant-start
                 title: The computer can't start.
                 status: 503
-                detail: The computer can't start because its disk is full. This call was not performed.
+                detail: The computer can't start. It stopped each time it started. This call was not performed.
                 code: COMPUTER_CANT_START
                 category: dependency
                 retryable: false
                 computerState: failed
-                reasonCode: disk_full
-                recoverable: false
+                reasonCode: crash_loop
+                recoverable: true
                 requestId: req_example
                 traceId: trace_example
     WorkspaceSnapshotNotFound:

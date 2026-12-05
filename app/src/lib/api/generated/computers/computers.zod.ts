@@ -300,7 +300,7 @@ export const GetComputerResponse = zod.object({
     .string()
     .optional()
     .describe(
-      "Why a computer can't start. disk_full: its disk is full. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+      "Why a computer can't start. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
     ),
   recoverable: zod
     .boolean()
@@ -360,7 +360,7 @@ export const WakeComputerResponse = zod.object({
     .string()
     .optional()
     .describe(
-      "Why a computer can't start. disk_full: its disk is full. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+      "Why a computer can't start. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
     ),
   recoverable: zod
     .boolean()
@@ -675,7 +675,7 @@ export const GetComputerScreenshotResponse = zod.union([
         .string()
         .optional()
         .describe(
-          "Why a computer can't start. disk_full: its disk is full. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+          "Why a computer can't start. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
         ),
       recoverable: zod
         .boolean()
