@@ -153,6 +153,7 @@ describe("artifacts first", () => {
       expect(sections.map((section) => /^<(\w+)>/.exec(section)?.[1])).toEqual([
         "how_to_work",
         "asking",
+        "grounding",
         "sources",
         "answer_format",
         "artifacts",

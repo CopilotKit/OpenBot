@@ -25,6 +25,65 @@
 @source "../node_modules/@streamdown/math/dist/*.js";
 
 /*
+ * The menus, selects, popovers, dialogs and tooltips open and close with tw-animate-css's `enter` and
+ * `exit`, which animate opacity, a transform and `filter: blur()` together. tw-animate-css writes only
+ * one end of each: `enter` starts at `blur(0)` and runs to the element's own filter, which is `none`;
+ * `exit` runs the other way. A filter animated to or from `none` with a transform beside it is what
+ * crashes WebKit on Linux (WPE, which the WebKit browser tests run in, and WebKitGTK, which OpenBot
+ * Desktop draws with on Linux): a null pointer in its compositor thread (`ThreadedCompositor`) as it
+ * paints the layers. Home's rise did the same and was fixed the same way (`home-rise` below). Under
+ * the WebKit job's load it crashed or stalled the page as a menu opened: Help in the account menu
+ * (desktop-versions), and Add filter's menus on the audit log (organization-unavailable-chat).
+ *
+ * So both are written whole here, with the blur ending (and starting) at `blur(0)`, which draws the
+ * same. Each fills only as far as it did, so once it is over nothing of it is left on the element.
+ * Written in `@theme`, as tw-animate-css writes them, so Tailwind puts these after its own, and a
+ * browser uses the last `@keyframes` of a name (keyframes-filter-never-none.test.ts holds this).
+ */
+@theme inline {
+  @keyframes enter {
+    from {
+      opacity: var(--tw-enter-opacity, 1);
+      transform: translate3d(
+          var(--tw-enter-translate-x, 0),
+          var(--tw-enter-translate-y, 0),
+          0
+        )
+        scale3d(
+          var(--tw-enter-scale, 1),
+          var(--tw-enter-scale, 1),
+          var(--tw-enter-scale, 1)
+        )
+        rotate(var(--tw-enter-rotate, 0));
+      filter: blur(var(--tw-enter-blur, 0));
+    }
+    to {
+      filter: blur(0);
+    }
+  }
+  @keyframes exit {
+    from {
+      filter: blur(0);
+    }
+    to {
+      opacity: var(--tw-exit-opacity, 1);
+      transform: translate3d(
+          var(--tw-exit-translate-x, 0),
+          var(--tw-exit-translate-y, 0),
+          0
+        )
+        scale3d(
+          var(--tw-exit-scale, 1),
+          var(--tw-exit-scale, 1),
+          var(--tw-exit-scale, 1)
+        )
+        rotate(var(--tw-exit-rotate, 0));
+      filter: blur(var(--tw-exit-blur, 0));
+    }
+  }
+}
+
+/*
  * When less motion is asked for, the menus, selects, popovers and tooltips keep their fade and lose
  * their zoom and slide. tw-animate-css's classes set these in Tailwind's utilities layer, and a rule
  * outside any layer wins over a layer, so no `!important` is needed.
@@ -680,6 +739,89 @@
 @media (prefers-reduced-motion: no-preference) {
   .bot-orb[data-variant="live"] {
     animation: bot-orb-breathe 5.5s ease-in-out infinite;
+  }
+}
+
+/*
+ * A Bot waiting on the person (`BotOrb`'s state `waiting`): two short arcs at its orb's upper
+ * right, like a phone ringing, the Bot calling for them. They are the orb's own color
+ * (`--bot-orb-color`, set on the orb), drawn a little toward the text color so they hold against
+ * the surface: deeper in light, brighter in dark. The near arc sits 2px clear of the orb's edge and
+ * the far one 3px past it, reaching 6px out; the far one is a shade fainter, as a sound dies away.
+ * Each sweeps 60°, centred at half past one, and fades out at both ends, so neither ends in a hard
+ * stop. Between them, and between arc and orb, is whatever is behind, a row's hover included. They
+ * scale with the orb; these sizes are at the sidebar's 24px.
+ *
+ * They come in once, as the state comes: they fade in and settle out from the orb, over the app's
+ * entrance (200ms, lib/motion.ts), and go the same way back. Nothing pulses. Under reduced motion
+ * they only fade.
+ *
+ * Every orb has the layer they are drawn on, but at rest it is only the orb's own box, so nothing of
+ * it reaches past the orb, where even unseen it would give a scroller more to scroll (a big orb at
+ * a page's edge, onboarding's). It reaches out the moment the state comes, and back in only once
+ * they have faded.
+ */
+.bot-orb {
+  --bot-orb-unit: calc(var(--bot-orb-size, 24px) / 24);
+  --bot-orb-call: color-mix(
+    in oklab,
+    var(--bot-orb-color) 84%,
+    var(--foreground)
+  );
+  position: relative;
+}
+.bot-orb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    transparent calc(var(--bot-orb-unit) * 13.75),
+    var(--bot-orb-call) calc(var(--bot-orb-unit) * 14.25)
+      calc(var(--bot-orb-unit) * 15.25),
+    transparent calc(var(--bot-orb-unit) * 15.75)
+      calc(var(--bot-orb-unit) * 16.75),
+    color-mix(in oklab, var(--bot-orb-call) 75%, transparent)
+      calc(var(--bot-orb-unit) * 17.25) calc(var(--bot-orb-unit) * 17.75),
+    transparent calc(var(--bot-orb-unit) * 18.25)
+  );
+  -webkit-mask-image: conic-gradient(
+    from 15deg,
+    transparent 0deg,
+    #000 9deg 51deg,
+    transparent 60deg
+  );
+  mask-image: conic-gradient(
+    from 15deg,
+    transparent 0deg,
+    #000 9deg 51deg,
+    transparent 60deg
+  );
+  opacity: 0;
+  transform: scale(0.9);
+  transition:
+    opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    inset 0s linear 200ms;
+}
+.bot-orb[data-state="waiting"]::before {
+  inset: calc(var(--bot-orb-unit) * -6);
+  opacity: 1;
+  transform: none;
+  transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-orb::before {
+    transition:
+      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      inset 0s linear 200ms;
+  }
+  .bot-orb[data-state="waiting"]::before {
+    transition:
+      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
   }
 }
 

@@ -295,6 +295,13 @@ function nextRosterChange(ms: number): Promise<void> {
 }
 
 /**
+ * How soon after an answer the conversation asks whether the server's run that carries it on is
+ * going, and the longest it waits between asks while none is (`carryingOn`).
+ */
+const CARRY_ON_FIRST_LOOK_MS = 400;
+const CARRY_ON_LOOK_CAP_MS = 5_000;
+
+/**
  * Backstop for a message typed before the runtime agent exists; it must not be discarded.
  */
 const SEND_WITHOUT_RUNTIME_AFTER_MS = 1500;
@@ -2061,6 +2068,61 @@ export function ChannelChat({
       pullHistoryRef.current?.();
     lastFinished.current = finished;
   }, [finished]);
+  /*
+   * AND FOLLOWED HERE WHILE IT GOES. The server carries the conversation on in a run of its own,
+   * and this tab only read the thread once that turn had ended: for as long as it went on, the
+   * conversation said "Thinking" and nothing else, then showed it all at once. Found in the parity
+   * runs on staging (PX-08, PX-28, PX-51): every answer looked as if it needed a reload, because a
+   * reload opens the conversation, and opening it joins the run going (`followServerTurn` in the
+   * join above). Three commands after Allow once took 38 seconds there, with none of their steps
+   * shown in the tab that answered while a tab opened meanwhile streamed them. So the tab that
+   * answered joins the thread too, as soon as the server's run is going, and follows it as a page
+   * opened mid-turn does: its steps, its words and the next card stream in as they happen.
+   *
+   * Asked for a run going soon after the answer and less often the longer none is (the server
+   * carries the action out first), for as long as the conversation is carrying on. A run followed
+   * to its end reads the approvals again, which then say whether the turn is over.
+   */
+  const carryingOnRef = useRef(carryingOn);
+  carryingOnRef.current = carryingOn;
+  useEffect(() => {
+    if (!carryingOn || !isReady) return;
+    let current = true;
+    void (async () => {
+      await joinSettled();
+      let heard: string | null = null;
+      let waitMs = CARRY_ON_FIRST_LOOK_MS;
+      while (current && carryingOnRef.current) {
+        const target = agentRef.current;
+        // This tab's own turn, or a join already going, hears the run itself.
+        const busyHere = turnsRef.current > 0 || target.isRunning;
+        const followed: string | null = busyHere
+          ? null
+          : await followServerTurn({
+              agent: target,
+              conversationId: channel.id,
+              heard,
+              join: () =>
+                whileObserved(target, () => joinKept(copilotkit, target)),
+              quietMs: quietRunPeriod.ms,
+              stopped: () =>
+                !current || !carryingOnRef.current || turnsRef.current > 0,
+            });
+        if (!current) return;
+        if (followed !== null) {
+          heard = followed;
+          waitMs = CARRY_ON_FIRST_LOOK_MS;
+          void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+          continue;
+        }
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        waitMs = Math.min(waitMs * 2, CARRY_ON_LOOK_CAP_MS);
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [carryingOn, isReady, channel.id, copilotkit, joinSettled]);
   /*
    * THE SERVER GAVE THE TURN UP. It did what the person decided, and could not carry the
    * conversation on after it (the conversation's lock held by another run, or the platform down, for
