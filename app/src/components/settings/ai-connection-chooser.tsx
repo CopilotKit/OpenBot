@@ -1710,6 +1710,7 @@ export function ConnectedRow({
         <IconCircleCheckFilled
           aria-label="Connected"
           className="size-5 text-success"
+          role="img"
         />
       </ItemActions>
     </Item>
