@@ -82,7 +82,12 @@ export type RuleLabel = { name: string; description: string };
  * Either way it starts on the Bot's next computer action, so it is not a fault. `starting` is on its
  * way up. `unreachable` is the only one that is something wrong.
  */
-export type ComputerState = "absent" | "starting" | "ready" | "unreachable";
+export type ComputerState =
+  | "absent"
+  | "starting"
+  | "ready"
+  | "unreachable"
+  | "failed";
 
 export type ComputerStatus = {
   botId: string;
@@ -91,8 +96,22 @@ export type ComputerStatus = {
    * then neither starts the computer nor calls it asleep, and waits for a frame.
    */
   state: string;
-  /** Set when `state` is `unreachable`. Written for an admin, so not shown on a screen anybody can open. */
+  /**
+   * Set when `state` is `unreachable`, written for an admin, so not shown on a screen anybody can open. When `state` is
+   * `failed`, why it can't start, written for the person looking at it.
+   */
   reason?: string;
+  /** Set when `state` is `failed`: why, as a code (`disk_full`, `crash_loop`, ...). One this app doesn't know is `start_failed`. */
+  reasonCode?: string;
+  /** Set when `state` is `failed`: whether starting it again may work, which is when the screen offers Try again. */
+  recoverable?: boolean;
+};
+
+/** A computer that tried to start and can't: why, and whether starting it again may work. */
+export type ComputerFailure = {
+  reason?: string;
+  reasonCode?: string;
+  recoverable: boolean;
 };
 
 export const computerKeys = {

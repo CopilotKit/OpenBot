@@ -40,6 +40,7 @@ import {
   waitingReason,
 } from "@/lib/computers/control";
 import {
+  type ComputerFailure,
   type ComputerState,
   computerStatusQueryOptions,
 } from "@/lib/computers/queries";
@@ -155,8 +156,11 @@ function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A problem worth showing: what is wrong, as a heading, and the sentence that says why. */
-type ShownProblem = { title: string; said: string };
+/**
+ * A problem worth showing: what is wrong, as a heading, and the sentence that says why. `recoverable` false is a
+ * computer that would fail the same way if started again, drawn with no Try again.
+ */
+type ShownProblem = { title: string; said: string; recoverable?: boolean };
 
 /**
  * How long a computer may go without a frame before that is worth telling anybody.
@@ -251,6 +255,7 @@ function NothingToSee({
       <ComputerTrouble
         className="absolute inset-0"
         onRetry={onRetry}
+        recoverable={problem.recoverable ?? true}
         retrying={retrying}
         said={problem.said}
         title={problem.title}
@@ -474,6 +479,10 @@ export function ComputerView({
   const [problem, setProblem] = useState<string | null>(null);
   /** What the last poll said about a computer that is not ready, which it says without waking it. */
   const [polledState, setPolledState] = useState<ComputerState | null>(null);
+  /** What the last poll said about a computer that can't start: why, and whether trying again may work. */
+  const [polledFailure, setPolledFailure] = useState<ComputerFailure | null>(
+    null,
+  );
   /** Set once a computer has gone `startupGraceMs` without a frame. */
   const [stalled, setStalled] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -653,6 +662,17 @@ export function ComputerView({
            * nothing has failed, so the last failure (if any) is no longer the news.
            */
           setPolledState(notReady.state);
+          setPolledFailure(
+            notReady.state === "failed"
+              ? {
+                  ...(notReady.reason ? { reason: notReady.reason } : {}),
+                  ...(notReady.reasonCode
+                    ? { reasonCode: notReady.reasonCode }
+                    : {}),
+                  recoverable: notReady.recoverable === true,
+                }
+              : null,
+          );
           setProblem(null);
           /*
            * A frame from before the computer went to sleep is not what it shows now, and keeping it
@@ -726,6 +746,22 @@ export function ComputerView({
    * server sends that this app doesn't know is none of the ones below: the screen waits for a frame.
    */
   const computerState: string | undefined = polledState ?? status.data?.state;
+  /**
+   * A computer that tried to start and can't (a crash it keeps repeating, its disk full, past its start deadline), as
+   * the server says it: why, and whether trying again may work. Not a computer on its way up, so nothing waits on it.
+   */
+  const failure: ComputerFailure | null =
+    computerState !== "failed"
+      ? null
+      : polledState === "failed"
+        ? (polledFailure ?? { recoverable: false })
+        : {
+            ...(status.data?.reason ? { reason: status.data.reason } : {}),
+            ...(status.data?.reasonCode
+              ? { reasonCode: status.data.reasonCode }
+              : {}),
+            recoverable: status.data?.recoverable === true,
+          };
   /*
    * OPENING THE SCREEN STARTS A COMPUTER THAT IS OFF. Once, for the state the screen was opened on.
    *
@@ -780,22 +816,43 @@ export function ComputerView({
    * is about to start, and one this screen has just asked for is on its way.
    */
   const asleep = computerState === "absent" && !toolCallId && !startAsked;
+  /**
+   * The wait for a first frame is over for good: a frame came, the computer is off, it can't start, or this is a record
+   * or a computer this person may not see. Not a screen that is out of sight for a moment.
+   */
+  const waitEnded =
+    settled || hasFrame || asleep || refused || failure !== null;
   /** Waiting for a first frame, for a reason that can end. A computer that is off waits for the Bot. */
-  const waitingForFrame =
-    !settled && visualVisible && shot === null && !asleep && !refused;
+  const waitingForFrame = visualVisible && !waitEnded;
 
   /** Each Try again starts the wait for a first frame over. */
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
+  /**
+   * When this wait for a first frame began. ONE CLOCK PER START, not per look: the wait used to start over each time
+   * the screen went out of sight and back (another tab, another window, the tile scrolled away) or the state read
+   * changed, so a computer that never came up could keep a person on "Starting" for ever without the wait ever
+   * running out. Kept across all of those; set again only by Try again or once the wait has ended.
+   */
+  const waitStartedAt = useRef<number | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` restarts the wait.
   useEffect(() => {
-    if (!waitingForFrame) {
+    if (waitEnded) {
+      waitStartedAt.current = null;
       setStalled(false);
       return;
     }
-    const timer = setTimeout(() => setStalled(true), startupGraceMs);
+    // Out of sight: the clock keeps running, and is read again when the screen is back.
+    if (!waitingForFrame) return;
+    if (waitStartedAt.current === null) waitStartedAt.current = Date.now();
+    const left = startupGraceMs - (Date.now() - waitStartedAt.current);
+    if (left <= 0) {
+      setStalled(true);
+      return;
+    }
+    const timer = setTimeout(() => setStalled(true), left);
     return () => clearTimeout(timer);
-  }, [waitingForFrame, startupGraceMs, attempt]);
+  }, [waitEnded, waitingForFrame, startupGraceMs, attempt]);
   /*
    * TRY AGAIN, from a computer that can't be reached or has gone past the wait. The person pressed
    * it, so the computer is asked for once more (`startComputer`): one that is off starts, and one that
@@ -806,6 +863,7 @@ export function ComputerView({
     setRetrying(true);
     setProblem(null);
     setStalled(false);
+    waitStartedAt.current = null;
     setAttempt((n) => n + 1);
     void startComputer(computerId).then(({ state, refused }) => {
       setRetrying(false);
@@ -878,8 +936,13 @@ export function ComputerView({
    * shown only once the wait has run past what a start can take, because before then a failed
    * screenshot is far more often a browser still launching than a broken computer.
    */
-  const shownProblem: ShownProblem | null =
-    computerState === "unreachable"
+  const shownProblem: ShownProblem | null = failure
+    ? {
+        title: `Can't start ${owner} computer`,
+        said: failure.reason ?? "It stopped each time it started.",
+        recoverable: failure.recoverable,
+      }
+    : computerState === "unreachable"
       ? {
           title: `Can't reach ${owner} computer`,
           said: "It isn't answering right now.",
@@ -1298,6 +1361,7 @@ export function ComputerView({
               <ComputerTrouble
                 className="absolute inset-0"
                 onRetry={retry}
+                recoverable={shownProblem.recoverable ?? true}
                 retrying={retrying}
                 said={shownProblem.said}
                 title={shownProblem.title}

@@ -355,6 +355,15 @@ export function problemAsToday(error: ClientError): Record<string, unknown> {
   return {
     error: error.message,
     ...(error.code === "COMPUTER_STARTING" ? { starting: true } : {}),
+    ...(error.code === "COMPUTER_CANT_START"
+      ? {
+          cantStart: true,
+          recoverable: problem.recoverable === true,
+          ...(typeof problem.reasonCode === "string"
+            ? { reasonCode: problem.reasonCode }
+            : {}),
+        }
+      : {}),
     ...(error.code === "COMPUTER_NEEDS_CONVERSATION"
       ? { needsConversation: true }
       : {}),
@@ -397,6 +406,37 @@ export function failedComputerCall(
         typeof body.error === "string"
           ? body.error
           : "The computer is still starting. This call was not performed. Try it again in a moment.",
+    };
+  }
+  /*
+   * A COMPUTER THAT CAN'T START: it tried, and crashed each time or ran past its start deadline. Final, unlike the cold
+   * start above: asking again gets the same answer, so the model is told that, and to tell the person, instead of
+   * being sent round again for as long as a start can take. Whether the person's Try again may work rides along.
+   */
+  if (body?.cantStart === true) {
+    // The server's own sentence ("The computer can't start. Its disk is full. This call was not performed.").
+    const said =
+      typeof body.error === "string" && body.error.length > 0
+        ? body.error
+        : "The computer can't start. This call was not performed.";
+    const recoverable = body.recoverable === true;
+    /*
+     * Word for word what the server's own Bot tools answer (headless-tools), so every Bot hears the same thing
+     * whichever way its call went.
+     */
+    return {
+      ok: false,
+      cantStart: true,
+      notPerformed: true,
+      ...(typeof body.reasonCode === "string"
+        ? { reasonCode: body.reasonCode }
+        : {}),
+      recoverable,
+      reason: `${said}${
+        recoverable
+          ? " Don't try it again now: tell the person their computer can't start, and that Try again on its screen starts it afresh."
+          : " Don't try it again: tell the person their computer can't start and why."
+      }`,
     };
   }
   /*

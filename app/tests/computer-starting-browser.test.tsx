@@ -78,7 +78,18 @@ const CONTROL: ComputerControlState = {
 };
 
 /** Where the Bot's computer is in its life, as its status route says. */
-let state: "absent" | "starting" | "ready" | "unreachable" = "absent";
+let state: "absent" | "starting" | "ready" | "unreachable" | "failed" =
+  "absent";
+/** Why a `failed` computer can't start, as the status route says it. */
+let failure: {
+  reason: string;
+  reasonCode: string;
+  recoverable: boolean;
+} = {
+  reason: "It stopped each time it started.",
+  reasonCode: "crash_loop",
+  recoverable: true,
+};
 /** How many times the screen asked for the computer to be started. */
 let wakes = 0;
 /** The thread as the runtime has stored it. */
@@ -191,12 +202,19 @@ async function computer(
   route: string,
   request: Request,
 ): Promise<Response | undefined> {
-  if (route === "") return json({ botId: BOT_ID, state });
+  const failed = state === "failed" ? failure : {};
+  if (route === "") return json({ botId: BOT_ID, state, ...failed });
   if (route === "/wake" && request.method === "POST") {
     wakes += 1;
-    // Started and not waited for: a computer already up, starting or broken is left as it is.
+    // Started and not waited for: a computer already up, starting or broken is left as it is. One that can't start
+    // and may if tried again is started afresh; one that would fail the same way is left failed.
     if (state === "absent") state = "starting";
-    return json({ botId: BOT_ID, state });
+    if (state === "failed" && failure.recoverable) state = "starting";
+    return json({
+      botId: BOT_ID,
+      state,
+      ...(state === "failed" ? failure : {}),
+    });
   }
   if (route === "/screenshot")
     return state === "ready"
@@ -213,9 +231,10 @@ async function computer(
           ...(state === "unreachable"
             ? { reason: "The computer did not answer its health check." }
             : {}),
+          ...failed,
         });
   if (route === "/control" && request.method === "GET")
-    return state === "unreachable"
+    return state === "unreachable" || state === "failed"
       ? json(
           {
             type: "about:blank",
@@ -642,5 +661,150 @@ describe.skipIf(!asked)("a Bot's computer starting", () => {
             await page.close();
           }
         }, 90_000);
+
+        /*
+         * A COMPUTER THAT CAN'T START. Seen on a cloud computer that crashed on every start: the screen said "Starting"
+         * for ever. The server now says it has failed, why, and whether starting it again may
+         * work, and the screen says so with Try again only when it may.
+         */
+        test(`a computer that keeps crashing says it can't start, and Try again starts it afresh, in ${engine}, ${theme}, ${size}`, async () => {
+          bootComputer("failed");
+          failure = {
+            reason: "It stopped each time it started.",
+            reasonCode: "crash_loop",
+            recoverable: true,
+          };
+          const page = await conversation(engine, theme, window);
+          try {
+            await page.getByRole("button", { name: "Open Computer" }).click();
+            const panel = sidebar(page);
+            const failed = panel.locator('[data-slot="computer-unreachable"]');
+            await failed.waitFor({ timeout: 15_000 });
+            expect(await failed.textContent()).toContain(
+              `Can't start ${OWNER} computer`,
+            );
+            expect(await failed.textContent()).toContain(
+              "It stopped each time it started.",
+            );
+            // Not a computer on its way up, and opening the screen did not start it again by itself.
+            expect(await starting(panel).count()).toBe(0);
+            expect(wakes).toBe(0);
+            expect(
+              await panel.locator('[data-slot="control-strip"]').count(),
+            ).toBe(0);
+            const again = failed.getByRole("button", { name: "Try again" });
+            expect(await again.isVisible()).toBe(true);
+            await shoot(page, `cant-start-${engine}-${theme}-${size}`);
+            expect(await fits(page)).toBe(true);
+
+            // Try again starts it afresh: the screen says it is starting, then shows the page.
+            await again.click();
+            await starting(panel).waitFor({ timeout: 10_000 });
+            expect(wakes).toBe(1);
+            expect(await failed.count()).toBe(0);
+            computerIsUp();
+            await panel
+              .getByRole("img", { name: "What the Bot is looking at" })
+              .waitFor({ timeout: 10_000 });
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a computer that can't write to its own disk says it can't start, with no Try again, in ${engine}, ${theme}, ${size}`, async () => {
+          bootComputer("failed");
+          failure = {
+            reason: "It can't write to its own disk.",
+            reasonCode: "not_writable",
+            recoverable: false,
+          };
+          const page = await conversation(engine, theme, window);
+          try {
+            await page.getByRole("button", { name: "Open Computer" }).click();
+            const panel = sidebar(page);
+            const failed = panel.locator('[data-slot="computer-unreachable"]');
+            await failed.waitFor({ timeout: 15_000 });
+            expect(await failed.textContent()).toContain(
+              `Can't start ${OWNER} computer`,
+            );
+            expect(await failed.textContent()).toContain(
+              "It can't write to its own disk.",
+            );
+            // Started again it would fail the same way: no Try again, and the next step is an admin.
+            expect(
+              await failed.getByRole("button", { name: "Try again" }).count(),
+            ).toBe(0);
+            expect(await failed.textContent()).toContain(
+              "Ask an admin to check it.",
+            );
+            expect(await starting(panel).count()).toBe(0);
+            await shoot(
+              page,
+              `cant-start-not-writable-${engine}-${theme}-${size}`,
+            );
+            expect(await fits(page)).toBe(true);
+            expect(wakes).toBe(0);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
       }
+
+  /*
+   * ONE CLOCK PER START. The wait for a computer's first picture started over each time the screen went out of sight
+   * and came back (another tab, another window), so a person who looked away now and then was never told a start had
+   * gone on too long. The clock is the page's own, moved on by hand.
+   */
+  for (const engine of engines)
+    test(`a start that runs past its wait is said, though the tab was switched away and back meanwhile, in ${engine}`, async () => {
+      bootComputer("absent");
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const page = await browser.newPage({
+        viewport: WIDE,
+        colorScheme: "light",
+        reducedMotion: "reduce",
+      });
+      page.on("pageerror", (error) => console.error(error));
+      await page.clock.install();
+      try {
+        await page.goto(`${origin}/channel/${CONVERSATION}?theme=light`);
+        await page
+          .getByRole("textbox", { name: "Message" })
+          .waitFor({ timeout: 15_000 });
+        await style(page);
+        await page.getByRole("button", { name: "Open Computer" }).click();
+        const panel = sidebar(page);
+        await starting(panel).waitFor({ timeout: 15_000 });
+
+        const visibility = (hidden: boolean) =>
+          page.evaluate((hidden) => {
+            Object.defineProperty(document, "visibilityState", {
+              configurable: true,
+              get: () => (hidden ? "hidden" : "visible"),
+            });
+            Object.defineProperty(document, "hidden", {
+              configurable: true,
+              get: () => hidden,
+            });
+            document.dispatchEvent(new Event("visibilitychange"));
+          }, hidden);
+
+        // Most of the wait goes by in front of the person, then they look at another tab and come back.
+        await page.clock.fastForward(150_000);
+        await visibility(true);
+        await page.clock.fastForward(10_000);
+        await visibility(false);
+        await starting(panel).waitFor({ timeout: 5_000 });
+        // The rest of the wait, and no more: the start is said to be taking too long.
+        await page.clock.fastForward(55_000);
+        const stalled = panel.locator('[data-slot="computer-unreachable"]');
+        await stalled.waitFor({ timeout: 10_000 });
+        expect(await stalled.textContent()).toContain(
+          "It's taking longer than usual to start.",
+        );
+      } finally {
+        await page.close();
+      }
+    }, 90_000);
 });
