@@ -333,6 +333,7 @@ export * from "./computerControlRequestIdParameter";
 export * from "./computerControlRequestPasskey";
 export * from "./computerControlRequestRef";
 export * from "./computerControlSecretEnded";
+export * from "./computerFailureReason";
 export * from "./computerFileEntry";
 export * from "./computerFileEntryKind";
 export * from "./computerFileRead";
