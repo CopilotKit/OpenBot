@@ -723,7 +723,8 @@ describe.skipIf(!asked)("An approval answered in a long conversation", () => {
              * The server carries the conversation on. Its words stream into this tab while the turn
              * goes on: the first answer is not finished, and the thread's history doesn't hold them.
              */
-            await page.getByText(POSTED).waitFor({ timeout: 10_000 });
+            // On the turn's line, the Bot's latest words, and among its steps inside it.
+            await page.getByText(POSTED).first().waitFor({ timeout: 10_000 });
             await shoot(page, shot("live", "2-carrying-on"));
             expect(
               scene.requests.find((request) => request.id === "approval-launch")
