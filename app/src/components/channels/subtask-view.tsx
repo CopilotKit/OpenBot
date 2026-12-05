@@ -99,6 +99,11 @@ export function SubtaskView({
       ];
     return [asked, ...work];
   }, [ask, stored, result, toolCallId]);
+  // One value while it names the same task and Bot, so the messages under it aren't drawn again.
+  const asking = useMemo(
+    () => ({ messageId: askId(toolCallId), from: botName }),
+    [toolCallId, botName],
+  );
   const givenUp = useAfter(MISSING_AFTER_MS, subtask === null);
   const handedBack =
     result && "handedBack" in result ? result.handedBack : null;
@@ -128,9 +133,7 @@ export function SubtaskView({
   return (
     <div className="flex h-full min-h-0 flex-1" data-slot="subtask-view">
       <CopilotChatConfigurationProvider agentId={agentId} threadId={threadId}>
-        <SubtaskAskContext.Provider
-          value={{ messageId: askId(toolCallId), from: botName }}
-        >
+        <SubtaskAskContext.Provider value={asking}>
           <ChatTranscript
             busy={running}
             messages={messages}
