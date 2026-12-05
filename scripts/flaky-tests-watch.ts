@@ -20,12 +20,15 @@
  *   next date.
  *
  * Each run is counted once per issue (its id is kept in the issue), so a run read twice changes
- * nothing. The workflow runs one of these at a time; one that finds another waiting reads from where
- * the last one that finished left off, so a run dropped from the queue loses nothing.
+ * nothing. The workflow runs on a timer, one at a time, and reads from where the last one that
+ * finished left off. It never makes more than MAX_REQUESTS requests to GitHub: the repository's
+ * token is shared by every workflow, and a first sweep that read every job of every run used
+ * thousands. Past that it keeps the newest runs and says how many older ones it left unread.
  *
  * Runs from forks are left alone. Env: GITHUB_REPOSITORY, GH_TOKEN (actions: read, checks: read,
- * issues: write), WATCHED (the workflows' names, comma-separated). `--dry-run` says what it would
- * do and does nothing.
+ * issues: write), WATCHED (the workflows' names, comma-separated), JOBS (a regular expression for
+ * the names of the jobs that run tests, whose notes are read; unset, every job's). `--dry-run` says
+ * what it would do and does nothing.
  */
 import { appendFileSync } from "node:fs";
 import {
@@ -359,7 +362,14 @@ export function plan(
 
 // ---------------------------------------------------------------------------------------------
 
+/** The most requests one sweep makes to GitHub (a `--paginate` call counts once a page it may read). */
+export const MAX_REQUESTS = 400;
+/** Kept back from reading notes, for the issues, the owners and the writes. */
+const KEPT_FOR_ISSUES = 80;
+let requests = 0;
+
 function gh(args: string[], input?: string): string {
+  requests += args.includes("--paginate") ? 2 : 1;
   const result = Bun.spawnSync(["gh", "api", ...args], {
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
     stdout: "pipe",
@@ -386,75 +396,130 @@ type ApiRun = {
   head_repository?: { full_name: string } | null;
 };
 
-/** The runs of the watched workflows that finished since `since`, oldest first, none from forks. */
+/**
+ * The runs of the watched workflows that finished since `since`, oldest first, none from forks.
+ * Asked workflow by workflow, so the runs of every other workflow (this one's, CI watch's) are
+ * never paged through.
+ */
 function finishedRuns(
   repository: string,
   watched: string[],
   since: Date,
 ): ApiRun[] {
+  const workflows = json<{ workflows: { id: number; name: string }[] }>([
+    `repos/${repository}/actions/workflows?per_page=100`,
+  ]).workflows.filter((workflow) => watched.includes(workflow.name));
   // A run finishes after it starts: look back a while further for the ones created earlier.
   const created = new Date(since.getTime() - 3 * 3_600_000).toISOString();
   const runs: ApiRun[] = [];
-  for (let page = 1; page <= 10; page++) {
-    const batch = json<{ workflow_runs: ApiRun[] }>([
-      `repos/${repository}/actions/runs?status=completed&created=%3E%3D${encodeURIComponent(created)}&per_page=100&page=${page}`,
-    ]).workflow_runs;
-    runs.push(...batch);
-    if (batch.length < 100) break;
+  for (const workflow of workflows) {
+    for (let page = 1; page <= 10; page++) {
+      const batch = json<{ workflow_runs: ApiRun[] }>([
+        `repos/${repository}/actions/workflows/${workflow.id}/runs?status=completed&created=%3E%3D${encodeURIComponent(created)}&per_page=100&page=${page}`,
+      ]).workflow_runs;
+      runs.push(...batch);
+      if (batch.length < 100) break;
+    }
   }
   return runs
     .filter(
       (run) =>
-        watched.includes(run.name) &&
         Date.parse(run.updated_at) >= since.getTime() &&
         (!run.head_repository || run.head_repository.full_name === repository),
     )
     .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at));
 }
 
-/** What a run's "Flaky tests" notices said. */
-function notesOf(repository: string, run: ApiRun): Observation[] {
+/** GET from GitHub's API, with GH_TOKEN, or `gh`'s own when run by hand. */
+async function apiGet<T>(path: string): Promise<T> {
+  requests += 1;
+  const token =
+    process.env.GH_TOKEN ||
+    Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();
+  const api = (process.env.GITHUB_API_URL || "https://api.github.com").replace(
+    /\/+$/,
+    "",
+  );
+  const response = await fetch(`${api}/${path}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: "application/vnd.github+json",
+    },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`GET ${path}: HTTP ${response.status}`);
+  return (await response.json()) as T;
+}
+
+/** Calls `work` on every item, `width` at a time. */
+async function inTurns<T, R>(
+  items: T[],
+  width: number,
+  work: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(width, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await work(items[index] as T);
+      }
+    }),
+  );
+  return results;
+}
+
+/**
+ * What a run's "Flaky tests" notices said. Only the jobs whose name `jobs` matches are read (the
+ * jobs that run tests): every job of a run can carry an annotation of its own (a deprecation
+ * warning, a failure), and reading each one's took longer than the workflow has.
+ */
+async function notesOf(
+  repository: string,
+  run: ApiRun,
+  jobs: RegExp,
+): Promise<Observation[]> {
   const checks = json<
     {
-      check_runs: { id: number; output: { annotations_count: number } }[];
+      check_runs: {
+        id: number;
+        name: string;
+        output: { annotations_count: number };
+      }[];
     }[]
   >([
     "--paginate",
     "--slurp",
     `repos/${repository}/check-suites/${run.check_suite_id}/check-runs?filter=all&per_page=100`,
   ]).flatMap((page) => page.check_runs);
-  const observations: Observation[] = [];
-  for (const check of checks) {
-    if (!check.output.annotations_count) continue;
-    const annotations = json<
-      { title: string | null; annotation_level: string; message: string }[][]
-    >([
-      "--paginate",
-      "--slurp",
+  const read = checks.filter(
+    (check) => check.output.annotations_count > 0 && jobs.test(check.name),
+  );
+  const annotations = await inTurns(read, 8, (check) =>
+    apiGet<{ title: string | null; message: string }[]>(
       `repos/${repository}/check-runs/${check.id}/annotations?per_page=100`,
-    ]).flat();
-    for (const annotation of annotations) {
-      if (annotation.title === NOTE_TITLE) {
-        observations.push(...parseNote(annotation.message));
-      }
-    }
-  }
-  return observations;
+    ),
+  );
+  return annotations
+    .flat()
+    .filter((annotation) => annotation.title === NOTE_TITLE)
+    .flatMap((annotation) => parseNote(annotation.message));
 }
 
 /** When the last run of this workflow that finished well started: where this one picks up. */
 function lastLooked(repository: string, workflowFile: string): Date {
   const fallback = new Date(Date.now() - 3 * 3_600_000);
-  // A dry run changed nothing, so only a run after a watched one counts. Before this workflow's
-  // first run on the default branch there is none, and GitHub does not know the workflow yet.
+  // A dry run (dispatched by hand) changed nothing, so only a run on the timer counts. Before this
+  // workflow's first run on the default branch there is none, and GitHub does not know it yet.
   let runs: { id: number; event: string; run_started_at: string }[] = [];
   try {
     runs = json<{ workflow_runs: typeof runs }>([
-      `repos/${repository}/actions/workflows/${workflowFile}/runs?status=success&event=workflow_run&per_page=5`,
+      `repos/${repository}/actions/workflows/${workflowFile}/runs?status=success&event=schedule&per_page=5`,
     ]).workflow_runs.filter(
       (run) =>
         String(run.id) !== process.env.GITHUB_RUN_ID &&
-        run.event === "workflow_run",
+        run.event === "schedule",
     );
   } catch {
     return fallback;
@@ -533,12 +598,24 @@ if (import.meta.main) {
     console.error("GITHUB_REPOSITORY and WATCHED must be set.");
     process.exit(2);
   }
+  // The jobs that run tests, by name (JOBS, a regular expression); unset, every job.
+  const jobs = new RegExp(process.env.JOBS || ".");
   const since = lastLooked(repository, "flaky-tests.yml");
-  const runs = finishedRuns(repository, watched, since).map((run) => ({
-    id: run.id,
-    url: run.html_url,
-    observations: notesOf(repository, run),
-  }));
+  const finished = finishedRuns(repository, watched, since);
+  // Newest first, within the sweep's requests; then oldest first, as plan() counts them.
+  const runs: RunNotes[] = [];
+  let unread = 0;
+  for (const run of [...finished].reverse()) {
+    if (requests >= MAX_REQUESTS - KEPT_FOR_ISSUES) {
+      unread += 1;
+      continue;
+    }
+    runs.unshift({
+      id: run.id,
+      url: run.html_url,
+      observations: await notesOf(repository, run, jobs),
+    });
+  }
   const issues = json<Issue[][]>([
     "--paginate",
     "--slurp",
@@ -566,8 +643,13 @@ if (import.meta.main) {
   }
   const actions = plan(issues, runs, owners, new Date());
   const said: string[] = [
-    `### Flaky tests: ${runs.length} run(s) finished since ${since.toISOString()}`,
+    `### Flaky tests: read ${runs.length} run(s) that finished since ${since.toISOString()}`,
   ];
+  if (unread) {
+    said.push(
+      `- ${unread} older run(s) left unread: the sweep keeps to ${MAX_REQUESTS} requests to GitHub.`,
+    );
+  }
   for (const run of runs) {
     if (run.observations.length) {
       said.push(
@@ -581,6 +663,7 @@ if (import.meta.main) {
     );
   }
   if (!actions.length) said.push("- No issue to change.");
+  said.push(`- ${requests} request(s) to GitHub.`);
   console.log(said.join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${said.join("\n")}\n`);

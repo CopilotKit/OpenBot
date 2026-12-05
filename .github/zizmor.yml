@@ -20,12 +20,8 @@ rules:
   # nothing from the run, and leaves runs from forks alone (scripts/ci-watch.ts). Contributor CI
   # needs it to look as soon as a run of CI or Desktop starts or finishes, rather than polling on a
   # timer. It checks out only scripts/contributor-ci.ts from the default branch, never the run's
-  # code, downloads no artifact, and acts on runs through the API alone. Flaky tests needs it to
-  # read the notes CI's test steps left once a run finishes. It checks out only the default branch's
-  # own code, downloads no artifact, runs nothing from the run, and leaves runs from forks alone
-  # (scripts/flaky-tests-watch.ts).
+  # code, downloads no artifact, and acts on runs through the API alone.
   dangerous-triggers:
     ignore:
       - ci-watch.yml
       - contributor-ci.yml
-      - flaky-tests.yml

@@ -362,6 +362,37 @@ describe("the token stays out of the test steps", () => {
   });
 });
 
+test("the watch reads the notes of every job that runs tests, and of no other", () => {
+  // Reading every job's annotations took the backend's first sweep past its time; the watch reads
+  // only the jobs JOBS names, so it must name each one a note can come from.
+  const watch = Bun.YAML.parse(
+    readFileSync(join(ROOT, ".github/workflows/flaky-tests.yml"), "utf8"),
+  ) as {
+    on: Record<string, unknown>;
+    jobs: { watch: { steps: { env?: Record<string, string> }[] } };
+  };
+  // On a timer, not after every run: one sweep per run used the token's requests over and over.
+  expect(Object.keys(watch.on).sort()).toEqual([
+    "schedule",
+    "workflow_dispatch",
+  ]);
+  const pattern = watch.jobs.watch.steps.find((step) => step.env?.JOBS)?.env
+    ?.JOBS;
+  expect(pattern).toBeDefined();
+  const jobs = new RegExp(pattern ?? "");
+  const ci = Bun.YAML.parse(
+    readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+  ) as { jobs: Record<string, { name?: string; steps?: { run?: string }[] }> };
+  const runsTests = /flaky-tests\.ts run|bun run test:ci|ci-run-tests\.ts/;
+  for (const [id, job] of Object.entries(ci.jobs)) {
+    const named = jobs.test(job.name ?? id);
+    const tests = (job.steps ?? []).some((step) =>
+      runsTests.test(step.run ?? ""),
+    );
+    expect({ id, named }).toEqual({ id, named: tests });
+  }
+});
+
 describe("reading bun's output", () => {
   test("names on GitHub Actions come in log groups, and a run in a folder is named from the root", () => {
     const run = parseBunOutput(

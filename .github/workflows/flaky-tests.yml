@@ -1,16 +1,16 @@
 name: Flaky tests
 
-# After every run of CI: reads the "Flaky tests" notes its test steps left (scripts/flaky-tests.ts)
-# and keeps one `flaky-test` issue per flaky test (scripts/flaky-tests-watch.ts). A test that failed
-# and then passed on its retry opens its issue, with an owner and a review date, and is set aside
-# while the issue is open: it still runs, and its failures do not fail CI. A test set aside that
-# passes 60 runs in a row first time is released, and its issue closed. It reads runs and their
-# notes through the API only; nothing here checks out or runs a pull request's code, and runs from
-# forks are left alone.
+# Every 20 minutes: reads the "Flaky tests" notes CI's test steps left on the runs that finished since
+# it last looked (scripts/flaky-tests.ts), and keeps one `flaky-test` issue per flaky test
+# (scripts/flaky-tests-watch.ts). A test that failed and then passed on its retry opens its issue,
+# with an owner and a review date, and is set aside while the issue is open: it still runs, and its
+# failures do not fail CI. A test set aside that passes 60 runs in a row first time is released, and
+# its issue closed. On a timer rather than after every run, and within a set number of requests: the
+# repository's token is shared by every workflow. It reads runs and their notes through the API only;
+# nothing here checks out or runs a pull request's code, and runs from forks are left alone.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  schedule:
+    - cron: "*/20 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -21,8 +21,7 @@ on:
 permissions:
   contents: read
 
-# One at a time, so two never write one issue at once. A run that finds another waiting replaces it,
-# and reads every run that finished since the last one that succeeded, so nothing is lost.
+# One at a time, so two never write one issue at once.
 concurrency:
   group: flaky-tests
   cancel-in-progress: false
@@ -52,6 +51,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WATCHED: CI
+          # The jobs that run tests: only their notes are read.
+          JOBS: ^(tests \(|app \(real browser)
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           set -euo pipefail
