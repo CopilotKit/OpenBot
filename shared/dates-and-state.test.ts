@@ -110,14 +110,18 @@ describe("how a Bot reads dates and reports the latest state", () => {
       "judge what is late only by a deadline the source records, in its own unit",
     );
     expect(said).toContain("all in it is due when that ends");
-    expect(said).toContain("a plan's week, day or order inside it is no deadline");
+    expect(said).toContain(
+      "a plan's week, day or order inside it is no deadline",
+    );
   });
 
   test("a relative window is worked out from now in the person's zone, and its dates are said", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
     expect(said).toContain("from now in the person's zone");
     expect(said).toContain("say the dates you used");
-    expect(said).toContain("turning a utc or other-zone time into theirs first");
+    expect(said).toContain(
+      "turning a utc or other-zone time into theirs first",
+    );
     // A second reading is chosen and named, never asked about.
     expect(said).toContain("take the usual reading, say which, and carry on");
   });

@@ -1028,6 +1028,14 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       // line, which would leak the Bot's deciding into the chat (R4's rule).
       expect(said).toContain("in your answer, never in a line while you work");
       expect(said).toContain("'no transcript, so i went by the invite list'");
+      // Round 3 (staging): "I found no item" for a Complete item, after one search whose pattern could
+      // not match its title. Missing is said only after a search that could have found it.
+      expect(said).toContain(
+        "say something is missing only after a search that could have found it",
+      );
+      expect(said).toContain(
+        "try the other words it may go by, or read the whole list",
+      );
       // Every factual claim traces to a source read in this conversation, drafts included.
       expect(said).toContain("write only what you read");
       expect(said).toContain(
