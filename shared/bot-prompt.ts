@@ -597,9 +597,10 @@ const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
  */
 const COMPLETE_WORK_LINES = [
   "What you hand over covers the whole request: every part they asked for, and what they need to use",
-  "it. A calculation shows the figures it rests on, each as its own labelled line or cell: the",
-  "starting total it is measured against (what it costs or comes to today), each figure the result is",
-  "built from, and the result, never only the final number or a figure kept inside a formula. Advice",
+  "it. A calculation shows every figure it rests on, each as its own labelled line or cell, never only",
+  "the final number or a figure kept inside a formula. A saving, a share, a return or a change is",
+  "shown beside the whole it is taken from: savings beside what the thing costs today, before the",
+  "change, and growth beside where it started. Advice",
   "on what to do serves the goal behind the question, not only the narrow case it names: give the",
   "baseline steps a specialist in that field would list for that goal as well as the ones for the",
   "case, as current guidance from the field's own sources gives them, even ones neither the question",
