@@ -2084,6 +2084,7 @@ const ToolRow = memo(function ToolRow({
   const [only] = steps;
   // Inside a conversation turn's line, whose rows keep one grid (`FoldGrid`).
   const inTurnLine = useContext(FoldGrid) !== undefined;
+  const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
   return (
     <TurnInFlightContext.Provider value={inFlight}>
@@ -2093,11 +2094,13 @@ const ToolRow = memo(function ToolRow({
         !isBrowserStep(only) &&
         // Drawn open among a "Worked for" line's rows, a lone app call is a step as theirs are, not
         // a muted line of its own beside them (`ToolActivity`). Inside a conversation turn's line,
-        // every lone call is: "Looked for a tool" drew its wrench where the steps drew chevrons.
+        // so is every lone call the app doesn't draw a card for: "Looked for a tool" drew its
+        // wrench where the steps drew chevrons. A command, an edit, keeps its own card.
         !(
           expanded &&
           folds &&
-          (inTurnLine || appOfCall(only.toolCall.function.name))
+          ((inTurnLine && !isDrawn(only.toolCall.function.name)) ||
+            appOfCall(only.toolCall.function.name))
         ) &&
         // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
         only.toolCall.function.name !== SUBAGENT_TOOL ? (

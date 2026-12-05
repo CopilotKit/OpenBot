@@ -172,9 +172,17 @@ function open(agent: DroppingBot) {
 
 const SHIMMER = "tool-line-running";
 
-/** The turn's live line, the one `role="status"` line that shimmers. */
+/**
+ * The turn's live line, the one `role="status"` line that shimmers: the turn's own line under the
+ * person's message while nothing has been said after its last step (`TurnLine`, its words the
+ * status), and the line under the Bot's words once it has said something.
+ */
 function liveLine(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`[role="status"].${SHIMMER}`);
+  return (
+    [...document.querySelectorAll<HTMLElement>('[role="status"]')].find(
+      (status) => status.closest(`.${SHIMMER}`) !== null,
+    ) ?? null
+  );
 }
 
 test("while the Bot waits to reconnect, the live line says Reconnecting…, then Thinking again once it is back", async () => {
@@ -185,7 +193,7 @@ test("while the Bot waits to reconnect, the live line says Reconnecting…, then
     running = bot.runAgent().catch(() => undefined);
     bot.started();
   });
-  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking"));
+  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking…"));
 
   // The model's connection dropped: the same line, same shimmer, same role, says so.
   await act(async () => bot.reconnecting(1));
@@ -197,7 +205,7 @@ test("while the Bot waits to reconnect, the live line says Reconnecting…, then
 
   // The retried call answers.
   await act(async () => bot.reconnected());
-  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking"));
+  await waitFor(() => expect(liveLine()?.textContent).toBe("Thinking…"));
   expect(view.queryByText("Reconnecting…")).toBeNull();
 
   await act(async () => {

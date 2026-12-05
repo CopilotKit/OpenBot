@@ -3,7 +3,7 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { dropRepeatedAppCards } from "@/components/channels/tool-activity";
@@ -160,8 +160,11 @@ test("a live result that is a JSON object is drawn as JSON", async () => {
   const view = draw(live);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
   fireEvent.click(view.getByText("Worked through 1 step"));
-  expect(await view.findByText("Lookup rows")).toBeTruthy();
-  expect(view.container.textContent).toContain('"rows": 2');
+  // A step of the turn's line, which opens to what it was given and what came back (`StepRow`).
+  fireEvent.click(await view.findByText("Lookup rows"));
+  await waitFor(() =>
+    expect(view.container.textContent).toContain('"rows": 2'),
+  );
 });
 
 test("the result readers take a list of parts as text", () => {

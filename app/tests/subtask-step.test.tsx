@@ -182,7 +182,8 @@ async function subtaskRow(view: Awaited<ReturnType<typeof draw>>) {
 
 test("a subtask is one step of the turn's work line, not a card of its own", async () => {
   const view = await draw(answered, { settled: true, busy: false });
-  expect(await view.findByText("Ran a subtask")).toBeTruthy();
+  // A step of the turn's one line (`TurnLine`), which counts it.
+  expect(await view.findByText("Worked through 1 step")).toBeTruthy();
   expect(view.container.querySelector("figure")).toBeNull();
   // Opened, its own line says what it was asked and how many steps it took.
   await openWork(view);

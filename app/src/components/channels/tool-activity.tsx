@@ -1504,28 +1504,38 @@ export const LineShowsApp = createContext<string | undefined>(undefined);
  * and each run worked out its own columns: "Looked for a tool" drew its wrench where "Find free
  * slots" below it drew its chevron, so the two marks, and the two labels, sat a column apart.
  */
-export const FoldGrid = createContext<
-  { chevronRoom: boolean; markInChevron: boolean } | undefined
->(undefined);
+export const FoldGrid = createContext<Grid | undefined>(undefined);
+
+type Grid = { chevronRoom: boolean; markInChevron: boolean };
+
+/*
+ * THE SAME OBJECT FOR THE SAME COLUMNS. Worked out afresh on every render, the grid was a new
+ * context value each time, and every finished row inside a turn's line drew again on each word of
+ * the reply streaming under it.
+ */
+const GRIDS: Record<string, Grid> = {
+  none: { chevronRoom: false, markInChevron: false },
+  chevron: { chevronRoom: true, markInChevron: false },
+  markInChevron: { chevronRoom: true, markInChevron: true },
+};
 
 /** The columns for the rows of one turn's line (`FoldGrid`), from every step in it. */
 export function foldGrid(
   items: readonly TranscriptItem[],
   folders: FolderNames,
   appName: AppName,
-): { chevronRoom: boolean; markInChevron: boolean } {
+): Grid {
   const details = stepDetailsIn(folders, false, appName);
   const steps = items.flatMap((item) =>
     item.kind === "tools" ? foldRereads(item.steps.map(details)) : [],
   );
   const shown = onlyApp(items);
-  const chevronRoom = steps.some(stepOpens);
-  return {
-    chevronRoom,
-    markInChevron:
-      chevronRoom &&
-      !steps.some((step) => stepOpens(step) && drawsMark(step, shown)),
-  };
+  if (!steps.some(stepOpens)) return GRIDS.none as Grid;
+  return (
+    steps.some((step) => stepOpens(step) && drawsMark(step, shown))
+      ? GRIDS.chevron
+      : GRIDS.markInChevron
+  ) as Grid;
 }
 
 /**

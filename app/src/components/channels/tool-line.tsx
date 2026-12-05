@@ -103,8 +103,14 @@ export function ToolLine({
   live,
   drawnWhenOpened,
   chevronRoom,
+  status,
   children,
 }: {
+  /**
+   * Its words are the conversation's progress, said to a screen reader as they change ("Thinking…",
+   * "Using Gmail…"), as the "Thinking" line under a message used to be.
+   */
+  status?: boolean;
   /**
    * A line with nothing to open yet that will come to open (a turn's line before its first step)
    * keeps the chevron's room, so its mark and words don't move when the chevron arrives.
@@ -228,6 +234,8 @@ export function ToolLine({
         className={
           label.length <= SHORT_LABEL ? "shrink-0 whitespace-nowrap" : "min-w-0"
         }
+        // `status` rather than `alert`: progress, not something that interrupts.
+        {...(status ? { role: "status" } : {})}
       >
         {refused
           ? `Blocked: ${attempted ?? label}`

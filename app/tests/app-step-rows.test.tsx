@@ -184,10 +184,11 @@ function markOf(line: Element) {
 test("a run of one app's steps is that app's line while it runs, and opens to one row per step", async () => {
   const view = render(transcript(turn(false), true));
 
-  // While a step runs, the run is its app's line, by the app's name, shimmering, and folded.
+  // While a step runs, the turn's line says the app it is using, by its name, shimmering, and
+  // folded (`TurnLine`).
   const line = await view.findByText("Using Google Calendar…");
   expect(line.closest(".tool-line-running")).not.toBeNull();
-  expect(view.queryByRole("list", { name: "Tool steps" })).toBeNull();
+  expect(line.closest("details")?.open).toBe(false);
   fireEvent.click(line);
 
   // Opened, one row a step.
@@ -236,9 +237,9 @@ test("answered, the line says what the run did, and its steps stop running and n
       ) as Element,
   );
 
-  // Every step answered, the same line says what was done.
+  // Every step answered, the same line says the Bot is thinking about what came back.
   view.rerender(transcript(turn(true), true));
-  expect(await view.findByText("Used Google Calendar")).toBeTruthy();
+  expect(await view.findByText("Thinking…")).toBeTruthy();
   const after = view.getByRole("list", { name: "Tool steps" });
   expect(after.querySelector(".tool-line-running")).toBeNull();
   const last = after.querySelector(
@@ -268,7 +269,7 @@ test("steps on several apps each draw their app's logo, which names the app", as
       true,
     ),
   );
-  fireEvent.click(await view.findByText("Used 2 apps"));
+  fireEvent.click(await view.findByText("Thinking…"));
   const lines = [
     ...view
       .getByRole("list", { name: "Tool steps" })
@@ -307,7 +308,7 @@ test("resting the pointer on an app's logo names the app", async () => {
   ).toBeTruthy();
 });
 
-test("an app's call on a line of its own reads the same way, running or done", async () => {
+test("an app's call on its own is its turn's line, which reads the same way running or done", async () => {
   const one = (answered: boolean) => [
     ASKED,
     ...call(
@@ -318,31 +319,27 @@ test("an app's call on a line of its own reads the same way, running or done", a
     ),
   ];
   const view = render(transcript(one(false), true));
-  const line = (await view.findByText("List events"))
+  const line = (await view.findByText("Using Google Calendar…"))
     .parentElement as HTMLElement;
   await waitFor(() => expect(markOf(line).logo).toBe(APP.logo));
-  // The app's logo, naming the app; the action; and "In progress" for a screen reader, which hears
-  // no shimmer.
+  // The app's logo, naming the app; what it is doing; and "In progress" for a screen reader, which
+  // hears no shimmer.
   expect(markOf(line).name).toBe(APP.title);
-  expect(line.textContent).toBe("List eventsIn progress");
   expect(line.classList.contains("tool-line-running")).toBe(true);
   expect(line.querySelector(".sr-only")?.textContent).toBe("In progress");
   expect(view.container.textContent).not.toContain("Googlecalendar");
+  const whileRunning = [...line.classList];
 
-  view.rerender(transcript(one(true), true));
-  await waitFor(() =>
-    expect(
-      view
-        .getByText("List events")
-        .parentElement?.classList.contains("tool-line-running"),
-    ).toBe(false),
-  );
-  const done = view.getByText("List events").parentElement;
-  expect(done?.textContent).toBe("List events");
+  view.rerender(transcript(one(true), false));
+  const done = (await view.findByText("Worked through 1 step"))
+    .parentElement as HTMLElement;
+  // The same logo, and the app named before what was done.
+  expect(markOf(done)).toEqual({ name: APP.title, logo: APP.logo });
+  expect(said(done)).toBe("Google CalendarWorked through 1 step");
   // Drawn as it was while running, less the running.
   const running = new Set(["tool-line-running", "tabular-nums"]);
-  expect([...(done?.classList ?? [])]).toEqual(
-    [...line.classList].filter((name) => !running.has(name)),
+  expect([...done.classList]).toEqual(
+    whileRunning.filter((name) => !running.has(name)),
   );
 });
 
@@ -358,7 +355,7 @@ test("a step that doesn't open keeps the chevron's room in a list where others o
       true,
     ),
   );
-  fireEvent.click(await view.findByText("Used Google Calendar"));
+  fireEvent.click(await view.findByText("Thinking…"));
   const rows = [
     ...view
       .getByRole("list", { name: "Tool steps" })

@@ -3,7 +3,13 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { CodingTools } from "@/lib/copilot/coding-tools";
 import { queryClient } from "@/query-client";
@@ -13,6 +19,7 @@ import {
   type RecordedCall,
   recorded,
 } from "./coding-tools.fixture";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -92,9 +99,17 @@ function draw(messages: Message[], busy = false) {
   );
 }
 
-/** The one card a call drew, found by what it says it did. */
+/**
+ * The one card a call drew, found by what it says it did: in view, or inside the turn's line opened
+ * as a person opens it (`TurnLine`), where a step that folds with others is drawn.
+ */
 async function card(view: ReturnType<typeof draw>, label: string) {
-  return within(await view.findByRole("region", { name: label }));
+  return within(
+    await waitFor(() => {
+      openWorkedFor(view.container);
+      return view.getByRole("region", { name: label });
+    }),
+  );
 }
 
 /** The coding cards drawn, by what each says it did. Other regions on the page are left out. */
@@ -270,8 +285,8 @@ test("a run of reads and searches is one line, as Claude Code folds it, that ope
       ],
     ),
   );
-  const line = await view.findByText("Read 1 file and searched for 4 patterns");
-  // One row for the run, not five.
+  // In a conversation the run is the turn's one line (`TurnLine`): one row for the run, not five.
+  const line = await view.findByText("Worked through 5 steps");
   expect(cards(view)).toEqual([]);
   // Opened, as a person clicking it does: its steps are drawn once it is.
   fireEvent.click(line);
@@ -311,23 +326,29 @@ test("a coding turn folds only its reads and searches, and keeps every change an
     "Edited a file",
     "Ran a command",
   ]);
-  // A lone read keeps its own line; the two listings fold into one, which says both didn't work.
+  // The read and the two listings are the turn's line (`TurnLine`), which opens to them.
+  fireEvent.click(await view.findByText("Worked through 3 steps"));
+  // A lone read is its own row; the two listings are a row each, and each says it didn't work.
   expect(view.getByText("Read 39 lines")).toBeTruthy();
-  expect(view.getByText("Listed 2 directories")).toBeTruthy();
-  expect(view.getByText("2 issues")).toBeTruthy();
+  const steps = view.getByRole("list", { name: "Tool steps" });
+  expect(readableLines(steps, ":scope > li")).toEqual([
+    "Listedls /definitely/not/hereDidn't work",
+    "Listedls /definitely/not/hereDidn't work",
+  ]);
 });
 
 test("a tool that shares a Claude Code name but not its arguments is drawn as any other tool", async () => {
   // Another harness's `Bash`, taking `cmd` where Claude Code's takes `command`.
   const other = { name: "Bash", arguments: JSON.stringify({ cmd: "ls" }) };
   const view = draw(turn([other], ["greet.py"]));
+  fireEvent.click(await view.findByText("Worked through 1 step"));
   await view.findByText("Bash");
   expect(view.queryByRole("region", { name: "Ran a command" })).toBeNull();
   cleanup();
 
   // And folds with its neighbours, as a tool the app has no component for does.
   const two = draw(turn([other, other], ["greet.py", "greet.py"]));
-  expect(await two.findByText("Used 2 tools")).toBeTruthy();
+  expect(await two.findByText("Worked through 2 steps")).toBeTruthy();
   expect(cards(two)).toEqual([]);
 });
 

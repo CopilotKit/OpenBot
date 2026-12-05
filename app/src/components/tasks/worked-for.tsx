@@ -385,6 +385,7 @@ export function TurnLine({
         label={label}
         {...(done && app ? { lead: appName(app) } : {})}
         running={live}
+        status={live}
         openKey={work.id}
         live={subtasks.length ? <WorkingNow steps={subtasks} /> : undefined}
       >

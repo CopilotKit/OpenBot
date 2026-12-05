@@ -227,16 +227,37 @@ describe("the plan in a turn's fold", () => {
     expect(folds.inside.has("g1")).toBe(true);
   });
 
-  test("folds with the work once the answer is in, and is not counted as a step", () => {
+  test("folds with a task's work once the answer is in, and is not counted as a step", () => {
     const items = latestPlanPerTurn([
       asked("u1"),
       plan("p1", ["completed", "completed"]),
       gmail("g1"),
       said("a1", "Four drafts are in Gmail."),
     ]);
-    const folds = foldTurnWork(items, false, new Set(), "conversation");
+    const folds = foldTurnWork(items, false);
     expect(folds.inside.has("p1")).toBe(true);
     const work = folds.at.get("p1");
+    expect(work && stepsIn(work)).toBe(1);
+  });
+
+  test("stays in view in a conversation, under the turn's line, which holds its steps", () => {
+    // In a conversation the turn's line is never rebuilt once it ends (`TurnLine`), so the plan the
+    // person watched fill in stays where it was, under the line, and the line holds the steps.
+    const g1 = gmail("g1");
+    const items = [
+      ...latestPlanPerTurn([
+        asked("u1"),
+        plan("p1", ["completed", "completed"]),
+      ]),
+      ...(g1.kind === "tool"
+        ? [{ kind: "tools" as const, id: "group:g1", steps: [g1] }]
+        : []),
+      said("a1", "Four drafts are in Gmail."),
+    ];
+    const folds = foldTurnWork(items, false, new Set(), "conversation");
+    expect(folds.inside.has("p1")).toBe(false);
+    expect(folds.inside.has("group:g1")).toBe(true);
+    const work = folds.under.get("u1");
     expect(work && stepsIn(work)).toBe(1);
   });
 });
