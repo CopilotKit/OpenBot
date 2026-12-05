@@ -45,6 +45,7 @@ import {
 } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
+import { useBotPageLink } from "@/lib/came-from";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
 import {
@@ -191,6 +192,7 @@ function BotsSection({
   onNavigate: () => void;
 }) {
   const agents = useQuery(agentListQueryOptions());
+  const toBotPage = useBotPageLink();
   const dots = agents.data ? dotOrder(agents.data) : [];
   const bots = useNavigationItems()
     .filter(isNavigationLink)
@@ -266,11 +268,7 @@ function BotsSection({
                   label={`Open ${agent.name}'s settings`}
                   onClick={onNavigate}
                   render={(props) => (
-                    <Link
-                      {...props}
-                      params={{ agentId: agent.id }}
-                      to="/bots/$agentId"
-                    />
+                    <Link {...props} {...toBotPage(agent.id)} />
                   )}
                 >
                   <IconDots className="size-[15px]" />

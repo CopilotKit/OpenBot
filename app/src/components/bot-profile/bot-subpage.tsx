@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type * as React from "react";
 import { PageShell } from "@/components/layout/page-shell";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import { keepCameFrom } from "@/lib/came-from";
 import { loadFailure } from "@/lib/load-failure";
 
 /**
@@ -30,7 +31,12 @@ export function BotSubpage({
       action={action}
       backButton={{
         label: agent.data?.name ?? "Bot",
-        linkProps: { params: { agentId }, to: "/bots/$agentId" },
+        // Up to the Bot's page with the way back it was given, so its own Back still has it.
+        linkProps: {
+          params: { agentId },
+          state: keepCameFrom,
+          to: "/bots/$agentId",
+        },
       }}
       description={description}
       title={title}

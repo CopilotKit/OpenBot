@@ -16,6 +16,7 @@ import { Item, ItemContent, ItemTitle } from "@/components/ui/item";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { useBotPageLink } from "@/lib/came-from";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText, unavailableSaid } from "@/lib/load-failure";
@@ -32,6 +33,7 @@ import { Divider, ErrorNotice, FuseSheet, fuseText, LinkRow } from "./ui";
 export function BotsSheet({ onClose }: { onClose: () => void }) {
   const { bot: centre, userId } = useFuse();
   const agents = useQuery(agentListQueryOptions());
+  const toBotPage = useBotPageLink();
   const attention = useQuery(botAttentionQueryOptions());
   const stopped = useStoppedTasks();
   const channels = useInfiniteQuery(channelListQueryOptions());
@@ -131,13 +133,7 @@ export function BotsSheet({ onClose }: { onClose: () => void }) {
             <LinkRow
               detail="Setup, access, sharing and activity"
               icon={IconUserCircle}
-              render={
-                <Link
-                  onClick={onClose}
-                  params={{ agentId: centre.id }}
-                  to="/bots/$agentId"
-                />
-              }
+              render={<Link onClick={onClose} {...toBotPage(centre.id)} />}
               title={`${centre.name}'s page`}
             />
           ) : null}

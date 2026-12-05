@@ -14,6 +14,7 @@ import { GroupPeopleButton } from "@/components/channels/group-people";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
+import { useNamesConversationPage } from "@/lib/channels/names-page";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 
@@ -36,6 +37,8 @@ function RouteComponent() {
   const navigate = Route.useNavigate();
   const channel = useQuery(channelQueryOptions(channelId));
   useMarkOpenChannelRead(channelId);
+  // A Bot's page opened from here says the conversation's title on its Back.
+  useNamesConversationPage(channelId);
   // An artifact a Bot made here opens beside the transcript, as in a conversation with one Bot.
   return (
     <DetailPanel

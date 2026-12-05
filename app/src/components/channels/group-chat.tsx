@@ -20,6 +20,7 @@ import {
   approvalQueueOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotPageLink } from "@/lib/came-from";
 import {
   awaitingFirstReply,
   type GroupMessage,
@@ -314,6 +315,7 @@ function GroupLine({
   answeredBy?: string;
   mine: boolean;
 }) {
+  const toBotPage = useBotPageLink();
   if (message.agentId === null)
     return (
       <MessageRow align={mine ? "end" : "start"}>
@@ -363,11 +365,7 @@ function GroupLine({
             {mine ? (
               <>
                 {" "}
-                <Link
-                  className="underline"
-                  params={{ agentId: message.agentId }}
-                  to="/bots/$agentId"
-                >
+                <Link className="underline" {...toBotPage(message.agentId)}>
                   Open {name}
                 </Link>
               </>

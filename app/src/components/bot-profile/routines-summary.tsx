@@ -5,6 +5,7 @@ import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { RoutineRow } from "@/components/routines/routine-row";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { keepCameFrom } from "@/lib/came-from";
 import { loadFailure } from "@/lib/load-failure";
 import { proactiveSettingsQueryOptions } from "@/lib/proactive";
 import { responsibilitiesQueryOptions } from "@/lib/responsibilities";
@@ -48,7 +49,13 @@ export function BotRoutinesSummary({ agentId }: { agentId: string }) {
     <PageSection
       action={
         <Button
-          render={<Link params={{ agentId }} to="/bots/$agentId/routines" />}
+          render={
+            <Link
+              params={{ agentId }}
+              state={keepCameFrom}
+              to="/bots/$agentId/routines"
+            />
+          }
           size="sm"
           variant="ghost"
         >

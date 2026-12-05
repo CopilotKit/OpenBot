@@ -4,16 +4,23 @@ import { BotProfile } from "@/components/bot-profile/profile";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
 import { useBot } from "@/components/bot-profile/use-bot-reads";
 import { PageShell } from "@/components/layout/page-shell";
+import { useBotPageBack, useBotPageLink } from "@/lib/came-from";
 import { loadFailure } from "@/lib/load-failure";
 
-/** A Bot's own page: its profile, its settings and what can be done to it. */
+/**
+ * A Bot's own page: its profile, its settings and what can be done to it. Back goes where the page
+ * was opened from, by name (`lib/came-from.ts`).
+ */
 export function BotProfileRoutePage({ agentId }: { agentId: string }) {
   const navigate = useNavigate();
   const agent = useBot(agentId);
+  const back = useBotPageBack(agentId);
+  const toBotPage = useBotPageLink();
+  // Deleted or hidden, it leaves for the roster, whichever way it was opened.
   const toRoster = () => void navigate({ to: "/bots" });
   return (
     <PageShell
-      backButton={{ label: "Bots", linkProps: { to: "/bots" } }}
+      backButton={back}
       // No description: the Bot's own role, under its orb just below, says what this page is about.
       title={agent.data?.name ?? "Bot"}
     >
@@ -31,12 +38,8 @@ export function BotProfileRoutePage({ agentId }: { agentId: string }) {
             <ManageSection
               agent={agent.data}
               onDeleted={toRoster}
-              onDuplicated={(copyId) =>
-                void navigate({
-                  params: { agentId: copyId },
-                  to: "/bots/$agentId",
-                })
-              }
+              // The copy's Back comes back here, to the Bot it was copied from.
+              onDuplicated={(copyId) => void navigate(toBotPage(copyId))}
               onHidden={toRoster}
             />
           }

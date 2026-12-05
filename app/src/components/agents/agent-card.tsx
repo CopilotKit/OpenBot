@@ -4,6 +4,7 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotPageLink } from "@/lib/came-from";
 
 export function AgentCard({
   agent,
@@ -12,6 +13,7 @@ export function AgentCard({
   agent: AgentProfile;
   appearance?: "compact" | "row";
 }) {
+  const toBotPage = useBotPageLink();
   if (appearance === "row") {
     return (
       /*
@@ -57,7 +59,7 @@ export function AgentCard({
           size="xs"
           aria-label={`View details for ${agent.name}`}
           className="-ml-2 text-muted-foreground after:absolute after:inset-0"
-          render={<Link params={{ agentId: agent.id }} to="/bots/$agentId" />}
+          render={<Link {...toBotPage(agent.id)} />}
         >
           Details
         </Button>

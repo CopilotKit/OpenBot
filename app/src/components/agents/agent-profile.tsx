@@ -7,6 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { useBotPageLink } from "@/lib/came-from";
 import { loadFailure } from "@/lib/load-failure";
 
 function Tag({ children }: { children: ReactNode }) {
@@ -59,6 +60,7 @@ export function AgentProfile({
 }) {
   /** The full dialog, opened over the chat rather than navigating away from it. */
   const navigate = useNavigate();
+  const toBotPage = useBotPageLink();
   const agent = useQuery(agentQueryOptions(agentId));
 
   if (agent.isPending) {
@@ -119,9 +121,7 @@ export function AgentProfile({
         </Button>
         <Button
           className="w-full text-sm!"
-          render={(props) => (
-            <Link {...props} params={{ agentId }} to="/bots/$agentId" />
-          )}
+          render={(props) => <Link {...props} {...toBotPage(agentId)} />}
           variant="outline"
         >
           Open {profile.name}

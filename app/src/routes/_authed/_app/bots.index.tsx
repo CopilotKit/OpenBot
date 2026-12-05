@@ -20,6 +20,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { useBotPageLink } from "@/lib/came-from";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
@@ -65,6 +66,7 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
 function BotsPage() {
   const { new: creating } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const toBotPage = useBotPageLink();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   // The only member of their organization has nobody to share a Bot with them.
@@ -95,12 +97,7 @@ function BotsPage() {
            */
           void navigate({ replace: true, search: {} });
           window.setTimeout(
-            () =>
-              void navigate({
-                params: { agentId },
-                search: {},
-                to: "/bots/$agentId",
-              }),
+            () => void navigate({ ...toBotPage(agentId), search: {} }),
             SHEET_CLOSE_MS,
           );
         }}

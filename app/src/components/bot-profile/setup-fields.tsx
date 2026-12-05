@@ -29,6 +29,7 @@ import {
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 import { shownSubtitle } from "@/lib/agents/subtitle";
+import { keepCameFrom } from "@/lib/came-from";
 import { isComposing } from "@/lib/composing";
 import {
   type Failure,
@@ -144,17 +145,22 @@ export function shownValue(agent: AgentProfile, entry: SetupField): string {
   return agent[entry.field] ?? "";
 }
 
-/** Link props for a field's own screen. */
+/** Link props for a field's own screen. Its Bot's page keeps its way back (lib/came-from.ts). */
 export function setupFieldLink(agentId: string, slug: string) {
   return {
     to: "/bots/$agentId/setup/$field",
     params: { agentId, field: slug },
+    state: keepCameFrom,
   } as const;
 }
 
 /** Link props for the Bot's Setup, where each field's screen leads back to. */
 export function setupLink(agentId: string) {
-  return { to: "/bots/$agentId/setup", params: { agentId } } as const;
+  return {
+    to: "/bots/$agentId/setup",
+    params: { agentId },
+    state: keepCameFrom,
+  } as const;
 }
 
 /**
