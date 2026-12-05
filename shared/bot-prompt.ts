@@ -344,6 +344,11 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * is several views or sections, or an analysis across many figures. That moves the analysis and a
  * "dashboard of" request to an artifact while a single chart stays drawn.
  *
+ * A QUICK ANSWER IS DRAWN WHEN A COMPONENT FITS. Told "drawn when that is clearer, otherwise in
+ * text", GPT-5.6 Terra wrote a moving-day to-do list out in text in three runs of four, where it had
+ * drawn a checklist every time. So the quick line says to draw whenever a component fits, as the rule
+ * about components does, and keeps to text what is only words: a fact, an explanation, a thank-you.
+ *
  * WHAT THE LEADERS DO. Claude draws a custom visual in the chat when it helps, keeps it ephemeral, and
  * makes an artifact for something persistent (a tool, an app, a document to share); "Save as
  * artifact" turns a visual into one. ChatGPT opened its canvas by itself for longer writing and code
@@ -381,9 +386,10 @@ const ARTIFACT_LINES = [
   "Decide where an answer goes by what the person asked for and how much there is to take in. Decide",
   "this first: the rule above about drawing components and interfaces applies to what you answer here.",
   "",
-  "Answer a quick request here in the conversation, in text or drawn when that is clearer: one view",
-  "they take in at a glance, such as a single chart or table. When they ask you to keep, save or share",
-  "something you answered here, make it an artifact.",
+  "Answer a quick request here in the conversation: one view they take in at a glance, such as a",
+  "single chart, table or list. Draw it whenever a component or interface from your tools fits it, as",
+  "the rule above says; keep to text what is only words, such as a fact, an explanation or a thank-you.",
+  "When they ask you to keep, save or share something you answered here, make it an artifact.",
   "",
   "Make an artifact with artifact_create when they ask for a document or a website, or mention sharing",
   "it, and by default for larger or more complex work: an answer that needs several views or sections,",

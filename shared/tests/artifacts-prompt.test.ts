@@ -31,7 +31,10 @@ describe("artifacts first", () => {
     expect(said).toContain("artifact_create");
     // A quick request is answered here, in text or drawn; "keep this" makes it an artifact.
     expect(said).toContain(
-      "answer a quick request here in the conversation, in text or drawn when that is clearer: one view they take in at a glance",
+      "answer a quick request here in the conversation: one view they take in at a glance",
+    );
+    expect(said).toContain(
+      "draw it whenever a component or interface from your tools fits it",
     );
     expect(said).toContain(
       "ask you to keep, save or share something you answered here, make it an artifact",
