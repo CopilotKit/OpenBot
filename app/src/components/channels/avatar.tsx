@@ -2,7 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import Avatar from "boring-avatars";
 import { memo, type ReactNode } from "react";
 import { useBotLook } from "@/components/agents/bot-look";
-import { BotOrb, type BotOrbState } from "@/components/agents/bot-orb";
+import {
+  BotOrb,
+  type BotOrbStartedBy,
+  type BotOrbState,
+} from "@/components/agents/bot-orb";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { cn } from "@/lib/utils";
 
@@ -23,18 +27,21 @@ import { cn } from "@/lib/utils";
  *
  * `waiting` puts the waiting arcs on a lone Bot's orb (`BotOrb`'s state), for a conversation with
  * something new in it; where the avatar is not one orb (`useOneOrb`) it draws nothing, and the row
- * says it another way.
+ * says it another way. `routine` draws the routine's clock inside that orb (`BotOrb`'s
+ * `startedBy`), for a conversation a routine spoke in last; elsewhere it draws nothing.
  */
 export const ChannelAvatar = memo(function ChannelAvatar({
   participantIds,
   size = 32,
   typing = false,
   waiting = false,
+  routine = false,
 }: {
   participantIds: string[];
   size?: number;
   typing?: boolean;
   waiting?: boolean;
+  routine?: boolean;
 }) {
   const orbs = useBotLook() === "orb";
   const face = orbs ? orbFace : boringFace;
@@ -44,6 +51,7 @@ export const ChannelAvatar = memo(function ChannelAvatar({
         <OrbFace
           id={participantIds[0]}
           size={size}
+          startedBy={routine ? "routine" : undefined}
           state={waiting ? "waiting" : "idle"}
         />
       ) : (
@@ -124,10 +132,12 @@ function OrbFace({
   id,
   size,
   state = "idle",
+  startedBy,
 }: {
   id: string;
   size: number;
   state?: BotOrbState;
+  startedBy?: BotOrbStartedBy;
 }) {
   const { data: bot } = useQuery({
     ...agentListQueryOptions(),
@@ -139,6 +149,7 @@ function OrbFace({
         name={bot?.name ?? ""}
         seed={bot?.avatarSeed ?? id}
         size={size}
+        startedBy={startedBy}
         state={state}
       />
     </span>

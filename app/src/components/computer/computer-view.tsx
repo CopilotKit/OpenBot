@@ -58,7 +58,11 @@ import { BotBrowserBar } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
 import { ComputerStarting, ComputerTrouble } from "./computer-starting";
-import { LiveScreen, type LiveScreenHandle } from "./live-screen";
+import {
+  LiveScreen,
+  type LiveScreenHandle,
+  SHARPEST_FRAME_WIDTH,
+} from "./live-screen";
 import { useElementVisible, usePageVisible } from "./preview-visibility";
 
 /** Explicit blank-browser URLs use placeholder artwork; missing URL fields are treated as real pages. */
@@ -351,9 +355,14 @@ function BrowserWindow({
 }) {
   const space = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const width = useFittedWidth(space, frame, aspectRatio, { shown: live });
+  // Never wider than its page draws the Bot's screen 1:1, so the browser stretches no frame (`SHARPEST_FRAME_WIDTH`).
+  const width = useFittedWidth(space, frame, aspectRatio, {
+    shown: live,
+    sharpest: SHARPEST_FRAME_WIDTH,
+  });
   const tallest = useFullWidthHeight(space, frame, aspectRatio, {
     shown: live,
+    sharpest: SHARPEST_FRAME_WIDTH,
   });
   if (!live) return children;
   return (
@@ -1163,24 +1172,22 @@ export function ComputerView({
   );
 
   /**
-   * A line under the browser's toolbar saying who has the wheel: the person, someone else, the Bot asking for them, the
-   * wheel changing hands, or the Bot simply using its browser. That last says what the person can't do yet and how to:
-   * watching, the address, the tabs and the page take nothing, and without a word a person clicking + or scrolling the
-   * page took it for broken. Wrapped, never cut short: on a phone the sentence was "Click and type on t…", and the
-   * reason after it, the one thing the person was handed the wheel to do, was not shown. Or why the Bot's browser could
-   * not be read.
+   * A line under the browser's toolbar, only when it says what the toolbar can't: what the Bot asked the person to do
+   * (while it asks, and once they hold the wheel for it), that someone else holds the wheel, or why the Bot's browser
+   * could not be read.
+   *
+   * Who holds the wheel is the toolbar's to say, by Take control or Hand back, and the wheel changing hands is said
+   * under that button. A press on the page while the Bot drives asks whether to take it (`offer`). A line repeating
+   * all that ("You have control. Click and type on the page.", "The Bot has control. Take control to click, type or
+   * scroll.") stood between the toolbar and the page every time the view opened, and said nothing new.
+   *
+   * Wrapped, never cut short: on a phone the reason, the one thing the person was handed the wheel to do, was cut off
+   * after "Click and type on t…".
    */
-  const wheelNotice = control?.transitioning ? (
-    <span className="text-muted-foreground">
-      {someoneElse
-        ? "Finishing the current action…"
-        : "Finishing the current action before giving you control…"}
-    </span>
-  ) : driving ? (
-    <span className="text-muted-foreground">
-      You have control. Click and type on the page.
-      {drivingReason ? ` ${drivingReason}` : null}
-    </span>
+  const wheelNotice = control?.transitioning ? null : driving ? (
+    drivingReason ? (
+      <span className="text-muted-foreground">{drivingReason}</span>
+    ) : null
   ) : someoneElse ? (
     <span className="text-muted-foreground">Someone else has control.</span>
   ) : control?.requested ? (
@@ -1197,11 +1204,7 @@ export function ComputerView({
         "Couldn't load the Bot's browser. Close this and open it again.",
       )}
     </span>
-  ) : startBlocked || !control ? null : (
-    <span className="text-muted-foreground">
-      {`${name ?? "The Bot"} has control. Take control to click, type or scroll.`}
-    </span>
-  );
+  ) : null;
 
   const polledScreen = showScreen ? (
     <img

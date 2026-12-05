@@ -279,8 +279,9 @@ describe.skipIf(!asked)(
               "/connections/fireflies",
             );
             try {
-              await page
-                .getByText("Connected. Your Bots use your", { exact: false })
+              // Connected, as the row's Disconnect says, the way Google Sheets' was waited for.
+              await accountRow(page)
+                .getByRole("button", { name: "Disconnect" })
                 .waitFor({ timeout: 15_000 });
               await style(page);
               // Taken before anything is asked of the row, so it shows the page as it is.

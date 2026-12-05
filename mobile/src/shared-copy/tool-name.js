@@ -4921,6 +4921,14 @@ var ARTIFACT_TOOL_PARAMETERS = {
 
 var OFFER_CHECK_IN_TOOL = "offer_check_in";
 
+var CURRENT_TIME_TOOL = "openbot_current_time";
+var CURRENT_TIME_TOOL_DESCRIPTION = [
+  "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
+  "You have no clock of your own, and the time in your instructions is when this run began, to the hour.",
+  "So call this, rather than running a command, before any answer that depends on the time now: what is due, late or new, how long until or since something, a window such as 'the last hour' or 'this morning', or an 'as of' time. On a long job call it again, since time has passed."
+].join(" ");
+var CLOCK_LINE = `That time is when this run began. For the exact time now, call ${CURRENT_TIME_TOOL}.`;
+
 var CONNECT_APP_MARKER = "[connect-app]";
 var REASONS = [
   "connect",
@@ -5541,6 +5549,57 @@ var INTERNAL_ARGS = new Set([
   "signal",
   "contentDigest"
 ]);
+var STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
+var WHERE_WORDS = new Set([
+  "to",
+  "cc",
+  "bcc",
+  "recipient",
+  "recipients",
+  "attendee",
+  "attendees",
+  "invitee",
+  "invitees",
+  "guest",
+  "guests",
+  "channel",
+  "conversation",
+  "chat",
+  "thread",
+  "user",
+  "users",
+  "email",
+  "emails",
+  "parent",
+  "folder",
+  "calendar",
+  "spreadsheet",
+  "sheet",
+  "document",
+  "doc",
+  "database",
+  "page",
+  "repo",
+  "repository",
+  "project",
+  "board",
+  "list",
+  "team",
+  "workspace",
+  "destination",
+  "path"
+]);
+var MESSAGE_WORDS = new Set([
+  "text",
+  "message",
+  "body",
+  "content",
+  "markdown",
+  "html",
+  "comment",
+  "blocks"
+]);
+var TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
 function goalTools(names) {
   return {
     [names.create]: { running: "Creating a goal", done: "Created a goal" },
@@ -5563,6 +5622,11 @@ var OWN_TOOLS = {
   [SHOW_APP_ACCESS_TOOL]: {
     running: "Checking app access",
     done: "Checked app access",
+    answersTheModel: true
+  },
+  [CURRENT_TIME_TOOL]: {
+    running: "Checking the time",
+    done: "Checked the time",
     answersTheModel: true
   },
   [SEARCH_TOOLS]: {
@@ -5905,6 +5969,7 @@ var OWN_TOOLS = {
     done: "Noted a declined request"
   }
 };
+var OWN_TOOL_NAMES = Object.keys(OWN_TOOLS);
 function ownToolLabel(name, running = false) {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
   if (!own)

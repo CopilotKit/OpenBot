@@ -116,9 +116,11 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
     assert "take it in the same reply instead of saying you will" in system_prompt
     assert "Nobody is watching this run" in system_prompt
     assert "What I could not confirm" in system_prompt
-    # A long job a person waits on gets a line now and then; a routine, which nobody reads while it
-    # runs, gets none. The same words every Bot is sent, whatever runs it.
-    assert "keep them in the picture every now and then" in section(system_prompt, "replies")
+    # A person's long job gets a line before it and then only what changes the result (parity round
+    # 4: Claude keeps narration to a minimum); a routine, which nobody reads while it runs, gets none.
+    # The same words every Bot is sent, whatever runs it.
+    assert "While you work, say little." in section(system_prompt, "replies")
+    assert "natural milestone" not in system_prompt
     assert "do not announce or narrate your steps" not in system_prompt
     assert (
         "write nothing while you work, neither what you are about to do nor progress updates"
@@ -139,13 +141,15 @@ def test_a_routine_starts_claude_code_with_openbots_working_rules(sdk):
         " summarize it or answer from it" in flat
     )
     assert "say what you did not read at the start of your reply" in flat
-    # Asked by the person, it uses its computer, also when an app could not be connected (found in
-    # dogfooding with Gusto: "I can't use the computer as a workaround for Gusto's app connection").
-    assert (
-        "When you have a computer and the person asks you to do something on it or in its browser, do it"
-        " that way, including when an app could not be connected or its connection did not work" in flat
-    )
-    assert "an app that is switched off or cannot be connected here is not a rule against its website" in flat
+    # Claude Code's own "you don't need to wrap up early or hand off mid-task" is lost when OpenBot's
+    # role replaces its prompt, so OpenBot says it (parity round 4): a long run is condensed for it.
+    assert "A long job never needs wrapping up early: this conversation is condensed for you as it grows" in flat
+    # Finished work has been through one check, the way it will be used, on Claude as on any model.
+    assert "Finished work has been through one check, at the end, the way it will be used" in flat
+    # The computer's rules, the Gusto one included, go to a run offered the computer; a routine with
+    # none is not sent them (parity round 4).
+    assert "When you have a computer and the person asks you" not in flat
+    assert "<subagents>" not in system_prompt
     # Told OpenBot asks before what it gives the Bot, so the Bot does not ask a second time.
     assert "When you use the apps and tools OpenBot gives you, OpenBot asks" in system_prompt
     # The server's instructions are the whole prompt, first: Claude Code's own is not added.
