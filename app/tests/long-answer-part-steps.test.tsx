@@ -98,7 +98,13 @@ function drawRow(messages: Message[]) {
     ...messages,
   ]);
   const rows = groupToolSteps(items, nothingDrawn);
-  const group = rows.find((row) => row.kind === "tools") as ToolGroup;
+  // Every step in one line's list, as a turn's folded line opens to them: a subtask is a run of its
+  // own (`SubtaskRows`), and opened among a turn's steps it is one more row.
+  const group: ToolGroup = {
+    kind: "tools",
+    id: "steps",
+    steps: rows.flatMap((row) => (row.kind === "tools" ? row.steps : [])),
+  };
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <ToolActivity active={false} group={group} />

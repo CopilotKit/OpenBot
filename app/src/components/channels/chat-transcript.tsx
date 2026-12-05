@@ -208,9 +208,11 @@ import {
   dropRepeatedAppCards,
   foundToolsInWords,
   groupToolSteps,
+  isSubtaskCall,
   LineWaiting,
   rowApps,
   ServerStepIcon,
+  SubtaskRows,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
@@ -2198,6 +2200,9 @@ const ToolRow = memo(function ToolRow({
               />
             </LineWaiting.Provider>
           </ArgumentsArrivingContext.Provider>
+        ) : !expanded && steps.every(isSubtaskCall) ? (
+          // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
+          <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
         ) : (
           <ToolActivity
             active={active}
@@ -2789,6 +2794,43 @@ export function ChatTranscript({
     lastAskId: [...folds.at.values()].at(-1)?.askId,
   };
   /*
+   * A TURN'S SUBTASKS ARE ONE LIST. A Bot starts subtasks a few at a time, saying something between,
+   * and with what it said gone into the turn's line each batch was a block of its own, a gap between
+   * one subtask and the next. In a conversation every subtask a turn has in view is drawn as one list
+   * where the first is (`SubtaskRows`), the rest left out of their own places.
+   */
+  const subtaskLists = new Map<string, TranscriptItem>();
+  const inSubtaskList = new Set<string>();
+  if (!taskThread) {
+    let list: Extract<TranscriptItem, { kind: "tools" }>[] = [];
+    const close = () => {
+      const [first, ...rest] = list;
+      if (first && rest.length) {
+        subtaskLists.set(first.id, {
+          kind: "tools",
+          id: first.id,
+          steps: list.flatMap((group) => group.steps),
+        });
+        for (const group of rest) inSubtaskList.add(group.id);
+      }
+      list = [];
+    };
+    for (const item of items) {
+      if (
+        (item.kind === "text" && isPersonSentMessage(item.role, item.text)) ||
+        item.kind === "attachments"
+      )
+        close();
+      else if (
+        item.kind === "tools" &&
+        item.steps.every(isSubtaskCall) &&
+        !folds.inside.has(item.id)
+      )
+        list.push(item);
+    }
+    close();
+  }
+  /*
    * Each finished reply's words, under its last line. A task's folded working is not what it said
    * back, and a steer note is the person's words, not the Bot's.
    */
@@ -2921,6 +2963,8 @@ export function ChatTranscript({
     !stopped &&
     lastItem?.kind === "tools" &&
     lastItem.steps.every((step) => step.result !== undefined) &&
+    // Subtasks' rows can't say it; "Thinking" stands under them.
+    !lastItem.steps.every(isSubtaskCall) &&
     (drawnAsSteps(lastItem.steps, isDrawn, {
       folds: true,
       openAmongRows: false,
@@ -3330,6 +3374,7 @@ export function ChatTranscript({
           {...rowGuard}
         >
           <WorkedFor
+            conversation={!taskThread}
             last={work.askId === taskWork.lastAskId}
             threadId={taskThread ? threadId : undefined}
             work={work}
@@ -3354,7 +3399,21 @@ export function ChatTranscript({
                     rowApps(above.item).last !== undefined &&
                     rowApps(row.item).first !== undefined
                   : listOfSteps(above.item) && listOfSteps(row.item));
-              const drawn = rowContent(row.item, row.index, !taskThread);
+              const content = rowContent(row.item, row.index, !taskThread);
+              /*
+               * What the Bot said on the way, among its steps in a conversation's line: its own
+               * words, quieter than its answer, as the steps' rows are.
+               */
+              const drawn =
+                !taskThread &&
+                row.item.kind === "text" &&
+                row.item.role === "assistant" ? (
+                  <div className="text-muted-foreground text-sm [&_*]:text-inherit">
+                    {content}
+                  </div>
+                ) : (
+                  content
+                );
               return (
                 <Fragment key={row.item.id}>
                   {joins ? <div className={JOINED[shape]}>{drawn}</div> : drawn}
@@ -3365,6 +3424,7 @@ export function ChatTranscript({
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;
+    if (inSubtaskList.has(item.id)) return null;
     // A refused turn's notice, under the last row of the person's message it answered.
     const refusal = refusedUnder.get(item.id);
     /*
@@ -3392,7 +3452,7 @@ export function ChatTranscript({
           : {})}
         {...rowGuard}
       >
-        {rowContent(item, index)}
+        {rowContent(subtaskLists.get(item.id) ?? item, index)}
         {/*
          * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
          * the interface again, and an interface drawn in a frame would load again.
@@ -3544,7 +3604,13 @@ export function ChatTranscript({
                           />
                         )
                       ) : (waitingOnTheModel || reconnectingNow) &&
-                        !thinkingInLine ? (
+                        !thinkingInLine &&
+                        // A conversation's turn whose line is running says it on that line.
+                        !(
+                          !taskThread &&
+                          lastItem !== undefined &&
+                          taskWork.folds.inside.has(lastItem.id)
+                        ) ? (
                         <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}

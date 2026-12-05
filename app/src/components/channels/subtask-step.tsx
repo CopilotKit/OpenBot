@@ -123,6 +123,7 @@ export function SubtaskStep({
               }
               running={running}
               step={step}
+              doing={running ? steps.at(-1)?.label : undefined}
             />
           </span>
         </summary>
@@ -207,9 +208,15 @@ function SubtaskStatus({
   count,
   model,
   bot,
+  doing,
 }: {
   step: StepDetails;
   running: boolean;
+  /**
+   * The step it is on while it works ("Running a command"), from its own thread: said on its row,
+   * closed, as the line under the turn's folded line said it before subtasks were rows of their own.
+   */
+  doing?: string | undefined;
   handedBack: boolean;
   /** It finished with an answer. */
   answered: boolean;
@@ -224,7 +231,7 @@ function SubtaskStatus({
   if (running)
     return (
       <span className="shrink-0 text-muted-foreground">
-        {by(steps ? `Working · ${steps}` : "Working")}
+        {by([doing ?? "Working", steps].filter(Boolean).join(" · "))}
       </span>
     );
   if (step.pending)

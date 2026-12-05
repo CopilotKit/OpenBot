@@ -11,7 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
-import { forgetOpenedLines } from "@/components/channels/tool-line";
+import { forgetOpenedLines, ToolLine } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
@@ -197,7 +197,8 @@ test("a run of one app's steps is that app's line while it runs, and opens to on
   // While a step runs, the run is its app's line, by the app's name, shimmering, and folded.
   const line = await view.findByText("Using Google Calendar…");
   expect(line.closest(".tool-line-running")).not.toBeNull();
-  expect(view.queryByRole("list", { name: "Tool steps" })).toBeNull();
+  // The turn's one line, closed: its steps are inside it, out of sight until it is opened.
+  expect((line.closest("details") as HTMLDetailsElement).open).toBe(false);
   fireEvent.click(line);
 
   // Opened, one row a step.
@@ -245,9 +246,10 @@ test("answered, the line says what the run did, and its steps stop running and n
       ) as Element,
   );
 
-  // Every step answered and the Bot answering: the same line says what was done.
+  // Every step answered and the Bot speaking: the same line reads its words, and opened, its steps
+  // have stopped running.
   view.rerender(transcript([...turn(true), SAID], true));
-  expect(await view.findByText("Used Google Calendar")).toBeTruthy();
+  expect(await view.findByText(SAID.content as string)).toBeTruthy();
   const after = view.getByRole("list", { name: "Tool steps" });
   expect(after.querySelector(".tool-line-running")).toBeNull();
   const last = after.querySelector(
@@ -275,10 +277,11 @@ test("steps on several apps each draw their app's logo, which names the app", as
         ),
         SAID,
       ],
-      true,
+      false,
     ),
   );
-  fireEvent.click(await view.findByText("Used 2 apps"));
+  // The turn over, its line says what it did, and opened, lists each step beside its app's logo.
+  fireEvent.click(await view.findByText("Worked through 2 steps"));
   const lines = [
     ...view
       .getByRole("list", { name: "Tool steps" })
@@ -339,7 +342,7 @@ test("a lone call on an app is its app's line from the first call, and a second 
   const view = render(transcript(turnOf(first(false)), true));
   const running = await view.findByText("Using Google Calendar…");
   expect(running.closest(".tool-line-running")).not.toBeNull();
-  expect(view.queryByText("List events")).toBeNull();
+  expect((running.closest("details") as HTMLDetailsElement).open).toBe(false);
   const row = running.closest("details");
   expect(row).not.toBeNull();
   await waitFor(() =>
@@ -375,10 +378,10 @@ test("a step that doesn't open keeps the chevron's room in a list where others o
         ...call("calendars", "mcp__googlecalendar__list_calendars", {}, ""),
         SAID,
       ],
-      true,
+      false,
     ),
   );
-  fireEvent.click(await view.findByText("Used Google Calendar"));
+  fireEvent.click(await view.findByText("worked through 2 steps"));
   const rows = [
     ...view
       .getByRole("list", { name: "Tool steps" })
@@ -416,7 +419,7 @@ for (const [shape, before, after] of [
   ["a call on a line of its own", 1, 1],
   ["a list of calls", 2, 2],
 ] as const)
-  test(`app steps the Bot spoke between sit as one list once the turn is folded: ${shape} each side`, async () => {
+  test(`once the turn is folded, what the Bot said between app steps is inside the line, between them, in order: ${shape} each side`, async () => {
     const view = render(transcript(splitTurn(before, after), false));
     const fold = await waitFor(() => {
       const found = view.container.querySelector<HTMLDetailsElement>(
@@ -457,13 +460,18 @@ for (const [shape, before, after] of [
       expect(line.closest('ol[aria-label="Tool steps"]')).not.toBeNull();
     }
 
-    // The rows after the words are drawn up under the ones before, the gap the words left closed.
-    const drawnUp = (line: Element | undefined) =>
-      line?.closest('[class*="-mt-"]') ?? null;
-    expect(drawnUp(lines[before - 1])).toBeNull();
-    expect(drawnUp(lines[before])).not.toBeNull();
-    // The Bot's words are said outside the fold, as always.
-    expect(view.getByText(BETWEEN).closest("details")).toBeNull();
+    // The Bot's words fold with the steps they came between, and still split them: the rows before
+    // the words, the words, then the rows after, none drawn up across them.
+    const words = within(fold).getByText(BETWEEN);
+    expect(words.closest('[data-slot="worked-for"]')).not.toBeNull();
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const lastBefore = lines[before - 1];
+    const firstAfter = lines[before];
+    if (!lastBefore || !firstAfter) throw new Error("Expected rows each side");
+    expect(follows(lastBefore, words)).toBe(true);
+    expect(follows(words, firstAfter)).toBe(true);
+    expect(firstAfter.closest('[class*="-mt-"]')).toBeNull();
   });
 
 test("a turn's line on several apps names none after what it did, and each logo names its app on hover", async () => {
@@ -582,8 +590,9 @@ test("a line that names the step under way doesn't name it again under itself", 
   );
   const line = await view.findByText("Looking for a tool…");
   expect(line.closest(".tool-line-running")).not.toBeNull();
-  expect(view.getAllByText(/Looking for a tool/)).toHaveLength(1);
+  // Said on the line, and not again under it: its step is inside the closed line, out of sight.
   expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
+  expect((line.closest("details") as HTMLDetailsElement).open).toBe(false);
 });
 
 for (const [what, steps, mark] of [
@@ -616,3 +625,30 @@ for (const [what, steps, mark] of [
     );
     await waitFor(() => expect(view.queryByText("Thinking")).toBeNull());
   });
+
+test("a running line is not drawn anew when what is under way beneath it comes and goes, so its logos keep their hover", async () => {
+  const line = (live: boolean) => (
+    <ToolLine
+      icon={<span aria-label={APP.title} role="img" />}
+      label="Running a command…"
+      live={live ? <span>python3 save_csv.py</span> : undefined}
+      running
+    >
+      <span>rows</span>
+    </ToolLine>
+  );
+  const view = render(line(true));
+  const summary = view.getByText("Running a command…").closest("summary");
+  const logo = summary?.querySelector('[role="img"]');
+  expect(view.getByText("python3 save_csv.py")).toBeTruthy();
+
+  // Nothing under way beneath it any more: the same line, the same logo, not drawn anew.
+  view.rerender(line(false));
+  expect(view.queryByText("python3 save_csv.py")).toBeNull();
+  expect(view.getByText("Running a command…").closest("summary")).toBe(summary);
+  expect(logo?.isConnected).toBe(true);
+
+  // And back again.
+  view.rerender(line(true));
+  expect(view.getByText("Running a command…").closest("summary")).toBe(summary);
+});

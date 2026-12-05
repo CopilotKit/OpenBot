@@ -66,6 +66,12 @@ import {
 } from "@/components/plugins/plugin-logo";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -169,6 +175,14 @@ export function groupToolSteps(
     // Nothing happened, and the Bot looks and goes again: not a step to show (`awaitingFreshLook`).
     if (item.kind === "tool" && awaitingFreshLook(item)) continue;
     if (item.kind === "tool" && foldable(item, isDrawn)) {
+      /*
+       * SUBTASKS RUN IN A ROW OF THEIR OWN. A subtask works for minutes, with steps of its own, and
+       * the person follows it and steps into it; folded into a run's line with a search and two app
+       * calls it was a line of progress under that line that couldn't be opened. Subtasks the Bot
+       * starts together are one row of their own (`SubtaskRows`); its other steps are another.
+       */
+      const [head] = run;
+      if (head && isSubtaskCall(head) !== isSubtaskCall(item)) close();
       run.push(item);
       continue;
     }
@@ -282,6 +296,11 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
 }
 
 const NOTHING_DRAWN: readonly { name: string }[] = [];
+
+/** Whether a call is a subtask the Bot handed to a subagent. */
+export function isSubtaskCall(item: ToolItem): boolean {
+  return item.toolCall.function.name === SUBAGENT_TOOL;
+}
 
 /**
  * Whether the app draws a tool itself, read from CopilotKit's own renderer registry.
@@ -1418,6 +1437,21 @@ export function ServerStepIcon({ name }: { name: string }) {
   );
 }
 
+/**
+ * The kinds of step a turn's work holds, for its line where it used no app: the wrench of a tool
+ * search, the magnifier of a web search. One mark each, as a folded line draws them.
+ */
+export function WorkStepIcons({ items }: { items: readonly TranscriptItem[] }) {
+  const marks = items.flatMap((item) =>
+    item.kind === "tools"
+      ? item.steps.map(stepDetails)
+      : item.kind === "tool"
+        ? [stepDetails(item)]
+        : [],
+  );
+  return marks.length ? <IconStack marks={marks} /> : null;
+}
+
 export function WorkAppIcons({ names }: { names: string[] }) {
   return (
     <IconStack marks={names.map((appId) => ({ kind: "connector", appId }))} />
@@ -1813,6 +1847,70 @@ export function stepsUnderWay(
   );
 }
 
+/** How many subtasks a conversation lists before the rest are behind "See all". */
+const SUBTASKS_SHOWN = 3;
+
+/**
+ * Subtasks the Bot started, each a row of its own in the conversation: what it was asked, the step
+ * it is on and how many it has taken, opened to the steps it took (`SubtaskStep`).
+ *
+ * A BOT THAT STARTS THIRTY-FIVE OF THEM LISTS THREE. The rest are behind "See all (35)", which opens
+ * a view of every one, each opened as it is here; the conversation keeps its shape however many
+ * the Bot starts.
+ */
+export function SubtaskRows({
+  group,
+  active,
+}: {
+  group: ToolGroup;
+  active: boolean;
+}) {
+  const folders = useContext(FolderNamesContext);
+  const inFlight = useContext(TurnInFlightContext);
+  const appName = useAppName();
+  const [all, setAll] = useState(false);
+  const steps = group.steps.map(
+    stepDetailsIn(folders, active || inFlight, appName),
+  );
+  const shown = steps.slice(0, SUBTASKS_SHOWN);
+  const rows = (list: readonly StepDetails[]) =>
+    list.map((step) => (
+      <SubtaskStep active={active} key={step.id} step={step} />
+    ));
+  return (
+    <>
+      <ol aria-label="Subtasks" className="space-y-2 py-1 text-sm">
+        {rows(shown)}
+      </ol>
+      {steps.length > shown.length ? (
+        <Dialog onOpenChange={setAll} open={all}>
+          <button
+            className="ml-5 text-muted-foreground text-sm hover:text-foreground"
+            onClick={() => setAll(true)}
+            type="button"
+          >
+            See all ({steps.length})
+          </button>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{steps.length} subtasks</DialogTitle>
+            </DialogHeader>
+            <ol
+              aria-label="All subtasks"
+              className="max-h-[70vh] space-y-2 overflow-y-auto text-sm"
+            >
+              {rows(steps)}
+            </ol>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      <PendingApprovals
+        toolCallIds={group.steps.map((step) => step.toolCall.id)}
+      />
+    </>
+  );
+}
+
 /** What a line whose steps are all answered says while the Bot works out its next move. */
 export type Waiting = "thinking" | "reconnecting";
 
@@ -1881,17 +1979,19 @@ export function ToolActivity({
     appsOnly && apps.length === 1
       ? `Using ${apps[0]}…`
       : `Using ${plural(apps.length, "app", "apps")}…`;
-  // The step under way the line names itself, where no subtask runs and the steps aren't all on apps.
-  const named = running && !working && !appsOnly ? current : undefined;
   /*
-   * WHAT THE LINE SAYS IS NOT SAID AGAIN UNDER IT. Steps on Gmail, Fireflies and Google Calendar,
-   * then a read of an answer's next part: the line read "Reading the next part of an answer…" and
-   * the step under way, drawn beneath it, said "Reading the next part of an answer" again. A step
-   * the line already names is left out of what is drawn under it; any other step under way stays.
+   * ONLY WHAT THE LINE CAN'T SAY IS DRAWN UNDER IT WHILE IT RUNS: a subtask's progress, and the
+   * command running now. A Bot that called Gmail, Fireflies and Google Calendar at once drew each
+   * of them, icon and words, under the folded line, two or three or four rows that came and went
+   * beneath a line that was meant to be folded; and a read of an answer's next part was named on
+   * the line and again under it. The line names the steps; opened, it lists them.
    */
   const live = running
     ? rows.filter(
-        (step) => step.pending && !step.interrupted && step.id !== named?.id,
+        (step) =>
+          step.pending &&
+          !step.interrupted &&
+          (step.kind === "subtask" || step.terminal !== undefined),
       )
     : [];
   const list = (

@@ -9,9 +9,9 @@ import {
   dropRepeatedAppCards,
   groupToolSteps,
   type StepDetails,
+  StepOutput,
   stepDetails,
   summarise,
-  StepOutput,
   ToolActivity,
   type ToolGroup,
   useDrawnTool,
@@ -75,7 +75,7 @@ test("adjacent connector calls fold into one row named after the first", () => {
   });
 });
 
-test("a subtask folds into the same line as the searches beside it, even though the app draws it", () => {
+test("a subtask is a run of its own beside the searches, read as one of the turn's steps", () => {
   const subtask = call(
     "subtask",
     "run_subagent",
@@ -90,8 +90,12 @@ test("a subtask folds into the same line as the searches beside it, even though 
     fetch(["https://a.example/1"]),
     text("answer"),
   ];
+  // Subtasks are rows of their own (`SubtaskRows`): a run of them, then the searches' run.
   const grouped = groupToolSteps(items, () => true);
-  expect(grouped.map((item) => item.kind)).toEqual(["tools", "text"]);
+  expect(grouped.map((item) => item.kind)).toEqual(["tools", "tools", "text"]);
+  expect(
+    grouped.map((item) => (item.kind === "tools" ? item.steps.length : 0)),
+  ).toEqual([1, 2, 0]);
   const steps = items.slice(0, 3).map((item) => stepDetails(item as ToolItem));
   expect(steps[0]).toMatchObject({
     kind: "subtask",

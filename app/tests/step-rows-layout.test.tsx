@@ -50,7 +50,6 @@ type Theme = (typeof THEMES)[number];
 type State = "running" | "done" | "tool-then-app";
 
 /** The folded line of the search and the two pages read beside it. */
-const FOLDED = "Searched the web and read 2 pages";
 const COMPLETED = "Worked through 3 steps";
 /** The page read on its own. */
 const SINGLE = "Read web pages";
@@ -176,18 +175,15 @@ async function open(
   });
   await page.goto(`${ORIGIN}/?state=${state}`);
   if (state === "running") {
-    // The single line itself, beside the Bot's narration.
-    await singleLine(page).waitFor();
+    // The turn's one line, reading what the Bot said last.
+    await page
+      .locator('[data-slot="worked-for"] summary', { hasText: "press release" })
+      .waitFor({ timeout: 15_000 });
   } else {
     await page
       .getByText(state === "done" ? COMPLETED : ON_ONE_APP, { exact: true })
       .waitFor();
   }
-  if (state !== "tool-then-app")
-    await page
-      .getByText("press release", { exact: false })
-      .first()
-      .waitFor({ timeout: 15_000 });
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -279,32 +275,13 @@ function line(page: Page, label: string, inList = false) {
   );
 }
 
-/** From the foot of the Bot's line on the way to the top of the single page's line. */
-function gapAboveSingle(page: Page) {
-  return page.evaluate((label) => {
-    const said = document.querySelector('[data-message-id="on-the-way"]');
-    const lastWords = [...(said?.querySelectorAll("p") ?? [])].at(-1);
-    const words = [...document.querySelectorAll("span")].find(
-      (span) =>
-        span.childElementCount === 0 &&
-        span.textContent === label &&
-        span.closest("li") === null,
-    );
-    if (!lastWords || !words) throw new Error("no line on the way, or no step");
-    return Math.round(
-      words.getBoundingClientRect().top -
-        lastWords.getBoundingClientRect().bottom,
-    );
-  }, SINGLE);
-}
-
 describe.skipIf(!asked)("a Bot's step lines among its words", () => {
   for (const engine of engines)
     for (const theme of THEMES)
       for (const window of WINDOWS) {
         const where = `in ${engine}, ${theme}, ${window.width}px`;
 
-        test(`the current step sits below the Bot's words and folds when the answer is ready, ${where}`, async () => {
+        test(`while it works, the turn is one line reading the Bot's words; done, it folds, the answer under it, ${where}`, async () => {
           const running = await open(engine, theme, window, "running");
           const done = await open(engine, theme, window, "done");
           try {
@@ -321,21 +298,68 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
                   ),
                 });
             }
-            const whileRunning = await gapAboveSingle(running);
-            expect(whileRunning).toBeGreaterThan(0);
-            expect(whileRunning).toBeLessThanOrEqual(40);
+            // Running: one line, shimmering, reading what the Bot said last over two lines or three,
+            // and nothing of the turn's steps or words beside it.
+            const placed = await running.evaluate(() => {
+              const summary = document.querySelector(
+                '[data-slot="worked-for"] summary',
+              );
+              const chevron = summary?.querySelector(".tool-line-chevron");
+              const icons = summary?.querySelector(".tool-line-running > span");
+              const words = summary?.querySelector('[role="status"]');
+              if (!summary || !chevron || !icons || !words)
+                throw new Error("no line, chevron, icons or words");
+              const centre = (element: Element) => {
+                const box = element.getBoundingClientRect();
+                return box.top + box.height / 2;
+              };
+              const lineHeight = Number.parseFloat(
+                getComputedStyle(words).lineHeight,
+              );
+              return {
+                running: summary.querySelector(".tool-line-running") !== null,
+                lines: Math.round(
+                  words.getBoundingClientRect().height / lineHeight,
+                ),
+                // The chevron, the icons and the words' first line share one row.
+                chevronOffIcons: Math.abs(centre(chevron) - centre(icons)),
+                firstLineOffIcons: Math.abs(
+                  words.getBoundingClientRect().top +
+                    lineHeight / 2 -
+                    centre(icons),
+                ),
+              };
+            });
+            expect(placed.running).toBe(true);
+            expect(placed.lines).toBeGreaterThanOrEqual(1);
+            expect(placed.lines).toBeLessThanOrEqual(3);
+            expect(placed.chevronOffIcons).toBeLessThan(1);
+            expect(placed.firstLineOffIcons).toBeLessThan(1.5);
+            expect(
+              await running
+                .locator('[data-message-id="on-the-way"]')
+                .isVisible(),
+            ).toBe(false);
+            expect(await singleLine(running).isVisible()).toBe(false);
+
+            // Done: the line says what it did, the answer is under it, and what the Bot said on the
+            // way is inside it with its steps, in order, once it is opened.
             const summary = done
               .locator('[data-slot="worked-for"] summary')
               .filter({
                 hasText: COMPLETED,
               });
             expect(await summary.count()).toBe(1);
-            expect(await singleLine(done).isVisible()).toBe(false);
             expect(
               await done.locator('[data-message-id="on-the-way"]').isVisible(),
-            ).toBe(true);
+            ).toBe(false);
             await summary.click();
-            // Opened, it is one more row of the list the line opens to.
+            expect(
+              await done
+                .locator('[data-slot="worked-for"]')
+                .getByText("press release", { exact: false })
+                .isVisible(),
+            ).toBe(true);
             expect(
               await done
                 .locator(
@@ -352,18 +376,9 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
           }
         }, 60_000);
 
-        test(`a single "${SINGLE}" line draws its icon bare, as its row does once the work is reopened, ${where}`, async () => {
-          const running = await open(engine, theme, window, "running");
+        test(`opened, a page read on its own is a row whose icon is bare, as every step's is, ${where}`, async () => {
           const done = await open(engine, theme, window, "done");
           try {
-            // While working, a lone step's icon is bare, no tile behind it: only a folded line's
-            // overlapping icons, one per kind ("Searched the web and read 2 pages"), sit in circles.
-            const single = await line(running, SINGLE);
-            expect(single.icon).not.toBeNull();
-            expect(single.icon?.size).toEqual([16, 16]);
-            expect(single.tile?.background).toBe("rgba(0, 0, 0, 0)");
-            expect((await line(running, FOLDED)).tile?.radius).not.toBe("0px");
-            // Reopened, it is a row of the list, and its icon is drawn the same way.
             await done
               .locator('[data-slot="worked-for"] summary')
               .filter({
@@ -373,14 +388,9 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
             // A finished turn's rows are drawn once it is opened, so styled once they are.
             await style(done);
             const row = await line(done, SINGLE, true);
-            expect(row.icon?.size).toEqual(single.icon?.size);
+            expect(row.icon?.size).toEqual([16, 16]);
             expect(row.tile?.background).toBe("rgba(0, 0, 0, 0)");
-            expect(row).toMatchObject({
-              iconOffCentre: single.iconOffCentre,
-              wordsFromIcon: single.wordsFromIcon,
-            });
           } finally {
-            await running.close();
             await done.close();
           }
         }, 60_000);

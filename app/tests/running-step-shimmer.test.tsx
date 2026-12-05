@@ -143,7 +143,7 @@ test("the running app step shimmers, beside the steps already done, until it has
   // While it works, the group is its app's line, shimmering, folded until it is opened.
   const line = await view.findByText("Using Gmail…");
   expect(line.closest(`.${SHIMMER}`)).not.toBeNull();
-  expect(view.queryByText("Fetch thread messages")).toBeNull();
+  expect((line.closest("details") as HTMLDetailsElement).open).toBe(false);
   fireEvent.click(line);
 
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
@@ -165,7 +165,7 @@ test("the running app step shimmers, beside the steps already done, until it has
   }
 
   // Answered, the Bot working out its next move: the step stays in the group, its progress
-  // indicator goes, and the group's line says "Thinking". Once the Bot speaks, it says what it did.
+  // indicator goes, and the group's line says "Thinking". Once the Bot speaks, it reads its words.
   view.rerender(transcript(run(true), true));
   expect(await view.findByText("Thinking")).toBeTruthy();
   expect(
@@ -179,7 +179,7 @@ test("the running app step shimmers, beside the steps already done, until it has
       true,
     ),
   );
-  expect(await view.findByText("Used Gmail")).toBeTruthy();
+  expect(await view.findByText("Here.")).toBeTruthy();
 });
 
 test("once every step has its answer and the model is still going, the transcript says it is thinking", async () => {
