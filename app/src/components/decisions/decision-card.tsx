@@ -43,6 +43,11 @@ const COLLAPSE_SECONDS = 0.22;
  * and is named for it, so it always says what pressing it will do. Where the Bot can take words
  * instead of a choice, the last row is a field for them.
  *
+ * ONE SURFACE. The card is the only box: no line between the rows, none above the button, no fill
+ * behind the picked row. A radio's filled dot is what says which one is picked, as in any radio
+ * group, and the rows are set apart by their own space. Lines and a tint on every row made a card
+ * of two answers read as a table of three.
+ *
  * THE KEYBOARD. 1 to 9 pick a row and Enter sends it, as in T3 Code, but only on the newest card
  * that is waiting (`useNewestDecision`), so two cards never both take a key, and never while the
  * person is typing somewhere (TanStack's single-key hotkeys skip inputs and contenteditable, so
@@ -179,17 +184,14 @@ export function DecisionCard({
             style={{ overflow: "hidden" }}
             transition={fold}
           >
-            {children ? <div className="px-4 pb-3">{children}</div> : null}
+            {children ? <div className="px-4 pb-2">{children}</div> : null}
             {/*
              * Native radios, one group per card, styled as rows: the browser gives them the radio
              * group's keys (Tab to the picked row, Up and Down to move) and screen readers name
              * them as choices.
              */}
             {/* A fieldset is as wide as its longest word unless told otherwise, which clipped a long link. */}
-            <fieldset
-              aria-label={title}
-              className="min-w-0 border-border border-t"
-            >
+            <fieldset aria-label={title} className="min-w-0 px-2">
               {/*
                * ONLY A CLICK OR A KEY PICKS, AND ONLY THE PICKED ROW LOOKS PICKED. A row under the
                * pointer used to take a tint all but the picked row's, so moving the pointer across
@@ -198,10 +200,7 @@ export function DecisionCard({
                */}
               {options.map((option, index) => (
                 <label
-                  className={cn(
-                    "group flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
-                    picked === option.value && "bg-primary/[0.06]",
-                  )}
+                  className={ROW}
                   data-picked={picked === option.value ? "" : undefined}
                   key={option.value}
                 >
@@ -238,10 +237,8 @@ export function DecisionCard({
               ))}
               {other ? (
                 <div
-                  className={cn(
-                    "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
-                    picked === OTHER && "bg-primary/[0.06]",
-                  )}
+                  className={cn(ROW, "cursor-default items-center")}
+                  data-picked={picked === OTHER ? "" : undefined}
                 >
                   <input
                     aria-label={other.placeholder}
@@ -275,11 +272,11 @@ export function DecisionCard({
               ) : null}
             </fieldset>
             {error ? (
-              <p className="px-4 pt-2 text-destructive text-sm" role="alert">
+              <p className="px-4 pt-1 text-destructive text-sm" role="alert">
                 {failureSaid(error)}
               </p>
             ) : null}
-            <div className="flex justify-end px-4 py-2.5">
+            <div className="flex justify-end px-4 pt-1 pb-3">
               <Button disabled={!canSend} onClick={send}>
                 {submitting
                   ? "Sending…"
@@ -301,7 +298,7 @@ export function DecisionCard({
             style={{ overflow: "hidden" }}
             transition={{ ...fold, delay: reduceMotion ? 0 : 0.06 }}
           >
-            <p className="flex min-w-0 items-center gap-2 border-border border-t px-4 py-2.5 text-sm">
+            <p className="flex min-w-0 items-center gap-2 px-4 pb-3 text-sm">
               <IconCheck
                 aria-hidden
                 className="size-4 shrink-0 text-muted-foreground"
@@ -321,6 +318,13 @@ export function DecisionCard({
     </figure>
   );
 }
+
+/**
+ * One answer's row. Inset from the card's edge by the fieldset, so the focus ring, drawn round the
+ * row's own corners, has room inside the card; the row's text still lines up with the title.
+ */
+const ROW =
+  "group flex w-full cursor-pointer items-start gap-3 rounded-md px-2 py-2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50";
 
 /** The radio's dot: a ring, filled in on the picked row. */
 function Dot({ on }: { on: boolean }) {

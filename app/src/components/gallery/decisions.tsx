@@ -3,6 +3,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { DecisionCard, OTHER } from "@/components/decisions/decision-card";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { Fact, Facts } from "./facts";
 import { GalleryFrame } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
@@ -112,24 +113,18 @@ export function ApprovalCard(props: Waiting<ApprovalArgs> & { name?: string }) {
     >
       <GalleryMarkdown className="text-sm">{args.summary}</GalleryMarkdown>
       {command || details.length ? (
-        <dl className="mt-3 grid grid-cols-[minmax(0,9rem)_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-muted/60 px-3 py-2 text-sm">
+        <Facts className="mt-3">
           {command ? (
-            <div className="contents">
-              <dt className="truncate text-muted-foreground">Command</dt>
-              <dd className="min-w-0">
-                <code className="break-all font-mono text-xs">{command}</code>
-              </dd>
-            </div>
+            <Fact label="Command">
+              <code className="break-all font-mono text-xs">{command}</code>
+            </Fact>
           ) : null}
           {byPosition(details).map(({ item: detail, key }) => (
-            <div className="contents" key={key}>
-              <dt className="truncate text-muted-foreground">{detail.label}</dt>
-              <dd className="min-w-0 break-words">
-                <GalleryMarkdown>{detail.value}</GalleryMarkdown>
-              </dd>
-            </div>
+            <Fact key={key} label={detail.label}>
+              <GalleryMarkdown>{detail.value}</GalleryMarkdown>
+            </Fact>
           ))}
-        </dl>
+        </Facts>
       ) : null}
     </DecisionCard>
   );

@@ -3,8 +3,16 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { Fact, Facts } from "./facts";
 import { Badge, GalleryFrame } from "./frame";
 
 const Field = z
@@ -207,8 +215,11 @@ function FormEntry({
     setErrors(problems);
     if (problems.size) {
       const firstId = problems.keys().next().value;
-      const control = firstId ? form.elements.namedItem(firstId) : null;
-      if (control instanceof HTMLElement) control.focus();
+      // By its id, not its name: a select's name is on a hidden input, and its id on the button.
+      const control = firstId
+        ? document.getElementById(`${prefix}-${firstId}`)
+        : null;
+      control?.focus();
       return;
     }
     sendingRef.current = true;
@@ -242,21 +253,19 @@ function FormEntry({
       {finished ? (
         <div role="status">
           {answer ? (
-            <dl className="space-y-3">
+            <Facts>
               {args.fields.map((field) => (
-                <div
-                  key={field.id}
-                  className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4 text-sm"
-                >
-                  <dt className="text-muted-foreground">{field.label}</dt>
-                  <dd className="whitespace-pre-wrap break-words font-medium">
-                    {Object.hasOwn(answer.values, field.id)
-                      ? answer.values[field.id]
-                      : "Not provided"}
-                  </dd>
-                </div>
+                <Fact key={field.id} label={field.label}>
+                  {Object.hasOwn(answer.values, field.id) ? (
+                    <span className="whitespace-pre-wrap">
+                      {answer.values[field.id]}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">Not provided</span>
+                  )}
+                </Fact>
               ))}
-            </dl>
+            </Facts>
           ) : (
             <p className="text-sm text-muted-foreground">
               This form has been completed. Its saved answers are unavailable.
@@ -321,18 +330,39 @@ function FormEntry({
                     onChange={(event) => change(event.target.value)}
                   />
                 ) : field.type === "select" ? (
-                  <select
-                    {...shared}
-                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
-                    onChange={(event) => change(event.target.value)}
+                  /*
+                   * The app's Select, as every other choice in OpenBot is drawn, not the browser's
+                   * own: that one took the system's menu and, in the dark theme, its light list.
+                   * The value goes into the same map the other fields use, so checking it and what
+                   * is sent to the Bot are unchanged.
+                   */
+                  <Select
+                    disabled={shared.disabled}
+                    items={field.options?.map((option) => ({
+                      value: option,
+                      label: option,
+                    }))}
+                    name={shared.name}
+                    onValueChange={(value) => change(value ?? "")}
+                    required={shared.required}
+                    value={shared.value || null}
                   >
-                    <option value="">Choose an option</option>
-                    {field.options?.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      aria-describedby={shared["aria-describedby"]}
+                      aria-invalid={shared["aria-invalid"]}
+                      className="w-full"
+                      id={id}
+                    >
+                      <SelectValue placeholder="Choose an option" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {field.options?.map((option) => (
+                        <SelectItem key={option} value={option}>
+                          {option}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : (
                   <Input
                     {...shared}
@@ -369,7 +399,7 @@ function FormEntry({
               Couldn't send your answers. Try again.
             </p>
           )}
-          <div className="flex justify-end border-t border-border pt-3">
+          <div className="flex justify-end">
             <Button type="submit" size="sm" disabled={sending || !respond}>
               {sending ? "Sending…" : (args.submitLabel ?? "Submit answers")}
             </Button>

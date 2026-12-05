@@ -78,10 +78,9 @@ async function fillForm(view: ReturnType<typeof render>) {
     "designer@example.test",
   );
   await user.type(view.getByRole("spinbutton", { name: "Seats" }), "3");
-  await user.selectOptions(
-    view.getByRole("combobox", { name: "Priority" }),
-    "This month",
-  );
+  // The app's Select: opened, then the option picked, as a person does.
+  await user.click(view.getByRole("combobox", { name: "Priority" }));
+  await user.click(await view.findByRole("option", { name: "This month" }));
 }
 test("table sorts numeric cells in both directions with accessible headers", async () => {
   const view = render(<DataTable {...TABLE} />);
