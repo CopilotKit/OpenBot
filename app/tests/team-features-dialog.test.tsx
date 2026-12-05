@@ -234,9 +234,9 @@ describe("the team features dialog", () => {
 
   /*
    * OpenBot Cloud's sign-in screen opens it as Self-hosted OpenBot, beside OpenBot Cloud as the
-   * other choice: its own name, a line saying where it runs, the guide to set it up yourself, each
-   * group in its one sentence (no list of icons, so the column stays calm), and the same calendar,
-   * tagged with the screen, offered for a demo or an onboarding session.
+   * other choice: its own name, a line saying where it runs, each group in its one sentence beside
+   * its icon (not the full list, so the column stays calm), the guide to set it up yourself, and
+   * the same calendar, tagged with the screen, offered for a demo or an onboarding session.
    */
   test("opened as Self-hosted OpenBot, says where it runs, links the guide to set it up, and keeps the calendar", async () => {
     const view = render(<TeamFeaturesDialog />);
@@ -259,7 +259,8 @@ describe("the team features dialog", () => {
     );
     expect(setUp.getAttribute("target")).toBe("_blank");
     expect(setUp.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(dialog.querySelectorAll("li")).toHaveLength(0);
+    // Each group as its one sentence, beside its icon: three rows, not the full list.
+    expect(dialog.querySelectorAll("li")).toHaveLength(3);
     expect(
       view.getAllByRole("heading", { level: 3 }).map((h) => h.textContent),
     ).toEqual([

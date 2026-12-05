@@ -108,15 +108,19 @@ export const SELF_HOSTED_BOOKING_TITLE = "Book a demo or an onboarding session";
 export const SELF_HOSTED_BOOKING_LINE =
   "Pick a time with one of our engineers.";
 
-/** The line, with "on-prem" held on one line so it never breaks at the hyphen. */
+/**
+ * The line, with "on-prem" and "Google Cloud" each held on one line, so neither breaks at a line's
+ * end.
+ */
 function selfHostedSummaryWords() {
-  const [before, after] = SELF_HOSTED_SUMMARY.split("on-prem");
-  return (
-    <>
-      {before}
-      <span className="whitespace-nowrap">on-prem</span>
-      {after}
-    </>
+  return SELF_HOSTED_SUMMARY.split(/(on-prem|Google Cloud)/).map((part, at) =>
+    at % 2 === 1 ? (
+      <span className="whitespace-nowrap" key={part}>
+        {part}
+      </span>
+    ) : (
+      part
+    ),
   );
 }
 
@@ -178,7 +182,16 @@ export function TeamFeaturesDialog() {
          * What it is beside where to book it. Where there is room for both, each column scrolls on
          * its own; on a phone they stack and scroll as one, the calendar after the list.
          */}
-        <div className="flex min-h-0 flex-col overflow-y-auto sm:grid sm:grid-cols-[3fr_2fr] sm:overflow-hidden">
+        <div
+          className={cn(
+            "flex min-h-0 flex-col overflow-y-auto sm:grid sm:overflow-hidden",
+            // Self-hosted OpenBot's column is three short groups: an even split keeps its lines
+            // a comfortable length and gives the calendar the room.
+            openedAs === "self-hosted"
+              ? "sm:grid-cols-2"
+              : "sm:grid-cols-[3fr_2fr]",
+          )}
+        >
           <div
             className="flex flex-col gap-6 p-6 outline-none sm:min-h-0 sm:overflow-y-auto sm:p-8"
             ref={list}
@@ -196,7 +209,7 @@ export function TeamFeaturesDialog() {
 /**
  * The first column. As OpenBot for Business: the name, then the full list. As Self-hosted OpenBot:
  * the name, a line saying where it runs, the guide to set it up yourself, and then each group of
- * the list in its one sentence, with no icons, so the way to set it up is what stands out.
+ * the list in its one sentence beside its icon, all on one left edge in that order.
  */
 function WhatItIs() {
   const [as] = useState(() => openedAs);
@@ -210,8 +223,9 @@ function WhatItIs() {
           </DialogTitle>
           <DialogDescription>{selfHostedSummaryWords()}</DialogDescription>
           {/*
-           * An anchor, not Button: Base UI gives a rendered anchor role="button", and this is a
-           * link. A new tab: in OpenBot Desktop, the person's browser.
+           * Setting it up yourself, right after the line it acts on, on the column's one left
+           * edge. An anchor, not Button: Base UI gives a rendered anchor role="button", and this
+           * is a link. A new tab: in OpenBot Desktop, the person's browser.
            */}
           <a
             className={cn(buttonVariants({ variant: "outline" }), "mt-1 w-fit")}
@@ -223,16 +237,24 @@ function WhatItIs() {
             <IconArrowUpRight aria-hidden="true" />
           </a>
         </DialogHeader>
-        <div className="mt-2 flex flex-col gap-5">
-          {BUSINESS_FEATURE_GROUPS.map((group) => (
-            <section className="flex flex-col gap-1" key={group.title}>
-              <h3 className="font-medium text-sm">{group.title}</h3>
-              <p className="text-pretty text-muted-foreground text-sm">
-                {group.summary}
-              </p>
-            </section>
-          ))}
-        </div>
+        <ul className="mt-4 flex flex-col gap-7">
+          {BUSINESS_FEATURE_GROUPS.map((group) => {
+            const GroupIcon = FEATURE_ICONS[group.icon];
+            return (
+              <li className="flex gap-3" key={group.title}>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50">
+                  <GroupIcon aria-hidden="true" className="size-4" />
+                </span>
+                <div className="flex flex-col gap-0.5">
+                  <h3 className="font-medium text-sm">{group.title}</h3>
+                  <p className="text-pretty text-muted-foreground text-sm">
+                    {group.summary}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </>
     );
   }

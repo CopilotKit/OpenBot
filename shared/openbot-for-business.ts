@@ -132,10 +132,13 @@ export type BusinessFeatureIcon =
 export const BUSINESS_FEATURE_GROUPS: readonly {
   title: string;
   summary: string;
+  /** The group's own icon, where it is shown as its summary rather than its list. */
+  icon: BusinessFeatureIcon;
   features: readonly { title: string; icon: BusinessFeatureIcon }[];
 }[] = [
   {
     title: "For your whole organization",
+    icon: "people",
     summary:
       "Everyone signs in with single sign-on, has a role, and shares Bots and learning with the organization.",
     features: [
@@ -163,6 +166,7 @@ export const BUSINESS_FEATURE_GROUPS: readonly {
   },
   {
     title: "Where your Bots work",
+    icon: "chat",
     summary:
       "Your Bots work in Slack and Microsoft Teams, each on a computer of its own.",
     features: [
@@ -172,6 +176,7 @@ export const BUSINESS_FEATURE_GROUPS: readonly {
   },
   {
     title: "In control",
+    icon: "controls",
     summary:
       "You govern models, apps and networks with rules and policies in plain English, and keep a full audit trail.",
     features: [
