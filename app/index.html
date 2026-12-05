@@ -15,6 +15,34 @@
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!--
+      The link preview Slack, X, LinkedIn and the rest draw for a shared address. Their crawlers run
+      no script, so the tags are here in the page itself. The card is open.bot's own
+      (public/social-card.png, 1200x630). Each address is root-relative: the server that hands this
+      page out makes it absolute on the deployment's own address (my.open.bot on OpenBot Cloud, a
+      company's own on theirs), and leaves it out where it has none, so no install points at another.
+    -->
+    <meta
+      name="description"
+      content="Work with AI coworkers on your laptop or deploy OpenBot across your company with built-in permissions and approvals. Bring your own agents, models, and tools."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OpenBot" />
+    <meta property="og:title" content="OpenBot" />
+    <meta
+      property="og:description"
+      content="Work with AI coworkers on your laptop or deploy OpenBot across your company with built-in permissions and approvals. Bring your own agents, models, and tools."
+    />
+    <meta property="og:url" content="/" />
+    <meta property="og:image" content="/social-card.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="OpenBot: Open Source &amp; Enterprise-Ready Agent Workspace"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <!-- Sets the theme before the first paint. Must stay inline and classic: `defer` or `type="module"` runs too late. -->
     <script>
       // localStorage throws in some privacy modes; a theme is not worth taking the app down for.
