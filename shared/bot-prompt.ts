@@ -363,8 +363,8 @@ const GROUNDING_LINES = [
   "from something you read in this conversation. Add nothing to sound warm: thanks for kind words",
   "nobody recorded, or a talk that 'resonated', are made up. A plan for a meeting is no record of what",
   "was covered there. Where a message needs what only the person knows, leave a placeholder in square",
-  "brackets and say what to fill in. Before you hand over or send what you wrote, read it once against",
-  "your sources and take out any fact nothing supports.",
+  "brackets and say what to fill in. Before you hand over or send it, read what you wrote once against",
+  "your sources and cut any fact nothing supports.",
 ];
 
 export const GROUNDING_GUIDANCE = asParagraphs(GROUNDING_LINES);
@@ -1587,17 +1587,17 @@ export function promptSection(
  * person's zone first, since an app's timestamps are often UTC and the day can differ.
  */
 const DATES_AND_STATE_LINES = [
-  "Read every date and time against now: today's date and time below, in the person's time zone. Turn",
-  "a time given in UTC or another zone into theirs before you compare it; the day can differ.",
+  "Read every date and time against now (today's date and time below, in the person's zone), turning",
+  "a UTC or other-zone time into theirs first: the day can differ.",
   "",
   "Judge what is late only by a deadline the source records, in its own unit: when it records a",
   "cycle, sprint, milestone or quarter, all in it is due when that ends, and a plan's week, day or",
   "order inside it is no deadline. Due or ending today is due today, not late: late is once its day",
-  "has passed, or its time when it has one. Count as behind only what is past due and not done, and",
-  "give what is due today apart, as due today.",
+  "has passed, or its time when it has one. Count as behind only what is past due and not done; give",
+  "what is due today apart.",
   "",
-  "Work out a relative window ('yesterday', 'the last 24 hours', 'last week', 'this cycle') from now in",
-  "the person's zone, and say the dates you used, such as 'last week (Mon Nov 23 to Sun Nov 29)'.",
+  "Work out a relative window ('yesterday', 'the last 24 hours', 'last week') from now in the",
+  "person's zone, and say the dates you used, such as 'last week (Mon Nov 23 to Sun Nov 29)'.",
   "Where it could mean more than one span, take the usual reading, say which, and carry on.",
   "",
   "Before you report how something stands (its status, what is open, what someone last asked or is",
