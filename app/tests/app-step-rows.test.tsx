@@ -27,8 +27,8 @@ import { settleReactWork } from "./settle-react-work";
  *
  * So a run of steps on one app is that app's line, "Using Google Calendar…" while a step runs and
  * "Used Google Calendar" once it is done, and opened, each step is one row saying what was done, the
- * same row running or done, with no logo the line above already draws. Where the steps are on
- * several apps, each row draws its app's logo, which names the app on hover and to a screen reader.
+ * same row running or done, beside its app's logo, which names the app on hover and to a screen
+ * reader. Every step is one more entry in the list, a step on no app included, with its own mark.
  */
 
 const originalFetch = globalThis.fetch;
@@ -200,14 +200,13 @@ test("a run of one app's steps is that app's line while it runs, and opens to on
   const [listed, partRead, running] = lines;
   if (!listed || !partRead || !running) throw new Error("Expected 3 lines");
 
-  // What was done, finished or running, and not the app again: the line above says it, and draws its
-  // logo, so the rows under it don't.
+  // What was done, finished or running, and not the app's name again: its logo says it, on every row.
   expect(listed.textContent).toBe("List events");
   expect(partRead.textContent).toBe(
     "Read the next part of an answerList events, part 2 of 3",
   );
   expect(running.textContent).toBe("List eventsIn progress");
-  for (const row of lines) expect(markOf(row).name).toBeUndefined();
+  for (const row of lines) expect(markOf(row).name).toBe(APP.title);
 
   // One shape: no box, no app before the action, the same parts in the same order.
   const done = shapeOf(listed);
@@ -413,10 +412,11 @@ for (const [shape, before, after] of [
       ),
     );
 
-    // The line names the one app its logo shows, beside the logo and before what was done.
+    // The line names the one app its logo shows, beside the logo and before what was done, which
+    // carries on from the name in lower case: "Google Calendar  worked through 2 steps".
     const label = within(
       fold.querySelector("summary") as HTMLElement,
-    ).getByText(`Worked through ${before + after} steps`);
+    ).getByText(`worked through ${before + after} steps`);
     const named = label.previousElementSibling;
     expect(named?.textContent).toBe(APP.title);
     expect(
@@ -424,15 +424,15 @@ for (const [shape, before, after] of [
     ).toBe(APP.logo);
     expect(label.nextElementSibling).toBeNull();
 
-    // Each call is a row of its own, drawn alike, a lone call included: what was done, with no logo,
-    // since every step in the line is on the one app its line draws.
+    // Each call is a row of its own, drawn alike, a lone call included: what was done, beside its
+    // app's logo.
     const lines = within(fold)
       .getAllByText("List events")
       .map((label) => label.parentElement as Element);
     expect(lines).toHaveLength(before + after);
     for (const line of lines) {
       expect(line.textContent).toBe("List events");
-      expect(markOf(line).name).toBeUndefined();
+      expect(markOf(line).name).toBe(APP.title);
       expect(line.closest('ol[aria-label="Tool steps"]')).not.toBeNull();
     }
 
@@ -498,7 +498,7 @@ test("a turn's line on several apps names none after what it did, and each logo 
   expect(await view.findByText("Gmail", {}, { timeout: 3000 })).toBeTruthy();
 });
 
-test("a turn that also took a step on no app is still its one app's line, and that app's rows draw no logo", async () => {
+test("a turn that also took a step on no app is still its one app's line, and the step on no app is one more row in its list", async () => {
   const view = render(
     transcript(
       [
@@ -525,22 +525,24 @@ test("a turn that also took a step on no app is still its one app's line, and th
   const summary = fold.querySelector("summary") as HTMLElement;
   await waitFor(() =>
     expect(
-      within(summary).getByText("Worked through 2 steps").previousElementSibling
+      within(summary).getByText("worked through 2 steps").previousElementSibling
         ?.textContent,
     ).toBe(APP.title),
   );
   fireEvent.click(summary);
   const listed = within(fold).getByText("List events").parentElement as Element;
   expect(said(listed)).toBe("List events");
-  expect(markOf(listed).name).toBeUndefined();
-  // "List events" is a chevron and its words: the step that doesn't open draws its wrench in the
-  // chevron's column, as wide (14px), not after the chevron's room.
+  expect(markOf(listed).name).toBe(APP.title);
+  // "Looked for a tool" is one more entry in the same list as "List events", not a line of its own
+  // in a gray circle: its wrench bare, where the logo is, and the chevron's room kept, since it
+  // opens to nothing.
   const looked = within(fold)
     .getByText("Looked for a tool")
     .closest("li") as Element;
+  const list = listed.closest('ol[aria-label="Tool steps"]');
+  expect(list).not.toBeNull();
+  expect(looked.closest('ol[aria-label="Tool steps"]')).toBe(list);
   expect(looked.querySelector("summary")).toBeNull();
-  expect(looked.className).not.toContain("pl-5");
-  expect(looked.querySelector("svg")?.parentElement?.className).toContain(
-    "w-3.5",
-  );
+  expect(looked.className).toContain("pl-5");
+  expect(looked.querySelector(".rounded-full")).toBeNull();
 });

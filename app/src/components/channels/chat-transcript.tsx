@@ -28,7 +28,7 @@ import {
   ownToolSubject,
   readToolName,
 } from "@openbot/shared/tool-name";
-import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
+import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -198,12 +198,10 @@ import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
   AppMark,
-  appOfCall,
   attachmentReadName,
   dropRepeatedAppCards,
+  foundToolsInWords,
   groupToolSteps,
-  LineShowsApp,
-  onlyApp,
   rowApps,
   ServerStepIcon,
   ToolActivity,
@@ -2069,6 +2067,28 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
   );
 }
 
+/**
+ * Whether a row of calls is drawn as steps (`ToolActivity`), not as a lone call's own line or card
+ * (`ToolCallBody`). A run is steps, and so is a lone browser step, and a subtask, which is drawn as
+ * work even alone, so a second call joining it does not change its shape.
+ *
+ * `openAmongRows`: drawn open among a conversation's "Worked for" line's rows, where a lone call the
+ * server ran is a step as theirs are. "Looked for a tool" was a muted line in a gray circle, a gap
+ * above "Find free slots"; it is one more entry in the list, with its own mark. A call the app draws
+ * itself (a command and its terminal) keeps its own card there.
+ */
+function drawnAsSteps(
+  steps: ToolGroup["steps"],
+  isDrawn: (name: string) => boolean,
+  openAmongRows: boolean,
+): boolean {
+  const [only] = steps;
+  if (steps.length !== 1 || !only || isBrowserStep(only)) return true;
+  const name = only.toolCall.function.name;
+  if (name === SUBAGENT_TOOL) return true;
+  return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
+}
+
 const ToolRow = memo(function ToolRow({
   id,
   steps,
@@ -2080,18 +2100,12 @@ const ToolRow = memo(function ToolRow({
   folds,
 }: ToolRowProps) {
   const [only] = steps;
+  const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
   return (
     <TurnInFlightContext.Provider value={inFlight}>
       <Arriving>
-        {steps.length === 1 &&
-        only &&
-        !isBrowserStep(only) &&
-        // Drawn open among a "Worked for" line's rows, a lone app call is a step as theirs are, not
-        // a muted line of its own beside them (`ToolActivity`).
-        !(expanded && folds && appOfCall(only.toolCall.function.name)) &&
-        // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
-        only.toolCall.function.name !== SUBAGENT_TOOL ? (
+        {only && !drawnAsSteps(steps, isDrawn, Boolean(expanded && folds)) ? (
           <ArgumentsArrivingContext.Provider value={active}>
             <ToolCallBody
               args={only.toolCall.function.arguments}
@@ -2144,8 +2158,6 @@ export function ServerToolLine({
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
   const appName = useAppName();
-  // On the one app the folded line above it shows (`LineShowsApp`), it doesn't draw its logo again.
-  const lineShows = useContext(LineShowsApp);
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share"). An app's step doesn't say
   // its app's name: its logo does, and names it on hover (`AppMark`).
@@ -2277,15 +2289,13 @@ export function ServerToolLine({
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
-      {...(appId && appId === lineShows
-        ? {}
-        : {
-            icon: appId ? (
-              <AppMark appId={appId} name={appName(appId)} />
-            ) : (
-              <ServerStepIcon name={name} />
-            ),
-          })}
+      icon={
+        appId ? (
+          <AppMark appId={appId} name={appName(appId)} />
+        ) : (
+          <ServerStepIcon name={name} />
+        )
+      }
       label={label}
       refused={refused}
       failed={failed}
@@ -2299,22 +2309,6 @@ export function ServerToolLine({
       ) : null}
     </ToolLine>
   );
-}
-
-/**
- * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail"). The
- * search answers the model, naming each tool by the id it is offered under
- * (`mcp__composio-gmail__GMAIL_SEND_EMAIL`), and the step opened to that answer as it was.
- */
-function foundToolsInWords(answer: string | undefined): string | undefined {
-  const names = answer ? toolsFound(answer) : [];
-  if (names.length === 0) return undefined;
-  return names
-    .map((name) => {
-      const { label, detail } = readToolName(name);
-      return `- ${detail ? `${label} on ${detail}` : label}`;
-    })
-    .join("\n");
 }
 
 /*
@@ -3201,32 +3195,30 @@ export function ChatTranscript({
             threadId={taskThread ? threadId : undefined}
             work={work}
           >
-            <LineShowsApp.Provider
-              value={onlyApp(work.rows.map((row) => row.item))}
-            >
-              {work.rows.map((row, at) => {
-                // App steps the Bot's words had split into rows of their own sit as one list: its
-                // words are drawn outside this line, and the gap they left says nothing in here. Only
-                // rows drawn alike: a call on a line of its own is a muted line, a list's steps aren't.
-                const above = work.rows[at - 1];
-                const shape = stepsShape(row.item);
-                const joins =
-                  above !== undefined &&
-                  stepsShape(above.item) === shape &&
-                  rowApps(above.item).last !== undefined &&
-                  rowApps(row.item).first !== undefined;
-                const drawn = rowContent(row.item, row.index, !taskThread);
-                return (
-                  <Fragment key={row.item.id}>
-                    {joins ? (
-                      <div className={JOINED[shape]}>{drawn}</div>
-                    ) : (
-                      drawn
-                    )}
-                  </Fragment>
-                );
-              })}
-            </LineShowsApp.Provider>
+            {work.rows.map((row, at) => {
+              // Steps the Bot's words had split into rows of their own sit as one list: its words
+              // are drawn outside this line, and the gap they left says nothing in here. Only rows
+              // drawn alike: a card is not a step. In a conversation every run of steps is drawn
+              // open, as a list (`drawnAsSteps`); in a task's thread, only an app's are joined.
+              const above = work.rows[at - 1];
+              const listOfSteps = (item: TranscriptItem) =>
+                item.kind === "tools" &&
+                drawnAsSteps(item.steps, isDrawn, true);
+              const shape = taskThread ? stepsShape(row.item) : "list";
+              const joins =
+                above !== undefined &&
+                (taskThread
+                  ? stepsShape(above.item) === shape &&
+                    rowApps(above.item).last !== undefined &&
+                    rowApps(row.item).first !== undefined
+                  : listOfSteps(above.item) && listOfSteps(row.item));
+              const drawn = rowContent(row.item, row.index, !taskThread);
+              return (
+                <Fragment key={row.item.id}>
+                  {joins ? <div className={JOINED[shape]}>{drawn}</div> : drawn}
+                </Fragment>
+              );
+            })}
           </WorkedFor>
         </MessageScrollerItem>
       );

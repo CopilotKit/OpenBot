@@ -149,11 +149,13 @@ test("the running app step shimmers, beside the steps already done, until it has
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
   const running = await view.findByText("Fetch thread messages");
   expect(running.classList.contains(SHIMMER)).toBe(true);
-  // Its row says what the finished rows say, in the same order, and that it is under way. The line
-  // above already shows Gmail, so the row doesn't draw its logo again.
+  // Its row says what the finished rows say, in the same order, and that it is under way, beside
+  // its app's logo, as every step's row is.
   const row = running.parentElement as HTMLElement;
   expect(said(row)).toBe("Fetch thread messagesIn progress");
-  expect(row.querySelector('[role="img"]')).toBeNull();
+  expect(row.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+    "Gmail",
+  );
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);

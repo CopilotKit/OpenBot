@@ -211,8 +211,9 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
     '[data-slot="worked-for"] details',
   );
   expect(fold?.open).toBe(false);
+  // After the one app's name, so in lower case: "Notion  worked through 2 steps".
   expect(fold?.querySelector("summary")?.textContent).toContain(
-    "Worked through 2 steps",
+    "Notionworked through 2 steps",
   );
   expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
   fireEvent.click(fold?.querySelector("summary") as HTMLElement);

@@ -26,6 +26,7 @@ import {
   ownToolLabel,
   readToolName,
 } from "@openbot/shared/tool-name";
+import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -704,9 +705,13 @@ function detailsOf(
       pages: 0,
     };
   }
-  if (!name.startsWith("mcp__"))
+  if (!name.startsWith("mcp__")) {
+    // A tool search opens to the tools it found, in words, as its line of its own does.
+    const found =
+      name === SEARCH_TOOLS && !refused ? foundToolsInWords(answer) : undefined;
     return {
       ...outcome,
+      ...(found ? { output: found } : {}),
       kind: "tool",
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
@@ -718,6 +723,7 @@ function detailsOf(
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
+  }
 
   const [, server = "", ...rest] = name.split("__");
   const role = researchRoleOfTool(server, rest.join("__"));
@@ -769,6 +775,25 @@ function detailsOf(
     connector: appName(server),
     appId: server,
   };
+}
+
+/**
+ * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail"). The
+ * search answers the model, naming each tool by the id it is offered under
+ * (`mcp__composio-gmail__GMAIL_SEND_EMAIL`), and the step opened to that answer as it was. Its line
+ * of its own (`ServerToolLine`) and its row in a list open to the same words.
+ */
+export function foundToolsInWords(
+  answer: string | undefined,
+): string | undefined {
+  const names = answer ? toolsFound(answer) : [];
+  if (names.length === 0) return undefined;
+  return names
+    .map((name) => {
+      const { label, detail } = readToolName(name);
+      return `- ${detail ? `${label} on ${detail}` : label}`;
+    })
+    .join("\n");
 }
 
 /**
@@ -1302,10 +1327,16 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
   const icons = Array.from(
     new Map(marks.map((mark) => [mark.appId ?? mark.kind, mark])).values(),
   );
+  /*
+   * ONE MARK IS BARE. A lone "Looked for a tool" drew its wrench in a gray circle, and the app steps
+   * beside it their logos bare: two kinds of row for one kind of thing. A single mark is drawn as a
+   * step's row draws it (`StepMark`); only marks that overlap need the circle that parts them.
+   */
   if (icons.length === 1) {
     const [mark] = icons;
     if (mark?.appId)
       return <AppMark appId={mark.appId} name={appName(mark.appId)} />;
+    if (mark) return <StepIcon kind={mark.kind} />;
   }
   /*
    * AN APP'S LOGO NAMES IT WHEREVER IT IS. A step's row named its app on hover (`AppMark`), but the
@@ -1415,24 +1446,9 @@ export function StepStatus({
 }
 
 /**
- * The one app a folded line already shows ("Used Google Calendar", or "Google Calendar  Worked
- * through 2 steps" beside its logo). Its steps on that app don't draw its logo again.
- *
- * ONE LOGO FOR ONE APP. Opened, "Used Google Calendar" listed three steps, each beside the Google
- * Calendar logo the line above them had just drawn: the same mark four times, telling nothing the
- * first didn't. Where the steps are on several apps, each still draws its own, since that is how
- * they are told apart.
- */
-export const LineShowsApp = createContext<string | undefined>(undefined);
-
-/**
  * The one app the steps in `items` are on, leaving out steps on no app ("Looked for a tool"); none
- * if they are on several apps, or on none.
- *
- * ONE RULE FOR THE LINE AND ITS ROWS. A turn that looked for a tool, then listed events, read
- * "Google Calendar  Worked through 2 steps", and opened to "List events" beside the Google
- * Calendar logo again: the line named the one app among its logos, the rows asked whether every
- * step was on it. Both now ask this.
+ * if they are on several apps, or on none. A turn's folded line names it: "Google Calendar  Worked
+ * through 2 steps".
  */
 export function onlyApp(items: readonly TranscriptItem[]): string | undefined {
   const apps = new Set<string>();
@@ -1475,21 +1491,14 @@ export function AppMark({ appId, name }: { appId: string; name: string }) {
   );
 }
 
-/** Whether a step's row draws a mark: every step does, but one on the app its line shows (`shown`). */
-export function drawsMark(
-  step: StepDetails,
-  shown: string | undefined,
-): boolean {
-  return !(step.kind === "connector" && step.appId && step.appId === shown);
-}
-
 /**
- * A step's mark: an app's logo named on hover (`AppMark`), or the icon for its kind of step. None for
- * a step on the app the line above it already shows (`LineShowsApp`).
+ * A step's mark: an app's logo named on hover (`AppMark`), or the icon for its kind of step.
+ *
+ * EVERY ROW DRAWS ITS OWN. Under "Google Calendar  Worked through 2 steps", "List events" drew no
+ * logo (the line had just shown it) while "Looked for a tool" drew its wrench, so one list held two
+ * shapes of row. Every step is one more entry in the list, with its own mark.
  */
 function StepMark({ step }: { step: StepDetails }) {
-  const shown = useContext(LineShowsApp);
-  if (!drawsMark(step, shown)) return null;
   return step.kind === "connector" && step.appId ? (
     <AppMark
       appId={step.appId}
@@ -1541,22 +1550,15 @@ export function StepRow({
   step,
   active,
   chevronRoom = false,
-  markInChevron = false,
 }: {
   step: StepDetails;
   active: boolean;
   /**
-   * Another row in its list opens (`stepOpens`): a row that doesn't keeps the chevron's room, so its
-   * mark and words line up with theirs.
+   * A row that doesn't open keeps the chevron's room, so its mark and words line up with the rows
+   * that do, in its list and in the lists beside it.
    */
   chevronRoom?: boolean;
-  /**
-   * The rows in its list that open draw no mark (their app is the line's): a row that doesn't open
-   * draws its mark where their chevron is, so its words start where theirs do.
-   */
-  markInChevron?: boolean;
 }) {
-  const shown = useContext(LineShowsApp);
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
   /*
@@ -1570,10 +1572,10 @@ export function StepRow({
    * row, shimmering, with "In progress" where "Blocked" or "Didn't work" would be.
    */
   const running = active && step.pending;
-  const lineWith = (mark: ReactNode) => (
+  const line = (
     // Spaced as a line of its own is (`ToolLine`), so a step and a lone call line up in one list.
     <span className="flex min-w-0 items-center gap-1.5">
-      {mark}
+      <StepMark step={step} />
       <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
         {step.label}
       </span>
@@ -1592,7 +1594,6 @@ export function StepRow({
       <StepStatus step={step} active={active} />
     </span>
   );
-  const line = lineWith(<StepMark step={step} />);
   const reason =
     step.failed && step.kind === "browser" ? (
       <p className="mt-0.5 pl-6 text-destructive">
@@ -1610,28 +1611,13 @@ export function StepRow({
     );
   // A browser step says everything it has in its line. Anything else opens to what it was given
   // and what came back, which no other place in the transcript shows.
-  if (!stepOpens(step)) {
-    /*
-     * THE MARK IN THE CHEVRON'S COLUMN. Under "Google Calendar  Worked through 2 steps", "List
-     * events" is its chevron and its words, no logo; "Looked for a tool" kept the chevron's room and
-     * drew its wrench after it, so its words started a mark further in. Where the rows that open
-     * draw no mark, this one's stands where their chevron does, as wide, and its words start where
-     * theirs do.
-     */
-    const inChevron = markInChevron && drawsMark(step, shown);
+  if (!stepOpens(step))
     return (
-      <li className={chevronRoom && !inChevron ? "min-w-0 pl-5" : "min-w-0"}>
-        {inChevron
-          ? lineWith(
-              <span className="flex w-3.5 shrink-0 justify-center">
-                <StepMark step={step} />
-              </span>,
-            )
-          : line}
+      <li className={chevronRoom ? "min-w-0 pl-5" : "min-w-0"}>
+        {line}
         {reason}
       </li>
     );
-  }
   return (
     <li className="min-w-0">
       <StepFold line={line}>
@@ -1839,7 +1825,6 @@ export function ToolActivity({
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
   const inFlight = useContext(TurnInFlightContext);
-  const lineShows = useContext(LineShowsApp);
   const appName = useAppName();
   const steps = group.steps.map(
     stepDetailsIn(folders, active || inFlight, appName),
@@ -1886,33 +1871,16 @@ export function ToolActivity({
   const live = running
     ? rows.filter((step) => step.pending && !step.interrupted)
     : [];
-  const chevronRoom = rows.some(stepOpens);
-  const oneApp = appsOnly && apps.length === 1 ? rows[0]?.appId : undefined;
-  // The app the line above these rows shows: their own line's, or, drawn open, the one around them.
-  const shown = expanded ? lineShows : oneApp;
-  const markInChevron =
-    chevronRoom &&
-    !rows.some((step) => stepOpens(step) && drawsMark(step, shown));
-  const rowsList = (
+  const list = (
     // One size wherever it is opened: a folded line's own body is drawn smaller, a "Worked for"
     // line's isn't, and the same steps read at two sizes in one conversation.
     <ol className="space-y-2 py-1 text-sm" aria-label="Tool steps">
       {rows.map((step) => (
-        <StepRow
-          key={step.id}
-          step={step}
-          active={active}
-          chevronRoom={chevronRoom}
-          markInChevron={markInChevron}
-        />
+        // The chevron's room is kept whether or not any row here opens: a list of one step that
+        // doesn't sits beside lists whose steps do, and their marks and words line up.
+        <StepRow key={step.id} step={step} active={active} chevronRoom />
       ))}
     </ol>
-  );
-  // Folded, its own line shows its app; drawn open, the line it sits under does (`LineShowsApp`).
-  const list = expanded ? (
-    rowsList
-  ) : (
-    <LineShowsApp.Provider value={oneApp}>{rowsList}</LineShowsApp.Provider>
   );
   const approvals = (
     <PendingApprovals
