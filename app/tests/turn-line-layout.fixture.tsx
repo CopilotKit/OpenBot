@@ -5,6 +5,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
@@ -189,6 +190,8 @@ if (root)
     <QueryClientProvider client={queryClient}>
       <CopilotKitProvider runtimeUrl="/api/copilotkit" enableInspector={false}>
         <TooltipProvider>
+          {/* The app's own renderers, so the transcript knows which tools it draws itself. */}
+          <ComputerTools />
           <Turn />
         </TooltipProvider>
       </CopilotKitProvider>

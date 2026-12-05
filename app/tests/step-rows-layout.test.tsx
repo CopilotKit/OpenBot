@@ -19,10 +19,12 @@ import { test } from "./renderer-crash";
  * - A single "Read web pages" line had no icon, while the folded line of steps above it had one.
  *   A lone call the server ran was drawn without the icon its kind of step has everywhere else.
  *
- * The real transcript is drawn in a real browser, bundled from the fixture beside this file, with
- * the app's stylesheet: the gap above the page still being read is the gap above it once read, and
- * the single line's icon is drawn as the folded line's is, lined up with it. Light and dark, a
- * phone's width and a laptop's.
+ * Both are gone with the shape they were found in: a conversation turn is now one line from the
+ * moment it is sent (`TurnLine`), what the Bot said on the way and every step inside it, and its
+ * rows keep one grid. The real transcript is drawn in a real browser, bundled from the fixture
+ * beside this file, with the app's stylesheet: running and answered, the turn is one line with the
+ * words on the way behind it, and opened, a step that doesn't open lines up with those that do.
+ * Light and dark, a phone's width and a laptop's.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/step-rows-layout.test.tsx
  *
@@ -49,21 +51,9 @@ const WINDOWS = [
 type Theme = (typeof THEMES)[number];
 type State = "running" | "done" | "tool-then-app";
 
-/** The folded line of the search and the two pages read beside it. */
-const FOLDED = "Searched the web and read 2 pages";
 const COMPLETED = "Worked through 3 steps";
-/** The page read on its own. */
-const SINGLE = "Read web pages";
 /** The turn that looked for a tool, then listed events on Google Calendar. */
 const ON_ONE_APP = "Worked through 2 steps";
-
-function singleLine(page: Page) {
-  return page
-    .locator("[data-transcript-column] span:not(li span)", {
-      hasText: new RegExp(`^${SINGLE}$`),
-    })
-    .first();
-}
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({
@@ -172,19 +162,13 @@ async function open(
     });
   });
   await page.goto(`${ORIGIN}/?state=${state}`);
-  if (state === "running") {
-    // The single line itself, beside the Bot's narration.
-    await singleLine(page).waitFor();
-  } else {
+  // The turn's one line (`TurnLine`): running, it says what it is doing; done, what it did.
+  if (state === "running")
+    await page.locator('[data-slot="worked-for"]').waitFor();
+  else
     await page
       .getByText(state === "done" ? COMPLETED : ON_ONE_APP, { exact: true })
       .waitFor();
-  }
-  if (state !== "tool-then-app")
-    await page
-      .getByText("press release", { exact: false })
-      .first()
-      .waitFor({ timeout: 15_000 });
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -216,78 +200,9 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-/** A step line by its words: where its words start, and the icon drawn before them. */
-function line(page: Page, label: string) {
-  return page.evaluate((label) => {
-    // A line's own words, not a row of the same name inside what a folded line opens to.
-    const words = [...document.querySelectorAll("span")].find(
-      (span) =>
-        span.childElementCount === 0 &&
-        span.textContent === label &&
-        span.closest("li") === null,
-    );
-    if (!words) throw new Error(`no line reading "${label}"`);
-    const box = words.getBoundingClientRect();
-    // The line's own text: its icon, if it has one, and its words.
-    const icon = words.parentElement?.querySelector("svg") ?? null;
-    const tile = icon?.parentElement ?? null;
-    const rounded = (rect: DOMRect) => [
-      Math.round(rect.width),
-      Math.round(rect.height),
-    ];
-    const look = (element: Element | null) => {
-      if (!element) return null;
-      const style = getComputedStyle(element);
-      return {
-        size: rounded(element.getBoundingClientRect()),
-        colour: style.color,
-        background: style.backgroundColor,
-        radius: style.borderRadius,
-      };
-    };
-    return {
-      // Where the line's first icon starts: a folded line of two kinds has two, so its words start later.
-      iconLeft: tile ? Math.round(tile.getBoundingClientRect().left) : null,
-      top: box.top,
-      icon: look(icon),
-      tile: look(tile),
-      // The icon's centre against the words' centre: lined up on the line.
-      iconOffCentre: icon
-        ? Math.round(
-            icon.getBoundingClientRect().top +
-              icon.getBoundingClientRect().height / 2 -
-              (box.top + box.height / 2),
-          )
-        : null,
-      // From the last of the line's icons (a folded line overlaps one per kind) to its words.
-      wordsFromIcon:
-        icon && words.previousElementSibling
-          ? Math.round(
-              box.left -
-                words.previousElementSibling.getBoundingClientRect().right,
-            )
-          : null,
-    };
-  }, label);
-}
-
-/** From the foot of the Bot's line on the way to the top of the single page's line. */
-function gapAboveSingle(page: Page) {
-  return page.evaluate((label) => {
-    const said = document.querySelector('[data-message-id="on-the-way"]');
-    const lastWords = [...(said?.querySelectorAll("p") ?? [])].at(-1);
-    const words = [...document.querySelectorAll("span")].find(
-      (span) =>
-        span.childElementCount === 0 &&
-        span.textContent === label &&
-        span.closest("li") === null,
-    );
-    if (!lastWords || !words) throw new Error("no line on the way, or no step");
-    return Math.round(
-      words.getBoundingClientRect().top -
-        lastWords.getBoundingClientRect().bottom,
-    );
-  }, SINGLE);
+/** What the Bot said on the way, between its steps. */
+function onTheWay(page: Page) {
+  return page.getByText("I'll read the IMF's press release", { exact: false });
 }
 
 describe.skipIf(!asked)("a Bot's step lines among its words", () => {
@@ -296,7 +211,7 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
       for (const window of WINDOWS) {
         const where = `in ${engine}, ${theme}, ${window.width}px`;
 
-        test(`the current step sits below the Bot's words and folds when the answer is ready, ${where}`, async () => {
+        test(`the turn is one line while the page is read and once answered, with the Bot's words on the way inside it, ${where}`, async () => {
           const running = await open(engine, theme, window, "running");
           const done = await open(engine, theme, window, "done");
           try {
@@ -313,59 +228,36 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
                   ),
                 });
             }
-            const whileRunning = await gapAboveSingle(running);
-            expect(whileRunning).toBeGreaterThan(0);
-            expect(whileRunning).toBeLessThanOrEqual(40);
+            for (const page of [running, done]) {
+              // One line for the turn, and what the Bot said on the way is behind it, not beside it.
+              expect(
+                await page.locator('[data-slot="worked-for"]').count(),
+              ).toBe(1);
+              expect(await onTheWay(page).isVisible()).toBe(false);
+            }
+            expect(await running.getByText(/…$/).first().isVisible()).toBe(
+              true,
+            );
             const summary = done
               .locator('[data-slot="worked-for"] summary')
-              .filter({
-                hasText: COMPLETED,
-              });
+              .filter({ hasText: COMPLETED });
             expect(await summary.count()).toBe(1);
-            expect(await singleLine(done).isVisible()).toBe(false);
+            // The answer is in view; opened, the line shows the words on the way and the page read.
             expect(
-              await done.locator('[data-message-id="on-the-way"]').isVisible(),
+              await done
+                .getByText("weaker trade", { exact: false })
+                .isVisible(),
             ).toBe(true);
             await summary.click();
-            expect(await singleLine(done).isVisible()).toBe(true);
-          } finally {
-            await running.close();
-            await done.close();
-          }
-        }, 60_000);
-
-        test(`a single "${SINGLE}" line has the icon the folded line beside it has, ${where}`, async () => {
-          const running = await open(engine, theme, window, "running");
-          const done = await open(engine, theme, window, "done");
-          try {
-            // The single line and earlier folded group use the same icon treatment while working.
-            const { icon, tile, iconOffCentre, wordsFromIcon } = await line(
-              running,
-              FOLDED,
-            );
-            const single = await line(running, SINGLE);
-            expect(single.icon).not.toBeNull();
-            expect(single).toMatchObject({
-              icon,
-              tile,
-              iconOffCentre,
-              wordsFromIcon,
-            });
-            // Its completed disclosure preserves the treatment when the work is reopened.
-            await done
-              .locator('[data-slot="worked-for"] summary')
-              .filter({
-                hasText: COMPLETED,
-              })
-              .click();
-            // A finished turn's rows are drawn once it is opened, so styled once they are.
             await style(done);
-            expect(await line(done, SINGLE)).toMatchObject({
-              icon: single.icon,
-              tile: single.tile,
-              iconOffCentre: single.iconOffCentre,
-              wordsFromIcon: single.wordsFromIcon,
-            });
+            await onTheWay(done).waitFor();
+            expect(await onTheWay(done).isVisible()).toBe(true);
+            // Inside the line, not a row of the conversation of its own.
+            expect(
+              await onTheWay(done).evaluate(
+                (words) => words.closest('[data-slot="worked-for"]') !== null,
+              ),
+            ).toBe(true);
           } finally {
             await running.close();
             await done.close();
