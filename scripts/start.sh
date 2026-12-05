@@ -54,7 +54,7 @@ setting() {
     # `sh`, where the same code exits 1 in silence. The refusal at the top of this file now names
     # that, and this closes the trap underneath it — an absent key takes the default in either
     # shell, which is what the argument always promised.
-    value="$(grep -E "^$name=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true)"
+    value="$(grep -E "^$name=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e $'s/\r$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true)"
   fi
   printf '%s' "${value:-$fallback}"
 }
