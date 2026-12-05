@@ -30,7 +30,7 @@ const SECTIONS: Section[] = ["Account", "Install", "AI", "Start"];
  * A click makes it notice you for half a second (`orbNotice.ts`). It stays decoration: no role, no
  * focus stop, and the normal pointer, since nothing depends on the click.
  */
-function Orb({ size }: { size: number }) {
+export function Orb({ size }: { size: number }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => (box.current ? noticeOnClick(box.current) : undefined), []);
   const sizing = agentOrbSizing(size);
