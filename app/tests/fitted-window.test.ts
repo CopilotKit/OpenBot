@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   type FitMeasure,
   fittedWidth,
+  sharpPageWidth,
 } from "@/components/browser/fitted-window";
 
 /**
@@ -88,4 +89,25 @@ test("a heading that wraps as the window narrows settles on one width, and the f
   expect(settle({ width: 1000, height: 560 })).toBe(738);
   expect(settle({ width: 1000, height: 530 })).toBe(626);
   expect(settle({ width: 1000, height: 530 }, 640)).toBe(640);
+});
+
+test("a space wider than the page can be drawn 1:1 gets a page exactly that wide, not rounded", () => {
+  // A 2560-wide picture on a display at 2 is 1280 CSS pixels: a window of 1296 would stretch it 1.1% and blur it.
+  const wide = { width: 1600, height: 1200 };
+  expect(fittedWidth(windowAt(wide, 1600, 100), RATIO, 0, 1280)).toBe(1282);
+  // At 2.2 (a display zoomed to 110%), 1163.63… CSS pixels: 2560 device pixels exactly, so it is kept unrounded.
+  const page = sharpPageWidth(2560, 2.2);
+  expect(fittedWidth(windowAt(wide, 1600, 100), RATIO, 0, page)).toBe(page + 2);
+  expect(page * 2.2).toBeCloseTo(2560, 9);
+});
+
+test("a space narrower than the page can be drawn 1:1 fits as before: the computer then sends pictures that size", () => {
+  const space = { width: 1000, height: 600 };
+  expect(fittedWidth(windowAt(space, 1000, 100), RATIO, 0, 1280)).toBe(802);
+});
+
+test("the widest 1:1 page is the picture over the display's pixel ratio", () => {
+  expect(sharpPageWidth(2560, 2)).toBe(1280);
+  expect(sharpPageWidth(2560, 1)).toBe(2560);
+  expect(sharpPageWidth(2560, 0)).toBe(2560);
 });

@@ -228,6 +228,8 @@ channels:
         $ref: "#/components/messages/ScreenFrameReceived"
       screenViewSize:
         $ref: "#/components/messages/ScreenViewSize"
+      screenLossless:
+        $ref: "#/components/messages/ScreenLossless"
       screenMouse:
         $ref: "#/components/messages/ScreenMouse"
       screenWheel:
@@ -670,6 +672,7 @@ operations:
     messages:
       - $ref: "#/channels/botScreen/messages/screenFrameReceived"
       - $ref: "#/channels/botScreen/messages/screenViewSize"
+      - $ref: "#/channels/botScreen/messages/screenLossless"
       - $ref: "#/channels/botScreen/messages/screenMouse"
       - $ref: "#/channels/botScreen/messages/screenWheel"
       - $ref: "#/channels/botScreen/messages/screenKey"
@@ -1084,6 +1087,15 @@ components:
         the size changes. A viewer that only watches may send it too.
       payload:
         $ref: "#/components/schemas/ScreenViewSize"
+    ScreenLossless:
+      name: screenLossless
+      title: Lossless
+      summary: >-
+        The viewer draws PNG frames too, so a still page may be sent to it
+        lossless. Sent once, only when hello said lossless. A viewer that
+        never sends it is sent JPEG frames only.
+      payload:
+        $ref: "#/components/schemas/ScreenLossless"
     ScreenMouse:
       name: screenMouse
       title: Mouse
@@ -1690,6 +1702,13 @@ components:
             detail the screen has. Absent or false, frames come at the
             screen's own width and height in pixels, and a view-size is not
             sent.
+        lossless:
+          type: boolean
+          description: >-
+            When true, the viewer may say it draws PNG frames (lossless), and
+            a still page is then sent to it as one PNG frame once it has
+            stopped changing, while the link carries it quickly. Absent or
+            false, every frame is a JPEG, and lossless is not sent.
     ScreenFrame:
       type: object
       required:
@@ -1706,9 +1725,18 @@ components:
           contentEncoding: base64
           contentMediaType: image/jpeg
           description: >-
-            The picture, a JPEG in base64. It can have more pixels than width
-            and height, when the viewer asked for a sharper picture
-            (view-size); it always shows the whole screen.
+            The picture, a JPEG in base64, or a PNG when format says png. It
+            can have more pixels than width and height, when the viewer asked
+            for a sharper picture (view-size); it always shows the whole
+            screen.
+        format:
+          type: string
+          x-extensible-enum:
+            - png
+          description: >-
+            png: data is a PNG, a still page sent lossless to a viewer that
+            said it draws PNG (lossless). Absent, data is a JPEG. A format the
+            viewer doesn't know is a frame it doesn't draw.
         width:
           type: number
           description: The screen's width in pixels, which mouse positions are measured in.
@@ -1819,6 +1847,15 @@ components:
           type: number
           exclusiveMinimum: 0
           description: How tall the viewer draws the screen, in the same pixels.
+    ScreenLossless:
+      type: object
+      required:
+        - type
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          const: lossless
     ScreenMouse:
       type: object
       required:
