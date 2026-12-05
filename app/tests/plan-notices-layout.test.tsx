@@ -306,8 +306,8 @@ describe.skipIf(!asked)(
     for (const theme of THEMES)
       for (const width of WINDOWS) {
         /*
-         * The heading stands alone on one line, the button has one line, and nothing sits between
-         * the button and Self-hosted: no line about the trial, no divider.
+         * The heading stands alone on one line, the button has one line, and only the "or" sits
+         * between the button and Self-hosted: no line about the trial.
          */
         test(`OpenBot Cloud's sign-in keeps its heading and button to a line each, ${theme}, ${width}px`, async () => {
           const page = await open("signin", STATES[5], {
@@ -338,14 +338,17 @@ describe.skipIf(!asked)(
                 heading: lines(heading),
                 says: heading?.textContent,
                 button: signIn?.textContent,
-                selfHostedNext: signIn?.nextElementSibling === selfHosted,
+                between: signIn?.nextElementSibling?.textContent,
+                selfHostedAfterIt:
+                  signIn?.nextElementSibling?.nextElementSibling === selfHosted,
               };
             });
             expect(laid).toEqual({
               heading: 1,
               says: "Sign in to OpenBot",
               button: "Sign in or create an account",
-              selfHostedNext: true,
+              between: "or",
+              selfHostedAfterIt: true,
             });
             expect(await sideways(page)).toBe(false);
           } finally {

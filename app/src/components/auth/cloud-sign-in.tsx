@@ -14,6 +14,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
 import {
   inDesktopCookieMode,
@@ -144,15 +145,20 @@ export function CloudSignIn({
           {failureSaid(failed)}
         </p>
       ) : null}
+      <div className="my-6 flex items-center gap-3">
+        <Separator className="flex-1" />
+        <span className="text-muted-foreground text-xs">or</span>
+        <Separator className="flex-1" />
+      </div>
       {/*
-       * Self-hosted: one card under the button, its name and the marks of where it runs, and
-       * nothing else to read. The filled button and the outline row say which comes first, with no
-       * divider between them. The whole row opens the dialog, where booking a demo and setting it
-       * up yourself are. Its border and fill are the outline button's, as the sign-in screen's
-       * other choices are drawn: an outline row is borderless in dark mode by itself.
+       * Self-hosted: one card, its name and the marks of where it runs, and nothing else to read,
+       * set apart from signing in by the "or" above it. The whole row opens the dialog, where
+       * booking a demo and setting it up yourself are. Its border and fill are the outline
+       * button's, as the sign-in screen's other choices are drawn: an outline row is borderless
+       * in dark mode by itself.
        */}
       <Item
-        className="mt-3 bg-background text-left hover:bg-muted"
+        className="bg-background text-left hover:bg-muted"
         render={
           <button
             onClick={() => openTeamFeatures("sign_in", "self-hosted")}
