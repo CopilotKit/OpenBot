@@ -721,7 +721,10 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       "a line you write while you work is read by someone who has not seen your reasoning or your tool results.",
     );
     expect(said).toContain(
-      "keep how you decided to yourself: which of several matches they meant",
+      "keep how you decided to yourself: which of several matches they meant, that a name matches",
+    );
+    expect(said).toContain(
+      "a line that only says what matched tells them nothing; say what you are doing with it.",
     );
     expect(said).toContain("never call them 'the user'");
     expect(said).toContain(
