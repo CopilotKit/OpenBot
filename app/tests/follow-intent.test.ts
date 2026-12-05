@@ -100,6 +100,25 @@ test("a layout correction the scroller took for the person asks for the end agai
   ).toEqual({ state: FOLLOWING, scrollToEnd: null });
 });
 
+test("a part of the conversation shown with nothing to correct is not sent back to the end", () => {
+  // Found on staging (PX-08): a tool scrolled "Allow once" into view, the view went back to the
+  // end by one row, and the click landed on "Allow for this conversation".
+  const shown = {
+    ...scroll(400, 458, 800, false),
+    letGoOfEnd: true,
+    shown: true,
+  };
+  expect(nextFollow(FOLLOWING, shown)).toEqual({
+    state: PAUSED,
+    scrollToEnd: null,
+  });
+  // Just after a change or a press it is the browser's correction, as before.
+  expect(nextFollow(FOLLOWING, { ...shown, shown: false })).toEqual({
+    state: FOLLOWING,
+    scrollToEnd: "auto",
+  });
+});
+
 test("scrolling back down to within 80px resumes", () => {
   expect(nextFollow(PAUSED, scroll(900, 850, 60))).toEqual({
     state: FOLLOWING,
