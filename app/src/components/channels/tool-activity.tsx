@@ -65,6 +65,7 @@ import {
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -1884,13 +1885,17 @@ export function SubtaskRows({
       </ol>
       {steps.length > shown.length ? (
         <Dialog onOpenChange={setAll} open={all}>
-          <button
-            className="ml-5 text-muted-foreground text-sm hover:text-foreground"
-            onClick={() => setAll(true)}
-            type="button"
-          >
-            See all ({steps.length})
-          </button>
+          {/* Under the rows, where their words start. */}
+          <div className="flex pl-3">
+            <Button
+              className="text-muted-foreground"
+              onClick={() => setAll(true)}
+              size="xs"
+              variant="ghost"
+            >
+              See all ({steps.length})
+            </Button>
+          </div>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{steps.length} subtasks</DialogTitle>

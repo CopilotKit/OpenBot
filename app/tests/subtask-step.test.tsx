@@ -558,3 +558,63 @@ test("a working subagent shown opened and closed is read once every five seconds
     clock.stop();
   }
 }, 15_000);
+
+test("a subtask started beside a search is a row of its own while the turn runs, the search in the turn's line", async () => {
+  served.set(
+    await subagentThreadId(answered.parentThreadId, answered.call.id),
+    answered.subagent.slice(0, 2),
+  );
+  const view = render(
+    wrap(
+      answered.parentThreadId,
+      <ChatTranscript
+        busy
+        messages={[
+          {
+            id: "ask",
+            role: "user",
+            content: "Which account needs attention?",
+          },
+          {
+            id: "calls",
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: "search",
+                type: "function",
+                function: {
+                  name: "search_tools",
+                  arguments: JSON.stringify({ query: "accounts" }),
+                },
+              },
+              {
+                id: answered.call.id,
+                type: "function",
+                function: {
+                  name: answered.call.name,
+                  arguments: answered.call.args,
+                },
+              },
+            ],
+          },
+        ]}
+        restoring={false}
+      />,
+    ),
+  );
+  // The subtask: a row of its own, out of the turn's line, with nothing of the search in it.
+  const subtasks = await view.findByRole("list", { name: "Subtasks" });
+  expect(within(subtasks).getAllByText("Subtask")).toHaveLength(1);
+  expect(subtasks.textContent).not.toMatch(/for a tool/);
+  // The search: in the turn's one line, which says it and has no subtask in it.
+  const line = view.container.querySelector(
+    '[data-slot="worked-for"][data-running] summary',
+  );
+  expect(line?.textContent).toContain("Looking for a tool");
+  expect(
+    view.container
+      .querySelector('[data-slot="worked-for"]')
+      ?.querySelector('[aria-label="Subtasks"]'),
+  ).toBeNull();
+});

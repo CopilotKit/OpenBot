@@ -75,7 +75,7 @@ test("adjacent connector calls fold into one row named after the first", () => {
   });
 });
 
-test("a subtask is a run of its own beside the searches, read as one of the turn's steps", () => {
+test("a subtask reads as one of the turn's steps beside the searches, even though the app draws it", () => {
   const subtask = call(
     "subtask",
     "run_subagent",
@@ -90,12 +90,6 @@ test("a subtask is a run of its own beside the searches, read as one of the turn
     fetch(["https://a.example/1"]),
     text("answer"),
   ];
-  // Subtasks are rows of their own (`SubtaskRows`): a run of them, then the searches' run.
-  const grouped = groupToolSteps(items, () => true);
-  expect(grouped.map((item) => item.kind)).toEqual(["tools", "tools", "text"]);
-  expect(
-    grouped.map((item) => (item.kind === "tools" ? item.steps.length : 0)),
-  ).toEqual([1, 2, 0]);
   const steps = items.slice(0, 3).map((item) => stepDetails(item as ToolItem));
   expect(steps[0]).toMatchObject({
     kind: "subtask",
