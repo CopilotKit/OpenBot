@@ -550,6 +550,18 @@ export const ALLOWED: Allowed[] = [
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
   },
   {
+    file: "scripts/flaky-tests.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests-watch.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
+  },
+  {
     file: "scripts/model-compat.ts",
     what: /^(fetch\(\)|\/health|\/api\/agents\/openbot\/generate)$/,
     rule: "third-party",
