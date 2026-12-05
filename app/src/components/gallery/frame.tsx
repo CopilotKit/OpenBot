@@ -29,7 +29,7 @@ export function GalleryFrame({
       )}
     >
       {(title || action || pendingTitle) && (
-        <figcaption className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
+        <figcaption className="flex items-start justify-between gap-4 px-4 pt-3.5">
           <div className="min-w-0">
             {title ? (
               <p className="truncate text-sm font-medium">{title}</p>

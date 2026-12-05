@@ -9,8 +9,10 @@ import {
   BotMarkdown,
   markdownComponents,
   markdownPlugins,
+  replyMarkdownComponents,
   replyRemarkPlugins,
 } from "@/lib/markdown";
+import { DocumentTable } from "@/lib/markdown-table";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import { cn } from "@/lib/utils";
 import { ImagePlaceholder } from "./image-placeholder";
@@ -33,12 +35,45 @@ const STAND_IN = "https://artifact-image.openbot.invalid/";
 const STORED_IMAGE =
   /asset:[0-9a-f]{64}|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+/g;
 
+/** A table's parts with no classes of their own, so the typeset rules set them. */
+function bareTablePart<Tag extends "thead" | "tbody" | "tr" | "th" | "td">(
+  Tag: Tag,
+) {
+  return function Bare({
+    node: _node,
+    ...props
+  }: ComponentProps<Tag> & { node?: unknown }) {
+    const Element = Tag as "td";
+    return <Element {...(props as ComponentProps<"td">)} />;
+  };
+}
+
+/**
+ * A document's words, set as a page: the typeset rules a Bot's reply is set by (`typeset.css`, tuned
+ * for a document by `.typeset-document` in styles.css), with headings, lists and tables drawn bare
+ * so those rules reach them, and a table drawn as part of the page (`DocumentTable`).
+ */
+const DOCUMENT_COMPONENTS = {
+  ...replyMarkdownComponents,
+  table: DocumentTable,
+  thead: bareTablePart("thead"),
+  tbody: bareTablePart("tbody"),
+  tr: bareTablePart("tr"),
+  th: bareTablePart("th"),
+  td: bareTablePart("td"),
+};
+
+export const DOCUMENT_TYPESET_CLASS = "typeset typeset-reply typeset-document";
+
 export function ArtifactMarkdown({
   children,
   className,
+  page = false,
 }: {
   children: string | undefined;
   className?: string;
+  /** Set as a document's page (typeset), rather than as a card's or a slide's words. */
+  page?: boolean;
 }) {
   const medium = useArtifactMedium();
   const onPaper = medium === "print";
@@ -53,7 +88,7 @@ export function ArtifactMarkdown({
   }, [text]);
   const components = useMemo(
     () => ({
-      ...markdownComponents,
+      ...(page ? DOCUMENT_COMPONENTS : markdownComponents),
       img: ({ src, alt }: ComponentProps<"img">) => (
         <MarkdownImage
           alt={alt ?? ""}
@@ -63,13 +98,18 @@ export function ArtifactMarkdown({
         />
       ),
     }),
-    [sources, onPaper],
+    [sources, onPaper, page],
   );
   useMathsOnPaper(onPaper ? text : "");
   if (!children) return null;
   return (
     <BotMarkdown
-      className={cn("break-words", onPaper && "print-markdown", className)}
+      className={cn(
+        "break-words",
+        page && DOCUMENT_TYPESET_CLASS,
+        onPaper && "print-markdown",
+        className,
+      )}
       components={components}
       controls={!onPaper}
       lineNumbers={onPaper ? false : undefined}

@@ -1,8 +1,8 @@
 import { compareKeys, sortKey } from "@openbot/shared/artifacts/format";
 import type { CellValue, Column } from "@openbot/shared/artifacts/kinds";
-import { IconArrowDown, IconArrowsSort, IconArrowUp } from "@/components/icons";
 import { useState } from "react";
 import { GalleryFrame } from "@/components/gallery/frame";
+import { IconArrowDown, IconArrowsSort, IconArrowUp } from "@/components/icons";
 import {
   Table,
   TableBody,
@@ -55,7 +55,7 @@ export function SortIcon({
     return (
       <IconArrowsSort
         aria-hidden="true"
-        className="size-3.5 text-muted-foreground/60"
+        className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100"
       />
     );
   return ascending ? (
@@ -101,7 +101,10 @@ export function ArtifactTable({
   const table = (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-lg border border-border",
+        "flex flex-col overflow-hidden",
+        // In its card the table runs to the card's edges, its heading row a strip across it.
+        framed &&
+          "-mx-4 -mb-3 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child>*]:pl-4 [&_th:last-child>*]:pr-4",
         !framed && className,
       )}
       data-slot="artifact-table"
@@ -112,7 +115,7 @@ export function ArtifactTable({
         className={size === "large" ? "text-lg" : undefined}
         containerClassName="min-h-0 flex-1"
       >
-        <TableHeader className="bg-muted">
+        <TableHeader>
           <TableRow className="hover:bg-transparent">
             {columns.map((column, index) => {
               const align = alignOf(column);
@@ -147,7 +150,7 @@ export function ArtifactTable({
                   ) : (
                     <button
                       className={cn(
-                        "flex h-full w-full items-center gap-1.5 px-3 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        "group/sort flex h-full w-full items-center gap-1.5 px-3 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                         align === "right" && "flex-row-reverse text-right",
                         align === "center" && "justify-center",
                       )}

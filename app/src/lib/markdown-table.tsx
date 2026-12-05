@@ -660,3 +660,54 @@ export function MarkdownTable({
     </div>
   );
 }
+
+/**
+ * A table in a document artifact: drawn as part of the page, not as a box on it.
+ *
+ * WHY NOT THE CHAT'S. A reply's table sits in a framed box (a grey ground, a bordered inner box, its
+ * buttons always above it, its rows cut to `tableMaxHeight`), which marks it off inside a message.
+ * In a document that box was the heaviest thing on the page: every table a box in a box, its rows
+ * cut off mid-sentence and a column pushed out of sight. A document's table is set by the typeset
+ * rules the document's words use: no fill, a hairline under the heading row and between rows, the
+ * first column in line with the text, every row shown. Copy, Download and Full screen are the same
+ * buttons as the chat's, over the heading row's end while the pointer is on the table or focus is
+ * in it, and always on a screen with no pointer.
+ */
+export function DocumentTable({
+  children,
+  className,
+  node: _node,
+  ...props
+}: ComponentProps<"table"> & { node?: unknown }) {
+  const { controls } = useContext(StreamdownContext);
+  const showCopy = shows(controls, "copy");
+  const showDownload = shows(controls, "download");
+  const showFullscreen = shows(controls, "fullscreen");
+  return (
+    <div className="group/table relative" data-streamdown="table-wrapper">
+      {showCopy || showDownload || showFullscreen ? (
+        <div
+          className="absolute top-0 right-0 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 opacity-0 transition-opacity group-focus-within/table:opacity-100 group-hover/table:opacity-100 [@media(hover:none)]:opacity-100"
+          data-slot="markdown-table-actions"
+        >
+          {showCopy ? <CopyMenu /> : null}
+          {showDownload ? <DownloadMenu /> : null}
+          {showFullscreen ? (
+            <Fullscreen showCopy={showCopy} showDownload={showDownload}>
+              {children}
+            </Fullscreen>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="relative overflow-x-auto">
+        <table
+          className={cn("w-full", CELLS_AT_TOP, className)}
+          data-streamdown="table"
+          {...props}
+        >
+          {children}
+        </table>
+      </div>
+    </div>
+  );
+}

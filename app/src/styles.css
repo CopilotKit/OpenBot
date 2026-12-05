@@ -158,6 +158,52 @@
 }
 
 /*
+ * A document artifact, set by the same rules as a reply (`.typeset-reply`), as a page rather than a
+ * message: a title the size of a page's, and tables drawn as part of the text (`DocumentTable`). A
+ * heading row is the muted words the app's own tables head their columns with, and wraps rather than
+ * pushing a column out of sight; rows are split by hairlines, and nothing is filled.
+ */
+@layer components {
+  .typeset-document :where(h1) {
+    font-size: 1.75em;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+
+  .typeset-document :where(h2) {
+    font-size: 1.3em;
+    margin-block-start: 2em;
+  }
+
+  .typeset-document :where(h3) {
+    font-size: 1.125em;
+    margin-block-start: 1.75em;
+  }
+
+  .typeset-document :where(thead th) {
+    font-size: 0.875em;
+    font-weight: 500;
+    color: var(--typeset-muted);
+    white-space: normal;
+    vertical-align: bottom;
+    /* The body's 1em, measured in this smaller type, so a heading lines up with its column. */
+    padding: 0 calc(1em / 0.875) 0.6em;
+  }
+
+  .typeset-document :where(tbody :is(td, th)) {
+    padding: 0.7em 1em;
+  }
+
+  .typeset-document :where(th:first-child, td:first-child) {
+    padding-inline-start: 0;
+  }
+
+  .typeset-document :where(th:last-child, td:last-child) {
+    padding-inline-end: 0;
+  }
+}
+
+/*
  * Streamdown spaces a reply's blocks with `space-y-4` and the like, utilities, which outrank typeset.
  * The blocks' margins go back to what the layers below give them: typeset's, and the block rule just
  * above. A first block still starts flush (Streamdown's `[&>*:first-child]:mt-0` is more specific).
