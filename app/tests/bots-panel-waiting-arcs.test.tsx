@@ -559,10 +559,11 @@ describe.skipIf(!asked)(
     /*
      * Opening a Bot answers nothing that waits on the person, so its arcs stay while it is open. Its
      * conversations under it have no orb of their own, so the unread one says it with the same arcs,
-     * mirrored, just left of its title, in the dot's color: between the guide line and the title,
-     * touching neither, and standing out from the surface.
+     * mirrored, coming out of its title at the first letter's upper-left corner, in the dot's color:
+     * clear of the letter (a W, square at its top-left, the closest a letter comes), of the Bot's
+     * guide line and of the row above, and standing out from the surface.
      */
-    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has mirrored arcs left of its title", async () => {
+    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has mirrored arcs at its title's corner", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -594,90 +595,122 @@ describe.skipIf(!asked)(
             const rows = panel(page).locator(
               '[data-slot="bot-conversation-row"]',
             );
-            // Where the arcs' ink falls, in CSS pixels across the gap from the guide line to the
-            // title's start, and how dark (light) or light (dark) it gets.
-            const where = await rows
-              .filter({ hasText: "Which vendors to shortlist" })
-              .evaluate((row) => {
-                const title = row.querySelector(
-                  "[data-slot=unread-arcs] + span",
-                );
-                const guide = row.closest(".border-l");
-                if (!title || !guide) return null;
-                const t = title.getBoundingClientRect();
-                const g = guide.getBoundingClientRect();
-                return {
-                  titleLeft: t.left,
-                  guideLeft: g.left,
-                  top: t.top - 8,
-                  bottom: t.bottom + 4,
-                };
-              });
+            const row = rows.filter({ hasText: "Which vendors to shortlist" });
+            // From the guide line to past the title's first letters, and from a little above the row
+            // to the title's foot, in CSS pixels.
+            const where = await row.evaluate((row) => {
+              const title = row.querySelector("[data-slot=unread-arcs] + span");
+              const guide = row.closest(".border-l");
+              if (!title || !guide) return null;
+              const t = title.getBoundingClientRect();
+              return {
+                titleLeft: t.left,
+                guideLeft: guide.getBoundingClientRect().left,
+                rowTop: row.getBoundingClientRect().top,
+                bottom: t.bottom,
+              };
+            });
             if (!where) throw new Error("no row");
+            const ABOVE = 4;
             const clip = {
               x: where.guideLeft + 1,
-              y: where.top,
-              width: where.titleLeft - (where.guideLeft + 1),
-              height: where.bottom - where.top,
+              y: where.rowTop - ABOVE,
+              width: where.titleLeft + 16 - (where.guideLeft + 1),
+              height: where.bottom - (where.rowTop - ABOVE),
             };
-            const shot = await page.screenshot({ clip });
+            // The arcs' ink is what changes when they are hidden; the title's is what is left.
+            const arcs = row.locator(".waiting-arcs-left");
+            const drawn = await page.screenshot({ clip });
+            await arcs.evaluate((each) => {
+              (each as HTMLElement).style.visibility = "hidden";
+            });
+            const bare = await page.screenshot({ clip });
+            await arcs.evaluate((each) => {
+              (each as HTMLElement).style.visibility = "";
+            });
             const ink = await page.evaluate(
-              async ({ base64, theme, width }) => {
-                const image = new Image();
-                image.src = `data:image/png;base64,${base64}`;
-                await image.decode();
-                const canvas = document.createElement("canvas");
-                canvas.width = image.naturalWidth;
-                canvas.height = image.naturalHeight;
-                const context = canvas.getContext("2d");
-                if (!context) throw new Error("no 2d context");
-                context.drawImage(image, 0, 0);
-                const { data } = context.getImageData(
-                  0,
-                  0,
-                  canvas.width,
-                  canvas.height,
-                );
-                const scale = canvas.width / width;
-                const level = (at: number) =>
+              async ({ shots, theme, width }) => {
+                const pixels = async (base64: string) => {
+                  const image = new Image();
+                  image.src = `data:image/png;base64,${base64}`;
+                  await image.decode();
+                  const canvas = document.createElement("canvas");
+                  canvas.width = image.naturalWidth;
+                  canvas.height = image.naturalHeight;
+                  const context = canvas.getContext("2d");
+                  if (!context) throw new Error("no 2d context");
+                  context.drawImage(image, 0, 0);
+                  return context.getImageData(
+                    0,
+                    0,
+                    canvas.width,
+                    canvas.height,
+                  );
+                };
+                const [drawn, bare] = await Promise.all(shots.map(pixels));
+                if (!drawn || !bare) throw new Error("no shots");
+                const scale = drawn.width / width;
+                const level = (data: Uint8ClampedArray, at: number) =>
                   ((data[at] ?? 0) +
                     (data[at + 1] ?? 0) +
                     (data[at + 2] ?? 0)) /
                   3;
-                const surface = level(0);
-                let first = Infinity;
-                let last = -Infinity;
+                const surface = level(bare.data, 0);
+                const arcs: [number, number][] = [];
+                const text: [number, number][] = [];
                 let best = surface;
-                for (let y = 0; y < canvas.height; y++)
-                  for (let x = 0; x < canvas.width; x++) {
-                    const value = level((y * canvas.width + x) * 4);
-                    if (Math.abs(value - surface) < 40) continue;
-                    first = Math.min(first, x / scale);
-                    last = Math.max(last, (x + 1) / scale);
-                    best =
-                      theme === "light"
-                        ? Math.min(best, value)
-                        : Math.max(best, value);
+                for (let y = 0; y < drawn.height; y++)
+                  for (let x = 0; x < drawn.width; x++) {
+                    const at = (y * drawn.width + x) * 4;
+                    const with_ = level(drawn.data, at);
+                    const without = level(bare.data, at);
+                    if (Math.abs(with_ - without) >= 40) {
+                      arcs.push([x, y]);
+                      best =
+                        theme === "light"
+                          ? Math.min(best, with_)
+                          : Math.max(best, with_);
+                    }
+                    if (Math.abs(without - surface) >= 40) text.push([x, y]);
                   }
-                return { first, last, best };
+                let first = Infinity;
+                let top = Infinity;
+                let nearest = Infinity;
+                for (const [x, y] of arcs) {
+                  first = Math.min(first, x / scale);
+                  top = Math.min(top, y / scale);
+                  for (const [u, v] of text)
+                    nearest = Math.min(
+                      nearest,
+                      Math.hypot(x - u, y - v) / scale,
+                    );
+                }
+                return { count: arcs.length, first, top, nearest, best };
               },
-              { base64: shot.toString("base64"), theme, width: clip.width },
+              {
+                shots: [drawn, bare].map((shot) => shot.toString("base64")),
+                theme,
+                width: clip.width,
+              },
             );
-            const gap = where.titleLeft - (where.guideLeft + 1);
             expect({
               engine,
               theme,
               dots: await rows.locator('[data-slot="unread-dot"]').count(),
               arcs: await rows.locator('[data-slot="unread-arcs"]').count(),
+              drawn: ink.count > 0,
               clearOfGuide: ink.first >= 1,
-              clearOfTitle: ink.last <= gap - 1,
+              inItsRow: ink.top >= ABOVE,
+              clearOfTitle: ink.nearest >= 1,
               inked: theme === "light" ? ink.best < 90 : ink.best > 165,
             }).toEqual({
               engine,
               theme,
               dots: 0,
               arcs: 1,
+              drawn: true,
               clearOfGuide: true,
+              inItsRow: true,
               clearOfTitle: true,
               inked: true,
             });

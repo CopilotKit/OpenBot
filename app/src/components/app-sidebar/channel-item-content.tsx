@@ -18,8 +18,9 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
  * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
  * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
- * panel, which has no orb, says it with the same arcs in the dot's color instead, mirrored, just
- * left of its title (`.waiting-arcs-left` in styles.css), and keeps no place for a dot either.
+ * panel, which has no orb, says it with the same arcs in the dot's color instead, mirrored, coming
+ * out of its title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css),
+ * and keeps no place for a dot either.
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
@@ -63,7 +64,7 @@ export function ChannelItemContent({
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
   const onOrb = oneOrb && (view !== "compact" || avatar);
-  // Under its Bot (a compact row with no avatar), the arcs left of the title say it.
+  // Under its Bot (a compact row with no avatar), the arcs at the title's corner say it.
   const underItsBot = view === "compact" && !avatar;
   const unreadDot =
     onOrb || underItsBot ? null : unread ? (
@@ -137,8 +138,9 @@ export function ChannelItemContent({
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
         ) : null}
         {/*
-         * Under its Bot, something new: the waiting arcs, mirrored, hung just left of the title from
-         * a place of no width (its `-mr-2` gives back the row's gap), so the title keeps its column.
+         * Under its Bot, something new: the waiting arcs, mirrored, at the title's upper-left corner,
+         * hung from a place of no width (its `-mr-2` gives back the row's gap), so the title keeps
+         * its column.
          */}
         {underItsBot && unread ? (
           <span

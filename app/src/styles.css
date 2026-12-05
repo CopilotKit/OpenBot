@@ -827,39 +827,43 @@
 
 /*
  * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
- * row with no orb of its own): the waiting arcs a Bot's orb wears, mirrored to face left, hung just
- * left of the title, where the row's dot used to end it. In the dot's color (`--primary`: near
- * black in light, near white in dark), the far arc a shade fainter, both fading out at their ends
- * as the orb's do. The same arcs as round a 24px orb, at the same reach and weight, drawn round a
- * point a little inside the title's start and below its middle, so they sweep the 60° about half
- * past ten and sit in the gap between the Bot's guide line and the title, touching neither. The box
- * hangs off a place of no width before the title.
+ * row with no orb of its own): the waiting arcs a Bot's orb wears, mirrored, coming out of the
+ * title as the orb's come out of the orb. They are drawn round a point in the title's first letter
+ * (4.5px in, at the line's middle) and sit at that letter's upper-left corner, as the orb's sit at
+ * its upper right: the 60° about half past ten. Their shape is the orb's, scaled to the letter:
+ * the near arc 2.25px clear of the letter's corner (6.6px out), as the orb's is of the orb's edge,
+ * the far one 3px past it, so the pair reads as short as it does round an orb. Drawn at the orb's
+ * radii, with no orb inside, they read long and flat, and from below the title's start, not out of
+ * it. In the dot's color (`--primary`: near black in light, near white in dark), the far arc a
+ * shade fainter and half the weight, both fading out at their ends as the orb's do. They reach
+ * 1-2px above the line, into the row's own padding, and about 7px before the title, clear of the
+ * Bot's guide line. The box hangs off a place of no width before the title.
  */
 .waiting-arcs-left {
-  /* The orb's arcs, as drawn round a 24px orb, mirrored: their centre is the box's right foot. */
-  --arcs-centre: 18.25px;
+  /* How far the far arc reaches from the centre, which is the box's right foot. */
+  --arcs-reach: 12.85px;
   position: absolute;
-  right: -3px;
-  top: calc(50% - 7.85px);
-  width: var(--arcs-centre);
-  height: var(--arcs-centre);
+  right: -4.5px;
+  top: calc(50% - var(--arcs-reach));
+  width: var(--arcs-reach);
+  height: var(--arcs-reach);
   pointer-events: none;
   background: radial-gradient(
-    circle at var(--arcs-centre) var(--arcs-centre),
-    transparent 13.75px,
-    var(--primary) 14.25px 15.25px,
-    transparent 15.75px 16.75px,
-    color-mix(in oklab, var(--primary) 75%, transparent) 17.25px 17.75px,
-    transparent 18.25px
+    circle at var(--arcs-reach) var(--arcs-reach),
+    transparent 8.35px,
+    var(--primary) 8.85px 9.85px,
+    transparent 10.35px 11.35px,
+    color-mix(in oklab, var(--primary) 75%, transparent) 11.85px 12.35px,
+    transparent var(--arcs-reach)
   );
   -webkit-mask-image: conic-gradient(
-    from 285deg at var(--arcs-centre) var(--arcs-centre),
+    from 285deg at var(--arcs-reach) var(--arcs-reach),
     transparent 0deg,
     #000 9deg 51deg,
     transparent 60deg
   );
   mask-image: conic-gradient(
-    from 285deg at var(--arcs-centre) var(--arcs-centre),
+    from 285deg at var(--arcs-reach) var(--arcs-reach),
     transparent 0deg,
     #000 9deg 51deg,
     transparent 60deg
