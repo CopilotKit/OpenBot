@@ -404,6 +404,9 @@ jobs:
       # CI's `release note` asks for it, to read a pull request's description. It runs on a pull
       # request only, so on this push it is skipped and reads nothing.
       pull-requests: read
+      # CI's test jobs ask for it, to read the tests set aside (open flaky-test issues,
+      # scripts/flaky-tests.ts).
+      issues: read
 
   # The images, built once from the commit that passed the checks above, and tagged with this
   # release's version and `latest`, with the server, computer and supervisor pinned at the tag this

@@ -67,6 +67,14 @@ describe("the tests a failed job's log names", () => {
     ]);
   });
 
+  test("leave out the go a retry adds, as the notes of a run name a test", () => {
+    expect(
+      failingTests(
+        "2026-12-04T10:00:00.0000000Z (fail) a group > a test (attempt 2) [12.00ms]\n",
+      ),
+    ).toEqual(["a group > a test"]);
+  });
+
   test("are none in a log with no failed test", () => {
     expect(
       failingTests(

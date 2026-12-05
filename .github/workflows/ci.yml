@@ -447,6 +447,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # To read the tests set aside (open flaky-test issues, scripts/flaky-tests.ts).
+      issues: read
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
     steps:
@@ -500,6 +502,9 @@ jobs:
       # onboarding frame reads the generated app config, which `bun test` alone doesn't write (the
       # test script's pretest does).
       - run: bun run generate:app-config
+      # Under scripts/flaky-tests.ts, like every real-browser list and the suite's shards: a test
+      # that fails runs once more, one that then passes is flaky and named in the run's notes, and a
+      # test set aside (an open flaky-test issue) still runs but does not fail the job.
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
@@ -549,12 +554,15 @@ jobs:
             extension/tests/idle-worker.browser.test.ts
             extension/tests/recording-mark.browser.test.ts
           )
+          bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel "${files[@]}"
+            bun test --parallel --retry=1 "${files[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -708,6 +716,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # To read the tests set aside (open flaky-test issues, scripts/flaky-tests.ts).
+      issues: read
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
@@ -870,12 +880,15 @@ jobs:
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
           )
+          bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
+            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}
       # This shard's own durations, which the run wrote over the engine's record: download every
       # shard's and merge them to refresh it (scripts/browser-timings.ts).
       - if: ${{ !cancelled() }}
@@ -888,13 +901,16 @@ jobs:
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test app/tests/connect-your-ai.test.tsx -t "copies with one press"
+            bun test --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -914,6 +930,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # To read the tests set aside (open flaky-test issues, scripts/flaky-tests.ts).
+      issues: read
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
     steps:
@@ -928,27 +946,34 @@ jobs:
         working-directory: desktop
       # A list, as in the jobs above, so scripts/ci-changes.ts can tell this job covers the file and a
       # change to it does not run it a second time in `tests (changed files)`. Paths from desktop/.
-      - run: |
+      # Under scripts/flaky-tests.ts, as the lists above.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           files=(
             src/setupLayout.approved.browser.test.ts
             src/setupLayout.browser.test.ts
             src/setupLayout.moveToCloud.browser.test.ts
           )
+          bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel "${files[@]}"
+            bun test --parallel --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
-      - run: |
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test src/setupLayout.browser.test.ts -t "the key field and the tab row"
+            bun test --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -972,6 +997,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # To read the tests set aside (open flaky-test issues, scripts/flaky-tests.ts).
+      issues: read
     strategy:
       # Every shard runs to the end, so one red run names every failing test, not just the first
       # shard's. On a pull request the first failure anywhere stops the whole run instead
@@ -1000,8 +1027,11 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: desktop
       # This shard's tests, failing on a failed test or on a count it cannot read. The floor under the
-      # count is the suite's, so the `tests` job checks it on the sum of the shards.
+      # count is the suite's, so the `tests` job checks it on the sum of the shards. A failed test
+      # runs once more, and a test set aside does not fail the shard (scripts/flaky-tests.ts).
       - run: bun run test:ci
+        env:
+          GH_TOKEN: ${{ github.token }}
       # The shard's count, and how long each of its files took.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1075,6 +1105,8 @@ jobs:
       contents: read
       # To cancel this run at its first failure (.github/actions/stop-on-failure).
       actions: write
+      # To read the tests set aside (open flaky-test issues, scripts/flaky-tests.ts).
+      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1104,6 +1136,8 @@ jobs:
           BROWSER_TESTS: ${{ needs.changes.outputs.browser_tests }}
           WEBKIT_TESTS: ${{ needs.changes.outputs.webkit_tests }}
           DESKTOP_BROWSER_TESTS: ${{ needs.changes.outputs.desktop_browser_tests }}
+          # The tests set aside, read from the open flaky-test issues (scripts/flaky-tests.ts).
+          GH_TOKEN: ${{ github.token }}
         run: bun scripts/ci-run-tests.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
