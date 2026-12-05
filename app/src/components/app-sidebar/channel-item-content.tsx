@@ -1,4 +1,4 @@
-import { ChannelAvatar } from "@/components/channels/avatar";
+import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
@@ -8,8 +8,16 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  *
  * `view` picks the row's shape. Detailed (the default here) is two lines: the Bot's name and its
  * marks, then the title. Compact is one line, as Claude's sidebar lists chats: a small avatar and
- * the title, then the unread dot and the pin at the right. It draws no Bot name, and says it to a
+ * the title, then the pin and the unread dot at the right. It draws no Bot name, and says it to a
  * screen reader.
+ *
+ * A conversation with something new in it, unread, has its title in bold, and its Bot's orb wears
+ * the waiting arcs (`BotOrb`'s state), as a Bot waiting on the person does in the Bots panel. Where
+ * there is no lone orb to wear them (a group's avatar, a face, a row under its Bot with no avatar),
+ * the row ends in the unread dot instead. The dot has a place of its own at the row's end, kept
+ * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
+ * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
+ * the column. A row whose orb says it keeps no place for a dot.
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
@@ -50,12 +58,17 @@ export function ChannelItemContent({
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
   avatar?: boolean;
 }) {
-  const unreadDot = unread ? (
+  // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
+  const oneOrb = useOneOrb(participantIds);
+  const onOrb = oneOrb && (view !== "compact" || avatar);
+  const unreadDot = onOrb ? null : unread ? (
     <span
       className="size-2 shrink-0 rounded-full bg-primary"
       data-slot="unread-dot"
     />
-  ) : null;
+  ) : (
+    <span aria-hidden="true" className="size-2 shrink-0" />
+  );
   const pin = pinned ? (
     <IconPinFilled
       className="size-3 shrink-0 text-muted-foreground"
@@ -107,6 +120,7 @@ export function ChannelItemContent({
               participantIds={participantIds}
               size={20}
               typing={busy}
+              waiting={unread}
             />
           </div>
         ) : null}
@@ -125,8 +139,8 @@ export function ChannelItemContent({
           {caret}
         </span>
         {time}
-        {unreadDot}
         {pin}
+        {unreadDot}
       </div>
     );
   }
@@ -141,6 +155,7 @@ export function ChannelItemContent({
           participantIds={participantIds}
           size={32}
           typing={busy}
+          waiting={unread}
         />
       </div>
       <div className="min-w-0 flex-1">
@@ -152,8 +167,8 @@ export function ChannelItemContent({
             {name}
           </span>
           {time}
-          {unreadDot}
           {pin}
+          {unreadDot}
         </div>
         <div
           className={`mt-px truncate ${emphasis === "thread" ? primaryText : secondaryText}`}

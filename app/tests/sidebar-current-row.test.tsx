@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { ownBrowsersAsked } from "./browser-engines";
 import { still } from "./page-still";
 /*
  * A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts). Found in CI on
@@ -36,7 +37,8 @@ import { test } from "./renderer-crash";
  *
  * With OPENBOT_APP_SHOTS=<dir> it also saves the strip on /invitations in each case.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");

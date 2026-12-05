@@ -2,12 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
-import {
-  EXPANDED_BOTS_STORAGE_KEY,
-  orderBots,
-  readExpanded,
-  useExpandedBots,
-} from "@/lib/bots/panel";
+import { orderBots, useOpenBot } from "@/lib/bots/panel";
 import {
   deleteChannelMutationOptions,
   markChannelReadMutationOptions,
@@ -20,7 +15,7 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * The Bots panel lists every Bot by its latest conversation, newest first: the server's word for
  * it, or a conversation the live list has heard about since, whichever is later. Every Bot starts
- * closed; what the person opens or closes sticks.
+ * closed, and one is open at a time.
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
@@ -97,40 +92,34 @@ test("a conversation the live list heard about since moves its Bot up, group one
   ).toEqual(["c", "a", "b"]);
 });
 
-test("what this browser stored about open Bots is read loosely", () => {
-  expect(readExpanded(null)).toEqual({});
-  expect(readExpanded("not json")).toEqual({});
-  expect(readExpanded('{"a":true,"b":false,"c":"yes"}')).toEqual({
-    a: true,
-    b: false,
-  });
+test("no Bot is open at first, and opening one closes the one that was open", () => {
+  const { result } = renderHook(() => useOpenBot());
+  expect(result.current.openId).toBeNull();
+  act(() => result.current.open("a"));
+  expect(result.current.openId).toBe("a");
+  act(() => result.current.open("b"));
+  expect(result.current.openId).toBe("b");
+  act(() => result.current.close());
+  expect(result.current.openId).toBeNull();
 });
 
-test("every Bot starts closed", () => {
-  const { result } = renderHook(() => useExpandedBots());
-  expect(["a", "b", "c", "d"].map(result.current.isExpanded)).toEqual([
-    false,
-    false,
-    false,
-    false,
-  ]);
-});
-
-test("a Bot opened or closed stays that way, in this browser", () => {
-  const first = renderHook(() => useExpandedBots());
-  // Opened and closed again, and opened.
-  act(() => first.result.current.toggle("a"));
-  act(() => first.result.current.toggle("a"));
-  act(() => first.result.current.toggle("d"));
-  expect(first.result.current.isExpanded("a")).toBe(false);
-  expect(first.result.current.isExpanded("d")).toBe(true);
-  expect(
-    JSON.parse(window.localStorage.getItem(EXPANDED_BOTS_STORAGE_KEY) ?? "{}"),
-  ).toEqual({ a: false, d: true });
+test("which Bot is open is never stored: a new panel starts with every Bot closed", () => {
+  const first = renderHook(() => useOpenBot());
+  act(() => first.result.current.open("a"));
   first.unmount();
-  const again = renderHook(() => useExpandedBots());
-  expect(again.result.current.isExpanded("a")).toBe(false);
-  expect(again.result.current.isExpanded("d")).toBe(true);
+  expect(renderHook(() => useOpenBot()).result.current.openId).toBeNull();
+});
+
+/*
+ * #2936 kept the Bots the person opened in this browser (`openbot-expanded-bots`). Nothing reads that
+ * entry any more: a browser that has one starts with every Bot closed, as any other does.
+ */
+test("Bots a browser remembered as open before open nothing now", () => {
+  window.localStorage.setItem(
+    "openbot-expanded-bots",
+    JSON.stringify({ a: true, b: true }),
+  );
+  expect(renderHook(() => useOpenBot()).result.current.openId).toBeNull();
 });
 
 /*

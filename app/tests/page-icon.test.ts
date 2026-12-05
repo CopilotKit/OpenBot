@@ -34,6 +34,8 @@ const STAGING = {
 let out = "";
 let server: ReturnType<typeof Bun.serve> | undefined;
 let head: { rel: string; href: string; sizes: string | null }[] = [];
+/** The built page's `<meta>` tags that have a `property` or a `name`, by it. */
+let meta = new Map<string, string>();
 
 beforeAll(async () => {
   out = await mkdtemp(join(tmpdir(), "openbot-page-icon-"));
@@ -67,6 +69,12 @@ beforeAll(async () => {
     href: link.getAttribute("href") ?? "",
     sizes: link.getAttribute("sizes"),
   }));
+  meta = new Map(
+    [...document.querySelectorAll("head meta[content]")].map((tag) => [
+      tag.getAttribute("property") ?? tag.getAttribute("name") ?? "",
+      tag.getAttribute("content") ?? "",
+    ]),
+  );
   await window.happyDOM.close();
 
   server = Bun.serve({
@@ -385,5 +393,45 @@ describe("OpenBot Cloud's staging copy: the same icons in grey", () => {
       if (icon.purpose === "maskable") expectSolidOnBackground(png);
       else expect(png.pixel(0, 0).alpha).toBe(0);
     }
+  });
+});
+
+/*
+ * The preview a shared address unfurls into: Slack, X, LinkedIn, iMessage.
+ *
+ * Found on OpenBot Cloud (1.2.11): my.open.bot posted on X and in Slack showed a bare link, no card
+ * and no picture. The page named no Open Graph or X card tags, and the crawlers that draw a preview
+ * run no script, so the tags must be in the page as it is sent, never added by the app once it runs.
+ * The picture is open.bot's own card. Its address is root-relative here: the server makes it
+ * absolute on the deployment's own address, so a company's install never points at my.open.bot.
+ */
+describe("the built page's link preview", () => {
+  test("names a title, a description and a large card, in the page as sent", () => {
+    expect(meta.get("og:type")).toBe("website");
+    expect(meta.get("og:site_name")).toBe("OpenBot");
+    expect(meta.get("og:title")).toBe("OpenBot");
+    expect(meta.get("og:description")?.length ?? 0).toBeGreaterThan(50);
+    expect(meta.get("description")).toBe(meta.get("og:description"));
+    // X's large card; X reads og:title, og:description and og:image for the rest.
+    expect(meta.get("twitter:card")).toBe("summary_large_image");
+    expect(meta.get("og:url")).toBe("/");
+    expect(meta.get("og:image:alt")).toBe(
+      "OpenBot: Open Source & Enterprise-Ready Agent Workspace",
+    );
+  });
+
+  test("its picture is open.bot's card: a 1200x630 PNG under X's 5 MB, at the page's own root", async () => {
+    const image = meta.get("og:image") ?? "";
+    // Root-relative, never another host's address baked into every install.
+    expect(image).toBe("/social-card.png");
+    const file = await served(image);
+    expect(`${file.status} ${file.type}`).toBe("200 image/png");
+    expect(file.body.length).toBeLessThan(5 * 1024 * 1024);
+    const png = decodePng(file.body);
+    expect(`${png.width}x${png.height}`).toBe("1200x630");
+    expect(meta.get("og:image:type")).toBe("image/png");
+    expect(`${meta.get("og:image:width")}x${meta.get("og:image:height")}`).toBe(
+      "1200x630",
+    );
   });
 });

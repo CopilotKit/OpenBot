@@ -223,7 +223,7 @@ export const getGetComputerUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready or unreachable. Reading it never starts the computer.
+ * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready, unreachable, or failed (it tried to start and can't, with the reason). Reading it never starts the computer.
  * @summary Read a Bot's computer
  */
 export const getComputer = async (
@@ -242,7 +242,7 @@ export const getWakeComputerUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. The audit trail records a computer resumed this way.
+ * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. A failed computer whose failure is recoverable is started afresh, as Try again asks; one that isn't answers failed as it is. The audit trail records a computer resumed this way.
  * @summary Start a Bot's computer
  */
 export const wakeComputer = async (

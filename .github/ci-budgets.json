@@ -1,17 +1,30 @@
 {
+  "limits": {
+    "pull request jobs": 82,
+    "time limit": 30,
+    "slowest job": 8,
+    "run": 11,
+    "matrix legs": {
+      "ci.yml/component-dockerfiles": 15,
+      "desktop-build.yml/app": 3,
+      "desktop-upgrade.yml/upgrade": 1,
+      "model-lock.yml/check": 14
+    }
+  },
   "CI": {
-    "run": 15,
+    "run": 11,
     "jobs": {
       "changes": 2,
       "format, lint, types": 3,
       "API spec": 3,
       "native types": 3,
       "app (real browser)": 8,
-      "app (real browser, WebKit) (shard N of N)": 15,
-      "app (real browser, desktop setup window)": 12,
+      "app (real browser, Chromium) (shard N of N)": 8,
+      "app (real browser, WebKit) (shard N of N)": 8,
+      "app (real browser, desktop setup window)": 8,
       "tests (shard N of N)": 7,
       "tests": 2,
-      "tests (changed files)": 12,
+      "tests (changed files)": 8,
       "startup (macos-latest)": 4,
       "startup (windows-latest)": 4,
       "typescript langgraph engine": 3,
@@ -31,19 +44,25 @@
       "compose config": 2,
       "build": 3,
       "component list": 1,
-      "component dockerfile (*)": 10,
+      "component dockerfile (*)": 8,
       "release note": 1,
       "verify": 1
     }
   },
   "Desktop": {
-    "run": 15,
+    "limits": {
+      "slowest job": 17,
+      "run": 18,
+      "time limit": 60,
+      "why": "Building and testing the installers takes 13 to 17 minutes on Windows and Mac, and one Windows step alone may take 30. Outside this round's targets, so held where they are today, and they cannot creep."
+    },
+    "run": 18,
     "jobs": {
       "changes": 2,
       "core": 4,
       "live (images)": 8,
       "live (engines)": 8,
-      "app / app (*)": 15
+      "app / app (*)": 17
     }
   }
 }

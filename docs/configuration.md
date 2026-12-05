@@ -105,6 +105,13 @@ server on the container's loopback, and wires it in with nothing set (see
 [deployment.md](deployment.md)); `EMBEDDED_ENGINE=off` turns that off, for an image pointed at an
 engine that runs elsewhere through this address.
 
+Asked to stop, the engine finishes the runs it is in the middle of, as the server does: it keeps
+serving for `SHUTDOWN_KEEP_SERVING_SECONDS` (0 unless set) while a load balancer stops sending it
+new runs, then stops taking connections and lets the runs under way finish for at most
+`SHUTDOWN_DRAIN_SECONDS` (6 unless set, so it fits inside the ten seconds `docker stop` gives). A
+run still going then is cut, and the server carries it on from where it was. The Helm chart sets
+both, and a termination grace period that covers them.
+
 `OPENBOT_DEFAULT_BOT_ENGINE=built-in` puts every Bot back on the server's built-in agent, for a
 deployment that does not run the engine.
 
@@ -147,6 +154,7 @@ model ignores.
 | `OPENBOT_TOOL_GUIDES` | unset                             | Path to a JSON file of `{ "<ACTION>": guide }` that replaces or adds to the guides OpenBot ships for Composio actions; `null` for an action puts the app's own words back. Read once. A file that cannot be read is logged and left out, and the shipped guides are used. |
 | `OPENBOT_GENERATIVE_UI` | unset (capability on)               | Set `false` or `0` to stop Bots from answering with generated interfaces. |
 | `OPENBOT_SELF_HOST_BANNER` | unset (banner on)               | Set `false` or `0` to hide the bar offering help self-hosting OpenBot, for everybody. It never shows on a paid Intelligence plan, and each person can also close it for themselves. |
+| `OPENBOT_PERSONAL_AI` | unset (off)                       | Lets each person connect an AI of their own, ahead of the one this OpenBot sets for everyone: `keys` for their own API key or address, `on` to add signing in with their own ChatGPT or Claude plan or xAI account. Anyone who connects none keeps using this OpenBot's. Unset or `off` keeps this OpenBot's AI as the only one. Any other value refuses to start, and so does any value but `off` with `OPENBOT_EDITION=personal`. On Helm, `config.personalAi`. See [Each person's own AI](#each-persons-own-ai). |
 | `OPENBOT_ORGANIZATION_AUTHORITY` | `local` (one organization) | Which organization authority this OpenBot runs on, which decides how many organizations it holds. `local` keeps one: everybody who signs in is a member of `default`, and creating another is refused. `intelligence-platform`, for a self-hosted OpenBot, holds as many as people make, each with an organization, a project and a key of its own on this deployment's CopilotKit Intelligence, made through Intelligence's platform routes; it needs `INTELLIGENCE_PLATFORM_TOKEN`. A self-hosted OpenBot is one company's, so everybody who signs in there is a member of `default`, the company's shared organization, and more are made only when somebody creates one (see `OPENBOT_OWN_ORGANIZATIONS`). An organization made before it was set, such as one an OpenBot held on 1.1.2, is given its own Intelligence organization at the next start and starts fresh there: its earlier conversation history, Learning and memory stay with `default` and aren't moved, while its members, Bots and settings are kept. `ops` is a hosted OpenBot by CopilotKit's. Anything but `local` needs people to sign in. Any other value refuses to start. |
 | `INTELLIGENCE_PLATFORM_TOKEN`, `INTELLIGENCE_PLATFORM_TOKEN_FILE` | unset | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: the platform service token this deployment's Intelligence was given (its `CPKI_EI_PLATFORM_SERVICE_TOKEN_FILE`), given directly or in a file. Required there, and never logged. |
 | `INTELLIGENCE_PLATFORM_URL` | `INTELLIGENCE_API_URL` | With `OPENBOT_ORGANIZATION_AUTHORITY=intelligence-platform`: where Intelligence's platform routes are, when not at its API's address. |
@@ -255,6 +263,25 @@ An app on its own client connects only as one shared account. Because the creden
 deployment's client, a personal account would give anyone who can see the app its full access, so
 **Connect** refuses one and the screens don't offer it. Make the app shared on its page under Apps, and
 an administrator connects it there.
+
+## Each person's own AI
+
+A team OpenBot runs every Bot on the AI its configuration sets (`BOT_PROVIDER`, `BOT_MODEL` and the
+provider's key). With `OPENBOT_PERSONAL_AI` set, each person can also connect an AI of their own in
+Settings → AI providers → Your AI. Their Bots use it ahead of this OpenBot's whenever they work for
+them, and anyone who connects none keeps using this OpenBot's, so nobody is left without an AI. A
+person's key is encrypted and kept for them alone: no admin can read it, and nobody else's runs use
+it.
+
+- `keys`: their own API key, or an OpenAI-compatible address.
+- `on`: that, plus signing in with their own ChatGPT or Claude plan or xAI account through OpenBot.
+  Each provider's own terms decide whether a consumer plan may be used inside a product an
+  organization runs. `keys` keeps to API keys. Moving from `on` to `keys` stops sign-ins that were
+  already connected, and those people are asked to connect a key.
+
+The AI this OpenBot sets for everyone is still set in its configuration, not in Admin → Providers.
+OpenBot Cloud always lets each person connect their own, and there a person has to have one before
+Bots run for them.
 
 ## The provider spec file
 
@@ -482,6 +509,7 @@ policies apply. See [OpenAI WebRTC](https://developers.openai.com/api/docs/guide
 | `TRUSTED_ORIGINS`            | Comma-separated app origins accepted by the API, plus every host in a registered OIDC provider's discovery document. Unset, sign-in accepts the app on port 3010 at `127.0.0.1`, `[::1]` and `localhost`. |
 | `INITIAL_ADMIN_EMAILS`       | Comma-separated administrators. **Required** with any provider.                        |
 | `OPENBOT_PUBLIC_URL`         | Public address of this API. Defaults to `BETTER_AUTH_URL`.                              |
+| `OPENBOT_API_URL`            | Where programs reach this same server, when that is another address: one whose edge never asks a caller to prove it is a person (no bot check, no challenge page). Every address OpenBot gives a program is on it: a goal trigger's webhook address, a GitHub repository's webhook address, token requests, SCIM. People's browsers stay on `OPENBOT_PUBLIC_URL`. Defaults to `OPENBOT_PUBLIC_URL`. |
 | `OPENBOT_APP_URL`            | Where the browser app is served. Defaults to the first `TRUSTED_ORIGINS` entry, then the public address. |
 | `SIGNIN_ALLOWED_EMAIL_DOMAINS` | Comma-separated email domains admitted at sign-in. Empty means no opinion. Exact, no wildcards. |
 | `OPENBOT_ORGANIZATION_AUTH_URL` | An OpenBot deployment that verifies employee identity and roles. Decides sign-in ahead of `OPENBOT_SINGLE_USER`. |

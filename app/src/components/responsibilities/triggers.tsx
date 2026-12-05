@@ -297,7 +297,12 @@ function TriggerRow({
         },
       },
     );
-  const url = trigger.path ? `${window.location.origin}${trigger.path}` : null;
+  // The server's whole address for it, on the address it gives programs: a sender posting to the
+  // one the app is open at can be stopped by a bot check there. A server from before `url` is
+  // reached at the address the app is open at.
+  const url =
+    trigger.url ??
+    (trigger.path ? `${window.location.origin}${trigger.path}` : null);
   const generated = trigger.kind === "webhook" || trigger.kind === "github";
   const Icon = KIND_ICON[trigger.kind];
   return (
