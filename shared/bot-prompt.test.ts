@@ -712,6 +712,30 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).not.toContain(app);
   });
 
+  test("a line said while working is written to the person, and text written into an app is in its format", () => {
+    // Staging, Claude Opus 5.5: "The user named "(S)" exactly, so that's the one." (PX-45) and "The
+    // name matches (S) exactly. Reading its tabs." (PX-46) stood in the chat. Reproduced live on
+    // Claude Opus 5.5, and gone with these lines.
+    const said = flat(REPLY_GUIDANCE);
+    expect(said).toContain(
+      "a line you write while you work is for someone who has not seen your reasoning. say what you are doing with what you found.",
+    );
+    expect(said).toContain(
+      "never say which of several near matches you picked or that one matched ('exactly one matches', 'the name matches'): that is your reasoning, not news for them.",
+    );
+    expect(said).toContain("never 'the user', never an id they did not give.");
+    expect(said).toContain(
+      "not: 'the name matches (west) exactly, so that's the one.'",
+    );
+    // Every app, no app named: the field's own word for its format, else plain words.
+    expect(said).toContain(
+      "write into an app in the format it shows: markdown where the action or field takes it,",
+    );
+    expect(said).toContain(
+      "the app's markdown or rich-text action for a formatted document or email, plain words with no ** or # elsewhere.",
+    );
+  });
+
   test("a long job gets a line now and then, a quick one none, and never a running commentary", () => {
     // A Bot ran 150 tool calls over five minutes with only "Thinking" and the folded steps in front
     // of the person, because it was told never to announce or narrate. The steps stay folded; on a
