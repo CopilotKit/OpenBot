@@ -8,6 +8,7 @@ import { classes, offences, type Rule } from "./ui-look-rules";
  * something floats, as Linear draws them: none in the page, `shadow-xs` on a control pressed on a
  * surface, `shadow-lg` and a border on what opens beside its trigger, `shadow-2xl` and a border on
  * what sits over the app. Corners come from `--radius`: controls md, cards lg, menus and dialogs xl.
+ * A button's label is semibold, and its keyboard focus a solid ring.
  */
 
 const UI = join(import.meta.dir, "../src/components/ui");
@@ -98,6 +99,32 @@ describe("the primitives keep the look", () => {
       /(^|:)rounded-lg$/.test(name),
     );
     expect(lg).toEqual([]);
+  });
+
+  test("a button has one corner at every size, so a split button keeps its squared sides", () => {
+    const corners = classes(source("button.tsx")).filter((name) =>
+      /(^|:)rounded(-|$)/.test(name),
+    );
+    expect(corners).toEqual(["rounded-md"]);
+  });
+
+  test("a button's label is semibold", () => {
+    const weights = classes(source("button.tsx")).filter((name) =>
+      /(^|:)font-(?!mono|sans|serif)/.test(name),
+    );
+    expect(weights).toEqual(["font-semibold"]);
+  });
+
+  test("a button's keyboard focus is a solid ring in --ring, whatever the variant", () => {
+    const focus = classes(source("button.tsx")).filter((name) =>
+      name.startsWith("focus-visible:"),
+    );
+    expect(focus).toContain("focus-visible:ring-ring");
+    expect(focus).toContain("focus-visible:border-ring");
+    // Half strength is under the 3:1 a focus ring needs, and a variant's own color is weaker still.
+    expect(
+      focus.filter((name) => /:(ring|border)-(?!ring$|3$)/.test(name)),
+    ).toEqual([]);
   });
 
   test("a pressed control on a surface is raised: shadow-xs", () => {
