@@ -208,6 +208,7 @@ import {
   dropRepeatedAppCards,
   foundToolsInWords,
   groupToolSteps,
+  LineWaiting,
   rowApps,
   ServerStepIcon,
   ToolActivity,
@@ -216,6 +217,7 @@ import {
   useAppName,
   useDrawnTool,
   useReportsDesktopActivity,
+  type Waiting,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
 import { DrawnWhenOpened, ToolLine } from "./tool-line";
@@ -2092,6 +2094,11 @@ type ToolRowProps = {
    * nothing and that its reply made good (`mendedSends`).
    */
   workAlone?: boolean;
+  /**
+   * Every step has its answer and the Bot is working out what to do next: the line says so itself
+   * ("Thinking", shimmering) rather than a line of its own under it (`thinkingInLine`).
+   */
+  thinking?: Waiting;
 };
 
 /**
@@ -2111,6 +2118,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.expanded === b.expanded &&
     a.folds === b.folds &&
     a.workAlone === b.workAlone &&
+    a.thinking === b.thinking &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
       const other = b.steps[index];
@@ -2164,6 +2172,7 @@ const ToolRow = memo(function ToolRow({
   expanded,
   folds,
   workAlone,
+  thinking,
 }: ToolRowProps) {
   const [only] = steps;
   const isDrawn = useDrawnTool();
@@ -2178,20 +2187,23 @@ const ToolRow = memo(function ToolRow({
           openAmongRows: Boolean(expanded && folds),
         }) ? (
           <ArgumentsArrivingContext.Provider value={active}>
-            <ToolCallBody
-              args={only.toolCall.function.arguments}
-              latest={latest}
-              name={only.toolCall.function.name}
-              result={only.result}
-              spokeAfter={spokeAfter}
-              toolCallId={only.toolCall.id}
-            />
+            <LineWaiting.Provider value={thinking}>
+              <ToolCallBody
+                args={only.toolCall.function.arguments}
+                latest={latest}
+                name={only.toolCall.function.name}
+                result={only.result}
+                spokeAfter={spokeAfter}
+                toolCallId={only.toolCall.id}
+              />
+            </LineWaiting.Provider>
           </ArgumentsArrivingContext.Provider>
         ) : (
           <ToolActivity
             active={active}
             expanded={expanded}
             group={{ kind: "tools", id, steps }}
+            {...(thinking ? { thinking } : {})}
           />
         )}
       </Arriving>
@@ -2221,6 +2233,8 @@ export function ServerToolLine({
   place?: CardPlace;
 }) {
   const running = result === undefined;
+  // Answered, and the Bot is working out its next move: this line says so (`LineWaiting`).
+  const waiting = useContext(LineWaiting);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
   const interrupted = cutOffStep(result);
   const named = readToolName(name, running || interrupted);
@@ -2334,14 +2348,22 @@ export function ServerToolLine({
     role && shown && !refused && !failed && !interrupted
       ? readResearchSources(shown)
       : null;
+  // While the Bot thinks after this step, the line says "Thinking", its icon kept, and no detail.
+  const saying =
+    waiting === "reconnecting"
+      ? "Reconnecting…"
+      : waiting === "thinking"
+        ? "Thinking"
+        : undefined;
   if (role && sources)
     return (
       <ToolLine
-        {...(detail ? { detail } : {})}
+        {...(detail && !saying ? { detail } : {})}
         bare
         icon={<ServerStepIcon name={name} />}
-        label={label}
-        running={running}
+        label={saying ?? label}
+        running={running || saying !== undefined}
+        announce={saying !== undefined}
       >
         <ResearchResults
           label={RESEARCH_RESULTS_LABELS[role]}
@@ -2351,7 +2373,7 @@ export function ServerToolLine({
     );
   return (
     <ToolLine
-      {...((folderRefusal ?? detail)
+      {...((folderRefusal ?? detail) && !saying
         ? { detail: folderRefusal ?? detail }
         : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
@@ -2367,11 +2389,12 @@ export function ServerToolLine({
           <ServerStepIcon name={name} />
         )
       }
-      label={label}
+      label={saying ?? label}
       refused={refused}
       failed={failed}
       interrupted={interrupted}
-      running={running}
+      running={running || saying !== undefined}
+      announce={saying !== undefined}
     >
       {shown ? (
         <BotMarkdown components={markdownComponents} plugins={markdownPlugins}>
@@ -2885,6 +2908,34 @@ export function ChatTranscript({
    * says it is still working then, so the live line comes back under them until the Bot carries on.
    */
   const reconnectingNow = busy && reconnecting;
+  /*
+   * THINKING BETWEEN STEPS IS THE LINE'S OWN. With every step of the last line answered and the Bot
+   * working out what to do next, "Thinking" was drawn as a line of its own under "Used Gmail": a
+   * second thing under the turn that came and went between steps. The line itself says it, its
+   * icons kept, and turns back into "Using Gmail…" when the next step starts, or "Used Gmail" when
+   * the Bot speaks. A lone call's line the server ran says it too ("Looked for a tool" becomes
+   * "Thinking"); a card the app draws itself, and a task's "Worked for" line, keep it under them.
+   */
+  const thinkingInLine: Waiting | undefined =
+    (waitingOnTheModel || reconnectingNow) &&
+    !stopped &&
+    lastItem?.kind === "tools" &&
+    lastItem.steps.every((step) => step.result !== undefined) &&
+    (drawnAsSteps(lastItem.steps, isDrawn, {
+      folds: true,
+      openAmongRows: false,
+    }) ||
+      // A lone call drawn as the server's line (`ServerToolLine`): "Looked for a tool".
+      lastItem.steps.every(
+        ({ toolCall: { function: call } }) =>
+          call.name.startsWith("mcp__") || !isDrawn(call.name),
+      )) &&
+    !taskWork.folds.inside.has(lastItem.id) &&
+    !taskWork.folds.at.has(lastItem.id)
+      ? reconnectingNow
+        ? "reconnecting"
+        : "thinking"
+      : undefined;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
@@ -3228,6 +3279,9 @@ export function ChatTranscript({
           workAlone={mended.has(
             item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
           )}
+          {...(thinkingInLine && index === items.length - 1
+            ? { thinking: thinkingInLine }
+            : {})}
         />
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
@@ -3489,7 +3543,8 @@ export function ChatTranscript({
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel || reconnectingNow ? (
+                      ) : (waitingOnTheModel || reconnectingNow) &&
+                        !thinkingInLine ? (
                         <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}

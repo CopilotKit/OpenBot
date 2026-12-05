@@ -102,8 +102,14 @@ export function ToolLine({
   openKey,
   live,
   drawnWhenOpened,
+  announce,
   children,
 }: {
+  /**
+   * The label is said to a screen reader as it changes (`role="status"`): a line that says
+   * "Thinking" while the Bot works out its next move, as the "Thinking" line it stands in for did.
+   */
+  announce?: boolean;
   /**
    * What it opens to is drawn only once it is opened (`useDrawnOnceOpened`), for a line holding
    * nothing that must be on the page while folded: a group's list of steps, which can run to
@@ -222,6 +228,7 @@ export function ToolLine({
         className={
           label.length <= SHORT_LABEL ? "shrink-0 whitespace-nowrap" : "min-w-0"
         }
+        {...(announce ? { role: "status" } : {})}
       >
         {refused
           ? `Blocked: ${attempted ?? label}`
@@ -248,9 +255,12 @@ export function ToolLine({
       ) : null}
       {/*
        * Said to a screen reader, which hears no shimmer: the same "In progress" a step in a list
-       * says beside its label (`StepStatus`), on every line still running, whatever it does.
+       * says beside its label (`StepStatus`), on every line still running, whatever it does. Not on
+       * a line that announces its label ("Thinking"), which already says it.
        */}
-      {running ? <span className="sr-only">In progress</span> : null}
+      {running && !announce ? (
+        <span className="sr-only">In progress</span>
+      ) : null}
     </span>
   );
 

@@ -1813,15 +1813,27 @@ export function stepsUnderWay(
   );
 }
 
+/** What a line whose steps are all answered says while the Bot works out its next move. */
+export type Waiting = "thinking" | "reconnecting";
+
+/** The same, for a lone call's own line (`ServerToolLine`), which its row draws through a card's path. */
+export const LineWaiting = createContext<Waiting | undefined>(undefined);
+
 export function ToolActivity({
   group,
   active,
   expanded,
+  thinking,
 }: {
   group: ToolGroup;
   /** This is the newest row of a turn still in flight, so a step without a result is running. */
   active: boolean;
   expanded?: boolean;
+  /**
+   * Every step has its answer and the Bot is working out its next move: the line says "Thinking"
+   * (or "Reconnecting…"), shimmering, its icons kept, in place of a line of its own under it.
+   */
+  thinking?: Waiting;
 }) {
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
@@ -1869,8 +1881,18 @@ export function ToolActivity({
     appsOnly && apps.length === 1
       ? `Using ${apps[0]}…`
       : `Using ${plural(apps.length, "app", "apps")}…`;
+  // The step under way the line names itself, where no subtask runs and the steps aren't all on apps.
+  const named = running && !working && !appsOnly ? current : undefined;
+  /*
+   * WHAT THE LINE SAYS IS NOT SAID AGAIN UNDER IT. Steps on Gmail, Fireflies and Google Calendar,
+   * then a read of an answer's next part: the line read "Reading the next part of an answer…" and
+   * the step under way, drawn beneath it, said "Reading the next part of an answer" again. A step
+   * the line already names is left out of what is drawn under it; any other step under way stays.
+   */
   const live = running
-    ? rows.filter((step) => step.pending && !step.interrupted)
+    ? rows.filter(
+        (step) => step.pending && !step.interrupted && step.id !== named?.id,
+      )
     : [];
   const list = (
     // One size wherever it is opened: a folded line's own body is drawn smaller, a "Worked for"
@@ -1909,18 +1931,23 @@ export function ToolActivity({
           live.length && !appsOnly ? <WorkingNow steps={live} /> : undefined
         }
         label={
-          running && working
-            ? working === 1
-              ? "Working on a subtask…"
-              : `Working on ${working} subtasks…`
-            : running && appsOnly
-              ? using
-              : running && current
-                ? `${current.label}…`
-                : summarise(steps)
+          thinking === "reconnecting"
+            ? "Reconnecting…"
+            : thinking
+              ? "Thinking"
+              : running && working
+                ? working === 1
+                  ? "Working on a subtask…"
+                  : `Working on ${working} subtasks…`
+                : running && appsOnly
+                  ? using
+                  : running && current
+                    ? `${current.label}…`
+                    : summarise(steps)
         }
         detail={asides.length ? asides.join(" · ") : undefined}
-        running={running}
+        running={running || thinking !== undefined}
+        announce={thinking !== undefined}
       >
         {list}
       </ToolLine>

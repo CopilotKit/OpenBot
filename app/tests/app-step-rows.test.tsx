@@ -126,6 +126,16 @@ const ASKED: Message = {
   content: "What's on my calendar this week?",
 };
 
+/**
+ * The Bot's answer starting after its steps. Until it does, a line whose steps are all answered says
+ * "Thinking" (`thinkingInLine`); once it speaks, the line says what was done.
+ */
+const SAID: Message = {
+  id: "said",
+  role: "assistant",
+  content: "Here's your week.",
+};
+
 /** The turn from the report: events listed, the next part of that answer read, events listed again. */
 function turn(lastAnswered: boolean): Message[] {
   return [
@@ -235,8 +245,8 @@ test("answered, the line says what the run did, and its steps stop running and n
       ) as Element,
   );
 
-  // Every step answered, the same line says what was done.
-  view.rerender(transcript(turn(true), true));
+  // Every step answered and the Bot answering: the same line says what was done.
+  view.rerender(transcript([...turn(true), SAID], true));
   expect(await view.findByText("Used Google Calendar")).toBeTruthy();
   const after = view.getByRole("list", { name: "Tool steps" });
   expect(after.querySelector(".tool-line-running")).toBeNull();
@@ -263,6 +273,7 @@ test("steps on several apps each draw their app's logo, which names the app", as
           { query: "is:unread" },
           '{"messages":[]}',
         ),
+        SAID,
       ],
       true,
     ),
@@ -338,10 +349,10 @@ test("a lone call on an app is its app's line from the first call, and a second 
   );
   expect(view.container.textContent).not.toContain("Googlecalendar");
 
-  // Answered, the Bot still on it: the same line says what was done.
+  // Answered, the Bot working out its next move: the same line says "Thinking".
   view.rerender(transcript(turnOf(first(true)), true));
-  expect(await view.findByText("Used Google Calendar")).toBeTruthy();
-  expect(view.getByText("Used Google Calendar").closest("details")).toBe(row);
+  expect(await view.findByText("Thinking")).toBeTruthy();
+  expect(view.getByText("Thinking").closest("details")).toBe(row);
 
   // A second call on the app joins it: the same line, running again, and nothing renamed.
   view.rerender(transcript(turnOf(first(true), second(false)), true));
@@ -362,6 +373,7 @@ test("a step that doesn't open keeps the chevron's room in a list where others o
         ...call("list-1", LIST_EVENTS, { timeMin: "2026-12-01" }, EVENTS),
         // Given nothing and answered with nothing: nothing to open to.
         ...call("calendars", "mcp__googlecalendar__list_calendars", {}, ""),
+        SAID,
       ],
       true,
     ),
@@ -555,3 +567,52 @@ test("a turn that also took a step on no app is still its one app's line, and th
   expect(looked.className).toContain("pl-5");
   expect(looked.querySelector(".rounded-full")).toBeNull();
 });
+
+test("a line that names the step under way doesn't name it again under itself", async () => {
+  const view = render(
+    transcript(
+      [
+        ASKED,
+        ...call("list-1", LIST_EVENTS, { timeMin: "2026-12-01" }, EVENTS),
+        // Still running, and on no app: the line names it, so nothing under the line repeats it.
+        ...call("search", "search_tools", { query: "calendar" }),
+      ],
+      true,
+    ),
+  );
+  const line = await view.findByText("Looking for a tool…");
+  expect(line.closest(".tool-line-running")).not.toBeNull();
+  expect(view.getAllByText(/Looking for a tool/)).toHaveLength(1);
+  expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
+});
+
+for (const [what, steps, mark] of [
+  [
+    "a step on an app",
+    call("list-1", LIST_EVENTS, { timeMin: "2026-12-01" }, EVENTS),
+    APP.title,
+  ],
+  [
+    "a step on no app",
+    call("search", "search_tools", { query: "calendar" }, "[]"),
+    undefined,
+  ],
+] as const)
+  test(`between steps, the last line says "Thinking" itself, with no line of its own under it: ${what}`, async () => {
+    const view = render(transcript([ASKED, ...steps], true));
+    const thinking = await view.findByText("Thinking");
+    // One "Thinking", and it is the line's: its mark kept beside it, shimmering.
+    expect(view.getAllByText("Thinking")).toHaveLength(1);
+    expect(thinking.closest(".tool-line-running")).not.toBeNull();
+    const row = thinking.parentElement as HTMLElement;
+    if (mark) expect(markOf(row).name).toBe(mark);
+    else expect(row.querySelector("svg")).not.toBeNull();
+    // Once the Bot speaks, the line says what was done again.
+    view.rerender(
+      transcript(
+        [ASKED, ...steps, { id: "said", role: "assistant", content: "Done." }],
+        true,
+      ),
+    );
+    await waitFor(() => expect(view.queryByText("Thinking")).toBeNull());
+  });

@@ -164,23 +164,38 @@ test("the running app step shimmers, beside the steps already done, until it has
     expect(step.parentElement?.className).toBe(row.className);
   }
 
-  // Answered: the step stays in the group, which says what it did, and its progress indicator goes.
+  // Answered, the Bot working out its next move: the step stays in the group, its progress
+  // indicator goes, and the group's line says "Thinking". Once the Bot speaks, it says what it did.
   view.rerender(transcript(run(true), true));
-  expect(await view.findByText("Used Gmail")).toBeTruthy();
+  expect(await view.findByText("Thinking")).toBeTruthy();
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);
   expect(view.queryByText("In progress")).toBeNull();
   expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
+  view.rerender(
+    transcript(
+      [...run(true), { id: "said", role: "assistant", content: "Here." }],
+      true,
+    ),
+  );
+  expect(await view.findByText("Used Gmail")).toBeTruthy();
 });
 
 test("once every step has its answer and the model is still going, the transcript says it is thinking", async () => {
   const view = render(transcript(run(true), true));
 
-  expect(await view.findByText("Used Gmail")).toBeTruthy();
-  const thinking = view.getByText("Thinking");
+  // The run's own line says it, in place of "Used Gmail", beside Gmail's logo: not a line of its own.
+  const thinking = await view.findByText("Thinking");
+  expect(view.getAllByText("Thinking")).toHaveLength(1);
   expect(thinking.getAttribute("role")).toBe("status");
-  expect(thinking.classList.contains(SHIMMER)).toBe(true);
+  expect(thinking.closest(`.${SHIMMER}`)).not.toBeNull();
+  expect(
+    thinking
+      .closest("summary")
+      ?.querySelector('[role="img"]')
+      ?.getAttribute("aria-label"),
+  ).toBe("Gmail");
 
   // The turn ends: nothing says it is still working.
   view.rerender(transcript(run(true), false));
