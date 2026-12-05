@@ -16,6 +16,7 @@ import {
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MotionGlobalConfig } from "motion/react";
+import { useState } from "react";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
@@ -249,6 +250,18 @@ function routes() {
         </Link>
       </PageShell>
     )),
+    // A page with a sheet over it that says its own title while it is open.
+    page("/routines", function Routines() {
+      const [open, setOpen] = useState(false);
+      return (
+        <PageShell title="Routines">
+          <button onClick={() => setOpen(!open)} type="button">
+            {open ? "Close sheet" : "Open sheet"}
+          </button>
+          {open ? <PageShell title="New routine">{null}</PageShell> : null}
+        </PageShell>
+      );
+    }),
     // A page that says nothing about what it is called.
     page("/unnamed", () => <p>Somewhere</p>),
   ]);
@@ -467,6 +480,14 @@ test("from any other page, Back says that page's title, or Back when it has none
     label: "Back",
     href: "/unnamed",
   });
+});
+
+test("a sheet that says its own title over a page gives the page its name back when it closes", async () => {
+  const { view, user } = drawAt("/routines");
+  await user.click(await view.findByRole("button", { name: "Open sheet" }));
+  await user.click(await view.findByRole("button", { name: "Close sheet" }));
+  await gearOf(view, user, "Expenses");
+  expect((await backOf(view, "Expenses")).label).toBe("Routines");
 });
 
 test("opened with no way in of the app's, a pasted link or a new tab, Back is Bots", async () => {

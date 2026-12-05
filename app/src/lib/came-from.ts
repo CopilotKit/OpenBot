@@ -46,8 +46,17 @@ export type CameFrom = {
 /** How many ways back a chain of Bots keeps: enough to retrace, never an ever-growing entry. */
 const KEPT = 4;
 
-/** What the page on screen is called, as it said itself ({@link useNamesThisPage}). */
-let shown: { name: string } | undefined;
+/**
+ * What the page on screen is called, as it said itself ({@link useNamesThisPage}): the last to say
+ * so is on top. A stack, so a sheet that names itself over a page gives the page its name back when
+ * it closes.
+ */
+const shown: { name: string }[] = [];
+
+/** The name the page on screen goes by, if it said one. */
+function shownName(): string | undefined {
+  return shown.at(-1)?.name;
+}
 
 /**
  * Says what the page on screen is called, for a Bot's page opened from it to put on its Back. Every
@@ -58,9 +67,10 @@ export function useNamesThisPage(name: string | undefined): void {
   useEffect(() => {
     if (!name) return;
     const mine = { name };
-    shown = mine;
+    shown.push(mine);
     return () => {
-      if (shown === mine) shown = undefined;
+      const at = shown.indexOf(mine);
+      if (at >= 0) shown.splice(at, 1);
     };
   }, [name]);
 }
@@ -92,7 +102,7 @@ export function cameFromHere(
     return given?.agentId === agentId ? given : undefined;
   return {
     agentId,
-    label: shown?.name ?? "Back",
+    label: shownName() ?? "Back",
     pathname: here.pathname,
     search: here.search as Record<string, unknown>,
     before: capped(given, KEPT - 1),
