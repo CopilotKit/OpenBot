@@ -174,20 +174,22 @@ function RouteComponent() {
     shouldThrow: false,
   })?.params.toolCallId;
   const router = useRouter();
-  // The row that opened the subtask, which takes the focus back when the person comes back.
-  const opener = useRef<HTMLElement | null>(null);
-  const opens = useMemo(
-    (): OpenSubtask => ({
-      hrefOf: (toolCallId) =>
-        router.buildLocation({
-          to: "/channel/$channelId/subtask/$toolCallId",
-          params: { channelId, toolCallId },
-        }).href,
+  /*
+   * The subtask the person went into, whose row takes the focus back when they come back. Found by
+   * its address, not kept from the press: Safari doesn't focus a link it clicks, and a row in "See
+   * all" is gone with its dialog, while its row in the conversation is where it was.
+   */
+  const wentInto = useRef<string | null>(null);
+  const opens = useMemo((): OpenSubtask => {
+    const hrefOf = (toolCallId: string) =>
+      router.buildLocation({
+        to: "/channel/$channelId/subtask/$toolCallId",
+        params: { channelId, toolCallId },
+      }).href;
+    return {
+      hrefOf,
       open: (toolCallId) => {
-        opener.current =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
+        wentInto.current = hrefOf(toolCallId);
         void navigate({
           to: "/channel/$channelId/subtask/$toolCallId",
           params: { channelId, toolCallId },
@@ -195,13 +197,19 @@ function RouteComponent() {
           state: { subtaskFromConversation: true },
         });
       },
-    }),
-    [channelId, navigate, router],
-  );
+    };
+  }, [channelId, navigate, router]);
   useEffect(() => {
-    if (subtaskOpen !== undefined) return;
-    if (opener.current?.isConnected) opener.current.focus();
-    opener.current = null;
+    if (subtaskOpen !== undefined || wentInto.current === null) return;
+    const href = wentInto.current;
+    wentInto.current = null;
+    const row = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="conversation"] a[href]',
+      ),
+    ].find((link) => link.getAttribute("href") === href);
+    // Where it was: the conversation kept its scroll, and the focus doesn't move it.
+    row?.focus({ preventScroll: true });
   }, [subtaskOpen]);
 
   // Settings, watch, a task's details and an artifact share one pane; opening one clears the others' URL flags.
