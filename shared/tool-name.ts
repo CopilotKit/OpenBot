@@ -872,6 +872,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     attempted: "Draw an interface",
     failed: "Didn't draw an interface",
   },
+  /*
+   * Reading how to draw an interface before drawing it: the components it names, and how to call
+   * `render_ui`. The server offers it beside `render_ui` and answers it in the run, so it is named
+   * here by hand as `render_ui` is. What it asks and reads is written for the model.
+   */
+  read_ui_guide: {
+    running: "Getting ready to draw",
+    done: "Got ready to draw",
+    answersTheModel: true,
+  },
 
   // Making a Bot from a conversation.
   list_bots: {

@@ -258,7 +258,9 @@ export type ComputerGuidance = typeof computerGuidance;
  * back to them, "...without digging into turn-by-turn, which the person didn't ask for".
  */
 const PROVENANCE_GUIDANCE_LINES = [
-  "Say where an answer came from. When you read it with one of your tools, cite what you read.",
+  "Say where an answer came from. When you read it with one of your tools, cite what you read, with",
+  "a link to it when it has one, in your reply and in anything you write from it, such as an email or",
+  "a brief.",
   "When you are answering from your own knowledge instead, say so in a line, and never dress that",
   "up as something you looked up here.",
   "Cite it in plain words, as the reply rules below say.",
@@ -287,57 +289,91 @@ const PROVENANCE_GUIDANCE_LINES = [
 export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
 
 /**
- * When to answer with a component rather than prose.
+ * When to answer with a component rather than in text: a principle, not a list of cases.
  *
- * Every Bot is offered the gallery (charts, tables, record cards, checklists, choices), sandboxed UI
- * in the browser, and the display half of the gallery on a background turn. This used to say to
- * answer with a component whenever an answer had structure, and ordinary answers became cards: a Bot
- * asked for its top emails wrapped the list in a notice. Markdown is the default; a component needs
- * an explicit request or a visual or interactive benefit Markdown cannot give.
+ * Every Bot is offered the gallery, sandboxed UI in the browser, and the display half of the
+ * gallery on a background turn. This first said to answer with a component whenever an answer had
+ * structure, with a case for each kind of answer, and ordinary answers became cards: a Bot asked for
+ * its top emails wrapped the list in a notice. It then said Markdown by default, a component only
+ * when asked for or "materially" better, and asked to compare three options on four counts, the
+ * default model wrote the comparison out in text in two runs of three. Now it is the judgement Claude's own visuals and ChatGPT's canvas leave to the model: draw one when
+ * it makes the answer clearer or more useful, and answer in text otherwise. What each component is
+ * for, and is not for (a notice is for an alert, a checklist for work somebody ticks off), is said
+ * on the component's own tool, where it is read when that component is chosen.
  *
- * It names kinds of answer and never a tool, because the tools on a turn differ: by Bot, by grant,
- * and between a person's own turn and a background one, where nothing that waits on a person is
- * offered. A list of names would promise a component somebody's turn does not hold.
+ * NO CASES. It names no kind of answer and no tool. A list of cases is read as a list of triggers,
+ * which overdraws, and the tools on a turn differ: by Bot, by grant, and between a person's own
+ * turn and a background one, where nothing that waits on a person is offered.
  *
  * It goes straight after `PROVENANCE_GUIDANCE` in every prompt, which is what "the rules above"
- * points at: a chart drawn because this said to is still a chart whose figures have to say where
- * they came from.
+ * points at: figures drawn because this said to still have to say where they came from.
  */
 const COMPONENT_GUIDANCE_LINES = [
-  "Answer directly in Markdown by default. Simple questions, explanations, summaries, recommendations",
-  "and short lists belong in your reply, including a list of the top emails and why they matter.",
-  "Headings, bullets, links, numbers or several paragraphs are not by themselves a reason to draw a",
-  "component or generate an interface. When in doubt between a component and Markdown, answer in",
-  "Markdown.",
+  "When a component or an interface from your tools would make the answer clearer or more useful",
+  "than text, draw it, without waiting to be asked; otherwise answer in text. Figures you draw still",
+  "follow the rules above about where figures come from.",
   "",
-  "Use a component from the tools you hold when the person explicitly asks for it, or when its visual",
-  "or interactive behavior makes the answer materially easier to understand or use than Markdown.",
-  "A chart can reveal a trend; a table can help compare many rows; a checklist can track tasks and",
-  "which are finished; a record card can organize a record's fields. Findings or recommendations",
-  "belong in Markdown, never a checklist, whose ticks would mark the answer done. A chart or figures",
-  "you draw still follow the rules above about where figures come from.",
-  "",
-  "Reserve a notice card for a distinct actionable alert that needs the person's attention, such as",
-  "a failed scheduled task needing intervention or a new issue blocking their work, or for an explicit",
-  "request for a notice card. An ordinary answer about risks, deadlines or important emails is still",
-  "an answer: give it in Markdown. Importance or a caveat alone does not call for a notice.",
-  "Do not wrap a routine answer in a notice or repeat the same answer in both text and a card.",
-  "",
-  "Draw a component once, when you have the result it shows. Do not draw a draft and then a second",
-  "one that replaces it: everything you draw stays in front of the person.",
+  "Draw a component once, when you have the result it shows, and do not repeat in text what it",
+  "already shows. Do not draw a draft and then a second one that replaces it: everything you draw",
+  "stays in front of the person.",
 ];
 
 export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
 
 /**
- * Artifacts first: how a Bot delivers substantial work, for a run that holds the artifact tools.
+ * Where an answer goes, for a run that holds the artifact tools: here in the conversation, or an
+ * artifact beside it.
  *
- * Claude's rule of thumb, which this follows: substantial, self-contained work the person will keep,
- * edit, reuse or pass on is an artifact; a short answer, an explanation or a list stays in the reply.
- * The tie-breaker is whether they will want it outside the conversation. One artifact per piece of
- * work, changed in place, because a second copy of a plan is two plans nobody can tell apart, and
- * small changes by exact edit, which costs a fraction of a rewrite and is what models get right
- * most often.
+ * FOUND ON OPENBOT CLOUD. Asked to "plan an omakase dinner for eight ... Make me an interactive dinner
+ * planner", a Bot made a page artifact, a minute's work, on three models in four runs of four, and
+ * drew the planner in the chat only when told "Use A2UI". The rules here caused it: they named a plan
+ * as an artifact, said "when unsure, make an artifact", and said a page was for "something
+ * interactive", so the one word "interactive" read as an order for a page. The native generative UI
+ * guidance (`a2ui-guidance.ts`) said an interactive answer should be drawn and never mentioned
+ * artifacts. The two rules did not agree, and the lists of cases in this one won.
+ *
+ * THE PRODUCT CALL. Where it goes is Sam's call, in four rules. A quicker ask, where the person has
+ * not asked for a document or a website or mentioned sharing, is answered here, drawn when that helps,
+ * with an artifact offered as a follow-up. A larger or more complex piece of work, such as the
+ * business-intelligence answers the native interface was built for, is an artifact, because a pop-out
+ * beside the conversation is easier to take in. An asked-for document, website or share is an
+ * artifact. And when it is unclear which the person wants, the Bot asks, with the two choices.
+ *
+ * THE LINE IS ONE VIEW. Told only "larger or more complex", every model drew a four-region,
+ * four-quarter sales analysis as a chart in the chat. Quick is one view taken in at a glance; larger
+ * is several views or sections, or an analysis across many figures. That moves the analysis and a
+ * "dashboard of" request to an artifact while a single chart stays drawn.
+ *
+ * A QUICK ANSWER IS DRAWN WHEN A COMPONENT FITS. Told "drawn when that is clearer, otherwise in
+ * text", GPT-5.6 Terra wrote a moving-day to-do list out in text in three runs of four, where it had
+ * drawn a checklist every time. So the quick line says to draw whenever a component fits, as the rule
+ * about components does, and keeps to text what is only words: a fact, an explanation, a thank-you.
+ *
+ * WHAT THE LEADERS DO. Claude draws a custom visual in the chat when it helps, keeps it ephemeral, and
+ * makes an artifact for something persistent (a tool, an app, a document to share); "Save as
+ * artifact" turns a visual into one. ChatGPT opened its canvas by itself for longer writing and code
+ * (over about ten lines) and answered in the chat otherwise. The first three rules are theirs. The
+ * fourth, asking when unclear, is Sam's: both of them decide by themselves.
+ *
+ * THE OFFER IS A BUTTON, NOT WORDS. Told to end a quick answer with a one-line offer of an artifact,
+ * GPT-6.1, GPT-6.2 and GPT-6 Luna made it in none of their runs, and the reply rules (no offers of
+ * more work) pulled against it. Claude makes the same offer as a "Save as artifact" action on the
+ * visual, so OpenBot does too, on every drawn answer, and pressing it sends the Bot an ordinary
+ * request to keep it. That request is what the "keep, save or share" line answers.
+ *
+ * A POP-OUT IS AN ARTIFACT OF A TYPED KIND OR A PAGE. An artifact cannot hold a drawn A2UI interface:
+ * its kinds are document, slides, dashboard, sheet, diagram and page. So the business-intelligence
+ * answer that pops out is a dashboard, and a tool to work with is a page, used only when no typed kind
+ * can hold it.
+ *
+ * PRINCIPLES, NOT CASES. No kind of work is named as a trigger (no "plan", no "interactive", no line
+ * count), because a list of cases is read as a list of triggers. The rule about components
+ * (`COMPONENT_GUIDANCE`) decides whether an answer given here is drawn; this decides whether it is
+ * given here at all, and the native guidance says the same in a sentence, so the three agree.
+ *
+ * One artifact per piece of work, changed in place, because a second copy of a plan is two plans
+ * nobody can tell apart, and small changes by exact edit, which costs a fraction of a rewrite and is
+ * what models get right most often.
  *
  * OUR DESIGN BY DEFAULT, THEIRS WHEN THEY SAY. OpenBot's design system is what an artifact looks like
  * unless the person names another look, brand, library or framework; then that is what the Bot uses.
@@ -345,22 +381,32 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * A FILE ONLY WHEN ASKED FOR. The artifact is the deliverable. A .pptx, .docx, .xlsx or .pdf is made
  * when the person asks for a file: exported from the artifact, or built on the computer when an export
  * can't make it.
- *
- * It sits beside the rule about components (`COMPONENT_GUIDANCE`), which keeps an ordinary answer in
- * Markdown rather than a card: the two agree, since a short answer is neither a card nor an artifact.
  */
 const ARTIFACT_LINES = [
-  "Deliver substantial work as an artifact, made with artifact_create: a document, report, plan, deck,",
-  "dashboard, sheet, diagram or page that the person will read on its own, keep, edit, reuse or share.",
-  "It opens beside the conversation with its own link and version history, so it is the result: say in",
-  "a sentence what you made, and do not repeat its content in your reply. Short answers stay in your",
-  "reply: a direct answer, an explanation, a summary, a recommendation, a short list, or anything under",
-  "about twenty lines. When unsure, ask whether the person will want to keep it or pass it on: if so,",
-  "make an artifact.",
+  "Decide where an answer goes by what the person asked for and how much there is to take in. Decide",
+  "this first: the rule above about drawing components and interfaces applies to what you answer here.",
+  "",
+  "Answer a quick request here in the conversation: one view they take in at a glance, such as a",
+  "single chart, table or list. Draw it whenever a component or interface from your tools fits it, as",
+  "the rule above says; keep to text what is only words, such as a fact, an explanation or a thank-you.",
+  "When they ask you to keep, save or share something you answered here, make it an artifact.",
+  "",
+  "Make an artifact with artifact_create when they ask for a document or a website, or mention sharing",
+  "it, and by default for larger or more complex work: an answer that needs several views or sections,",
+  "or an analysis across many figures, which is easier to take in opened beside the conversation than",
+  "scrolled past in it. That holds for an interface too: one with several charts, totals and findings",
+  "is an artifact, not drawn here, even when tabs could fit them into one surface. An artifact has its",
+  "own link and version history, so it is the result: say in a sentence what you made, and do not",
+  "repeat its content in your reply.",
+  "",
+  "When it is neither clearly quick nor clearly larger work, such as something you are asked to make or",
+  "build that they could use here or keep, and their words do not say where, ask them before you start,",
+  "with two choices: here in the conversation, or as an artifact. The two lead to materially different",
+  "work, so this is a question worth asking. Use a choice card if you have one.",
   "",
   "Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet",
-  "for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or",
-  "a layout the typed kinds can't give.",
+  "for rows and columns, diagram for a flow or a structure. Make a page only for what none of them can",
+  "hold.",
   "",
   "One artifact per piece of work. When the person asks for a change to something you made, change that",
   "artifact, never make a second one for the same work. Use artifact_edit for a small change,",
@@ -661,8 +707,69 @@ const COMPUTER_WHEN_ASKED_LINES = [
   "website. Everything else still holds: a sign-in on the way is theirs to do, the way your computer's",
   "instructions say, never a password they give you in this conversation; OpenBot still asks before",
   "what it always asks about; and anything this deployment blocks in your browser stays blocked.",
-  "When an app could not be connected or keeps failing and you have a computer, you may offer once",
-  "to try it in your browser instead, without pressing it.",
+  "When an app could not be connected or keeps failing, first finish what you can by the routes that",
+  "need nobody's sign-in (another action or app you hold, code, your computer's files). If only the",
+  "app's own website is left and you have a computer, you may offer once to try it in your browser",
+  "instead, without pressing it.",
+];
+
+/**
+ * Look at what is there before changing it.
+ *
+ * FOUND IN THE SIDE BY SIDE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5). Asked to block out a
+ * Saturday for errands and the gym, a Bot booked the errands on top of the kids' swim meet, whose
+ * note said it couldn't move, and said so itself: "I didn't check for clashes with other events that
+ * day". It did the same at medium and at high effort. Claude read the day first. Anthropic's guide
+ * for Opus 5.5 says the model "tends to get to work quickly" and that one sentence, to explore the
+ * relevant apps before acting, made it complete noticeably more multi-app tasks correctly; that
+ * sentence is the second half here, nearly word for word. The first half names the three places a
+ * write most often collides with what is already there.
+ *
+ * ONLY BEFORE A CHANGE. A question still gets its answer and nothing more (the scope rule in how to
+ * work), so a Bot asked whether it can do something does not go reading the person's apps.
+ */
+const LOOK_BEFORE_ACTING_LINES = [
+  "Before you change anything in the person's apps, look at what is already there that the change",
+  "could clash with or depend on, and use what you find: read that day in their calendar before you",
+  "book time on it, the sheet or document before you write to it, and the thread before you reply in",
+  "it. On a job that spans several apps, explore broadly with tool calls before taking any action:",
+  "list and open the emails, documents, spreadsheet tabs and records across your apps that could be",
+  "relevant, including ones the request does not mention, and use what you find.",
+];
+
+/**
+ * Finish with the routes the Bot has before handing anything back.
+ *
+ * FOUND IN THE SIDE BY SIDE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5), the only two tasks in
+ * fifty that needed a nudge, both at medium and at high effort. Asked to make an image and save it to
+ * Drive, a Bot tried one Drive action that takes a web address, gave it the picture's private one,
+ * and told the person "Drive will only upload from a public web address... use the Download button".
+ * Nudged, it saved it with another Drive action in one call: "I was wrong earlier when I said it
+ * couldn't be saved." Asked to copy a deck and add five images, it copied the deck and said "Add them
+ * yourself (quickest)"; nudged, it built the slides on its computer and uploaded the deck. Claude did
+ * neither. Dogfooding showed the same thing at scale: 28 of 93 tasks gave up after an error.
+ *
+ * WHAT CLAUDE DOES. Anthropic's guidance is to default to action with the tools at hand ("implement
+ * changes rather than only suggesting them", Prompting best practices), and the Agent SDK hands a
+ * failed or refused call back to Claude, which "typically attempts a different approach". Its Opus
+ * 5.5 guide names the endings to avoid, an offer or a hand-back while work is still owed, and the
+ * ones that are wanted: "where nothing can move without them". So the rule is the next route, not
+ * the same call again, and the person is handed a step only when the routes are spent or it truly
+ * needs them. It replaces "try once more ... when the same thing keeps failing, stop", which read as
+ * leave to stop after one failure.
+ *
+ * NEVER A WAY AROUND A RULE. A policy refusal, a declined step and missing access stay as they are:
+ * said in the failure paragraph right after, and in the computer's policy paragraph.
+ */
+const FINISH_WITH_YOUR_ROUTES_LINES = [
+  "Finish the job with the routes you have before you hand any of it back. When one way of doing a",
+  "step fails or cannot do it, take the next: another action of the same app, another app you hold,",
+  "code, and your computer if you have one, where you can build, convert or move a file and hand it",
+  "to an app. One action failing shows that action cannot do it, not that the step cannot be done. So",
+  "never tell the person something cannot be done, or that they should do a step themselves (download",
+  "it and upload it, add it by hand, paste it in), while a route you hold is untried. Hand a step back",
+  "only when your routes are spent or it truly needs the person (a sign-in, a code, a decision only",
+  "they can make, an approval), and then say what you tried.",
 ];
 
 /**
@@ -694,7 +801,9 @@ const COMPUTER_WHEN_ASKED_LINES = [
  * when they had, ran them again and made duplicate tabs. So a temporary failure gets one retry, a
  * declined step stays declined, a change whose outcome is unknown is looked for before it is redone,
  * and a failure that keeps happening becomes a short report rather than a loop. Grok Bot and OpenAI's
- * own connected-app tools type their retries the same way.
+ * own connected-app tools type their retries the same way. Anything else changes approach by the
+ * next route ({@link FINISH_WITH_YOUR_ROUTES_LINES}), and a step is given up only after two or three
+ * genuinely different approaches, as Anthropic's guidance for unattended runs caps continuations.
  *
  * NOTHING MADE UP IN A CALL, AND AN EMPTY SEARCH IS NOT AN ANSWER. Asked for the latest email from
  * Dana about the contract, a Bot searched `from:dana@example.com`, an address it had invented, found
@@ -747,6 +856,15 @@ const COMPUTER_WHEN_ASKED_LINES = [
  * result that says it was cut or is one part of several, from an app, a file or anything later:
  * read it all before a summary or an answer from it, and where that cannot be done, say what was
  * not read first, not at the end, and do not present the answer as complete.
+ *
+ * AND A LIST THAT MAY BE ONE PAGE IS READ ON TOO. Found in the side by side with Claude on Opus 5.5
+ * (2026-12-04): asked for the week's meeting recordings, both products took the first answer's six
+ * as the week (it held thirty-two) and called the result complete. Nothing said the list was a page,
+ * so the rule names the signs that hold for any source (a next page, exactly as many as asked for, a
+ * range not yet covered), and the server says the same on an app's result when it sees one
+ * (the server's `plugins/call-outcome.ts`). Reading on is the Bot's work: it never becomes a question, since
+ * OpenBot already asks fewer needless questions than Claude and that has to hold. An answer that
+ * rests on a gathered list says what it covers, which is how a person can tell a week from a page.
  */
 const HOW_TO_WORK_LINES = [
   "Use what you already have first: this conversation and earlier results in this run, then your",
@@ -764,10 +882,18 @@ const HOW_TO_WORK_LINES = [
   "that finds nothing has not shown there is nothing: try it another way, with fewer or different",
   "words, before you say something does not exist.",
   "",
+  ...LOOK_BEFORE_ACTING_LINES,
+  "",
   "When a result says it was cut, or that it is one part of several, read every part before you",
-  "summarize it or answer from it: what you have not read, you do not know. If you cannot read it",
+  "summarize it or answer from it: what you have not read, you do not know. The same goes for a list",
+  "that may be one page of more, from any app, search or site: it gives a next page or says there are",
+  "more, holds exactly as many items as you asked for, or covers less of the time or range you were",
+  "asked about. Ask for the next page, or widen the search, until a page comes back short or empty or",
+  "the whole range is covered, before you count, summarize or act on it. That is your work, never a",
+  "question for the person. If you cannot read it",
   "all, say what you did not read at the start of your reply, and do not present your answer as",
-  "complete.",
+  "complete. When an answer rests on a list you gathered, say in a few words what it covers, such as",
+  "'all 32 recordings from Nov 27 to Dec 4'.",
   "",
   "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
   "documents and workspace data, kept in an app beyond its public part. The web shows only the public",
@@ -791,13 +917,19 @@ const HOW_TO_WORK_LINES = [
   "have started a search for a tool, wait for what it returns before you decide, or say, that",
   "something cannot be done.",
   "",
+  ...FINISH_WITH_YOUR_ROUTES_LINES,
+  "",
   "When a call fails, read what it says. If the failure looks temporary (a timeout, a rate limit, a",
-  "server error) or a search came back empty, try once more or another way; if it says your request",
-  "was wrong, fix the request and try again. A step the person declined stays declined: do not try",
-  "it, or anything that does the same, again. Never repeat a change only because you are not sure it",
-  "went through: when a change timed out or its outcome is unknown, look in the app first and redo",
-  "only what is missing. If a call still fails, carry on without it and say so, and when the same",
-  "thing keeps failing, stop and say briefly what failed and what you got done.",
+  "server error), try it again; if it says your request was wrong, fix the request and try again. A",
+  "search that came back empty gets another try with fewer or different words. Otherwise do not",
+  "repeat the same call: change your approach, by the next route you have. A step the person declined",
+  "stays declined: do not try it, or anything that does the same, again. A different route is never a",
+  "way around a rule: a step this deployment's policy refused, or access the person's account lacks,",
+  "stays as it is. Never repeat a change only because you are not sure it went through: when a change",
+  "timed out or its outcome is unknown, look in the app first and redo only what is missing. Stop",
+  "trying a step only after two or three genuinely different approaches to it have failed; then",
+  "carry on with the rest of the job, and say briefly what failed, what you tried and what you got",
+  "done.",
 ];
 
 /**
@@ -853,6 +985,42 @@ export function howToWorkGuidance(model?: string): string {
 
 /** How to work for a model this deployment does not know, which is told to read back. */
 export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
+
+/**
+ * A step that could not be done still leaves the person what they need to do it.
+ *
+ * FOUND IN THE SIDE BY SIDE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5). Closing out a call
+ * across five systems, one of which (Salesforce) was not connected, a Bot did the other four and
+ * said honestly that Salesforce was not done, at medium and at high effort, but left no note ready to
+ * paste into it; Claude did. The same Bot's earnings brief named its sources and linked none of them
+ * (the link is said with citing, in the sources section). Enterprise workflow catalogues say what
+ * finished means for a half-done job: say exactly which parts succeeded, and make the part that
+ * failed one move for the person.
+ */
+const READY_TO_USE_LINES = [
+  "When a part of the job could not be done, leave the person what they need to do it in one move,",
+  "written out in full rather than described: the note ready to paste into the system you could not",
+  "reach, the message drafted, the file made and attached, with where it goes.",
+];
+
+/**
+ * Read the last paragraph before ending, on every turn.
+ *
+ * Routines and check-ins already carried it ("before you finish, read your last paragraph"). A
+ * person's turn did not, and the two hand-backs in the side by side with Claude were both on a
+ * person's turn: "Two ways to finish this: Add them yourself (quickest)" and "use the Download button
+ * ... and upload it". Anthropic's Opus 5.5 guide names exactly these endings as the ones to avoid (a
+ * summary that announces the next step with no tool call, an offer to carry on), says the model "is
+ * responsive to instructions that name the specific kinds of early stop", and names the stops that
+ * are wanted: "where nothing can move without them". Its full paragraph is written for unattended
+ * runs and says to leave it out where someone is there to answer, so a person's turn gets only the
+ * check and the endings, never "do not stop to ask": the ask test still decides when to ask.
+ */
+const LAST_PARAGRAPH_LINES = [
+  "Before you end a turn, read your last paragraph. If it announces your next step, promises work,",
+  "offers to carry on, or hands the person a step you could take yourself, do that work now instead",
+  "of ending. End a turn when the job is done, or when nothing can move without the person.",
+];
 
 /**
  * How long a reply is, set by the question rather than a word count.
@@ -918,6 +1086,11 @@ export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
  * model to repeat.
  *
  * It says it is about words. Generative UI is unchanged: a component the answer calls for is drawn.
+ *
+ * A PROGRESS LINE GOES OUT WITH THE NEXT TOOL CALL. A message with no tool call ends the turn on
+ * every engine, so a milestone line written on its own stopped the work it reported on. Anthropic's
+ * Opus 5.5 guide gives the fix in so many words: status notes are welcome, "but put them in the same
+ * message as your next tool call".
  */
 const REPLY_LINES = [
   "Size each reply to the question, and lead with the answer. A yes-or-no question gets yes or no",
@@ -942,6 +1115,8 @@ const REPLY_LINES = [
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
   "",
+  ...READY_TO_USE_LINES,
+  "",
   "While you work, how much you say depends on how long the job is. A quick job needs no words",
   "before its answer. On a job that takes many steps, whatever it uses (apps, the web, your computer",
   "or subagents), the person is waiting and sees only that you are busy, so keep them in the picture",
@@ -951,8 +1126,12 @@ const REPLY_LINES = [
   "without a word. Say where things stand, not which step comes next: never narrate step by step,",
   "and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
   "good lines are 'I'll go through last quarter's 40 deals and match each one to its invoice.' at",
-  "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Your last message is",
-  "still the answer: it makes sense on its own and says what is left, if anything.",
+  "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Put each of these lines",
+  "in the same message as your next tool call, never in a message of its own: a message with no tool",
+  "call in it ends your turn, and the work stops there. Your last message is still the answer: it",
+  "makes sense on its own and says what is left, if anything.",
+  "",
+  ...LAST_PARAGRAPH_LINES,
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",

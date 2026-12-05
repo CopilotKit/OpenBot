@@ -690,6 +690,7 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
@@ -707,6 +708,7 @@ jobs:
             app/tests/artifact-error-notice-layout.test.tsx
             app/tests/artifact-events-socket.test.ts
             app/tests/artifact-kinds-browser.test.tsx
+            app/tests/artifact-page-storage-browser.test.ts
             app/tests/artifact-sharing-screens-layout.test.tsx
             app/tests/artifact-sign-in-refusal-browser.test.tsx
             app/tests/artifact-tool-cards-browser.test.tsx
@@ -727,6 +729,7 @@ jobs:
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
+            app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/composer-send-while-dictating.test.tsx
@@ -756,6 +759,7 @@ jobs:
             app/tests/home-screen-connect-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
+            app/tests/make-artifact-browser.test.tsx
             app/tests/member-rows-long-names.test.tsx
             app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
@@ -805,6 +809,7 @@ jobs:
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
             app/tests/slider-look.test.tsx
+            app/tests/staging-icon-browser.test.ts
             app/tests/stay-signed-in-browser.test.tsx
             app/tests/step-rows-layout.test.tsx
             app/tests/stopped-command-layout.test.tsx
@@ -817,6 +822,7 @@ jobs:
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
+            app/tests/upload-in-parts-browser.test.tsx
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx

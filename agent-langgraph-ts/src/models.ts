@@ -26,6 +26,7 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
+import { clearTriggerFor } from "../../shared/context-window.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
@@ -80,6 +81,11 @@ export type RunModel = {
   organization?: string;
   /** The run's own stop, which cancels a Claude plan's query. */
   signal?: AbortSignal;
+  /**
+   * The context window of the model the server chose, when it says (`openbotContextWindow`): where
+   * the run clears its old tool results (context-room.ts).
+   */
+  contextWindow?: number;
 };
 
 export const ROUTES = new Set([
@@ -307,6 +313,8 @@ function anthropicModel(model: string, run: RunModel, env: Env): BaseChatModel {
           ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
         }),
       ),
+      // Late on a large window, as Claude Code compacts (shared/context-window.ts).
+      clearTriggerFor(run.contextWindow),
     ),
   );
 }

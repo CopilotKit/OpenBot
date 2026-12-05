@@ -165,6 +165,12 @@ export const ALLOWED: Allowed[] = [
     why: "the app's one request function, which the generated client's mutator calls",
   },
   {
+    file: "app/src/lib/client.ts",
+    what: "new XMLHttpRequest()",
+    rule: "transport",
+    why: "the app's one request function, sending a request whose caller follows its upload's progress, which fetch reports in no browser",
+  },
+  {
     file: "app/serve.ts",
     what: /^\/api(\/|\/v2\/organizations\/\[\^\/\]\+)?$/,
     rule: "transport",
@@ -426,9 +432,9 @@ export const ALLOWED: Allowed[] = [
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud.rs",
-    what: /^\/api\/v2\/(people\/me\/organizations|organizations\/\{\}\{path\})$/,
+    what: /^\/api\/v2\/(people\/me\/(organizations|desktop-installations)|organizations\/\{\}\{path\})$/,
     rule: "hand-built-v2",
-    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person",
+    why: "the move to OpenBot Cloud, from Rust, which has no generated client: the export from the OpenBot on this computer and the import into OpenBot Cloud, in the organization each answers for the person, and the installation told to OpenBot Cloud after the move's sign-in (recordDesktopInstallation, held to the spec by api/openapi-desktop-installations.test.ts)",
   },
   {
     file: "desktop/src-tauri/src/move_to_cloud/tests.rs",

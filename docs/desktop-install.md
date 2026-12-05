@@ -148,6 +148,13 @@ current UUID through `CPK_TELEMETRY_ID` when it starts. Only the native desktop 
 separate telemetry Compose override; shared Compose and Enterprise charts are unchanged. The handoff
 adds no readable PII or user content. Opaque account linking is pseudonymous, not anonymous.
 
+A sign-in to OpenBot Cloud, while the person shares usage data, also tells OpenBot Cloud the
+installation id (the UUID above) once: OpenBot Cloud's page sends it after the window's sign-in, and the desktop
+sends it after Move to Cloud's. It joins this installation's events with OpenBot Cloud's pseudonym
+for the person. Only OpenBot Cloud's own address is told, never a company's OpenBot or Cloud's
+staging copy, since sharing usage data is consent to CopilotKit
+([OpenBot Cloud sign-in link](../desktop/TELEMETRY.md#openbot-cloud-sign-in-link)).
+
 Nothing here can keep OpenBot from opening. Sign-in and Start never wait for `telemetry link`: Start
 hands the runtime the identity as it stands and links afterwards, so an account change found then
 reaches the runtime at the next Start. Required CLI calls preempt optional linking, and duplicate

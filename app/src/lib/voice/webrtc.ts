@@ -1,5 +1,6 @@
 import { startVoiceCall } from "@/lib/api/generated/voice/voice";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { deferred } from "@/lib/older-browsers";
 import type { ConnectVoice, VoiceEvent } from "./types";
 
 /** WebRTC owns audio buffering and interruption truncation; the data channel carries controls. */
@@ -18,7 +19,7 @@ export const connectWebRtc: ConnectVoice = async ({
   let channel: RTCDataChannel | undefined;
   let audio: HTMLAudioElement | undefined;
   let closed = false;
-  const ready = Promise.withResolvers<void>();
+  const ready = deferred<void>();
   // Permission and SDP negotiation can fail before the ready promise is awaited.
   void ready.promise.catch(() => undefined);
   const close = () => {

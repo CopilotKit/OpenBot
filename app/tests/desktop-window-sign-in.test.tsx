@@ -8,6 +8,7 @@ import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-s
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { GetServiceTermsResponse } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
+import handOff from "./fixtures/desktop-window-signed-in-address.json";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -51,6 +52,8 @@ const ORIGIN = "http://openbot.test";
 const RELAY = "http://127.0.0.1:4999";
 const ORGANIZATION = "/api/v2/organizations/default";
 const ME = `${ORGANIZATION}/people/me`;
+/** Where the page tells OpenBot which Desktop installation signed in (`recordDesktopInstallation`). */
+const INSTALLATIONS = "/api/v2/people/me/desktop-installations";
 const SESSION_COOKIE = "openbot.session_token";
 
 type Example = { value: Record<string, unknown> };
@@ -80,11 +83,15 @@ type Sent = {
   body: unknown;
   /** The page's address when the request went out. */
   pageUrl: string;
+  /** Whether it carried the window's session cookie. */
+  withSession: boolean;
 };
 
 /** One OpenBot, answering every request the page makes to its address. */
 class FakeOpenBot {
   sent: Sent[] = [];
+  /** What the page wrote to its console. */
+  console: string[] = [];
   /** OpenBot's requests and Desktop's commands (`desktop:<name>`), in the order they came. */
   order: string[] = [];
   signedIn = false;
@@ -138,6 +145,7 @@ class FakeOpenBot {
       origin: headers.origin,
       body: request.postData() ? JSON.parse(request.postData() ?? "") : null,
       pageUrl: page.url(),
+      withSession,
     });
     const json = (status: number, body: unknown, extra = {}) =>
       route.fulfill({
@@ -231,6 +239,9 @@ class FakeOpenBot {
         }),
         openbotVersion: "v1.2.8",
       });
+    // recordDesktopInstallation, as the server answers it with a session.
+    if (path === INSTALLATIONS && method === "POST")
+      return route.fulfill({ status: 204 });
     if (path === `${ME}/terms`)
       return json(200, GetServiceTermsResponse.parse(NO_TERMS));
     if (path === `${ME}/preferences`)
@@ -458,6 +469,7 @@ async function inWindow(
   // The whole app is one script here, and a loaded machine takes a while to run it.
   page.setDefaultTimeout(90_000);
   page.on("pageerror", (error) => console.error(error));
+  page.on("console", (message) => openbot.console.push(message.text()));
   await page.route(`${origin}/**`, (route) => openbot.handle(route, page));
   // Routed after OpenBot, so it answers first: what stands between the window and OpenBot.
   await options.between?.(page);
@@ -569,6 +581,48 @@ describe.skipIf(!asked)(
             // Replaced, never pushed: back doesn't return to the page with the code.
             expect(await historyAdded(page)).toBe(0);
             expect(named(calls, "window_sign_in_failed")).toEqual([]);
+            // No installation id in this hand-off, so the page tells OpenBot of none.
+            expect(openbot.asked(INSTALLATIONS)).toEqual([]);
+          },
+        );
+      }, 240_000);
+
+      test(`with Desktop's installation id, tells OpenBot which installation signed in, once, after the trade, in ${engine}`, async () => {
+        await inWindow(
+          {
+            engine,
+            path: `${fragment("/channel/c_1?message=m1")}&installation_id=${handOff.installation_id}`,
+          },
+          async (page, openbot) => {
+            await conversation(page);
+            expect(landed(page)).toBe("/channel/c_1?message=m1");
+            // Sent without waiting for its answer, so it may arrive just after the window lands.
+            for (
+              let i = 0;
+              i < 50 && openbot.asked(INSTALLATIONS).length === 0;
+              i += 1
+            )
+              await page.waitForTimeout(100);
+            await page.waitForTimeout(300);
+            expect(openbot.asked(INSTALLATIONS)).toHaveLength(1);
+            const [recorded] = openbot.asked(INSTALLATIONS);
+            expect(recorded).toMatchObject({
+              method: "POST",
+              origin: ORIGIN,
+              body: { installationId: handOff.installation_id },
+              pageUrl: `${ORIGIN}/desktop/signed-in`,
+              // With the session the trade just set, and answered 204: nothing was logged as refused.
+              withSession: true,
+            });
+            expect(
+              openbot.console.filter((line) =>
+                line.includes("The Desktop installation"),
+              ),
+            ).toEqual([]);
+            // After the code was traded, never before it.
+            expect(openbot.order.indexOf(INSTALLATIONS)).toBeGreaterThan(
+              openbot.order.indexOf("/api/auth/window/session"),
+            );
           },
         );
       }, 240_000);

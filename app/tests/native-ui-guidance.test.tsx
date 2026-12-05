@@ -188,6 +188,11 @@ test.each([
         value: NATIVE_UI_GUIDANCE,
       },
     ]);
+    // It defers to the artifact rules every Bot is given, rather than saying an interactive answer
+    // is always drawn: that contradiction sent an "interactive dinner planner" to a page every time.
+    expect(guidanceIn(sent)[0]?.value).toContain(
+      "Draw a quick answer, one view taken in at a glance, here in this conversation whenever an interface helps. An answer with several views, or an analysis across many figures, goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.",
+    );
     // Never under OpenBot's reserved prefix, which OpenBot's Mastra harness keeps from the model.
     expect(NATIVE_UI_GUIDANCE_DESCRIPTION.startsWith("OpenBot ")).toBe(false);
     // The iframe's design guide is still there, and now says it is for HTML only.
