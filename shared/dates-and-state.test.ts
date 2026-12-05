@@ -95,31 +95,51 @@ describe("how a Bot reads dates and reports the latest state", () => {
 
   test("due today is not late, and what is due today is kept apart from what is behind", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
+    expect(said).toContain("due or ending today is due today, not late");
     expect(said).toContain(
-      "something due or ending today is due today, not late, overdue or behind",
+      "late is once its day has passed, or its time when it has one",
     );
+    expect(said).toContain("give what is due today apart");
+  });
+
+  // Round 3 (staging): a Bot "treated each roadmap week as its deadline" when the data recorded only
+  // the cycle, and put a cycle's items under "behind" on the day the cycle ended.
+  test("late is judged by the deadline the source records, in its own unit, never a plan's finer one", () => {
+    const said = flat(DATES_AND_STATE_GUIDANCE);
     expect(said).toContain(
-      "late only once its day has passed, or its time of day when it has one",
+      "judge what is late only by a deadline the source records, in its own unit",
     );
-    expect(said).toContain("give what is due today apart from it");
+    expect(said).toContain("all in it is due when that ends");
+    expect(said).toContain("a plan's week, day or order inside it is no deadline");
   });
 
   test("a relative window is worked out from now in the person's zone, and its dates are said", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
-    expect(said).toContain("from now in the person's time zone");
+    expect(said).toContain("from now in the person's zone");
     expect(said).toContain("say the dates you used");
-    expect(said).toContain("turn a time a result gives in utc or another zone");
+    expect(said).toContain("turning a utc or other-zone time into theirs first");
     // A second reading is chosen and named, never asked about.
     expect(said).toContain("take the usual reading, say which, and carry on");
   });
 
   test("the newest activity is read before a state is reported, and settled items are not open", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
-    expect(said).toContain("read its newest activity up to now");
-    expect(said).toContain("not only the first results you found");
-    expect(said).toContain("something that later activity settled");
+    expect(said).toContain(
+      "read every source that could hold it through to its newest activity",
+    );
+    expect(said).toContain("what later activity settled");
     expect(said).toContain("is not open");
-    expect(said).toContain("anything newer, today's included, goes in");
+  });
+
+  // Round 3 (staging): a customer's newest ask was a reply on a thread started weeks before, which a
+  // channel read from the last call on and a search by the customer's name both missed.
+  test("says what a start-dated list and a name search miss, and to read the shared place by its latest activity", () => {
+    const said = flat(DATES_AND_STATE_GUIDANCE);
+    expect(said).toContain(
+      "a list read from a start date or by when items were opened misses new replies on older threads",
+    );
+    expect(said).toContain("a search for a name misses what never says it");
+    expect(said).toContain("read the shared place itself by latest activity");
   });
 
   test("names no app and no tool, so it holds for every source", () => {
