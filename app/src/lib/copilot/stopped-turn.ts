@@ -65,7 +65,7 @@ export function stoppedReason(reported: unknown): string {
   }
   /*
    * AN ID IS NEVER SAID TO A PERSON. Words from upstream that name a thread, a run or a request by
-   * its id were written for whoever debugs it ("Thread 5556…-be48… is locked", found on OpenBot
+   * its id were written for whoever debugs it ("Thread <its id> is locked", found on OpenBot
    * Cloud). They go to the console, and the person reads a sentence in plain words.
    */
   if (NAMES_AN_ID.test(said)) {

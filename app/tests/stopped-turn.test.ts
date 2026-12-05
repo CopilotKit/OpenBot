@@ -127,7 +127,7 @@ describe("a later run of a turn that fails", () => {
 
 /*
  * FOUND ON OPENBOT CLOUD, 2026-12-05: a turn sent while the stopped run before it still held the
- * conversation ended "Thread 55569917-dab5-8050-a560-be489f82515d is locked", word for word, under
+ * conversation ended "Thread 0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10 is locked", word for word, under
  * the person's message.
  */
 describe("a run refused because the conversation still had a run going", () => {
@@ -135,7 +135,7 @@ describe("a run refused because the conversation still had a run going", () => {
     // Through the backend's event store: CopilotKit's client, on the runtime's 409.
     expect(
       threadBusy(
-        new AgentThreadLockedError("55569917-dab5-8050-a560-be489f82515d"),
+        new AgentThreadLockedError("0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10"),
       ),
     ).toBe(true);
     expect(threadBusy(new AgentThreadLockedError())).toBe(true);
@@ -159,16 +159,16 @@ describe("a run refused because the conversation still had a run going", () => {
 
   test("is said in plain words with a way on, never with the conversation's id", () => {
     const said = stoppedReason(
-      new AgentThreadLockedError("55569917-dab5-8050-a560-be489f82515d"),
+      new AgentThreadLockedError("0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10"),
     );
     expect(said).toBe(THREAD_BUSY);
-    expect(said).not.toContain("55569917");
+    expect(said).not.toContain("0b7e2c1a");
     expect(asksToCarryOn(said)).toBe(true);
     expect(stoppedReason("Thread already running")).toBe(THREAD_BUSY);
     // A later run of a turn refused the same way.
     expect(
       laterRunFailure(
-        new AgentThreadLockedError("55569917-dab5-8050-a560-be489f82515d"),
+        new AgentThreadLockedError("0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10"),
       ),
     ).toBe(THREAD_BUSY);
   });
@@ -178,7 +178,7 @@ describe("words from upstream that name something by its id", () => {
   test("are never said to a person", () => {
     for (const raw of [
       "Run 0f9c2e7a-41b3-4c1d-9a8e-2b6f1d3c4e5a not found",
-      "Thread 55569917-dab5-8050-a560-be489f82515d has no runner",
+      "Thread 0b7e2c1a-4f3d-4e8a-9c21-6d5f8a3b2e10 has no runner",
     ])
       expect([raw, stoppedReason(new Error(raw))]).toEqual([
         raw,
