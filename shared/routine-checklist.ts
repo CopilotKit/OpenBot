@@ -21,6 +21,31 @@ const PART_SHOWN = 80;
 
 const LIST_ITEM = /^(\s*)(?:[-*•+]|\d{1,2}[.)]|[a-z][.)])\s+(\S.*)$/i;
 
+/** Code examples are data, not checklist items or completion records. */
+function proseLines(text: string): string[] {
+  const lines: string[] = [];
+  let fence: string | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    const run = marker?.[1];
+    if (fence) {
+      if (
+        run &&
+        run[0] === fence[0] &&
+        run.length >= fence.length &&
+        !marker?.[2]?.trim()
+      ) {
+        fence = undefined;
+      }
+    } else if (run) {
+      fence = run;
+    } else {
+      lines.push(line);
+    }
+  }
+  return lines;
+}
+
 /**
  * The parts of an instruction written as a list, or none.
  *
@@ -30,7 +55,8 @@ const LIST_ITEM = /^(\s*)(?:[-*•+]|\d{1,2}[.)]|[a-z][.)])\s+(\S.*)$/i;
  */
 export function routineParts(instruction: string): string[] {
   const items: { indent: number; text: string }[] = [];
-  for (const line of instruction.split(/\r?\n/)) {
+  const lines = proseLines(instruction);
+  for (const line of lines) {
     const match = LIST_ITEM.exec(line);
     if (!match) continue;
     items.push({
@@ -38,7 +64,7 @@ export function routineParts(instruction: string): string[] {
       text: (match[2] ?? "").replace(/\s+/g, " ").trim(),
     });
   }
-  if (items.length === 0) return inlineSteps(instruction);
+  if (items.length === 0) return inlineSteps(lines.join(" "));
   const outer = Math.min(...items.map((item) => item.indent));
   const parts = items
     .filter((item) => item.indent === outer && item.text.length > 0)
@@ -84,7 +110,7 @@ const NUMBERED =
  */
 export function openParts(parts: readonly string[], said: string): OpenPart[] {
   const closed = new Set<number>();
-  for (const raw of said.split(/\r?\n/)) {
+  for (const raw of proseLines(said)) {
     if (!STATUS.test(raw)) continue;
     const line = raw.replace(/^[^\p{L}\p{N}]+/u, "");
     const numbered = NUMBERED.exec(line);
