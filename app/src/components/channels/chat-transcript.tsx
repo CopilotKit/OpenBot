@@ -191,6 +191,7 @@ import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
+import { mendedSends } from "./mended-sends";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
@@ -2084,6 +2085,11 @@ type ToolRowProps = {
   spokeAfter: boolean;
   conversation?: boolean;
   expanded?: boolean;
+  /**
+   * A lone step drawn as the folded line of work rather than as its own line: a send that delivered
+   * nothing and that its reply made good (`mendedSends`).
+   */
+  workAlone?: boolean;
 };
 
 /**
@@ -2102,6 +2108,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.spokeAfter === b.spokeAfter &&
     a.conversation === b.conversation &&
     a.expanded === b.expanded &&
+    a.workAlone === b.workAlone &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
       const other = b.steps[index];
@@ -2125,6 +2132,7 @@ const ToolRow = memo(function ToolRow({
   spokeAfter,
   conversation,
   expanded,
+  workAlone,
 }: ToolRowProps) {
   const [only] = steps;
   useReportsDesktopActivity(steps, active);
@@ -2133,6 +2141,7 @@ const ToolRow = memo(function ToolRow({
       <Arriving>
         {steps.length === 1 &&
         only &&
+        !workAlone &&
         !isBrowserStep(only) &&
         // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
         only.toolCall.function.name !== SUBAGENT_TOOL ? (
@@ -2706,6 +2715,8 @@ export function ChatTranscript({
     dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
+  // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
+  const mended = mendedSends(visible);
   // Task threads fold narration too. Regular conversation only folds completed tool work.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
@@ -3183,6 +3194,9 @@ export function ChatTranscript({
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
+          workAlone={mended.has(
+            item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
+          )}
         />
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
