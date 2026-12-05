@@ -24,7 +24,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, MessagesState, StateGraph
 
-from . import chatgpt_images, chatgpt_models, progress_updates, prompt_cache
+from . import chatgpt_images, chatgpt_models, model_retries, progress_updates, prompt_cache
 from .thought_signatures import SignedChatOpenAI, is_gemini, signed
 from .tool_runtime import (
     ToolAwareAgent,
@@ -187,16 +187,18 @@ def _chatgpt_auth_file(store: str) -> Path:
     return path
 
 
-def _retries(run) -> dict:
-    """The model client's own retries, switched off for a run the server retries itself.
+def _retries(provider: str) -> dict:
+    """The model client's own retries, switched off: this engine asks again itself.
 
-    Each provider's integration retries a failed call on its own (`max_retries`, two by default for
-    OpenAI and Anthropic). A delegated task's turn is retried by the server, which sorts the failure
-    first and waits as long as the provider asked. Left on under that, one rate limit is asked
-    again several times over, without the wait. So a run that carries `openbotSendOnce` asks once
-    and hands the failure back. Every other run keeps the integration's own retries.
+    Each provider's integration retries a failed call on its own (`max_retries`: two for OpenAI and
+    Anthropic, five more for Gemini), and cannot tell a passing 429 from an account out of credit,
+    so out of credit was asked again before the person was told. A step is asked again in
+    `model_retries` instead, by the same rules as every other engine, and nowhere else; a run the
+    server retries itself (`openbotSendOnce`) is asked once there.
+
+    `langchain-google-genai` reads `max_retries=0` as "Google's default" and 1 as one attempt.
     """
-    return {"max_retries": 0} if getattr(run, "send_once", False) is True else {}
+    return {"max_retries": 1 if provider == "google_genai" else 0}
 
 
 def _model(plan_models=None):
@@ -250,7 +252,7 @@ def _model(plan_models=None):
             # The Codex backend is the Responses API, so `reasoning.effort`; `_ChatOpenAICodex`
             # inherits `ChatOpenAI.reasoning` and sends it as it is.
             **({"reasoning": {"effort": run.effort}} if run.effort else {}),
-            **_retries(run),
+            **_retries("openai"),
         )
 
     _normalize_openai_base_url()
@@ -271,7 +273,7 @@ def _model(plan_models=None):
         provider,
         **_google_genai_kwargs(provider),
         **_provider_kwargs(provider, model, run.effort),
-        **_retries(run),
+        **_retries(provider),
     )
 
 
@@ -373,7 +375,12 @@ async def answer(state: MessagesState):
             asked = prompt_cache.with_cached_instructions(messages) if cache else messages
             try:
                 sent = progress_reminder.with_reminders(asked, places, form)
-                return {"messages": [await bind_tools(model, cache).ainvoke(sent)]}
+                # A passing failure (a dropped connection, a server error, an overload, a passing
+                # 429) is asked again there, and the person sees "Reconnecting…" meanwhile.
+                answered = await model_retries.ask(
+                    bind_tools(model, cache), sent, retries=not current_tools().send_once
+                )
+                return {"messages": [answered]}
             except Exception as error:
                 # A proxy that takes no cache mark: asked again unmarked, for good.
                 if cache and prompt_cache.refuses_prompt_cache(error):
