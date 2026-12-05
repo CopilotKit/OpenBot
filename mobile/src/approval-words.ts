@@ -338,6 +338,36 @@ const INTERNAL_ARGS = new Set([
 /** Argument words a person reads in capitals. */
 const ACRONYMS: Record<string, string> = { url: "URL", id: "ID" };
 
+/** What a structured message carries for its shape, not its words: a block's `type`, a run's `style`. */
+const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
+
+/**
+ * A value as a person reads it, never as JSON: text wherever it sits, a list of words as a list, a
+ * yes or no as one. A copy of `readableValue` in shared/tool-name.ts.
+ */
+function readableValue(value: unknown, depth = 0): string {
+  if (value === undefined || value === null || depth > 6) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    const flat = value.every(
+      (entry) => typeof entry !== "object" || entry === null,
+    );
+    return value
+      .map((entry) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join(flat ? ", " : "\n");
+  }
+  if (typeof value === "object")
+    return Object.entries(value)
+      .filter(([key]) => !STRUCTURE_KEYS.has(key) && !INTERNAL_ARGS.has(key))
+      .map(([, entry]) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join("\n");
+  return "";
+}
+
 /**
  * What an action would send, as labelled lines, for an approval that carries no change: "Text: hello",
  * "To: sam@example.test". A copy of `approvalDetails` in shared/tool-name.ts.
@@ -349,19 +379,8 @@ export function approvalDetails(
   return Object.entries(args).flatMap(([key, value]) => {
     if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
       return [];
-    const text =
-      typeof value === "string"
-        ? value
-        : typeof value === "boolean"
-          ? value
-            ? "Yes"
-            : "No"
-          : typeof value === "number"
-            ? String(value)
-            : Array.isArray(value) &&
-                value.every((entry) => typeof entry === "string")
-              ? value.join(", ")
-              : JSON.stringify(value, null, 2);
+    const text = readableValue(value);
+    if (!text) return [];
     const said = words(key)
       .split(" ")
       .filter(Boolean)
