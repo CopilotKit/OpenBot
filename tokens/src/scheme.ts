@@ -91,16 +91,18 @@ const light: Palette = {
   input: "oklch(0.108 0.042 264.7 / 10%)",
   ring: "oklch(0.638 0.167 276.1)",
   /*
-   * The chart series are OpenBot's own hues: the brand blue, warning's amber, success's teal,
-   * destructive's rose and the sidebar's violet. Each is clearly colourful and at least 3:1 against
-   * the card in its mode, and the order keeps neighbours apart for protan, deutan and tritan
-   * colour vision (tokens/tests/chart.test.ts holds both).
+   * The chart series: indigo, ochre, sage, dusty rose and lavender, one family at an even lightness
+   * and about half the chroma the first set had, so a dashboard of charts reads as calm rather than
+   * as five saturated primaries. Each is still clearly colourful and at least 3:1 against the card
+   * in its mode, and the five stay apart for typical, protan, deutan and tritan colour vision
+   * (tokens/tests/chart.test.ts holds all three). None is a state colour: red and green mean
+   * something here (`destructive`, `success`), and these are only which series is which.
    */
-  "chart-1": "oklch(0.46 0.2 264)",
-  "chart-2": "oklch(0.66 0.146 66)",
-  "chart-3": "oklch(0.62 0.122 170)",
-  "chart-4": "oklch(0.5 0.2 18)",
-  "chart-5": "oklch(0.6 0.2 286)",
+  "chart-1": "oklch(0.52 0.11 264)",
+  "chart-2": "oklch(0.63 0.11 75)",
+  "chart-3": "oklch(0.63 0.1 170)",
+  "chart-4": "oklch(0.54 0.1 20)",
+  "chart-5": "oklch(0.65 0.1 300)",
   "empty-pattern-color": "oklch(0.746 0.117 279.9)",
   sidebar: "oklch(0.948 0.01 251.8)",
   "sidebar-foreground": "oklch(0.108 0.042 264.7)",
@@ -140,11 +142,11 @@ const dark: Palette = {
   border: "oklch(0.956 0.004 252 / 12%)",
   input: "oklch(0.956 0.004 252 / 12%)",
   ring: "oklch(0.713 0.151 277.7)",
-  "chart-1": "oklch(0.58 0.2 264)",
-  "chart-2": "oklch(0.76 0.168 66)",
-  "chart-3": "oklch(0.86 0.17 170)",
-  "chart-4": "oklch(0.6 0.2 18)",
-  "chart-5": "oklch(0.76 0.128 286)",
+  "chart-1": "oklch(0.62 0.13 264)",
+  "chart-2": "oklch(0.72 0.1 75)",
+  "chart-3": "oklch(0.73 0.1 170)",
+  "chart-4": "oklch(0.64 0.11 20)",
+  "chart-5": "oklch(0.73 0.1 300)",
   "empty-pattern-color": "oklch(0.832 0.085 281.4)",
   sidebar: "oklch(0.156 0.017 252)",
   "sidebar-foreground": "oklch(0.956 0.004 252)",
