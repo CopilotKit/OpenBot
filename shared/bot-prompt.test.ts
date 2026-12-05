@@ -326,9 +326,11 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain("lead to materially different work");
       expect(said).toContain("only they know the answer");
       // Two people called Alex: a Bot picked one and posted on most runs. Which one is asked.
-      expect(said).toContain("which one they mean is theirs to say");
       expect(said).toContain(
-        "more than one fits and their words do not tell them apart, ask which one before you act on any of them",
+        "which one they mean is theirs to say before you act on it",
+      );
+      expect(said).toContain(
+        "more than one fits and their words do not tell them apart, ask which one before you change, send, post or share anything that uses any of them",
       );
       expect(said).toContain(
         "giving the ones that fit as the choices: do not pick",
@@ -342,6 +344,70 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       // The open-ended cues that pulled a routine toward questions instead of an answer.
       expect(said).not.toContain("theirs to make");
       expect(said).not.toContain("prefer this to guessing");
+    }
+  });
+
+  /*
+   * The re-measure against Claude (2026-12-04): asked to draft a follow-up to "my most recent
+   * customer call", a Bot asked which call; a draft is the person's to look over, so the pick is the
+   * Bot's to make and say. What only the person knows, and a step that changes or sends, still ask.
+   */
+  test("a choice that is easy to undo is made and said, on every Bot", () => {
+    for (const guidance of [ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE]) {
+      const said = flat(guidance);
+      expect(said).toContain(
+        "a choice that is easy to undo is yours to make, never a question",
+      );
+      expect(said).toContain(
+        "when the work only makes something new for the person to look over before anything goes out (a draft, a new document, sheet or file, an answer in this conversation)",
+      );
+      expect(said).toContain(
+        "start your reply by saying which one you took, name the others",
+      );
+      // A draft needing what only they know is written with a marked gap, not asked first.
+      expect(said).toContain(
+        "a draft or document that needs a detail only they know is still written, with that detail left as a marked gap for them to fill",
+      );
+      // Both halves: what a step needs that only they know, and an act on what exists or reaches
+      // others, still ask.
+      expect(said).toContain(
+        "what only they know that a step needs to be right (the time of an appointment you are booking), and a change to something that already exists or anything that reaches other people, is still asked",
+      );
+      // The which-one rule covers acting on it, never a draft before anything goes out.
+      expect(said).not.toContain("before you act on any of them");
+    }
+  });
+
+  /*
+   * The re-measure against Claude (2026-12-04): a security answer left two-factor sign-in out of its
+   * actions, and an ROI calculator never showed the annual cost its savings are a share of. What a
+   * complete deliverable holds is said once, for every Bot, as a definition, never as "double-check".
+   */
+  test("work handed over covers the request, a calculation's figures and the standard advice", () => {
+    for (const brought of [false, true]) {
+      const all = flat(
+        workingGuidance({ brought, untrusted: "Untrusted." }).join(" "),
+      );
+      expect(all).toContain(
+        "what you hand over covers the whole request: every part they asked for, and what they need to use it",
+      );
+      expect(all).toContain(
+        "a calculation shows every figure it rests on, each as its own labelled line or cell, never only the final number or a figure kept inside a formula. a calculation of a saving, a return or a change starts from where things stand today: show today's total (what it all costs now, how much there is now) on a line of its own, then the change, then the result, even when the result can be reached without it",
+      );
+      expect(all).toContain(
+        "advice on what to do serves the goal behind the question, not only the narrow case it names: give the baseline steps a specialist in that field would list for that goal as well as the ones for the case",
+      );
+      expect(all).toContain(
+        "even ones neither the question nor the sources you found mention",
+      );
+      expect(all).toContain(
+        "keeping a reply short never means leaving one of these out",
+      );
+      // Said once, and with no general instruction to verify: Opus 5 over-verifies on one.
+      expect(
+        all.split("what you hand over covers the whole request"),
+      ).toHaveLength(2);
+      expect(all).not.toContain("double-check");
     }
   });
 
