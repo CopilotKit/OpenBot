@@ -596,6 +596,8 @@ export function check(
 
 export type Job = {
   id: number;
+  html_url?: string;
+  run_id?: number;
   name: string;
   run_attempt: number;
   conclusion: string | null;
