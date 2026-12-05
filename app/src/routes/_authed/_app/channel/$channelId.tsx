@@ -1,8 +1,14 @@
 import { IconListDetails, IconSettings } from "@/components/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Navigate,
+  Outlet,
+  useMatch,
+  useRouter,
+} from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
@@ -16,6 +22,10 @@ import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationActions } from "@/components/channels/conversation-actions";
+import {
+  type OpenSubtask,
+  OpenSubtaskContext,
+} from "@/components/channels/open-subtask";
 import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { useCardsFirst } from "@/components/computer/use-cards-first";
@@ -153,6 +163,47 @@ function RouteComponent() {
   // An artifact opened from a card in the conversation, in the same pane.
   const isShowingArtifact = artifact !== undefined;
 
+  /*
+   * A SUBTASK OPENS IN PLACE OF THE CONVERSATION, AT AN ADDRESS OF ITS OWN
+   * (`$channelId.subtask.$toolCallId.tsx`), as a subagent opens in the coding agents that have them:
+   * its conversation, read whole, and a way back. The conversation stays drawn under it, inert, so
+   * Back finds it as it was left, its turn still running.
+   */
+  const subtaskOpen = useMatch({
+    from: "/_authed/_app/channel/$channelId/subtask/$toolCallId",
+    shouldThrow: false,
+  })?.params.toolCallId;
+  const router = useRouter();
+  // The row that opened the subtask, which takes the focus back when the person comes back.
+  const opener = useRef<HTMLElement | null>(null);
+  const opens = useMemo(
+    (): OpenSubtask => ({
+      hrefOf: (toolCallId) =>
+        router.buildLocation({
+          to: "/channel/$channelId/subtask/$toolCallId",
+          params: { channelId, toolCallId },
+        }).href,
+      open: (toolCallId) => {
+        opener.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        void navigate({
+          to: "/channel/$channelId/subtask/$toolCallId",
+          params: { channelId, toolCallId },
+          search: (previous) => previous,
+          state: { subtaskFromConversation: true },
+        });
+      },
+    }),
+    [channelId, navigate, router],
+  );
+  useEffect(() => {
+    if (subtaskOpen !== undefined) return;
+    if (opener.current?.isConnected) opener.current.focus();
+    opener.current = null;
+  }, [subtaskOpen]);
+
   // Settings, watch, a task's details and an artifact share one pane; opening one clears the others' URL flags.
   const show = (next: "settings" | "watch" | "details" | null) => {
     return navigate({
@@ -231,101 +282,116 @@ function RouteComponent() {
         )
       }
     >
-      <div className="flex flex-col">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
-          className="min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
-          data-slot="conversation-header"
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          data-slot="conversation"
+          inert={subtaskOpen !== undefined}
         >
-          {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <SidebarToggle />
-            <motion.div
-              animate={{ opacity: 1 }}
-              className="shrink-0"
-              initial={headingEnters ? { opacity: 0 } : false}
-              key={`avatar:${named?.name ?? channelId}`}
-              transition={{
-                duration: HEADING_ENTRANCE_SECONDS,
-                ease: EASE_OUT,
-              }}
+          <div className="flex flex-col">
+            <div
+              className="min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              data-slot="conversation-header"
             >
-              <ChannelAvatar participantIds={named?.agentIds ?? []} size={22} />
-            </motion.div>
-            <motion.span
-              animate={
-                prefersReducedMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, transform: "translateY(0px)" }
-              }
-              className="min-w-0 text-sm tracking-tight truncate"
-              title={named?.name}
-              initial={
-                !headingEnters
-                  ? false
-                  : prefersReducedMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
-              }
-              key={`name:${named?.name ?? channelId}`}
-              transition={{
-                duration: HEADING_ENTRANCE_SECONDS,
-                ease: EASE_OUT,
-              }}
-            >
-              {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
-              {named?.name ?? (channel.error ? "Conversation" : null)}
-            </motion.span>
+              {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <SidebarToggle />
+                <motion.div
+                  animate={{ opacity: 1 }}
+                  className="shrink-0"
+                  initial={headingEnters ? { opacity: 0 } : false}
+                  key={`avatar:${named?.name ?? channelId}`}
+                  transition={{
+                    duration: HEADING_ENTRANCE_SECONDS,
+                    ease: EASE_OUT,
+                  }}
+                >
+                  <ChannelAvatar
+                    participantIds={named?.agentIds ?? []}
+                    size={22}
+                  />
+                </motion.div>
+                <motion.span
+                  animate={
+                    prefersReducedMotion
+                      ? { opacity: 1 }
+                      : { opacity: 1, transform: "translateY(0px)" }
+                  }
+                  className="min-w-0 text-sm tracking-tight truncate"
+                  title={named?.name}
+                  initial={
+                    !headingEnters
+                      ? false
+                      : prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, transform: HEADING_ENTRANCE_OFFSET }
+                  }
+                  key={`name:${named?.name ?? channelId}`}
+                  transition={{
+                    duration: HEADING_ENTRANCE_SECONDS,
+                    ease: EASE_OUT,
+                  }}
+                >
+                  {/* Nothing while it loads, unless the list names it; one that could not load is still a conversation. */}
+                  {named?.name ?? (channel.error ? "Conversation" : null)}
+                </motion.span>
+              </div>
+              <div className="flex shrink-0 flex-row gap-1.5">
+                {task ? (
+                  <Button
+                    aria-label="Task details"
+                    aria-pressed={isShowingDetails}
+                    className={isShowingDetails ? "bg-foreground/5" : undefined}
+                    onClick={() => show(isShowingDetails ? null : "details")}
+                    variant="ghost"
+                    size="icon"
+                  >
+                    <IconListDetails className="size-4.5" />
+                  </Button>
+                ) : null}
+                <ComputerChatControls
+                  computerId={agentId}
+                  noComputers={noComputers}
+                  fitsBeside={computerFits}
+                  open={isWatching}
+                  onOpenChange={(open) => show(open ? "watch" : null)}
+                />
+                <Button
+                  aria-label="This conversation's Bot"
+                  aria-pressed={isSettingsOpen}
+                  className={isSettingsOpen ? "bg-foreground/5" : undefined}
+                  disabled={agentId === undefined}
+                  onClick={() => show(isSettingsOpen ? null : "settings")}
+                  variant="ghost"
+                  size="icon"
+                >
+                  <IconSettings className="size-4.5" />
+                </Button>
+              </div>
+            </div>
           </div>
-          <div className="flex shrink-0 flex-row gap-1.5">
-            {task ? (
-              <Button
-                aria-label="Task details"
-                aria-pressed={isShowingDetails}
-                className={isShowingDetails ? "bg-foreground/5" : undefined}
-                onClick={() => show(isShowingDetails ? null : "details")}
-                variant="ghost"
-                size="icon"
-              >
-                <IconListDetails className="size-4.5" />
-              </Button>
-            ) : null}
-            <ComputerChatControls
-              computerId={agentId}
-              noComputers={noComputers}
-              fitsBeside={computerFits}
-              open={isWatching}
-              onOpenChange={(open) => show(open ? "watch" : null)}
+          {agentId && channel.data?.agentIds.length === 1 ? (
+            <BotPausedBanner agentId={agentId} />
+          ) : null}
+          <OpenSubtaskContext.Provider value={opens}>
+            <ChannelBody
+              channel={channel.data}
+              isPending={channel.isPending}
+              waitingForOpenBot={lost}
+              failure={
+                channel.error
+                  ? loadFailure(
+                      channel.error,
+                      conversationLoadFailure(channel.error, organization),
+                    )
+                  : null
+              }
             />
-            <Button
-              aria-label="This conversation's Bot"
-              aria-pressed={isSettingsOpen}
-              className={isSettingsOpen ? "bg-foreground/5" : undefined}
-              disabled={agentId === undefined}
-              onClick={() => show(isSettingsOpen ? null : "settings")}
-              variant="ghost"
-              size="icon"
-            >
-              <IconSettings className="size-4.5" />
-            </Button>
-          </div>
+          </OpenSubtaskContext.Provider>
         </div>
+        {/* A subtask's page, over the conversation it was started in. */}
+        <Outlet />
       </div>
-      {agentId && channel.data?.agentIds.length === 1 ? (
-        <BotPausedBanner agentId={agentId} />
-      ) : null}
-      <ChannelBody
-        channel={channel.data}
-        isPending={channel.isPending}
-        waitingForOpenBot={lost}
-        failure={
-          channel.error
-            ? loadFailure(
-                channel.error,
-                conversationLoadFailure(channel.error, organization),
-              )
-            : null
-        }
-      />
     </DetailPanel>
   );
 }
