@@ -11,6 +11,7 @@
 import { notRun } from "./approval-outcomes";
 import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
 import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
+import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "./send-file";
@@ -328,6 +329,17 @@ export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
  * every Bot reads it, and the one read-through is bounded ("once") because Anthropic found open-ended
  * verify instructions make its newest models over-check.
  *
+ * "NOT FOUND" ONLY AFTER A SEARCH THAT COULD HAVE FOUND IT (round 3, re-measured on staging). Asked
+ * where a roadmap's plans stood, a Bot said "I found no item for the $5/month self-serve plan", which
+ * was there and Complete. Its one search for it was a query whose pattern could not match the title
+ * (`LIKE '%\$5%'`, the backslash taken literally), and its other reads had left Complete items out.
+ * Nothing in the result said the search was wrong: an empty answer looks the same either way. So
+ * the rule is about the claim, for any search in any app: an empty result from one wording, a
+ * filtered list or one page proves nothing, and the Bot tries the words the thing may go by, or
+ * reads the whole list, before it says something is missing. Anthropic's account of its research
+ * agents found they "default to overly long, specific queries that return few results" and told
+ * them to start wide and narrow; its tool-writing guide asks for "many small and targeted searches".
+ *
  * NOT A JUDGE. The unfinished-ending check reads how a turn ended, from a few hundred characters of
  * each result; it cannot hold a draft against everything the turn read, and Claude's own products
  * run no grader on a person's turn. A check that could would be a second model rereading every
@@ -335,14 +347,16 @@ export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
  */
 const GROUNDING_LINES = [
   "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
-  "what was asked, whether it is settled, what kind of thing it is), open it and read that part. A",
-  "title, invite list, sender, subject, preview, label, status or someone's summary says which items",
-  "to open first, never the answer either way: people join calls uninvited, invitees don't turn up,",
-  "labels go stale, summaries leave things out. So open every item that could qualify, however long",
-  "the list; leave unopened only what plainly could not, whatever it says inside, such as an automatic",
-  "receipt. When an item cannot be read, decide from what you have and, in your answer, never in a",
-  "line while you work, say which items you decided that way, and on what: 'no transcript, so I went",
-  "by the invite list'.",
+  "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
+  "preview, label, status or someone's summary says which items to open first, never the answer",
+  "either way: people join calls uninvited, labels go stale, summaries leave things out. So open every",
+  "item that could qualify, however long the list; leave unopened only what plainly could not,",
+  "whatever it says inside, such as an automatic receipt. When an item cannot be read, decide from",
+  "what you have and, in your answer, never in a line while you work, say which items you decided",
+  "that way, and on what: 'no transcript, so I went by the invite list'.",
+  "",
+  "Say something is missing only after a search that could have found it: try the other words it may",
+  "go by, or read the whole list.",
   "",
   "Write only what you read. Every fact in your reply or in anything you draft, send, post or save",
   "comes from something you read in this conversation: what happened, what someone said, felt or",
@@ -684,6 +698,12 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
  * something new for them to look over is chosen and said; a change to what exists, or anything that
  * reaches other people, is still asked, and so is what only they know (the time of their dentist
  * appointment, which stays a question).
+ *
+ * THE LAST SENTENCE ENDS WITH THE RULE EVERY CHECK READS (`asking-rule.ts`): what only they know is
+ * never stood in for by a placeholder in anything saved or sent. On staging a Bot whose question had
+ * been sent back put "Dentist appointment [time TBD]" on a calendar; this is the line that says not
+ * to. The checks carry the whole rule; the Bot is told the clause it acts on, because every connected
+ * Bot is sent this section and its standing role has a byte budget.
  */
 const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "A choice that is easy to undo is yours to make, never a question. When the work only makes",
@@ -694,7 +714,7 @@ const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "switch with one message. A draft or document that needs a detail only they know is still",
   "written, with that detail left as a marked gap for them to fill. What only they know that a step",
   "needs to be right (the time of an appointment you are booking), and a change to something that",
-  "already exists or anything that reaches other people, is still asked.",
+  `already exists or anything that reaches other people, is still asked once you have looked: ${NO_STAND_IN_CLAUSE}.`,
 ];
 
 /**
@@ -1544,32 +1564,53 @@ export function promptSection(
  *   newest activity up to now is read, wherever it could be, and what later activity settled is not
  *   reported as open.
  *
+ * Round 3, re-measured on staging with the rules above in place (Opus 5.5 High):
+ *
+ * - THE DEADLINE IS THE ONE THE DATA RECORDS. The Bot got "due today" right and still listed three
+ *   of the cycle's items under "behind", saying "I treated each roadmap week as its deadline. The
+ *   database only records the cycle number". The page planned the cycle week by week; nothing gave
+ *   those weeks as due dates. So lateness is judged only by a deadline the source records: the
+ *   item's own due date or time where it has one (a first wording, "in its own unit", had a Bot go
+ *   by the cycle's end over an item's own due time that had passed), or else the end of its cycle,
+ *   sprint, milestone or quarter. A plan's week, day or order is no deadline.
+ * - NEWER REPLIES ON OLDER THREADS. The customer's newest ask was a reply posted at 12:17 that day
+ *   in a thread started five weeks before, in the channel shared with them, and it never named the
+ *   customer. The Bot read the channel from the last call on, and a channel's history holds only the
+ *   messages that start threads, filtered by when they were posted (Slack's conversations.history,
+ *   whose replies come from conversations.replies), so the thread was outside the window; and it
+ *   searched by the customer's name, which the reply never said. It reported the day before's
+ *   "topics?" post as the latest. A help desk listed by when tickets were opened, and a page list by
+ *   creation date, drop newer activity the same way. So the rule says what drops out (a list read
+ *   from a start date or by when items were opened, a search by a name) and to search the shared
+ *   place itself by date or last update, which finds replies too (a chat search with the channel and
+ *   a date, a help desk's updated-since): reading a busy channel's history page by page back to an
+ *   old thread is where a Bot gave up.
+ *
  * No app or tool is named: the same holds for a tracker, a thread, a CRM record or a page, and for
  * a connected Bot as much as a built-in one. A time a result gives in UTC is turned into the
  * person's zone first, since an app's timestamps are often UTC and the day can differ.
  */
 const DATES_AND_STATE_LINES = [
-  "Read every date and time against now: today's date and the time you are told below, in the",
-  "person's time zone. Turn a time a result gives in UTC or another zone into theirs before you compare",
-  "it, since the day can differ.",
+  "Read every date and time against now (today's date and time below, in the person's zone), turning",
+  "a UTC or other-zone time into theirs first: the day can differ.",
   "",
-  "Something due or ending today is due today, not late, overdue or behind, and so is anything due",
-  "later. It is late only once its day has passed, or its time of day when it has one. When you report",
-  "what is late or behind, count only what is past its date and still not done, and give what is due",
-  "today apart from it, as due today.",
+  "Judge what is late only by a deadline the source records: an item's own due date or time, or else",
+  "the end of its cycle, sprint, milestone or quarter. A plan's week, day or order is no deadline.",
+  "Due or ending today is due today, not late: late is once its day has passed, or its time when it",
+  "has one. Count as behind only what is past due and not done; give what is due today apart.",
   "",
-  "Work out a relative window, such as 'today', 'yesterday', 'this morning', 'the last 24 hours', 'this",
-  "week', 'last week' or 'this cycle', from now in the person's time zone, and say the dates you used,",
-  "such as 'last week (Mon Nov 23 to Sun Nov 29)'. Where it could mean more than one span, take the",
-  "usual reading, say which, and carry on.",
+  "Work out a relative window ('yesterday', 'the last 24 hours', 'last week') from now in the",
+  "person's zone, and say the dates you used, such as 'last week (Mon Nov 23 to Sun Nov 29)'.",
+  "Where it could mean more than one span, take the usual reading, say which, and carry on.",
   "",
-  "Before you report how something stands, such as its status, what is still open, or what someone is",
-  "waiting on, read its newest activity up to now: the latest messages, replies, comments, edits and",
-  "updates in every source you hold that could have them, not only the first results you found.",
-  "Results are often sorted by relevance or oldest first, so look for the newest. Something that later",
-  "activity settled (answered, done, decided, cancelled or replaced) is not open: leave it out, or give",
-  "it as settled, with when. Anything newer, today's included, goes in. When what you report could have",
-  "changed since, say when it is from, such as 'as of 12:17 today'.",
+  "Before you report how something stands (its status, what is open, what someone last asked or is",
+  "waiting on), read every source that could hold it through to its newest activity: messages,",
+  "replies, comments, edits. A list read from a start date or by when items were opened misses new",
+  "replies on older threads, tickets and pages, and a search for a name misses what never says it,",
+  "so also search the shared place itself by date or last update, which finds replies too. What",
+  "later activity settled (answered, done, decided, cancelled, replaced) is not open: leave it out,",
+  "or give it as settled, with when. When what you report could have changed since, say when it is",
+  "from, such as 'as of 12:17 today'.",
 ];
 
 export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);

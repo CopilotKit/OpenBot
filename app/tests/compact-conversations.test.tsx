@@ -145,6 +145,25 @@ test("a compact row keeps the unread dot and the pin", () => {
   expect(plain.container.querySelector("[data-slot=pinned]")).toBeNull();
 });
 
+/*
+ * Reported with a screenshot: on a pinned row the pin came after the unread dot and pushed it out of
+ * the column the other rows' dots are in. The dot is last, in a place kept on every row; the pin is
+ * before it.
+ */
+test("the unread dot is last in its row, in a place kept when nothing is unread, and the pin is before it", () => {
+  const pinned = compactRow({ unread: true, pinned: true });
+  const dot = pinned.container.querySelector("[data-slot=unread-dot]");
+  expect(dot?.parentElement?.lastElementChild).toBe(dot);
+  expect(dot?.previousElementSibling?.getAttribute("data-slot")).toBe("pinned");
+
+  const read = compactRow({ unread: false, pinned: true });
+  const place = read.container.querySelector("[data-slot=pinned]")
+    ?.nextElementSibling as HTMLElement;
+  expect(place.getAttribute("aria-hidden")).toBe("true");
+  expect(place.className).toContain("size-2");
+  expect(place.parentElement?.lastElementChild).toBe(place);
+});
+
 test("the view this browser remembers, Compact unless Detailed was chosen", () => {
   expect(readConversationView(null)).toBe("compact");
   expect(readConversationView("detailed")).toBe("detailed");

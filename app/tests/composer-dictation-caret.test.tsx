@@ -172,7 +172,11 @@ async function shot(page: Page, engine: Engine, name: string) {
 async function open(
   engine: Engine,
   source: Source,
-  options: { draft?: string; layout?: "compact" | "default" } = {},
+  options: {
+    draft?: string;
+    layout?: "compact" | "default";
+    locked?: boolean;
+  } = {},
 ) {
   const browser = await browserFor(engine);
   const context = await browser.newContext({
@@ -198,6 +202,7 @@ async function open(
   const query = new URLSearchParams({ source });
   if (options.draft) query.set("draft", options.draft);
   if (options.layout === "default") query.set("layout", "default");
+  if (options.locked) query.set("locked", "1");
   if (theme === "dark") query.set("theme", "dark");
   if (source === "recording" && toneMicrophone) query.set("microphone", "tone");
   await page.goto(`${ORIGIN}/?${query}`);
@@ -334,6 +339,38 @@ describe.skipIf(!asked)("The caret after dictation", () => {
           .getByRole("button", { name: "Dictate a message" })
           .waitFor({ timeout: 8000 });
         await until(() => caret(page), caretAt(kept));
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    /*
+     * A Bot's box (`lockedAgent`, home's box when a Bot in the Bots panel is pressed) draws that Bot's
+     * chip first in the words without it being in the box's own value: the dictated words, and the
+     * caret after them, are measured with the chip in front.
+     */
+    test(`${engine} web, a Bot's box: the words go after the Bot's chip, and the caret ends after them`, async () => {
+      const { page, context, box } = await open(engine, "web", {
+        layout: "default",
+        locked: true,
+      });
+      try {
+        const chip = (await box.textContent()) ?? "";
+        expect(chip).toContain("General Assistant");
+        await page.getByRole("button", { name: "Dictate a message" }).click();
+        await until(async () => {
+          const text = (await box.textContent()) ?? "";
+          return text.endsWith(WEB_HEARD) && text.startsWith(chip.trimEnd());
+        }, true);
+        const heard = (await box.textContent()) ?? "";
+        await shot(page, engine, "web-locked");
+        await until(() => caret(page), caretAt(heard));
+        await box.press("Enter");
+        await page
+          .getByRole("button", { name: "Dictate a message" })
+          .waitFor({ timeout: 8000 });
+        await page.keyboard.type(" now");
+        await until(() => caret(page), caretAt(`${heard} now`));
       } finally {
         await context.close();
       }

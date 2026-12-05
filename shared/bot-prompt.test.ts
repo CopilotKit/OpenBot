@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import {
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
@@ -376,6 +377,22 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       );
       // The which-one rule covers acting on it, never a draft before anything goes out.
       expect(said).not.toContain("before you act on any of them");
+    }
+  });
+
+  /*
+   * Staging (PX-12, 2026-12-05): a Bot whose question about its person's dentist appointment was sent
+   * back put "Dentist appointment [time TBD]" on their calendar. Every Bot, connected ones included,
+   * reads the one rule the checks read: what only the person can answer, when the looking is done,
+   * and no stand-in for it in anything saved or sent.
+   */
+  test("what only the person can answer is asked, and never stood in for, on every Bot", () => {
+    for (const guidance of [ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE]) {
+      expect(flat(guidance)).toContain(
+        flat(
+          `anything that reaches other people, is still asked once you have looked: ${NO_STAND_IN_CLAUSE}.`,
+        ),
+      );
     }
   });
 
@@ -1011,6 +1028,14 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       // line, which would leak the Bot's deciding into the chat (R4's rule).
       expect(said).toContain("in your answer, never in a line while you work");
       expect(said).toContain("'no transcript, so i went by the invite list'");
+      // Round 3 (staging): "I found no item" for a Complete item, after one search whose pattern could
+      // not match its title. Missing is said only after a search that could have found it.
+      expect(said).toContain(
+        "say something is missing only after a search that could have found it",
+      );
+      expect(said).toContain(
+        "try the other words it may go by, or read the whole list",
+      );
       // Every factual claim traces to a source read in this conversation, drafts included.
       expect(said).toContain("write only what you read");
       expect(said).toContain(
