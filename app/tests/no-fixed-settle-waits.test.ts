@@ -99,6 +99,14 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 2,
     why: "lets a typeahead's search, which waits for typing to stop, be asked and answered",
   },
+  "queued-send-busy-browser.test.tsx": {
+    most: 4,
+    why: "lets a held conversation refuse a queued message, then proves it goes once, and that one removed never goes",
+  },
+  "queued-send-locked-browser.test.tsx": {
+    most: 3,
+    why: "polls the fake server for the Stop, lets the held lock refuse a send, then proves the message goes once",
+  },
   "roster-working.test.tsx": {
     most: 3,
     why: "polls the fake server for a read, and proves a row's Working is not settled back",
