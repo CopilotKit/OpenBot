@@ -710,7 +710,6 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
     expect(said).toContain("or offer more work");
     expect(said).toContain("recap your steps");
-    expect(said).toContain("repeat a summary you already gave");
     expect(said).toContain("makes sense on its own");
     // Generative UI is untouched by the length rule.
     expect(said).toContain(
@@ -726,7 +725,9 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).not.toContain(
       "then anything you could not confirm, a sentence each",
     );
-    expect(said).toContain("say what you checked, read back or left out");
+    expect(said).toContain(
+      "say what you checked, read back, left out or got past",
+    );
     expect(said).toContain(
       "a whole report is: 'i saved this week's 4 invoices to [invoices, week 46](link) and posted the list in #finance.",
     );
@@ -745,10 +746,10 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     // Claude Opus 5.5, and gone with these lines.
     const said = flat(REPLY_GUIDANCE);
     expect(said).toContain(
-      "a line you write while you work is for someone who has not seen your reasoning. say what you are doing with what you found.",
+      "a line you write while you work is for someone who has not seen your reasoning or tools. say what you are doing with what you found.",
     );
     expect(said).toContain(
-      "never say which of several near matches you picked or that one matched ('exactly one matches', 'the name matches'): that is your reasoning, not news for them.",
+      "never say which of several near matches you picked or that one matched ('exactly one matches', 'the name matches')",
     );
     expect(said).toContain("never 'the user', never an id they did not give.");
     expect(said).toContain(
@@ -778,7 +779,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       "before your first step, say in one short line what you are about to do",
     );
     expect(said).toContain(
-      "write a one-line update at each natural milestone: when you finish a part, find something that changes the picture, or change your approach, and whenever ten or so steps have gone by without a word",
+      "write a one-line update at each natural milestone: when you finish a part or find something that changes the picture, and whenever ten or so steps have gone by without a word",
     );
     expect(said).toContain("never narrate step by step");
     expect(said).toContain("never repeat an earlier update");
@@ -796,6 +797,30 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(
         flat(workingGuidance({ brought, untrusted: "" }).join(" ")),
       ).toContain("keep them in the picture every now and then");
+  });
+
+  test("a line said while working never narrates the Bot's own trouble, and a report is given once", () => {
+    // Round 3 on staging (2026-12-05), from the stored threads: "The shell kept its directory from
+    // before; rerunning in place." (PX-27) and "The edit didn't apply because of a folder mix-up. I'm
+    // rerunning it with the full path" (PX-29), each beside the call that fixed the path. Changing
+    // approach was named as a milestone to report, which invited them.
+    const said = flat(REPLY_GUIDANCE);
+    expect(said).not.toContain("or change your approach");
+    expect(said).toContain(
+      "never your own trouble: a missing path, a retry, a rerun. a failure is news only if it changes what they get.",
+    );
+    // PX-38: "I couldn't get an actual time", then a second full report with 11:00 AM. A change
+    // after the report is one short message, marked.
+    expect(said).toContain(
+      "with the result or a link to it, once: a later change to it is one short message starting 'correction:', with only what changed.",
+    );
+    // Nor does the report tell of a failure the Bot got past.
+    expect(said).toContain("read back, left out or got past");
+    // Every Bot is told it the same way, OpenBot's own and a brought one.
+    for (const brought of [false, true])
+      expect(
+        flat(workingGuidance({ brought, untrusted: "" }).join(" ")),
+      ).toContain("never your own trouble");
   });
 
   test("a run nobody is watching writes no progress lines, only its answer", () => {
@@ -816,7 +841,6 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     expect(said).toContain(
       "say what you can do, what you did and what did not work as things done in their apps",
     );
-    expect(said).toContain("'i looked into each account separately'");
     expect(said).toContain("'i've started this as a task'");
     expect(said).toContain(
       "never name a tool, a function or an app action's code name, in code formatting or otherwise",
