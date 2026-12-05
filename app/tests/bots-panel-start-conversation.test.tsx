@@ -15,10 +15,10 @@ import { test } from "./renderer-crash";
  * Reported from dogfooding, on the web: "you can't start a conversation with a bot from the Bot
  * panel (or at least it's confusing enough that I wasn't able to find it)". Each Bot in the panel
  * said "No conversations with this Bot yet." with nothing to click; the only way in was the Bot's
- * name, its page, and Message there. Now pressing the Bot itself opens home's message box with the
- * Bot in it for good (`/?bot=`), and opens the Bot in the panel, the only one open, with its New
- * conversation row first under it and selected, as a conversation's row is while it is open.
- * Pressing the open Bot again closes it; its page is the gear on its row.
+ * name, its page, and Message there. Now pressing a Bot opens it in the panel, the only one open,
+ * with its New conversation row first under it, which opens home's message box with the Bot in it
+ * for good (`/?bot=`), selected as a conversation's row is while it is open. Pressing the open Bot
+ * again closes it; its page is the gear on its row.
  *
  * Rendered in a real browser, because what was wrong is what a person sees and clicks. The strip,
  * the panel and the shell are the app's own, with the app's stylesheet
@@ -28,10 +28,13 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both.
  * With OPENBOT_APP_SHOTS=<dir> it saves the panel, light and dark, in a desktop window with Chief of
- * Staff pressed and a narrow one, as bots-panel-<engine>-<width>-<theme>.png.
+ * Staff pressed and a narrow one, as bots-panel-<engine>-<width>-<theme>.png. With
+ * OPENBOT_APP_VIDEOS=<dir> it records the panel opening, switching and closing Bots, light and dark,
+ * as bots-panel-<engine>-<theme>.webm.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
+const videos = process.env.OPENBOT_APP_VIDEOS;
 
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
@@ -214,11 +217,23 @@ async function open(
   {
     theme = "light",
     width = 1000,
-  }: { theme?: "light" | "dark"; width?: number } = {},
+    video,
+  }: { theme?: "light" | "dark"; width?: number; video?: string } = {},
 ): Promise<Page> {
+  /*
+   * A recording is one pixel to a point whatever the window's scale, so for one, the window is twice
+   * the size and the page is drawn at twice its size in it (`zoom`): the same layout, as sharp as the
+   * screenshots.
+   */
+  const scale = video ? 2 : 1;
+  const viewport = {
+    width: width * scale,
+    height: (width < 768 ? 820 : 640) * scale,
+  };
   const page = await browser.newPage({
-    viewport: { width, height: width < 768 ? 820 : 640 },
-    deviceScaleFactor: 2,
+    viewport,
+    deviceScaleFactor: video ? 1 : 2,
+    ...(video ? { recordVideo: { dir: video, size: viewport } } : {}),
   });
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
@@ -228,7 +243,7 @@ async function open(
     if (at === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/shell.js"></script></body></html>`,
+        body: `<!doctype html><html lang="en" class="${theme}"${scale === 1 ? "" : ` style="zoom: ${scale}"`}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/shell.js"></script></body></html>`,
       });
     if (at === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
@@ -271,9 +286,9 @@ function botItem(page: Page, name: string): Locator {
     .filter({ has: page.locator('[data-slot="bot-row"]', { hasText: name }) });
 }
 
-/** A Bot's own link in its row: not its gear, "<Bot> settings". */
+/** A Bot's own button in its row, which opens and closes it: not its gear, "<Bot> settings". */
 function botLink(page: Page, name: string): Locator {
-  return botItem(page, name).getByRole("link", {
+  return botItem(page, name).getByRole("button", {
     name: new RegExp(`^${name}(?!.* settings$)`),
   });
 }
@@ -290,19 +305,18 @@ async function where(page: Page) {
 }
 
 describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
-  test("pressing a Bot opens home's box for it and opens it, New conversation selected as a conversation is; pressing it again closes it", async () => {
+  test("pressing a Bot opens it and the page stays; New conversation opens home's box for it, selected as a conversation is; pressing the Bot again closes it", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);
       try {
         const chief = botItem(page, "Chief of Staff");
         await botLink(page, "Chief of Staff").click();
-        await page.locator('[data-page="/"]').waitFor();
+        await chief.getByText("Weekly priorities").waitFor();
         expect({ engine, ...(await where(page)) }).toEqual({
           engine,
-          page: "/",
-          agent: "chief-of-staff",
+          page: "/bots",
+          agent: "",
         });
-        await chief.getByText("Weekly priorities").waitFor();
         const under = chief.locator('[data-slot="bot-row"] ~ div a');
         expect({ engine, rows: await under.allTextContents() }).toEqual({
           engine,
@@ -315,6 +329,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         const fresh = chief.getByRole("link", {
           name: "New conversation with Chief of Staff",
         });
+        await still(page);
         const [rowBox, conversationBox] = await Promise.all([
           fresh.boundingBox(),
           chief.locator('[data-slot="bot-conversation-row"]').boundingBox(),
@@ -324,10 +339,19 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           sameLeft: rowBox?.x === conversationBox?.x,
           sameWidth: rowBox?.width === conversationBox?.width,
         }).toEqual({ engine, sameLeft: true, sameWidth: true });
+
+        await fresh.click();
+        await page.locator('[data-page="/"]').waitFor();
         expect({
           engine,
+          ...(await where(page)),
           selected: await fresh.getAttribute("data-status"),
-        }).toEqual({ engine, selected: "active" });
+        }).toEqual({
+          engine,
+          page: "/",
+          agent: "chief-of-staff",
+          selected: "active",
+        });
 
         // Selected as a conversation's row is while it is open: the same fill and the same words' colour.
         const look = (row: Locator) =>
@@ -335,6 +359,8 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
             const style = getComputedStyle(element);
             return { fill: style.backgroundColor, words: style.color };
           });
+        await page.mouse.move(900, 600);
+        await still(page);
         const freshLook = await look(fresh);
         const conversation = chief.locator(
           '[data-slot="bot-conversation-row"]',
@@ -342,6 +368,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await conversation.click();
         await page.locator('[data-page="/channel/c-1"]').waitFor();
         await page.mouse.move(900, 600);
+        await still(page);
         expect({ engine, look: freshLook }).toEqual({
           engine,
           look: await look(conversation),
@@ -375,6 +402,98 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
+  /*
+   * A Bot's conversations grow out of its row as it opens and shrink back as it closes, so pressing
+   * another Bot reads as one list moving rather than rows jumping. With reduced motion they arrive
+   * at their height at once, and only fade.
+   */
+  test("opening a Bot grows its conversations from its row, and pressing another shrinks it as the other grows; reduced motion does not move them", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser);
+      try {
+        /** The list's height under each Bot, read every frame for `frames` frames after `press`. */
+        const heights = (press: string, names: string[], frames = 30) =>
+          page.evaluate(
+            async ({ press, names, frames }) => {
+              const item = (name: string) =>
+                [...document.querySelectorAll("li")].find((each) =>
+                  each
+                    .querySelector('[data-slot="bot-row"]')
+                    ?.textContent?.includes(name),
+                );
+              const height = (name: string) =>
+                Math.round(
+                  item(name)?.children[1]?.getBoundingClientRect().height ?? 0,
+                );
+              item(press)
+                ?.querySelector<HTMLButtonElement>("button[aria-expanded]")
+                ?.click();
+              const read: number[][] = [];
+              for (let frame = 0; frame < frames; frame++) {
+                await new Promise((done) => requestAnimationFrame(done));
+                read.push(names.map(height));
+              }
+              return read;
+            },
+            { press, names, frames },
+          );
+        const chief = botItem(page, "Chief of Staff");
+        /** Opened once and closed again, so its conversations are read and the list is its height. */
+        const readied = async () => {
+          await botLink(page, "Chief of Staff").click();
+          await chief.getByText("Weekly priorities").waitFor();
+          await still(page);
+          const full = Math.round(
+            (await chief.locator('[data-slot="bot-row"] + div').boundingBox())
+              ?.height ?? 0,
+          );
+          await botLink(page, "Chief of Staff").click();
+          await chief
+            .getByText("Weekly priorities")
+            .waitFor({ state: "detached" });
+          await still(page);
+          return full;
+        };
+        const full = await readied();
+        const opening = await heights("Chief of Staff", ["Chief of Staff"]);
+        const between = (value: number) => value > 0 && value < full;
+        expect({
+          engine,
+          grew: opening.some(([value]) => between(value ?? 0)),
+          // Never past its rows, and settled at their height.
+          never: opening.every(([value]) => (value ?? 0) <= full),
+          settled: opening.at(-1)?.[0],
+        }).toEqual({ engine, grew: true, never: true, settled: full });
+
+        const switching = await heights("General Assistant", [
+          "Chief of Staff",
+          "General Assistant",
+        ]);
+        expect({
+          engine,
+          shrank: switching.some(([value]) => between(value ?? 0)),
+          closed: switching.at(-1)?.[0],
+          bothMoving: switching.some(
+            ([closing, opening]) => (closing ?? 0) > 0 && (opening ?? 0) > 0,
+          ),
+        }).toEqual({ engine, shrank: true, closed: 0, bothMoving: true });
+
+        // Read once, when a row is drawn: reloaded with reduced motion asked for.
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.reload();
+        await panel(page).getByText("Knowledge").waitFor();
+        const reducedFull = await readied();
+        const reduced = await heights("Chief of Staff", ["Chief of Staff"], 3);
+        expect({ engine, first: reduced[0]?.[0] }).toEqual({
+          engine,
+          first: reducedFull,
+        });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
   test("only the open Bot has a gear, between its name and its caret, the caret's size, and it opens the Bot's page", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);
@@ -390,9 +509,8 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           name: "Chief of Staff settings",
         });
         await gear.waitFor();
-        const caret = chief.getByRole("button", {
-          name: "Hide Chief of Staff's conversations",
-        });
+        await still(page);
+        const caret = chief.locator('[data-slot="bot-caret"]');
         const [nameBox, gearBox, caretBox] = await Promise.all([
           botLink(page, "Chief of Staff").boundingBox(),
           gear.boundingBox(),
@@ -415,20 +533,23 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           sameLine: true,
           sameSize: true,
         });
-        // The caret's hover, too.
-        await gear.hover();
-        const hovered = await gear.evaluate(
+        // A square with a hover of its own, filled when the pointer is on it.
+        await page.mouse.move(900, 600);
+        const rest = await gear.evaluate(
           (link) => getComputedStyle(link).backgroundColor,
         );
-        await caret.hover();
-        expect({
+        await gear.hover();
+        let hovered = rest;
+        for (let tries = 0; hovered === rest && tries < 20; tries++) {
+          await page.waitForTimeout(50);
+          hovered = await gear.evaluate(
+            (link) => getComputedStyle(link).backgroundColor,
+          );
+        }
+        expect({ engine, hovers: hovered !== rest }).toEqual({
           engine,
-          sameHover:
-            hovered ===
-            (await caret.evaluate(
-              (button) => getComputedStyle(button).backgroundColor,
-            )),
-        }).toEqual({ engine, sameHover: true });
+          hovers: true,
+        });
 
         await gear.click();
         await page.locator('[data-page="/bots/chief-of-staff"]').waitFor();
@@ -438,18 +559,23 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
-  test("every Bot has its caret in one column: light while closed, the open caret's colour on hover, and pressing it opens the Bot", async () => {
+  test("every Bot has its caret in one column: light while closed, full colour open or hovered, turned while closed, and pressing it opens the Bot", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);
       try {
         await botLink(page, "Chief of Staff").click();
         await botItem(page, "Chief of Staff")
-          .getByRole("button", { name: "Hide Chief of Staff's conversations" })
+          .getByText("Weekly priorities")
           .waitFor();
+        await still(page);
         const caret = (name: string) =>
           botItem(page, name).locator('[data-slot="bot-caret"]');
         const colour = (name: string) =>
           caret(name).evaluate((element) => getComputedStyle(element).color);
+        const turn = (name: string) =>
+          caret(name)
+            .locator("svg")
+            .evaluate((element) => getComputedStyle(element).rotate);
         const boxes = await Promise.all(
           ["Chief of Staff", "General Assistant", "Knowledge"].map((name) =>
             caret(name).boundingBox(),
@@ -459,10 +585,15 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           engine,
           lefts: boxes.map((box) => box?.x),
           widths: boxes.map((box) => box?.width),
+          turns: [
+            await turn("Chief of Staff"),
+            await turn("General Assistant"),
+          ],
         }).toEqual({
           engine,
           lefts: Array(3).fill(boxes[0]?.x),
           widths: Array(3).fill(boxes[0]?.width),
+          turns: ["none", "-90deg"],
         });
         await page.mouse.move(900, 600);
         const open = await colour("Chief of Staff");
@@ -480,10 +611,10 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           hovered: open,
         });
 
-        // A closed caret is no button of its own: pressing it presses the Bot, which opens it.
+        // No button of its own: pressing it presses the Bot, which opens it.
         await caret("General Assistant").click({ force: true });
-        await page
-          .locator('[data-page="/"][data-agent="general-assistant"]')
+        await botItem(page, "General Assistant")
+          .getByText("No conversations with this Bot yet.", { exact: true })
           .waitFor();
         expect({
           engine,
@@ -497,7 +628,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
-  /* #2936's + did what pressing the Bot does now; no Bot's row has one. */
+  /* #2936's + started a conversation from a Bot's row; New conversation under the open Bot does. */
   test("no Bot's row has a +", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);
@@ -529,8 +660,9 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await botLink(page, "Chief of Staff").click();
         const chief = botItem(page, "Chief of Staff");
         await chief.getByText("Weekly priorities").waitFor();
+        await still(page);
         const line = await chief
-          .locator('[data-slot="bot-row"] + div')
+          .locator('[data-slot="bot-conversations"]')
           .boundingBox();
         const orb = await botItem(page, "General Assistant")
           .locator(".bot-orb")
@@ -558,11 +690,12 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         await chief
           .getByText("Weekly priorities")
           .waitFor({ state: "detached" });
+        // The gear fades out with the Bot it was on.
+        await still(page);
         expect({
           engine,
-          agent: (await where(page)).agent,
+          page: (await where(page)).page,
           linksInSentence: await general.locator("p a").count(),
-          // The gear went with it.
           gears: await panel(page)
             .getByRole("link", { name: / settings$/ })
             .evaluateAll((links) =>
@@ -570,7 +703,7 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
             ),
         }).toEqual({
           engine,
-          agent: "general-assistant",
+          page: "/bots",
           linksInSentence: 0,
           gears: ["General Assistant settings"],
         });
@@ -580,11 +713,15 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
-  test("in a narrow window, pressing a Bot closes the sidebar over home's box for it", async () => {
+  test("in a narrow window, a Bot's New conversation closes the sidebar over home's box for it", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser, { width: 400 });
       try {
         await botLink(page, "Knowledge").click();
+        const fresh = botItem(page, "Knowledge").getByRole("link", {
+          name: "New conversation with Knowledge",
+        });
+        await fresh.click();
         await page.locator('[data-page="/"]').waitFor();
         await page
           .locator('[data-slot="sidebar"][data-mobile="true"]')
@@ -599,6 +736,58 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       }
     }
   }, 120_000);
+
+  test.skipIf(!videos)(
+    "videos of the Bots panel opening, switching and closing Bots, light and dark",
+    async () => {
+      if (!videos) return;
+      mkdirSync(videos, { recursive: true });
+      for (const [engine, browser] of engines) {
+        // Once without a camera first: the first page a browser opens is slow to answer a press.
+        await (await open(browser)).close();
+        for (const theme of ["light", "dark"] as const) {
+          const page = await open(browser, { theme, video: videos });
+          const pause = (ms: number) => page.waitForTimeout(ms);
+          /** The pointer to a Bot, and a press there, as a person would. */
+          const press = async (target: Locator) => {
+            const box = await target.boundingBox();
+            if (!box) throw new Error("nothing to press");
+            await page.mouse.move(box.x + 60, box.y + box.height / 2, {
+              steps: 12,
+            });
+            await pause(250);
+            await page.mouse.down();
+            await page.mouse.up();
+            await pause(900);
+          };
+          try {
+            await page.mouse.move(700, 500);
+            await pause(800);
+            await press(botLink(page, "Chief of Staff"));
+            await press(botLink(page, "General Assistant"));
+            await press(botLink(page, "Chief of Staff"));
+            await press(botLink(page, "Chief of Staff"));
+            await press(botLink(page, "Knowledge"));
+            await press(botLink(page, "Chief of Staff"));
+            await press(
+              botItem(page, "Chief of Staff").getByRole("link", {
+                name: "New conversation with Chief of Staff",
+              }),
+            );
+            await pause(600);
+          } finally {
+            const video = page.video();
+            await page.close();
+            await video?.saveAs(
+              join(videos, `bots-panel-${engine}-${theme}.webm`),
+            );
+            await video?.delete();
+          }
+        }
+      }
+    },
+    240_000,
+  );
 
   test.skipIf(!shots)(
     "screenshots of the Bots panel, light and dark, in a desktop window and a narrow one",

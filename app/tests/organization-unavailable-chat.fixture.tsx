@@ -113,8 +113,8 @@ queryClient.setQueryData(agentKeys.list(false), [
  */
 /**
  * Opened on the Bots panel, the page is the panel and stays the panel, as the app's sidebar stays
- * whatever page it opens: pressing a closed Bot opens it in the panel and goes home with it, and home
- * would otherwise take the panel's place.
+ * whatever page it opens: a Bot's New conversation goes home with it, and home would otherwise take
+ * the panel's place.
  */
 const PANEL_ONLY = location.pathname === "/bots-panel";
 

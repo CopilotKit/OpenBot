@@ -20,6 +20,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MotionGlobalConfig } from "motion/react";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
@@ -47,9 +48,9 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * The Bots section's panel: every Bot, newest conversation first, all closed and one open at a time,
- * with its latest conversations read from the server by Bot. Pressing a closed Bot starts a
- * conversation with it; pressing the open Bot, or its caret, closes it, and its gear opens its page.
- * Show more reads the next five; the search narrows Bots by name.
+ * with its latest conversations read from the server by Bot. Pressing a Bot opens or closes it; New
+ * conversation under the open Bot starts one with it, and its gear opens its page. Show more reads the
+ * next five; the search narrows Bots by name.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -78,6 +79,12 @@ const asked: string[] = [];
 const BOTS_PATH = `${ORGANIZATION_PATH}/bots`;
 
 beforeAll(() => {
+  /*
+   * A Bot's conversations grow and shrink as it opens and closes, and the gear fades. This page's
+   * stand-in browser never finishes an animation, so a closed Bot's list would stay; here they end at
+   * once. The real-browser test (bots-panel-start-conversation.test.tsx) watches them move.
+   */
+  MotionGlobalConfig.skipAnimations = true;
   GlobalRegistrator.register({ url: "http://localhost/", width: 1280 });
   globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket;
 });
@@ -115,6 +122,7 @@ afterEach(() => {
 });
 afterAll(async () => {
   await settleReactWork();
+  MotionGlobalConfig.skipAnimations = false;
   globalThis.WebSocket = originalWebSocket;
   GlobalRegistrator.unregister();
 });
@@ -235,20 +243,20 @@ function renderPanel(attention: unknown[] = []) {
 const botRows = (view: ReturnType<typeof render>) =>
   [
     ...view.container.querySelectorAll<HTMLElement>(
-      "[data-slot=bot-row] a[aria-expanded]",
+      "[data-slot=bot-row] button[aria-expanded]",
     ),
   ].map((link) => link.textContent?.trim());
 
-/** A Bot's link by its name (its orb says the name again), and not its gear, "<Bot> settings". */
+/** A Bot's button by its name (its orb says the name again), and not its gear, "<Bot> settings". */
 const botLink = (name: string) => new RegExp(`^${name}(?!.* settings$)`);
 
-/** Press a Bot in the panel, as a person does to open it. */
+/** Press a Bot in the panel, as a person does to open it, or to close it when it is open. */
 async function openBot(
   view: ReturnType<typeof render>,
   user: ReturnType<typeof userEvent.setup>,
   name: string,
 ) {
-  await user.click(await view.findByRole("link", { name: botLink(name) }));
+  await user.click(await view.findByRole("button", { name: botLink(name) }));
 }
 
 test("Bots are listed newest conversation first, and Bots with none last", async () => {
@@ -269,7 +277,7 @@ test("every Bot starts closed, its caret only a sign; pressing one opens it, its
       conversationPage([conversation("i1", ["invoice"], "Open Acme invoices")]),
     );
   const { view, user } = renderPanel();
-  await view.findByRole("link", { name: botLink("Invoice Review") });
+  await view.findByRole("button", { name: botLink("Invoice Review") });
   // Every row has its caret, and a closed Bot's is no button of its own: pressing it presses the Bot.
   const carets = [
     ...view.container.querySelectorAll(
@@ -294,7 +302,7 @@ test("every Bot starts closed, its caret only a sign; pressing one opens it, its
   expect(asked).toEqual(["invoice"]);
   expect(
     view
-      .getByRole("link", { name: botLink("Invoice Review") })
+      .getByRole("button", { name: botLink("Invoice Review") })
       .getAttribute("aria-expanded"),
   ).toBe("true");
 });
@@ -322,7 +330,7 @@ test("a Bot's conversations under it are named by slot, for whatever reads the p
   await openBot(view, user, "Invoice Review");
   await view.findByText("Vendor follow-up");
   const invoice = view
-    .getByRole("button", { name: "Hide Invoice Review's conversations" })
+    .getByRole("button", { name: botLink("Invoice Review") })
     .closest("li");
   const rows = [
     ...(invoice?.querySelectorAll<HTMLElement>(
@@ -391,7 +399,7 @@ test("a Bot that is reset leaves the top of the panel, and its conversations go 
     ]),
   );
   const invoice = view
-    .getByRole("button", { name: /Invoice Review's conversations/ })
+    .getByRole("button", { name: botLink("Invoice Review") })
     .closest("li");
   await waitFor(() =>
     expect(invoice?.textContent).toContain(
@@ -429,7 +437,7 @@ test("deleting a Bot's last conversation moves the Bot down the panel", async ()
   expect(botRows(view).indexOf("Invoice Review")).toBe(3);
 });
 
-test("pressing a Bot starts a conversation with it and opens it, closing the Bot that was open", async () => {
+test("pressing a Bot opens it and leaves the page where it is, closing the Bot that was open", async () => {
   served.old = () =>
     Response.json(conversationPage([conversation("o1", ["old"], "Last year")]));
   served.invoice = () =>
@@ -439,28 +447,25 @@ test("pressing a Bot starts a conversation with it and opens it, closing the Bot
   const { view, user, router } = renderPanel();
 
   await openBot(view, user, "Old Helper");
-  // Home's box, locked to that Bot.
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-  expect(router.state.location.search).toEqual({ bot: "old" });
   expect(await view.findByText("Last year")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/bots");
 
   await openBot(view, user, "Invoice Review");
-  await waitFor(() =>
-    expect(router.state.location.search).toEqual({ bot: "invoice" }),
-  );
   expect(await view.findByText("Open Acme invoices")).toBeTruthy();
   await waitFor(() => expect(view.queryByText("Last year")).toBeNull());
-  // Only the open Bot's caret is a button, and it closes it.
-  const carets = view.getAllByRole("button", { name: /'s conversations$/ });
-  expect(carets.map((caret) => caret.getAttribute("aria-label"))).toEqual([
-    "Hide Invoice Review's conversations",
-  ]);
-  await user.click(carets[0] as HTMLElement);
-  await waitFor(() =>
-    expect(view.queryByText("Open Acme invoices")).toBeNull(),
-  );
+  expect(router.state.location.pathname).toBe("/bots");
+  expect(
+    view
+      .getAllByRole("button", { name: /^(Old Helper|Invoice Review)/ })
+      .map((each) => each.getAttribute("aria-expanded")),
+  ).toEqual(["true", "false"]);
+  // No button of its own beside the Bot: its caret is only a sign.
   expect(view.queryAllByRole("button", { name: /'s conversations$/ })).toEqual(
     [],
+  );
+  await openBot(view, user, "Invoice Review");
+  await waitFor(() =>
+    expect(view.queryByText("Open Acme invoices")).toBeNull(),
   );
 });
 
@@ -499,7 +504,7 @@ test("a Bot's conversations that fail to load say so, with Retry, never as none"
   await openBot(view, user, "Invoice Review");
   const retry = await view.findByRole("button", { name: "Retry" });
   const invoice = view
-    .getByRole("button", { name: "Hide Invoice Review's conversations" })
+    .getByRole("button", { name: botLink("Invoice Review") })
     .closest("li");
   expect(invoice?.contains(retry)).toBe(true);
   expect(invoice?.textContent).not.toContain(
@@ -621,16 +626,16 @@ test("after switching to Conversations, a conversation opened there keeps Conver
   ).toBeTruthy();
 });
 
-test("an open Bot has New conversation first, selected while it is the page", async () => {
+test("an open Bot has New conversation first, which starts one with it and is selected while it is the page", async () => {
   served.invoice = () =>
     Response.json(
       conversationPage([conversation("i1", ["invoice"], "Open Acme invoices")]),
     );
-  const { view, user } = renderPanel();
+  const { view, user, router } = renderPanel();
   await openBot(view, user, "Invoice Review");
   await view.findByText("Open Acme invoices");
   const invoice = view
-    .getByRole("button", { name: "Hide Invoice Review's conversations" })
+    .getByRole("button", { name: botLink("Invoice Review") })
     .closest("li") as HTMLElement;
   const under = [...invoice.querySelectorAll("[data-slot=bot-row] ~ div a")];
   expect(under.map((link) => link.textContent)).toEqual([
@@ -641,6 +646,11 @@ test("an open Bot has New conversation first, selected while it is the page", as
     name: "New conversation with Invoice Review",
   });
   expect(fresh.getAttribute("href")).toBe("/?bot=invoice");
+  // Opening the Bot went nowhere: its new conversation is a press of its own.
+  expect(fresh.getAttribute("data-status")).not.toBe("active");
+  await user.click(fresh);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(router.state.location.search).toEqual({ bot: "invoice" });
   // The compose mark first, then the words.
   expect(fresh.firstElementChild?.tagName.toLowerCase()).toBe("svg");
   expect(fresh.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
@@ -648,8 +658,8 @@ test("an open Bot has New conversation first, selected while it is the page", as
 });
 
 /*
- * Atai's #2845 opened the Bot's page when the open Bot was pressed again. Pressing the open Bot now
- * closes it, anywhere on its row but the gear, and leaves the page where it is; its page is the gear.
+ * Atai's #2845 opened the Bot's page when the open Bot was pressed again. Pressing a Bot now only
+ * opens and closes it, anywhere on its row but the gear, and leaves the page where it is.
  */
 test("pressing the open Bot closes it, and the page stays where it is", async () => {
   served.invoice = () =>
@@ -669,22 +679,21 @@ test("pressing the open Bot closes it, and the page stays where it is", async ()
   );
   expect(
     view
-      .getByRole("link", { name: botLink("Invoice Review") })
+      .getByRole("button", { name: botLink("Invoice Review") })
       .getAttribute("aria-expanded"),
   ).toBe("false");
   expect(router.state.location.pathname).toBe("/channel/i1");
   expect(view.queryAllByRole("link", { name: / settings$/ })).toEqual([]);
 
-  // Pressed again, closed: a new conversation with it, as ever.
+  // Pressed again, closed: it opens, and the page still stays.
   await openBot(view, user, "Invoice Review");
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-  expect(router.state.location.search).toEqual({ bot: "invoice" });
   expect(await view.findByText("Open Acme invoices")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/channel/i1");
 });
 
-test("only the open Bot has a gear, on its row before the caret, and the gear opens the Bot's page", async () => {
+test("only the open Bot has a gear, on its row before its caret, and the gear opens the Bot's page", async () => {
   const { view, user, router } = renderPanel();
-  await view.findByRole("link", { name: botLink("Invoice Review") });
+  await view.findByRole("button", { name: botLink("Invoice Review") });
   expect(view.queryAllByRole("link", { name: / settings$/ })).toEqual([]);
 
   await openBot(view, user, "Invoice Review");
@@ -698,16 +707,11 @@ test("only the open Bot has a gear, on its row before the caret, and the gear op
     [...row.querySelectorAll("a, button")].map(
       (each) => each.getAttribute("aria-label") ?? each.textContent?.trim(),
     ),
-  ).toEqual([
-    "Invoice Review",
-    "Invoice Review settings",
-    "Hide Invoice Review's conversations",
-  ]);
-  // The same square as the caret beside it.
-  const caret = view.getByRole("button", {
-    name: "Hide Invoice Review's conversations",
-  });
-  expect(gear.className).toBe(caret.className);
+  ).toEqual(["Invoice Review", "Invoice Review settings"]);
+  // Before the caret, which is only a sign.
+  expect(
+    gear.closest("span")?.nextElementSibling?.getAttribute("data-slot"),
+  ).toBe("bot-caret");
 
   // Opening another Bot moves the gear to it.
   await openBot(view, user, "Old Helper");
@@ -723,7 +727,7 @@ test("only the open Bot has a gear, on its row before the caret, and the gear op
 });
 
 /* #2936's + on every Bot's row did what pressing the Bot does now. */
-test("no Bot's row has a + any more: a new conversation is the Bot itself", async () => {
+test("no Bot's row has a + any more: a new conversation is the row under the open Bot", async () => {
   const { view, user } = renderPanel();
   await openBot(view, user, "Invoice Review");
   await view.findByRole("link", { name: "Invoice Review settings" });
@@ -777,7 +781,7 @@ test("the waiting dot is last in a closed Bot's row, and gone while it is open, 
     expect(each.lastElementChild?.className).toContain("size-2");
 });
 
-test("an open Bot with no conversations says so, and offers nothing to start one: pressing it did", async () => {
+test("an open Bot with no conversations says so, and offers nothing more in the sentence: New conversation is above it", async () => {
   const { view, user } = renderPanel();
   await openBot(view, user, "Finance Ops");
   const none = await view.findByText("No conversations with this Bot yet.");
@@ -788,16 +792,18 @@ test("a Bot's row is filled only on hover, not for being where the page is", asy
   const { view, router } = renderPanel();
   await view.findByRole("heading", { level: 2, name: "Bots" });
   await router.navigate({ to: "/", search: { bot: "invoice" } });
-  const link = await view.findByRole("link", {
+  const bot = await view.findByRole("button", {
     name: botLink("Invoice Review"),
   });
-  await waitFor(() => expect(link.getAttribute("data-status")).toBe("active"));
-  expect(link.className.split(/\s+/)).not.toContain("bg-foreground/5");
+  const row = bot.closest("[data-slot=bot-row]") as HTMLElement;
+  expect(bot.className.split(/\s+/)).not.toContain("bg-foreground/5");
+  expect(row.className.split(/\s+/)).not.toContain("bg-foreground/5");
+  expect(row.className.split(/\s+/)).toContain("hover:bg-foreground/5");
 });
 
 test("right-clicking a Bot offers its page, Manage", async () => {
   const { view, user, router } = renderPanel();
-  const old = await view.findByRole("link", { name: botLink("Old Helper") });
+  const old = await view.findByRole("button", { name: botLink("Old Helper") });
   fireEvent.contextMenu(old);
   await user.click(
     await view.findByRole("menuitem", { name: "Manage Old Helper" }),

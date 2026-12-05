@@ -4,6 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   createContext,
   useCallback,
@@ -49,6 +50,7 @@ import {
   channelListQueryOptions,
 } from "@/lib/channels/queries";
 import { isHeld, loadFailure } from "@/lib/load-failure";
+import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
@@ -74,8 +76,8 @@ const BOT_LIST_ACTION_ROW =
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
  * the server by Bot, drawn as the compact conversation row. Show more reads the next page in place.
- * A read that failed says so with Retry, never as no conversations. The New conversation row above
- * them is where pressing the Bot went.
+ * A read that failed says so with Retry, never as no conversations. A new one starts from the New
+ * conversation row above them.
  */
 function BotConversations({ botId }: { botId: string }) {
   const emphasis = useMessageListEmphasis();
@@ -181,30 +183,28 @@ function BotConversations({ botId }: { botId: string }) {
 }
 
 /**
- * The squares on the open Bot's row: the gear for its page, and the caret that closes it. Positioned,
- * so they sit above the Bot's press, which covers the rest of the row.
+ * The gear on the open Bot's row, a square with a hover of its own. Positioned, so it sits above the
+ * Bot's press, which covers the rest of the row.
  */
 const BOT_ROW_SQUARE =
   "relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
 
-/**
- * A closed Bot's caret, where the open Bot's is: light, and only a sign. Pressing it is pressing the
- * Bot, under it, which opens it; hovering the row brings it up to the open caret's colour.
- */
-const BOT_ROW_CLOSED_CARET =
-  "pointer-events-none flex size-9 shrink-0 items-center justify-center text-muted-foreground/40 transition-colors group-hover/bot-row:text-muted-foreground";
+/** How the gear and a Bot's conversations come and go: the app's entrance (lib/motion.ts). */
+const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 
 /**
- * One Bot: its orb and name; while it is open, a gear to its page; its caret, pointing down and
- * closing it while it is open, pointing on and light while it is closed; and at the row's end, while
- * it is closed, a dot when something waits on the person from it. The caret and the dot keep their
- * places, open or closed.
+ * One Bot: its orb and name; while it is open, a gear to its page; its caret, pointing down while it
+ * is open and on, light, while it is closed; and at the row's end, while it is closed, a dot when
+ * something waits on the person from it. The caret and the dot keep their places, open or closed.
  *
- * PRESSING A CLOSED BOT STARTS A CONVERSATION WITH IT. It opens under its row, closing whichever Bot
- * was open, and the New conversation row under it is selected: home's message box, with the Bot in it
- * for good (`/?bot=`). PRESSING THE OPEN BOT CLOSES IT, anywhere on its row but the gear, and the page
- * stays where it is. The Bot's page (`/bots/$agentId`) is the gear on its row while it is open, and
- * Manage in the menu that right-clicking it opens.
+ * PRESSING A BOT OPENS OR CLOSES IT, anywhere on its row but the gear, and the page stays where it
+ * is. Opening a Bot closes whichever was open. Under the open Bot, New conversation starts one with
+ * it: home's message box, with the Bot in it for good (`/?bot=`). The Bot's page (`/bots/$agentId`)
+ * is the gear on its row while it is open, and Manage in the menu that right-clicking it opens.
+ *
+ * Opening and closing move: its conversations grow from the row and shrink back into it, and the
+ * caret turns, so a Bot closing as another opens reads as one list moving, not rows jumping. With
+ * reduced motion they only fade.
  */
 function BotRow({
   bot,
@@ -221,13 +221,14 @@ function BotRow({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   return (
     <li className="flex flex-col">
       {/*
-       * One hover for the whole row, so the dot sits at its end, outside the Bot's link, and never
-       * moves. The gear and the caret have hovers of their own inside it, as the squares in Guido's
-       * sketch did. The Bot's press covers the whole row (its `after:`), the dot and the space around
-       * it included; only the gear and the caret sit above it.
+       * One hover for the whole row, so the dot sits at its end and never moves. The gear has a hover
+       * of its own inside it, as the squares in Guido's sketch did. The Bot's press covers the whole
+       * row (its `after:`), the caret, the dot and the space around them included; only the gear
+       * sits above it.
        */}
       <div
         className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
@@ -235,33 +236,15 @@ function BotRow({
       >
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
-            {/*
-             * One link, open or closed, so the keyboard stays on it as it opens and closes. Open, a
-             * plain press closes the Bot instead of going to its new conversation; a press for a new
-             * tab still opens one there.
-             */}
-            <Link
+            <button
               aria-expanded={expanded}
-              className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pl-2.5 text-sm outline-hidden ring-sidebar-ring after:absolute after:inset-0 after:rounded-lg focus-visible:ring-2"
-              onClick={(event) => {
-                if (!expanded) return onOpen();
-                if (
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                )
-                  return;
-                event.preventDefault();
-                onClose();
-              }}
-              search={{ bot: bot.id }}
-              to="/"
+              className="flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg pl-2.5 text-left text-sm outline-hidden ring-sidebar-ring after:absolute after:inset-0 after:rounded-lg focus-visible:ring-2"
+              onClick={expanded ? onClose : onOpen}
+              type="button"
             >
               <BotOrb name={bot.name} seed={bot.avatarSeed} size={24} />
               <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-            </Link>
+            </button>
           </ContextMenuTrigger>
           <ContextMenuContent>
             <ContextMenuItem
@@ -277,76 +260,125 @@ function BotRow({
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
-        {expanded ? (
-          <>
-            {/* A link, as the Bot is, so it opens in a new tab too. */}
-            <Link
-              aria-label={`${bot.name} settings`}
-              className={BOT_ROW_SQUARE}
-              params={{ agentId: bot.id }}
-              to="/bots/$agentId"
+        <AnimatePresence initial={false}>
+          {expanded ? (
+            <motion.span
+              animate={{ opacity: 1 }}
+              className="flex shrink-0"
+              exit={{ opacity: 0 }}
+              initial={{ opacity: 0 }}
+              key="gear"
+              transition={BOT_MOTION}
             >
-              <IconSettings aria-hidden="true" className="size-4" />
-            </Link>
-            <button
-              aria-expanded
-              aria-label={`Hide ${bot.name}'s conversations`}
-              className={BOT_ROW_SQUARE}
-              data-slot="bot-caret"
-              onClick={onClose}
-              type="button"
-            >
-              <IconChevronDown aria-hidden="true" className="size-4" />
-            </button>
-          </>
-        ) : (
-          <span
-            aria-hidden="true"
-            className={BOT_ROW_CLOSED_CARET}
-            data-slot="bot-caret"
-          >
-            <IconChevronDown className="-rotate-90 size-4" />
-          </span>
-        )}
+              {/* A link, so it opens in a new tab too. */}
+              <Link
+                aria-label={`${bot.name} settings`}
+                className={BOT_ROW_SQUARE}
+                params={{ agentId: bot.id }}
+                to="/bots/$agentId"
+              >
+                <IconSettings aria-hidden="true" className="size-4" />
+              </Link>
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
+        {/*
+         * Only a sign: pressing it is pressing the Bot, under it. Light while the Bot is closed, up to
+         * full when the row is hovered; it turns as the Bot opens and closes.
+         */}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none flex size-9 shrink-0 items-center justify-center text-muted-foreground transition-colors",
+            !expanded &&
+              "text-muted-foreground/40 group-hover/bot-row:text-muted-foreground",
+          )}
+          data-slot="bot-caret"
+        >
+          <IconChevronDown
+            className={cn(
+              // EASE_OUT (lib/motion.ts), the curve the conversations under it open on.
+              "size-4 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+              !expanded && "-rotate-90",
+            )}
+          />
+        </span>
         {/*
          * The dot is a closed Bot's: an open Bot's conversations under it carry their own. Its place is
          * kept when there is none, so every row's caret is in one column.
          */}
-        {waiting && !expanded ? (
+        {waiting ? (
           <span
+            aria-hidden={expanded || undefined}
             aria-label={waiting}
-            className="ml-2 size-2 shrink-0 rounded-full bg-warning"
+            className={cn(
+              "ml-2 size-2 shrink-0 rounded-full bg-warning transition-opacity duration-200",
+              expanded && "opacity-0",
+            )}
             role="img"
           />
         ) : (
           <span aria-hidden="true" className="ml-2 size-2 shrink-0" />
         )}
       </div>
-      {expanded ? (
-        // The line stops short of the next Bot's orb, which sits right under it otherwise.
-        <div className="mb-2 ml-5 border-sidebar-border border-l pl-1.5">
-          {/*
-           * Where pressing the Bot went: a new conversation with it, selected while it is the page, as a
-           * conversation's row is while it is open (channel.tsx), hovered or not.
-           */}
-          <Link
-            activeOptions={{ exact: true, includeSearch: true }}
-            aria-label={`New conversation with ${bot.name}`}
-            className={cn(
-              buttonVariants({ size: "sm", variant: "ghost" }),
-              BOT_LIST_ACTION_ROW,
-              "gap-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
-            )}
-            search={{ bot: bot.id }}
-            to="/"
+      <AnimatePresence initial={false}>
+        {expanded ? (
+          <motion.div
+            animate={{
+              height: "auto",
+              opacity: 1,
+              // Clipped only while it moves, so a focused row's ring is whole once it has opened.
+              transitionEnd: { overflow: "visible" },
+            }}
+            exit={
+              reduceMotion
+                ? { opacity: 0 }
+                : { height: 0, opacity: 0, overflow: "hidden" }
+            }
+            initial={{
+              height: reduceMotion ? "auto" : 0,
+              opacity: 0,
+              overflow: "hidden",
+            }}
+            key="conversations"
+            transition={BOT_MOTION}
           >
-            {/* The compose mark: a square and a pencil, as a new message is drawn. */}
-            <IconPencil aria-hidden="true" className="size-4" />
-            New conversation
-          </Link>
-          <BotConversations botId={bot.id} />
-        </div>
-      ) : null}
+            {/*
+             * The line stops short of the next Bot's orb, which sits right under it otherwise.
+             *
+             * Its rows are drawn even while they are out of sight: a conversation row skips drawing
+             * off screen (`content-visibility: auto`, channel.tsx) and then stands at a placeholder
+             * height, and opening from nothing measures them all off screen, so the list grew past
+             * its rows and snapped back. A Bot lists a few at a time; drawing them costs nothing.
+             */}
+            <div
+              className="mb-2 ml-5 border-sidebar-border border-l pl-1.5 [&_[data-slot=bot-conversation-row]]:[content-visibility:visible]"
+              data-slot="bot-conversations"
+            >
+              {/*
+               * A new conversation with the Bot, selected while it is the page, as a conversation's
+               * row is while it is open (channel.tsx), hovered or not.
+               */}
+              <Link
+                activeOptions={{ exact: true, includeSearch: true }}
+                aria-label={`New conversation with ${bot.name}`}
+                className={cn(
+                  buttonVariants({ size: "sm", variant: "ghost" }),
+                  BOT_LIST_ACTION_ROW,
+                  "gap-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
+                )}
+                search={{ bot: bot.id }}
+                to="/"
+              >
+                {/* The compose mark: a square and a pencil, as a new message is drawn. */}
+                <IconPencil aria-hidden="true" className="size-4" />
+                New conversation
+              </Link>
+              <BotConversations botId={bot.id} />
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </li>
   );
 }
