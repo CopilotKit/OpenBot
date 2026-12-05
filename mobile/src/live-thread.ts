@@ -120,6 +120,7 @@ export function watchConversation(
   deps: LiveDeps,
 ): { stop(): void; reconnect(): void } {
   let socket: LiveSocket | undefined;
+  let opening: object | undefined;
   let stopped = false;
   let given = false;
   let tries = 0;
@@ -133,6 +134,7 @@ export function watchConversation(
   let soon = joinSoon.length;
 
   const close = () => {
+    opening = undefined;
     if (beat) clearInterval(beat);
     beat = undefined;
     if (retry) clearTimeout(retry);
@@ -156,42 +158,53 @@ export function watchConversation(
   };
 
   async function open() {
-    if (stopped || given || socket) return;
-    if (!deps.inFront()) return;
+    if (stopped || given || socket || opening || !deps.inFront()) return;
+    const attempt = {};
+    opening = attempt;
+    const current = () => opening === attempt && !stopped && deps.inFront();
     let token: ConversationJoinToken;
+    let opened: LiveSocket;
     try {
-      token = await deps.joinToken(conversationId);
-    } catch (error) {
-      const status = statusOf(error);
-      // No Bot has run here yet (409): nothing to join until a message is sent, which opens it again. Just after one
-      // is sent the run may not have started: asked again shortly, a few times.
-      if (status === 409) {
-        if (soon < joinSoon.length) {
-          const wait = joinSoon[soon];
-          soon += 1;
-          retry = setTimeout(() => void open(), wait);
+      try {
+        token = await deps.joinToken(conversationId);
+      } catch (error) {
+        if (!current()) return;
+        const status = statusOf(error);
+        // No Bot has run here yet (409): nothing to join until a message is sent, which opens it again. Just after one
+        // is sent the run may not have started: asked again shortly, a few times.
+        if (status === 409) {
+          if (soon < joinSoon.length) {
+            const wait = joinSoon[soon];
+            soon += 1;
+            retry = setTimeout(() => void open(), wait);
+          }
+          return;
         }
+        if (status !== undefined && NEVER.has(status)) {
+          given = true;
+          return;
+        }
+        later();
         return;
       }
-      if (status !== undefined && NEVER.has(status)) {
-        given = true;
-        return;
-      }
-      later();
+      // A request from before the app went to the background must not affect the new connection.
+      if (!current()) return;
+      const { url, ours } = socketAddress(token, deps.server);
+      const bearer = ours ? await deps.accessToken() : null;
+      if (!current()) return;
+      const headers: Record<string, string> = { ...deps.clientHeaders() };
+      if (bearer) headers.Authorization = `Bearer ${bearer}`;
+      opened = deps.open(url, headers);
+      socket = opened;
+    } catch {
+      if (current()) later();
       return;
+    } finally {
+      if (opening === attempt) opening = undefined;
     }
-    // Stopped, opened again, or sent to the background on the way: a socket opened now would be left open behind it.
-    if (stopped || socket || !deps.inFront()) return;
-    const { url, ours } = socketAddress(token, deps.server);
-    const bearer = ours ? await deps.accessToken() : null;
-    if (stopped || socket || !deps.inFront()) return;
-    const headers: Record<string, string> = { ...deps.clientHeaders() };
-    if (bearer) headers.Authorization = `Bearer ${bearer}`;
     const topic = token.realtime.topic;
     const joinRef = String(++ref);
     let replaying = true;
-    const opened = deps.open(url, headers);
-    socket = opened;
     const send = (frame: Frame) => opened.send(JSON.stringify(frame));
     let heard = Date.now();
     opened.onopen = () => {
