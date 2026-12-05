@@ -1569,9 +1569,10 @@ export function promptSection(
  * - THE DEADLINE IS THE ONE THE DATA RECORDS. The Bot got "due today" right and still listed three
  *   of the cycle's items under "behind", saying "I treated each roadmap week as its deadline. The
  *   database only records the cycle number". The page planned the cycle week by week; nothing gave
- *   those weeks as due dates. So lateness is judged only in the unit the source records (a cycle,
- *   sprint, milestone or quarter is due when it ends), and a plan's week, day or order inside it is
- *   no deadline.
+ *   those weeks as due dates. So lateness is judged only by a deadline the source records: the
+ *   item's own due date or time where it has one (a first wording, "in its own unit", had a Bot go
+ *   by the cycle's end over an item's own due time that had passed), or else the end of its cycle,
+ *   sprint, milestone or quarter. A plan's week, day or order is no deadline.
  * - NEWER REPLIES ON OLDER THREADS. The customer's newest ask was a reply posted at 12:17 that day
  *   in a thread started five weeks before, in the channel shared with them, and it never named the
  *   customer. The Bot read the channel from the last call on, and a channel's history holds only the
@@ -1591,11 +1592,10 @@ const DATES_AND_STATE_LINES = [
   "Read every date and time against now (today's date and time below, in the person's zone), turning",
   "a UTC or other-zone time into theirs first: the day can differ.",
   "",
-  "Judge what is late only by a deadline the source records, in its own unit: when it records a",
-  "cycle, sprint, milestone or quarter, all in it is due when that ends, and a plan's week, day or",
-  "order inside it is no deadline. Due or ending today is due today, not late: late is once its day",
-  "has passed, or its time when it has one. Count as behind only what is past due and not done; give",
-  "what is due today apart.",
+  "Judge what is late only by a deadline the source records: an item's own due date or time, or else",
+  "the end of its cycle, sprint, milestone or quarter. A plan's week, day or order is no deadline.",
+  "Due or ending today is due today, not late: late is once its day has passed, or its time when it",
+  "has one. Count as behind only what is past due and not done; give what is due today apart.",
   "",
   "Work out a relative window ('yesterday', 'the last 24 hours', 'last week') from now in the",
   "person's zone, and say the dates you used, such as 'last week (Mon Nov 23 to Sun Nov 29)'.",

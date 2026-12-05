@@ -103,16 +103,14 @@ describe("how a Bot reads dates and reports the latest state", () => {
   });
 
   // Round 3 (staging): a Bot "treated each roadmap week as its deadline" when the data recorded only
-  // the cycle, and put a cycle's items under "behind" on the day the cycle ended.
-  test("late is judged by the deadline the source records, in its own unit, never a plan's finer one", () => {
+  // the cycle, and put a cycle's items under "behind" on the day the cycle ended. An item's own
+  // recorded due time still comes first: a first wording had a Bot go by the cycle's end over it.
+  test("late is judged by the deadline the source records, the item's own first, never a plan's", () => {
     const said = flat(DATES_AND_STATE_GUIDANCE);
     expect(said).toContain(
-      "judge what is late only by a deadline the source records, in its own unit",
+      "judge what is late only by a deadline the source records: an item's own due date or time, or else the end of its cycle, sprint, milestone or quarter",
     );
-    expect(said).toContain("all in it is due when that ends");
-    expect(said).toContain(
-      "a plan's week, day or order inside it is no deadline",
-    );
+    expect(said).toContain("a plan's week, day or order is no deadline");
   });
 
   test("a relative window is worked out from now in the person's zone, and its dates are said", () => {
