@@ -974,10 +974,11 @@ const AT_REST: React.RefObject<number | null> = { current: null };
 
 function ArrivalsLive({
   children,
-  hasConnector,
+  needsApps,
 }: {
   children: React.ReactNode;
-  hasConnector: boolean;
+  /** The apps added here are looked up, for their names and logos (`ActivityAppMarks`). */
+  needsApps: boolean;
 }) {
   const live = useRef<number | null>(null);
   useEffect(() => {
@@ -985,7 +986,7 @@ function ArrivalsLive({
   }, []);
   return (
     <ArrivalsLiveContext.Provider value={live}>
-      <ActivityAppMarks needed={hasConnector}>{children}</ActivityAppMarks>
+      <ActivityAppMarks needed={needsApps}>{children}</ActivityAppMarks>
     </ArrivalsLiveContext.Provider>
   );
 }
@@ -3346,8 +3347,14 @@ export function ChatTranscript({
     (item) =>
       item.kind === "tool" && item.toolCall.function.name.startsWith("mcp__"),
   );
+  /*
+   * LOOKED UP AS SOON AS THE BOT IS ON IT, not once an app's step is there. Looked up only then, a
+   * turn's first app step was drawn for a beat by its key ("Googlecalendar") and a letter for its
+   * logo, then again as "Google Calendar" beside its logo: filmed through a real run, the row's words
+   * changed under the person's eye. Asked for while the Bot thinks, the names are in before its step.
+   */
   return (
-    <ArrivalsLive hasConnector={hasConnector}>
+    <ArrivalsLive needsApps={hasConnector || busy}>
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
       ) : null}

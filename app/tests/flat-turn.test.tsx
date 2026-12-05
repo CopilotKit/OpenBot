@@ -215,11 +215,17 @@ test("Thinking is a row where the next step goes: under a run's answered steps, 
   ).toEqual(["Looked for a tool", "Thinking"]);
 });
 
-test("Thinking, before any step, is a row shaped like a step's", async () => {
+test("Thinking is main's line, with no mark, its word where a step's words will be", async () => {
   const view = render(transcript([ASKED], true));
   const thinking = await view.findByRole("status");
-  const row = thinking.closest("li");
-  // The chevron's room and a mark, as every step's row has, so a step that takes its place moves nothing.
-  expect(row?.className).toContain("pl-5");
-  expect(row?.querySelector("svg")).not.toBeNull();
+  // The words, size, tone and shimmer it has on main and in a task, on the whole line.
+  expect(thinking.tagName).toBe("P");
+  expect(thinking.textContent).toBe("Thinking");
+  for (const name of ["tool-line-running", "text-muted-foreground", "text-sm"])
+    expect(thinking.classList.contains(name)).toBe(true);
+  // No mark beside it (Atai: "I really hate that icon").
+  expect(thinking.closest("li")?.querySelector("svg")).toBeNull();
+  // Set in by the chevron's room (20px) and a mark's (16px and its 6px gap): where a step's words
+  // start, so a step that takes its place leaves the word where it was.
+  expect(thinking.classList.contains("pl-10.5")).toBe(true);
 });

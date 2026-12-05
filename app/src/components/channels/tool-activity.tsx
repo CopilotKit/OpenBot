@@ -53,7 +53,6 @@ import {
   IconPlug,
   IconSearch,
   IconSend,
-  IconSparkles,
   IconSubtask,
   IconTerminal2,
   IconTool,
@@ -1863,14 +1862,14 @@ export function listsFlat(
 export const FLAT_STEPS = "space-y-2 py-1 text-muted-foreground text-sm";
 
 /**
- * The Bot's turn while it has nothing to show: a step's row, where its next step will be.
+ * The Bot's turn while it has nothing to show: "Thinking", where its next step's words will be.
  *
- * ONE ROW FOR WAITING AND WORKING. "Thinking" was a line of its own, drawn under the turn and
- * swapped for a step's line of another shape once a step began, so the first thing a person saw
- * after sending jumped as the work started. Filmed through a real run: "Thinking", "Looking for a
- * tool" in a tile, "Thinking" again, "List events" sliding in. Now waiting is a row like a step's,
- * the chevron's room and a mark and the words where a step's are: when the step begins, only the
- * mark and the words change.
+ * ONE PLACE FOR WAITING AND WORKING. "Thinking" was a line of its own under the turn, swapped for a
+ * step's line once a step began, so the first thing a person saw after sending jumped as the work
+ * started (filmed through a real run). It is the line it always was, on `main` and in a task: the
+ * same words, size, tone and shimmer, the shimmer swept across the whole line, and no mark beside it
+ * (Atai: "I really hate that icon"). It is set in by the chevron's room and a mark's, so its word is
+ * where a step's words are: when a step takes its place, the word stays and the step's mark appears.
  */
 export function ThinkingStep({
   reconnecting = false,
@@ -1878,14 +1877,14 @@ export function ThinkingStep({
   reconnecting?: boolean;
 }) {
   return (
-    <li className="min-w-0 pl-5">
-      <span className="flex min-w-0 items-center gap-1.5">
-        <IconSparkles aria-hidden className="size-4 shrink-0" stroke={2} />
-        {/* `status`, not `alert`: progress, said as the shimmer shows it. */}
-        <span className="shrink-0 tool-line-running" role="status">
-          {reconnecting ? "Reconnecting…" : "Thinking"}
-        </span>
-      </span>
+    <li className="min-w-0">
+      {/* `status`, not `alert`: progress, said as the shimmer shows it. */}
+      <p
+        className="tool-line-running pl-10.5 text-muted-foreground text-sm"
+        role="status"
+      >
+        {reconnecting ? "Reconnecting…" : "Thinking"}
+      </p>
     </li>
   );
 }
