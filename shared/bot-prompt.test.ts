@@ -1020,6 +1020,10 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "nothing is added to make a message sound natural or warm",
       );
       expect(said).toContain("leave a placeholder in square brackets");
+      // A plan before a meeting is no record of what happened in it.
+      expect(said).toContain(
+        "with no record of the meeting, say nothing about what was covered or agreed there",
+      );
       // Anthropic's check, bounded to once.
       expect(said).toContain(
         "read it once against what you read and take out any statement of fact that nothing supports",
