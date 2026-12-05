@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
+import { Fact, Facts } from "./facts";
 import { Badge, FigureLink, GalleryFrame, type Tone } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
@@ -44,18 +45,14 @@ export function RecordCard({
       caption={subtitle}
       title={title}
     >
-      <dl className="grid grid-cols-[minmax(0,10rem)_1fr] gap-x-4 gap-y-2 text-sm">
+      <Facts>
         {byPosition(fields).map(({ item: field, key }) => (
           // Keyed by position: a label is still being typed while the card draws.
-          <div className="contents" key={key}>
-            <dt className="truncate text-muted-foreground">{field.label}</dt>
-            {/* Field values wrap because truncation can hide the reported data. */}
-            <dd className="min-w-0 break-words">
-              <GalleryMarkdown>{field.value}</GalleryMarkdown>
-            </dd>
-          </div>
+          <Fact key={key} label={field.label}>
+            <GalleryMarkdown>{field.value}</GalleryMarkdown>
+          </Fact>
         ))}
-      </dl>
+      </Facts>
     </GalleryFrame>
   );
 }
@@ -147,21 +144,13 @@ export function ChecklistCard({
   items: given,
 }: Partial<z.infer<typeof ChecklistCardProps>>) {
   const items = given ?? [];
-  const done = items.filter((item) => item.done).length;
+  /*
+   * No "2 of 3" beside the title. The ticks are the count, a few lines below it, and a badge that
+   * only said them again was one more filled shape on the card; a screen reader hears "Done" or "To
+   * do" before each item.
+   */
   return (
-    <GalleryFrame
-      action={
-        <Badge
-          tone={
-            done === items.length && items.length > 0 ? "positive" : "neutral"
-          }
-        >
-          {done} of {items.length}
-        </Badge>
-      }
-      caption={caption}
-      title={title}
-    >
+    <GalleryFrame caption={caption} title={title}>
       <ul className="space-y-2">
         {byPosition(items).map(({ item, key }) => (
           <li className="flex items-start gap-2.5 text-sm" key={key}>

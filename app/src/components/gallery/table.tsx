@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { z } from "zod";
 import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { FailedCard, UNREADABLE } from "./failed";
-import { Badge, GalleryFrame, GalleryPlaceholder } from "./frame";
+import { GalleryFrame, GalleryPlaceholder } from "./frame";
 import { GalleryMarkdown } from "./markdown";
 import { byPosition } from "./positions";
 import { GalleryStreamingContext } from "./streaming";
@@ -106,7 +106,6 @@ export function DataTable(props: Record<string, unknown>) {
         : 3;
     return (
       <GalleryFrame
-        action={<GalleryPlaceholder className="h-5 w-10" />}
         pendingTitle
         title={typeof props.title === "string" ? props.title : undefined}
       >
@@ -148,20 +147,12 @@ export function DataTable(props: Record<string, unknown>) {
       );
     });
   }
+  /*
+   * No "3 rows" beside the title: the rows are all drawn right under it, never cut short, so the
+   * badge only counted what is in view, and was one more filled shape on the card.
+   */
   return (
-    <GalleryFrame
-      title={title}
-      caption={caption}
-      action={
-        streaming && rows.length === 0 ? (
-          <GalleryPlaceholder className="h-5 w-10" />
-        ) : (
-          <Badge>
-            {rows.length} {rows.length === 1 ? "row" : "rows"}
-          </Badge>
-        )
-      }
-    >
+    <GalleryFrame title={title} caption={caption}>
       {streaming && rows.length === 0 && (
         <span role="status" className="sr-only">
           Drawing the table…
