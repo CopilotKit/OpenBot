@@ -140,16 +140,20 @@ function said(row: HTMLElement): string {
 test("the running app step shimmers, beside the steps already done, until it has an answer", async () => {
   const view = render(transcript(run(false), true));
 
+  // While it works, the group is its app's line, shimmering, folded until it is opened.
+  const line = await view.findByText("Using Gmail…");
+  expect(line.closest(`.${SHIMMER}`)).not.toBeNull();
+  expect(view.queryByText("Fetch thread messages")).toBeNull();
+  fireEvent.click(line);
+
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
   const running = await view.findByText("Fetch thread messages");
   expect(running.classList.contains(SHIMMER)).toBe(true);
-  // Its row says what the finished rows say, in the same order, and that it is under way, under
-  // the app's name with them.
+  // Its row says what the finished rows say, in the same order, and that it is under way. The line
+  // above already shows Gmail, so the row doesn't draw its logo again.
   const row = running.parentElement as HTMLElement;
   expect(said(row)).toBe("Fetch thread messagesIn progress");
-  expect(view.getByRole("list", { name: "Steps on Gmail" }).contains(row)).toBe(
-    true,
-  );
+  expect(row.querySelector('[role="img"]')).toBeNull();
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);
@@ -158,10 +162,9 @@ test("the running app step shimmers, beside the steps already done, until it has
     expect(step.parentElement?.className).toBe(row.className);
   }
 
-  // Answered: the step stays in the group and its progress indicator goes away.
+  // Answered: the step stays in the group, which says what it did, and its progress indicator goes.
   view.rerender(transcript(run(true), true));
-  // The group folds once every step has its answer: opened, the step is in it, still.
-  fireEvent.click(await view.findByText("Used Gmail"));
+  expect(await view.findByText("Used Gmail")).toBeTruthy();
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);

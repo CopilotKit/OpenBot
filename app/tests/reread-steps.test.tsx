@@ -79,23 +79,6 @@ function drawRow(messages: Message[], active: boolean) {
   );
 }
 
-/** Each line as read, top to bottom: an app's name over its run of steps, then each step's line. */
-function lines(view: ReturnType<typeof drawRow>): (string | null)[] {
-  return [...view.container.querySelectorAll("ol > li")].flatMap((row) => {
-    const run = row.querySelector(":scope > ol");
-    const shown = run
-      ? run === row.firstElementChild
-        ? null
-        : row.firstElementChild
-      : (row.querySelector("summary") ?? row);
-    if (!shown) return [];
-    const line = shown.cloneNode(true) as Element;
-    for (const decoration of line.querySelectorAll("[aria-hidden]"))
-      decoration.remove();
-    return [line.textContent];
-  });
-}
-
 test("a run of rereads is one row that counts them, and a different step between two runs splits them", () => {
   const view = drawRow(
     [
@@ -118,15 +101,20 @@ test("a run of rereads is one row that counts them, and a different step between
   expect(view.getByText("Reread 3 earlier results")).toBeDefined();
   // One on its own keeps its own words.
   expect(view.getAllByText("Reread an earlier result")).toHaveLength(1);
-  // Each row's own line, as it reads with nothing opened: each Gmail step under the app's name.
-  expect(lines(view)).toEqual([
-    "Gmail",
+  // Each row's own line, as it reads with nothing opened.
+  const rows = [...view.container.querySelectorAll("ol > li")].map((row) => {
+    const line = (row.querySelector("summary") ?? row).cloneNode(
+      true,
+    ) as Element;
+    for (const decoration of line.querySelectorAll("[aria-hidden]"))
+      decoration.remove();
+    return line.textContent;
+  });
+  expect(rows).toEqual([
     "Fetch emails",
     "Reread 12 earlier results",
-    "Gmail",
     "Fetch emails",
     "Reread 3 earlier results",
-    "Gmail",
     "Fetch emails",
     "Reread an earlier result",
   ]);
@@ -152,9 +140,5 @@ test("while the last reread runs, the one row says it is rereading", () => {
     ),
   ).toBeDefined();
   expect(view.queryByText("Reread an earlier result")).toBeNull();
-  expect(lines(view)).toEqual([
-    "Gmail",
-    "Fetch emails",
-    "Rereading earlier resultsIn progress",
-  ]);
+  expect(view.container.querySelectorAll("ol > li")).toHaveLength(2);
 });

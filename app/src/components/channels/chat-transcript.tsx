@@ -35,6 +35,7 @@ import {
   type ComponentProps,
   type CSSProperties,
   createContext,
+  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -196,11 +197,13 @@ import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
-  AppAbove,
-  AppLead,
+  AppMark,
+  appOfCall,
   attachmentReadName,
   dropRepeatedAppCards,
   groupToolSteps,
+  LineShowsApp,
+  onlyApp,
   rowApps,
   ServerStepIcon,
   ToolActivity,
@@ -2031,8 +2034,9 @@ type ToolRowProps = {
   latest: boolean;
   /** The Bot said something after this row in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
-  conversation?: boolean;
   expanded?: boolean;
+  /** A run of calls drawn as plain lines (a `tools` group), which folds, even a run of one. */
+  folds?: boolean;
 };
 
 /**
@@ -2049,8 +2053,8 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
     a.spokeAfter === b.spokeAfter &&
-    a.conversation === b.conversation &&
     a.expanded === b.expanded &&
+    a.folds === b.folds &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
       const other = b.steps[index];
@@ -2072,8 +2076,8 @@ const ToolRow = memo(function ToolRow({
   inFlight,
   latest,
   spokeAfter,
-  conversation,
   expanded,
+  folds,
 }: ToolRowProps) {
   const [only] = steps;
   useReportsDesktopActivity(steps, active);
@@ -2083,6 +2087,9 @@ const ToolRow = memo(function ToolRow({
         {steps.length === 1 &&
         only &&
         !isBrowserStep(only) &&
+        // Drawn open among a "Worked for" line's rows, a lone app call is a step as theirs are, not
+        // a muted line of its own beside them (`ToolActivity`).
+        !(expanded && folds && appOfCall(only.toolCall.function.name)) &&
         // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
         only.toolCall.function.name !== SUBAGENT_TOOL ? (
           <ArgumentsArrivingContext.Provider value={active}>
@@ -2098,7 +2105,6 @@ const ToolRow = memo(function ToolRow({
         ) : (
           <ToolActivity
             active={active}
-            conversation={conversation}
             expanded={expanded}
             group={{ kind: "tools", id, steps }}
           />
@@ -2138,14 +2144,14 @@ export function ServerToolLine({
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
   const appName = useAppName();
-  // Among a "Worked for" line's rows, the app the row above ends on: a run on it goes on unnamed.
-  const appAbove = useContext(AppAbove);
+  // On the one app the folded line above it shows (`LineShowsApp`), it doesn't draw its logo again.
+  const lineShows = useContext(LineShowsApp);
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
-  // on the person's computer names the folder too ("todo.txt in share"). An app's step names the
-  // app as it was added here, "Google Calendar", as its steps folded together do (`useAppName`).
+  // on the person's computer names the folder too ("todo.txt in share"). An app's step doesn't say
+  // its app's name: its logo does, and names it on hover (`AppMark`).
   const detail =
     (appId && (named.detail === appId || named.detail === connectorName(appId))
-      ? appName(appId)
+      ? undefined
       : named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args) ??
@@ -2260,22 +2266,26 @@ export function ServerToolLine({
         />
       </ToolLine>
     );
-  /*
-   * An app's call leads with the app, and says what was done under it, as a run of an app's steps
-   * does (`AppRun`): the app is not said again beside the action.
-   */
-  const app = appId ? appName(appId) : undefined;
-  const said = folderRefusal ?? (app && detail === app ? undefined : detail);
-  const line = (
+  return (
     <ToolLine
-      {...(said ? { detail: said } : {})}
+      {...((folderRefusal ?? detail)
+        ? { detail: folderRefusal ?? detail }
+        : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       // And one that did not work, where its label would say it happened: "Didn't draw an interface".
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
-      {...(appId ? {} : { icon: <ServerStepIcon name={name} /> })}
+      {...(appId && appId === lineShows
+        ? {}
+        : {
+            icon: appId ? (
+              <AppMark appId={appId} name={appName(appId)} />
+            ) : (
+              <ServerStepIcon name={name} />
+            ),
+          })}
       label={label}
       refused={refused}
       failed={failed}
@@ -2288,13 +2298,6 @@ export function ServerToolLine({
         </BotMarkdown>
       ) : null}
     </ToolLine>
-  );
-  if (!appId || !app) return line;
-  return (
-    <div className="my-1.5 min-w-0">
-      {appAbove === appId ? null : <AppLead appId={appId} name={app} />}
-      <div className="pl-6">{line}</div>
-    </div>
   );
 }
 
@@ -2617,6 +2620,21 @@ function TranscriptRenderersWatch({
       settled={capabilities?.generativeUi}
     />
   );
+}
+
+/**
+ * How far a row of app steps is drawn up under one drawn like it, so the two sit as two steps of one
+ * list do, 8px apart: a "Worked for" line's rows are 12px apart, and an open list of steps keeps 4px
+ * above and below it, a call on a line of its own 6px.
+ */
+const JOINED = { list: "-mt-3", line: "-mt-4" } as const;
+
+/**
+ * Whether a row with an app's steps is drawn as an open list of them or as one call's line: in a
+ * "Worked for" line, a run of them is a list, a lone one in a run included (`ToolRow`).
+ */
+function stepsShape(item: TranscriptItem): "list" | "line" {
+  return item.kind === "tools" ? "list" : "line";
 }
 
 export function ChatTranscript({
@@ -3124,8 +3142,8 @@ export function ChatTranscript({
       >
         <ToolRow
           active={busy && index === items.length - 1}
-          conversation={!taskThread}
           expanded={expanded}
+          folds={item.kind === "tools"}
           id={item.id}
           inFlight={busy && index >= turnStart}
           latest={index >= latestIndex}
@@ -3183,22 +3201,32 @@ export function ChatTranscript({
             threadId={taskThread ? threadId : undefined}
             work={work}
           >
-            {work.rows.map((row, at) => {
-              /*
-               * The Bot's words that split its steps are drawn outside the fold, so a run on one
-               * app goes on from the row above: under the same name, as close as its own steps.
-               */
-              const above = work.rows[at - 1];
-              const app = above ? rowApps(above.item).last : undefined;
-              const goesOn =
-                app !== undefined && rowApps(row.item).first === app;
-              const drawn = rowContent(row.item, row.index, !taskThread);
-              return (
-                <AppAbove.Provider key={row.item.id} value={app}>
-                  {goesOn ? <div className="-mt-3">{drawn}</div> : drawn}
-                </AppAbove.Provider>
-              );
-            })}
+            <LineShowsApp.Provider
+              value={onlyApp(work.rows.map((row) => row.item))}
+            >
+              {work.rows.map((row, at) => {
+                // App steps the Bot's words had split into rows of their own sit as one list: its
+                // words are drawn outside this line, and the gap they left says nothing in here. Only
+                // rows drawn alike: a call on a line of its own is a muted line, a list's steps aren't.
+                const above = work.rows[at - 1];
+                const shape = stepsShape(row.item);
+                const joins =
+                  above !== undefined &&
+                  stepsShape(above.item) === shape &&
+                  rowApps(above.item).last !== undefined &&
+                  rowApps(row.item).first !== undefined;
+                const drawn = rowContent(row.item, row.index, !taskThread);
+                return (
+                  <Fragment key={row.item.id}>
+                    {joins ? (
+                      <div className={JOINED[shape]}>{drawn}</div>
+                    ) : (
+                      drawn
+                    )}
+                  </Fragment>
+                );
+              })}
+            </LineShowsApp.Provider>
           </WorkedFor>
         </MessageScrollerItem>
       );
