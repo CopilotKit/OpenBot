@@ -193,7 +193,11 @@ export function TeamFeaturesDialog() {
           )}
         >
           <div
-            className="flex flex-col gap-6 p-6 outline-none sm:min-h-0 sm:overflow-y-auto sm:p-8"
+            className={cn(
+              "flex flex-col gap-6 p-6 outline-none sm:min-h-0 sm:overflow-y-auto sm:p-8",
+              // Self-hosted OpenBot's name and line level with the calendar's heading and line.
+              openedAs === "self-hosted" && "sm:pt-14",
+            )}
             ref={list}
             tabIndex={-1}
           >
@@ -216,19 +220,25 @@ function WhatItIs() {
   if (as === "self-hosted") {
     return (
       <>
-        <DialogHeader className="gap-3">
+        {/* Where there are two columns, the close button is over the calendar's, not this one. */}
+        <DialogHeader className="gap-1 sm:pr-0">
           <DialogTitle className="flex items-center gap-2">
             <OpenBotLogo className="size-6" />
             Self-hosted OpenBot
           </DialogTitle>
-          <DialogDescription>{selfHostedSummaryWords()}</DialogDescription>
+          <DialogDescription className="text-balance">
+            {selfHostedSummaryWords()}
+          </DialogDescription>
           {/*
            * Setting it up yourself, right after the line it acts on, on the column's one left
            * edge. An anchor, not Button: Base UI gives a rendered anchor role="button", and this
            * is a link. A new tab: in OpenBot Desktop, the person's browser.
            */}
           <a
-            className={cn(buttonVariants({ variant: "outline" }), "mt-1 w-fit")}
+            className={cn(
+              buttonVariants({ variant: "secondary" }),
+              "mt-4 w-fit",
+            )}
             href={SELF_HOSTED_GUIDE_URL}
             rel="noopener noreferrer"
             target="_blank"
@@ -242,7 +252,7 @@ function WhatItIs() {
             const GroupIcon = FEATURE_ICONS[group.icon];
             return (
               <li className="flex gap-3" key={group.title}>
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                   <GroupIcon aria-hidden="true" className="size-4" />
                 </span>
                 <div className="flex flex-col gap-0.5">
