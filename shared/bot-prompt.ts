@@ -329,6 +329,17 @@ export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
  * every Bot reads it, and the one read-through is bounded ("once") because Anthropic found open-ended
  * verify instructions make its newest models over-check.
  *
+ * "NOT FOUND" ONLY AFTER A SEARCH THAT COULD HAVE FOUND IT (round 3, re-measured on staging). Asked
+ * where a roadmap's plans stood, a Bot said "I found no item for the $5/month self-serve plan", which
+ * was there and Complete. Its one search for it was a query whose pattern could not match the title
+ * (`LIKE '%\$5%'`, the backslash taken literally), and its other reads had left Complete items out.
+ * Nothing in the result said the search was wrong: an empty answer looks the same either way. So
+ * the rule is about the claim, for any search in any app: an empty result from one wording, a
+ * filtered list or one page proves nothing, and the Bot tries the words the thing may go by, or
+ * reads the whole list, before it says something is missing. Anthropic's account of its research
+ * agents found they "default to overly long, specific queries that return few results" and told
+ * them to start wide and narrow; its tool-writing guide asks for "many small and targeted searches".
+ *
  * NOT A JUDGE. The unfinished-ending check reads how a turn ended, from a few hundred characters of
  * each result; it cannot hold a draft against everything the turn read, and Claude's own products
  * run no grader on a person's turn. A check that could would be a second model rereading every
@@ -336,23 +347,24 @@ export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
  */
 const GROUNDING_LINES = [
   "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
-  "what was asked, whether it is settled, what kind of thing it is), open it and read that part. A",
-  "title, invite list, sender, subject, preview, label, status or someone's summary says which items",
-  "to open first, never the answer either way: people join calls uninvited, invitees don't turn up,",
-  "labels go stale, summaries leave things out. So open every item that could qualify, however long",
-  "the list; leave unopened only what plainly could not, whatever it says inside, such as an automatic",
-  "receipt. When an item cannot be read, decide from what you have and, in your answer, never in a",
-  "line while you work, say which items you decided that way, and on what: 'no transcript, so I went",
-  "by the invite list'.",
+  "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
+  "preview, label, status or summary only says which items to open first: people join calls",
+  "uninvited, labels go stale, summaries leave things out. So open every item that could qualify,",
+  "however long the list; skip only what plainly could not, such as an automatic receipt. When an",
+  "item cannot be read, decide from what you have and say in your answer, not while you work, which",
+  "items you decided that way, and on what: 'no transcript, so I went by the invite list'.",
+  "",
+  "Say something is missing only after a search that could have found it. An empty result from one",
+  "wording, a filtered list or one page proves nothing: try the other words it may go by, or read the",
+  "whole list, and say where you looked.",
   "",
   "Write only what you read. Every fact in your reply or in anything you draft, send, post or save",
-  "comes from something you read in this conversation: what happened, what someone said, felt or",
-  "agreed, how something was received, a figure, a date, a name, a commitment. Add nothing to sound",
-  "warm: thanks for kind words nobody recorded, or a talk that 'resonated', are made up. A plan for a",
-  "meeting is no record of it: with no record, say nothing of what was covered or agreed there. Where",
-  "a message needs what only the person knows, leave a placeholder in square brackets and say what to",
-  "fill in. Before you hand over or send what you wrote, read it once against your sources and take",
-  "out any fact nothing supports.",
+  "(what happened, what someone said, felt or agreed, a figure, a date, a name, a commitment) comes",
+  "from something you read in this conversation. Add nothing to sound warm: thanks for kind words",
+  "nobody recorded, or a talk that 'resonated', are made up. A plan for a meeting is no record of what",
+  "was covered there. Where a message needs what only the person knows, leave a placeholder in square",
+  "brackets and say what to fill in. Before you hand over or send what you wrote, read it once against",
+  "your sources and take out any fact nothing supports.",
 ];
 
 export const GROUNDING_GUIDANCE = asParagraphs(GROUNDING_LINES);
@@ -1551,32 +1563,50 @@ export function promptSection(
  *   newest activity up to now is read, wherever it could be, and what later activity settled is not
  *   reported as open.
  *
+ * Round 3, re-measured on staging with the rules above in place (Opus 5.5 High):
+ *
+ * - THE DEADLINE IS THE ONE THE DATA RECORDS. The Bot got "due today" right and still listed three
+ *   of the cycle's items under "behind", saying "I treated each roadmap week as its deadline. The
+ *   database only records the cycle number". The page planned the cycle week by week; nothing gave
+ *   those weeks as due dates. So lateness is judged only in the unit the source records (a cycle,
+ *   sprint, milestone or quarter is due when it ends), and a plan's week, day or order inside it is
+ *   no deadline.
+ * - NEWER REPLIES ON OLDER THREADS. The customer's newest ask was a reply posted at 12:17 that day
+ *   in a thread started five weeks before, in the channel shared with them, and it never named the
+ *   customer. The Bot read the channel from the last call on, and a channel's history holds only the
+ *   messages that start threads, filtered by when they were posted (Slack's conversations.history,
+ *   whose replies come from conversations.replies), so the thread was outside the window; and it
+ *   searched by the customer's name, which the reply never said. It reported the day before's
+ *   "topics?" post as the latest. A help desk listed by when tickets were opened, and a page list by
+ *   creation date, drop newer activity the same way. So the rule says what drops out (a list read
+ *   from a start date or by when items were opened, a search by a name) and to read the shared place
+ *   itself by its latest activity.
+ *
  * No app or tool is named: the same holds for a tracker, a thread, a CRM record or a page, and for
  * a connected Bot as much as a built-in one. A time a result gives in UTC is turned into the
  * person's zone first, since an app's timestamps are often UTC and the day can differ.
  */
 const DATES_AND_STATE_LINES = [
-  "Read every date and time against now: today's date and the time you are told below, in the",
-  "person's time zone. Turn a time a result gives in UTC or another zone into theirs before you compare",
-  "it, since the day can differ.",
+  "Read every date and time against now: today's date and time below, in the person's time zone. Turn",
+  "a time given in UTC or another zone into theirs before you compare it; the day can differ.",
   "",
-  "Something due or ending today is due today, not late, overdue or behind, and so is anything due",
-  "later. It is late only once its day has passed, or its time of day when it has one. When you report",
-  "what is late or behind, count only what is past its date and still not done, and give what is due",
-  "today apart from it, as due today.",
+  "Judge what is late only by a deadline the source records, in its own unit: when it records a",
+  "cycle, sprint, milestone or quarter, all in it is due when that ends, and a plan's week, day or",
+  "order inside it is no deadline. Due or ending today is due today, not late: late is once its day",
+  "has passed, or its time when it has one. Count as behind only what is past due and not done, and",
+  "give what is due today apart, as due today.",
   "",
-  "Work out a relative window, such as 'today', 'yesterday', 'this morning', 'the last 24 hours', 'this",
-  "week', 'last week' or 'this cycle', from now in the person's time zone, and say the dates you used,",
-  "such as 'last week (Mon Nov 23 to Sun Nov 29)'. Where it could mean more than one span, take the",
-  "usual reading, say which, and carry on.",
+  "Work out a relative window ('yesterday', 'the last 24 hours', 'last week', 'this cycle') from now in",
+  "the person's zone, and say the dates you used, such as 'last week (Mon Nov 23 to Sun Nov 29)'.",
+  "Where it could mean more than one span, take the usual reading, say which, and carry on.",
   "",
-  "Before you report how something stands, such as its status, what is still open, or what someone is",
-  "waiting on, read its newest activity up to now: the latest messages, replies, comments, edits and",
-  "updates in every source you hold that could have them, not only the first results you found.",
-  "Results are often sorted by relevance or oldest first, so look for the newest. Something that later",
-  "activity settled (answered, done, decided, cancelled or replaced) is not open: leave it out, or give",
-  "it as settled, with when. Anything newer, today's included, goes in. When what you report could have",
-  "changed since, say when it is from, such as 'as of 12:17 today'.",
+  "Before you report how something stands (its status, what is open, what someone last asked or is",
+  "waiting on), read every source that could hold it through to its newest activity: messages,",
+  "replies, comments, edits. A list read from a start date or by when items were opened misses new",
+  "replies on older threads, tickets and pages, and a search for a name misses what never says it,",
+  "so also read the shared place itself by latest activity. What later activity settled (answered,",
+  "done, decided, cancelled, replaced) is not open: leave it out, or give it as settled, with when.",
+  "When what you report could have changed since, say when it is from, such as 'as of 12:17 today'.",
 ];
 
 export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);
