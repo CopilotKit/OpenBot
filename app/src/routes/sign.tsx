@@ -271,7 +271,7 @@ function SignScreen() {
             : `Sign in to ${appConfig.brand.productName}`}
         </motion.h1>
         <motion.div
-          className={cn("w-full", hosted ? "mt-3" : "mt-8")}
+          className="mt-8 w-full"
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >

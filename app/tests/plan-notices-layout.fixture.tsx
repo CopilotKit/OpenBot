@@ -164,7 +164,7 @@ function Scene() {
           <h1 className="mt-8 text-center font-medium text-2xl tracking-tight">
             {CLOUD_SIGN_IN_TITLE}
           </h1>
-          <div className="mt-3 w-full">
+          <div className="mt-8 w-full">
             <CloudSignIn />
           </div>
         </div>

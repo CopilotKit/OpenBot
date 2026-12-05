@@ -149,7 +149,7 @@ function openApp(start: string) {
 
 const origin = () => `http://127.0.0.1:${openbot.port}`;
 
-const SIGN_IN = "Sign in or create an account";
+const SIGN_IN = "Sign in to OpenBot Cloud";
 
 /** Anything that offers OpenBot on this computer, which OpenBot Cloud's screen never does. */
 const SELF_CONTAINED = /self-contained|install|this computer/i;
@@ -157,7 +157,7 @@ const SELF_CONTAINED = /self-contained|install|this computer/i;
 test("OpenBot Cloud's signed-out screen offers three choices: sign in, Self-hosted, and the company's own OpenBot, and nothing to install", async () => {
   const view = openApp("/");
 
-  await view.findByRole("heading", { name: "Sign in to OpenBot Cloud" });
+  await view.findByRole("heading", { name: "Sign in to OpenBot" });
   const signIn = view.getByRole("link", { name: SIGN_IN });
   expect(signIn.getAttribute("href")).toBe(
     `/api/auth/hosted/sign-in?returnTo=${encodeURIComponent(origin())}`,

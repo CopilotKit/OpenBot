@@ -24,19 +24,17 @@ import {
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
-/** The sign-in screen's heading on OpenBot Cloud. */
-export const CLOUD_SIGN_IN_TITLE = "Sign in to OpenBot Cloud";
-
-/** Under the heading: who runs it, and that signing in is also how somebody new starts. */
-export const CLOUD_SIGN_IN_LINE =
-  "We run OpenBot for you. New here? Signing in creates your account.";
-
 /**
- * Under the button that creates the account: how a new one starts, on a free trial measured by use.
- * Never the number of runs.
+ * The sign-in screen's heading on OpenBot Cloud: OpenBot, not OpenBot Cloud, since the screen's
+ * choices are OpenBot Cloud, Self-hosted and a company's own OpenBot.
  */
-export const CLOUD_TRIAL_LINE =
-  "New accounts start on a free usage-based trial.";
+export const CLOUD_SIGN_IN_TITLE = "Sign in to OpenBot";
+
+/** The first choice, the one primary button: signing in to OpenBot Cloud, which also signs up. */
+export const CLOUD_SIGN_IN_ACTION = "Sign in to OpenBot Cloud";
+
+/** Under it: that a new account starts free. Never the number of runs. */
+export const CLOUD_TRIAL_LINE = "Free trial for new accounts.";
 
 /**
  * The second choice: OpenBot run by the company itself. Not "OpenBot for Business", since OpenBot
@@ -48,18 +46,6 @@ export const SELF_HOSTED_TITLE = "Self-hosted";
 export const COMPANY_ADDRESS_LABEL = "Your company's OpenBot address";
 export const COMPANY_ADDRESS_HELP =
   "Ask your IT team or whoever set up OpenBot at your company for this address.";
-
-/** The trial line, with "usage-based" held on one line so it never breaks at the hyphen. */
-function trialLineWords() {
-  const [before, after] = CLOUD_TRIAL_LINE.split("usage-based");
-  return (
-    <>
-      {before}
-      <span className="whitespace-nowrap">usage-based</span>
-      {after}
-    </>
-  );
-}
 
 /** How the page leaves for another OpenBot's address. A test replaces it to see where it was sent. */
 export const cloudSignInDeps = {
@@ -113,9 +99,6 @@ export function CloudSignIn({
   const [goingElsewhere, setGoingElsewhere] = useState(false);
   return (
     <div className="flex w-full flex-col">
-      <p className="text-pretty text-center text-muted-foreground text-sm">
-        {CLOUD_SIGN_IN_LINE}
-      </p>
       {/*
        * A link that looks like the primary button: the server takes the browser on to the hosted
        * sign-in and back to where sign-in would have brought them: an app's `?flow_id=` carried
@@ -126,7 +109,7 @@ export function CloudSignIn({
         aria-disabled={opening || undefined}
         className={cn(
           buttonVariants({ size: "lg" }),
-          "mt-6 h-10 w-full tracking-tight",
+          "h-10 w-full tracking-tight",
           opening && "pointer-events-none opacity-50",
         )}
         href={hostedSignInAddress(resumeUrl)}
@@ -154,17 +137,13 @@ export function CloudSignIn({
           );
         }}
       >
-        {opening ? "Opening sign-in…" : "Sign in or create an account"}
+        {opening ? "Opening sign-in…" : CLOUD_SIGN_IN_ACTION}
       </a>
-      {/*
-       * Its own short line, so the line under the heading keeps its two lines; and "usage-based"
-       * is never split at its hyphen, at any width.
-       */}
       <p
         className="mt-3 text-balance text-center text-muted-foreground text-xs"
         data-testid="cloud-trial-line"
       >
-        {trialLineWords()}
+        {CLOUD_TRIAL_LINE}
       </p>
       {failed ? (
         <p className="mt-3 text-center text-sm text-destructive" role="alert">

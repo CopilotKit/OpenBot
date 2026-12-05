@@ -307,8 +307,8 @@ describe.skipIf(!asked)(
       for (const width of WINDOWS) {
         /*
          * Found on the end-to-end run: the trial, added to the line under the heading, took it to
-         * three lines and split "usage-" from "based" at a line's end. The line under the heading
-         * keeps its two lines, and the trial is a line of its own with the word whole.
+         * three lines. The heading now stands alone, and the trial is one short line of its own
+         * under the button.
          */
         test(`OpenBot Cloud's sign-in says the trial tidily, ${theme}, ${width}px`, async () => {
           const page = await open("signin", STATES[5], {
@@ -328,27 +328,22 @@ describe.skipIf(!asked)(
                   element.getBoundingClientRect().height / height,
                 );
               };
-              const lede = [...document.querySelectorAll("p")].find((p) =>
-                p.textContent?.startsWith("We run OpenBot for you."),
-              );
+              const heading = document.querySelector("h1");
               const trial = document.querySelector(
                 "[data-testid=cloud-trial-line]",
               );
-              const word = [...(trial?.querySelectorAll("span") ?? [])].find(
-                (span) => span.textContent === "usage-based",
-              );
               return {
-                lede: lines(lede ?? null),
+                heading: lines(heading),
+                says: heading?.textContent,
                 trial: lines(trial),
-                wordWhole: word ? word.getClientRects().length === 1 : false,
-                says: trial?.textContent,
+                trialSays: trial?.textContent,
               };
             });
             expect(laid).toEqual({
-              lede: 2,
+              heading: 1,
+              says: "Sign in to OpenBot",
               trial: 1,
-              wordWhole: true,
-              says: "New accounts start on a free usage-based trial.",
+              trialSays: "Free trial for new accounts.",
             });
             expect(await sideways(page)).toBe(false);
           } finally {
