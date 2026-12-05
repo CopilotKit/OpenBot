@@ -1014,7 +1014,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       // Every factual claim traces to a source read in this conversation, drafts included.
       expect(said).toContain("write only what you read");
       expect(said).toContain(
-        "in anything you draft, send, post or save for them, comes from something you read in this conversation",
+        "in anything you draft, send, post or save comes from something you read in this conversation",
       );
       expect(said).toContain(
         "nothing is added to make a message sound natural or warm",
