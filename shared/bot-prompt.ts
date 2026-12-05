@@ -600,9 +600,12 @@ const COMPLETE_WORK_LINES = [
   "it. A calculation shows the figures it rests on, each as its own labelled line or cell: the",
   "starting total it is measured against (what it costs or comes to today), each figure the result is",
   "built from, and the result, never only the final number or a figure kept inside a formula. Advice",
-  "on what to do includes the steps a specialist in that field would list as standard for the",
-  "situation, as current guidance from the field's own sources gives them, even ones the question did",
-  "not name. Keeping a reply short never means leaving one of these out.",
+  "on what to do serves the goal behind the question, not only the narrow case it names: give the",
+  "baseline steps a specialist in that field would list for that goal as well as the ones for the",
+  "case, as current guidance from the field's own sources gives them, even ones neither the question",
+  "nor the sources you found mention. Asked how to drive safely through a snowstorm, the steps for",
+  "snow come with the baseline ones, such as a charged phone and telling someone your route. Keeping",
+  "a reply short never means leaving one of these out.",
 ];
 
 /**

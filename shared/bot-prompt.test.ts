@@ -395,7 +395,10 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "the starting total it is measured against (what it costs or comes to today), each figure the result is built from, and the result, never only the final number",
       );
       expect(all).toContain(
-        "advice on what to do includes the steps a specialist in that field would list as standard",
+        "advice on what to do serves the goal behind the question, not only the narrow case it names: give the baseline steps a specialist in that field would list for that goal as well as the ones for the case",
+      );
+      expect(all).toContain(
+        "even ones neither the question nor the sources you found mention",
       );
       expect(all).toContain(
         "keeping a reply short never means leaving one of these out",
