@@ -331,8 +331,8 @@ test("a streaming Markdown component closes what is still half-written, as a str
   );
 });
 
-test("the model is offered the standard Code and Markdown, so what Bots already write keeps drawing", () => {
-  for (const name of ["Code", "Markdown"] as const)
+test("the model is offered the standard Code, Markdown, Table and TableCell, so what Bots already write keeps drawing", () => {
+  for (const name of ["Code", "Markdown", "Table", "TableCell"] as const)
     expect(OPENBOT_UI.manifestComponents[name]).toEqual(
       standardUI.manifestComponents[name],
     );
