@@ -2828,7 +2828,7 @@ export function ChatTranscript({
    */
   const reconnectingNow = busy && reconnecting;
   /*
-   * A conversation turn's line says "Thinking…" (or "Reconnecting…") itself while nothing has been
+   * A conversation turn's line says "Thinking" (or "Reconnecting…") itself while nothing has been
    * said after its last step, in its own place under the person's message: not a second time below.
    */
   const lastLine = [...folds.under.values()].at(-1);

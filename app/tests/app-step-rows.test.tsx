@@ -239,7 +239,7 @@ test("answered, the line says what the run did, and its steps stop running and n
 
   // Every step answered, the same line says the Bot is thinking about what came back.
   view.rerender(transcript(turn(true), true));
-  expect(await view.findByText("Thinking…")).toBeTruthy();
+  expect(await view.findByText("Thinking")).toBeTruthy();
   const after = view.getByRole("list", { name: "Tool steps" });
   expect(after.querySelector(".tool-line-running")).toBeNull();
   const last = after.querySelector(
@@ -269,7 +269,7 @@ test("steps on several apps each draw their app's logo, which names the app", as
       true,
     ),
   );
-  fireEvent.click(await view.findByText("Thinking…"));
+  fireEvent.click(await view.findByText("Thinking"));
   const lines = [
     ...view
       .getByRole("list", { name: "Tool steps" })
@@ -355,7 +355,7 @@ test("a step that doesn't open keeps the chevron's room in a list where others o
       true,
     ),
   );
-  fireEvent.click(await view.findByText("Thinking…"));
+  fireEvent.click(await view.findByText("Thinking"));
   const rows = [
     ...view
       .getByRole("list", { name: "Tool steps" })

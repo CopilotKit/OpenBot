@@ -104,10 +104,17 @@ export function ToolLine({
   drawnWhenOpened,
   chevronRoom,
   status,
+  wide,
   children,
 }: {
   /**
-   * Its words are the conversation's progress, said to a screen reader as they change ("Thinking…",
+   * Its words shimmer across the whole width of the line, as the "Thinking" line under a message
+   * does (`Thinking` in chat-transcript.tsx): the band is sized to what it sweeps, so on the few
+   * words alone it crossed them fast and often, and read as another thing from that line.
+   */
+  wide?: boolean;
+  /**
+   * Its words are the conversation's progress, said to a screen reader as they change ("Thinking",
    * "Using Gmail…"), as the "Thinking" line under a message used to be.
    */
   status?: boolean;
@@ -218,8 +225,8 @@ export function ToolLine({
   const text = (
     <span
       className={`inline-flex min-w-0 max-w-full items-baseline gap-1.5 text-sm ${tone} ${
-        running ? "tool-line-running tabular-nums" : ""
-      } ${saysWhy ? "flex-wrap" : ""}`}
+        running ? `tool-line-running ${wide ? "" : "tabular-nums"}` : ""
+      } ${saysWhy ? "flex-wrap" : ""} ${wide ? "flex-1" : ""}`}
     >
       {icon ? <span className="shrink-0 self-center">{icon}</span> : null}
       {lead ? <span className="shrink-0 whitespace-nowrap">{lead}</span> : null}

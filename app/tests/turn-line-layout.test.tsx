@@ -49,11 +49,11 @@ type Theme = (typeof THEMES)[number];
 
 /** What the line says at each moment of the run, in order. */
 const SAYS = [
-  /^Thinking…/,
+  /^ThinkingIn progress$/,
   /^Looking for a tool…/,
-  /^Thinking…/,
+  /^ThinkingIn progress$/,
   /^Using Googlecalendar…|^Using Google Calendar…/,
-  /^Thinking…/,
+  /^ThinkingIn progress$/,
   // The app's name, then what was done, on the sentence.
   /^Google ?[Cc]alendarworked through 2 steps/,
   /^Google ?[Cc]alendarworked through 2 steps/,
@@ -236,6 +236,48 @@ function measure(page: Page) {
   });
 }
 
+/**
+ * While the line says "Thinking": its words look exactly as main's "Thinking" under a message does
+ * (a `<p className="tool-line-running text-muted-foreground text-sm">`, drawn here beside it to
+ * compare), with no icon beside them, and the shimmer sweeps the line, not the one word.
+ */
+function thinkingLook(page: Page) {
+  return page.evaluate(() => {
+    const line = document.querySelector('[data-slot="worked-for"]');
+    const words = line?.querySelector('[role="status"]');
+    const shimmer = words?.closest(".tool-line-running");
+    if (!line || !words || !shimmer) throw new Error("no Thinking line");
+    const main = document.createElement("p");
+    main.className = "tool-line-running text-muted-foreground text-sm";
+    main.textContent = "Thinking";
+    line.parentElement?.append(main);
+    const look = (element: Element) => {
+      const style = getComputedStyle(element);
+      return [
+        style.fontFamily,
+        style.fontSize,
+        style.fontWeight,
+        style.lineHeight,
+        style.letterSpacing,
+        style.color,
+      ];
+    };
+    const result = {
+      words: words.textContent,
+      look: look(words),
+      main: look(main),
+      // Nothing in the mark's room: the chevron is the line's, not a mark beside the word.
+      icons: line.querySelectorAll("span.self-center svg, span.self-center img")
+        .length,
+      shimmerShare:
+        shimmer.getBoundingClientRect().width /
+        line.getBoundingClientRect().width,
+    };
+    main.remove();
+    return result;
+  });
+}
+
 describe.skipIf(!asked)("a conversation turn's one line", () => {
   for (const engine of engines)
     for (const theme of THEMES)
@@ -248,6 +290,14 @@ describe.skipIf(!asked)("a conversation turn's one line", () => {
           for (let n = 0; n < count; n += 1) {
             await moment(page, n);
             seen.push(await measure(page));
+            if (n === 0 || n === 2 || n === 4) {
+              const thinking = await thinkingLook(page);
+              const said = `at moment ${n}`;
+              expect(thinking.words, said).toBe("Thinking");
+              expect(thinking.look, said).toEqual(thinking.main);
+              expect(thinking.icons, said).toBe(0);
+              expect(thinking.shimmerShare, said).toBeGreaterThan(0.8);
+            }
             if (shots) {
               mkdirSync(shots, { recursive: true });
               await page.screenshot({

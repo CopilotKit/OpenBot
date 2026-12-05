@@ -166,7 +166,7 @@ test("the running app step shimmers, beside the steps already done, until it has
   // Answered: the step stays in the list and its progress indicator goes, while the line says the
   // Bot is thinking about what came back.
   view.rerender(transcript(run(true), true));
-  expect(await view.findByText("Thinking…")).toBeTruthy();
+  expect(await view.findByText("Thinking")).toBeTruthy();
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);
@@ -179,7 +179,7 @@ test("once every step has its answer and the model is still going, the transcrip
   const view = render(transcript(run(true), true));
 
   // The turn's line says it, in its own place: not a second line below it.
-  const thinking = await view.findByText("Thinking…");
+  const thinking = await view.findByText("Thinking");
   expect(thinking.getAttribute("role")).toBe("status");
   expect(thinking.closest(`.${SHIMMER}`)).not.toBeNull();
   expect(view.getAllByRole("status")).toHaveLength(1);
@@ -187,6 +187,6 @@ test("once every step has its answer and the model is still going, the transcrip
   // The turn ends: the line says what it did, and nothing says it is still working.
   view.rerender(transcript(run(true), false));
   expect(await view.findByText("worked through 5 steps")).toBeTruthy();
-  expect(view.queryByText("Thinking…")).toBeNull();
+  expect(view.queryByText("Thinking")).toBeNull();
   expect(document.querySelector(`.${SHIMMER}`)).toBeNull();
 });

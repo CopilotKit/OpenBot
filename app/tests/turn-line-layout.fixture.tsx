@@ -88,7 +88,7 @@ const ANSWER: Message = {
 
 /** The turn at each moment of its run, and whether the Bot was still working on it. */
 const MOMENTS: { busy: boolean; messages: Message[] }[] = [
-  // Sent, nothing back yet: "Thinking…".
+  // Sent, nothing back yet: "Thinking".
   { busy: true, messages: [ASKED] },
   // Looking for a tool.
   {

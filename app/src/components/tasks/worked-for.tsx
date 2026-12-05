@@ -29,7 +29,6 @@ import {
   WorkingNow,
 } from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
-import { IconSparkles } from "@/components/icons";
 import { type ApprovalQueueData, approvalQueueOptions } from "@/lib/approvals";
 import { briefDuration, useSecondsSince } from "@/lib/elapsed";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
@@ -307,9 +306,9 @@ function appsOf(work: TurnWork): string[] {
  * ONE LINE, AND ONLY ITS WORDS AND MARK CHANGE. Filmed from a real run, the turn used to be a
  * "Thinking" paragraph, then a line per step in two styles, then "Thinking" again between steps, then
  * a "Worked through 2 steps" line rebuilt above the Bot's words once it ended. Now one line says, in
- * one place: "Thinking…", "Looking for a tool…", "Using Google Calendar…", and once the answer
- * starts, "Google Calendar  Worked through 2 steps". Its mark is the step's under way (the last
- * step's while the Bot thinks between steps), and once it is done, the apps it used. The chevron's
+ * one place: "Thinking", "Looking for a tool…", "Using Google Calendar…", and once the answer
+ * starts, "Google Calendar  worked through 2 steps". Its mark is the step's under way, none while
+ * the Bot thinks, and once it is done, the apps it used. The chevron's
  * room is kept from the first frame, so nothing moves when there comes to be something to open.
  */
 export function TurnLine({
@@ -321,7 +320,7 @@ export function TurnLine({
   work: TurnWork;
   /** The Bot is working on the conversation now: a stopped turn is in flight but not moving. */
   busy: boolean;
-  /** The Bot is waiting to try its model again: said in place of "Thinking…". */
+  /** The Bot is waiting to try its model again: said in place of "Thinking". */
   reconnecting?: boolean;
   /** The folded rows, drawn as they would be on their own. */
   children: ReactNode;
@@ -359,7 +358,7 @@ export function TurnLine({
     : thinking
       ? reconnecting
         ? "Reconnecting…"
-        : "Thinking…"
+        : "Thinking"
       : steps === 0
         ? "Worked on it"
         : `Worked through ${steps} ${steps === 1 ? "step" : "steps"}`;
@@ -368,14 +367,21 @@ export function TurnLine({
   const lead = done && app ? appName(app) : undefined;
   const label = lead ? said.charAt(0).toLowerCase() + said.slice(1) : said;
   const grid = foldGrid(items, folders, appName);
-  const mark = underWay[0] ? (
+  /*
+   * "THINKING" IS THE WORD ALONE, AS IT IS UNDER A MESSAGE. A sparkle beside it, and then the last
+   * step's logo beside it between steps, put a picture by a state that has none. The mark's room is
+   * kept, empty, so the words stay where a step's will be and nothing moves when one starts.
+   */
+  const mark = thinking ? (
+    <span aria-hidden className="block size-4" />
+  ) : underWay[0] ? (
     <BareStepMark step={underWay[0]} />
   ) : done && apps.length ? (
     <WorkAppIcons names={apps} />
   ) : last ? (
     <BareStepMark step={last} />
   ) : (
-    <IconSparkles aria-hidden className="size-4 shrink-0" stroke={2} />
+    <span aria-hidden className="block size-4" />
   );
   // Subtasks run for minutes: each one under way says how far along it is, beneath the line.
   const subtasks = underWay.filter((step) => step.kind === "subtask");
@@ -390,6 +396,8 @@ export function TurnLine({
         label={label}
         {...(lead ? { lead } : {})}
         running={live}
+        // Thinking shimmers as it does under a message: across the line, not on its one word.
+        wide={thinking}
         status={live}
         openKey={work.id}
         live={subtasks.length ? <WorkingNow steps={subtasks} /> : undefined}

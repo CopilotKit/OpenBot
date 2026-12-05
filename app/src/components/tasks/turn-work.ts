@@ -231,7 +231,7 @@ export function foldTurnWork(
  * then a line per step, each styled by where it came from) and rebuilt another way once it ended:
  * one "Worked through 2 steps" line that swallowed the steps and moved above what the Bot had said
  * on the way. Filmed from a real run, every frame was plausible and every transition jumped. Now the
- * line is there from the send ("Thinking…"), says what is under way ("Using Google Calendar…"), and
+ * line is there from the send ("Thinking"), says what is under way ("Using Google Calendar…"), and
  * ends as what was done, in the same place; the answer is drawn under it.
  *
  * What folds: every step of the work, and what the Bot said before its last step (said on the way,
@@ -240,7 +240,7 @@ export function foldTurnWork(
  * they go into the line. What is drawn for the person (a chart, a card, a plan, a question, an
  * approval still waiting, a step that went wrong) stays where it is.
  *
- * A turn that took no step and said nothing yet is still a line while it runs: "Thinking…" is that
+ * A turn that took no step and said nothing yet is still a line while it runs: "Thinking" is that
  * line, not an element of its own. Once its answer starts with no step taken, it has no line, and
  * its words are drawn where the line was.
  */
@@ -280,7 +280,7 @@ function conversationTurn(
       rows.push({ item, index });
   }
   const answered = said.some((index) => index > lastStep);
-  // No step and no words yet, while it runs: the line is the turn's "Thinking…".
+  // No step and no words yet, while it runs: the line is the turn's "Thinking".
   if (!rows.length && !(inFlight && !said.length)) return undefined;
   const ask = items[start.from - 1];
   return {

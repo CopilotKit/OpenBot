@@ -195,7 +195,7 @@ test("a conversation turn is one line from the start, which folds its app calls 
   const view = render(transcript([ask], true));
   const lines = () =>
     view.container.querySelectorAll('[data-slot="worked-for"]');
-  expect(await view.findByText("Thinking…")).toBeTruthy();
+  expect(await view.findByText("Thinking")).toBeTruthy();
   expect(lines()).toHaveLength(1);
 
   // A step runs: the same line says the app it is using, by its logo, which says its name.
