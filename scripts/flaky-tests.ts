@@ -23,11 +23,12 @@
  *
  *   bun scripts/flaky-tests.ts quarantine <file>
  *
- * reads the tests set aside from GITHUB_REPOSITORY's issues with GH_TOKEN (issues: read) and writes
- * them to <file>. Each test job does that once, first, in a step of its own
- * (.github/actions/flaky-tests-quarantine), to flaky-tests-quarantine.json in the runner's temporary
- * folder, where the test steps read it (FLAKY_TESTS_QUARANTINE names another file). When the read
- * fails, the file says why, nothing is set aside, and every failure counts.
+ * reads the tests set aside from GITHUB_REPOSITORY's issues with GH_TOKEN (issues: read), in one
+ * request, and writes them to <file>. CI does that once a run, in ci.yml's `changes`, and hands the
+ * list to each test job, whose flaky-tests-quarantine step (.github/actions/flaky-tests-quarantine)
+ * writes it to flaky-tests-quarantine.json in the runner's temporary folder, where the test steps
+ * read it (FLAKY_TESTS_QUARANTINE names another file). When the read fails, a rate limit included,
+ * the file says why, nothing is set aside, every failure counts, and the step still passes.
  *
  *   bun scripts/flaky-tests.ts run [--root <dir>] -- <command...>
  *
@@ -225,10 +226,12 @@ export function readQuarantine(
 
 /**
  * The open `flaky-test` issues named "Flaky test: <name>" that the watch opened, reopened or took
- * on (marked()), every page of them, read from GitHub with GH_TOKEN (issues: read). An issue without
- * the mark (ci-watch.ts's, or one from before the watch) sets nothing aside until a run records its
- * test failing and then passing. A failure to read them is said, not thrown: CI then sets nothing
- * aside, and every failure counts.
+ * on (marked()), read from GitHub with GH_TOKEN (issues: read) in ONE request: the first hundred,
+ * newest first. CI makes it once a run (ci.yml's `changes`), so a run costs one request however
+ * many jobs it has. An issue without the mark (ci-watch.ts's, or one from before the watch) sets
+ * nothing aside until a run records its test failing and then passing. Any failure to read them (a
+ * rate limit, an error, no answer within 10 seconds) is said, never thrown: nothing is set aside,
+ * and every failure counts.
  */
 export async function fetchQuarantine(
   env: Record<string, string | undefined> = process.env,
@@ -247,21 +250,21 @@ export async function fetchQuarantine(
     };
   }
   try {
-    for (let page = 1; page <= 10; page++) {
+    {
       const response = await fetch(
-        `${api}/repos/${repository}/issues?labels=${LABEL}&state=open&per_page=100&page=${page}`,
+        `${api}/repos/${repository}/issues?labels=${LABEL}&state=open&per_page=100`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
             Accept: "application/vnd.github+json",
           },
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.timeout(10_000),
         },
       );
       if (!response.ok) {
         return {
           tests: new Map(),
-          error: `GitHub answered HTTP ${response.status}`,
+          error: `GitHub answered HTTP ${response.status}${response.headers.get("x-ratelimit-remaining") === "0" ? " (rate limit)" : ""}`,
         };
       }
       const issues = (await response.json()) as IssueListing[];
@@ -280,7 +283,6 @@ export async function fetchQuarantine(
           tests.set(name, { number: issue.number, url: issue.html_url });
         }
       }
-      if (issues.length < 100) break;
     }
   } catch (error) {
     return { tests: new Map(), error: (error as Error).message };
@@ -535,19 +537,31 @@ export async function writeQuarantine(
     tests: Object.fromEntries(quarantine.tests),
     ...(quarantine.error ? { error: quarantine.error } : {}),
   };
-  writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`);
+  // One line: CI hands it on as a job output.
+  writeFileSync(path, `${JSON.stringify(file)}\n`);
   return quarantine;
 }
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args[0] === "quarantine" && args[1]) {
-    const quarantine = await writeQuarantine(args[1]);
-    console.log(
-      quarantine.error
-        ? `Flaky tests: could not read the tests set aside (${quarantine.error}); every failure counts.`
-        : `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues the watch marked).`,
-    );
+    // Never fails its step: a list that cannot be read sets nothing aside, with a warning.
+    try {
+      const quarantine = await writeQuarantine(args[1]);
+      console.log(
+        quarantine.error
+          ? `::warning title=Tests set aside::Could not read the tests set aside (${quarantine.error}); nothing is set aside in this run, and every failure counts.`
+          : `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues the watch marked).`,
+      );
+    } catch (error) {
+      writeFileSync(
+        args[1],
+        `${JSON.stringify({ tests: {}, error: (error as Error).message })}\n`,
+      );
+      console.log(
+        `::warning title=Tests set aside::Could not read the tests set aside (${(error as Error).message}); nothing is set aside in this run.`,
+      );
+    }
     process.exit(0);
   }
   const split = args.indexOf("--");
