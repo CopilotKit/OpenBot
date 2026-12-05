@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import {
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
   COMPONENT_GUIDANCE,
   computerGuidance,
   DOCUMENT_GUIDANCE,
+  GROUNDING_GUIDANCE,
   HOW_TO_WORK_GUIDANCE,
   howToWorkGuidance,
   ORCHESTRATION_GUIDANCE,
@@ -375,6 +377,22 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       );
       // The which-one rule covers acting on it, never a draft before anything goes out.
       expect(said).not.toContain("before you act on any of them");
+    }
+  });
+
+  /*
+   * Staging (PX-12, 2026-12-05): a Bot whose question about its person's dentist appointment was sent
+   * back put "Dentist appointment [time TBD]" on their calendar. Every Bot, connected ones included,
+   * reads the one rule the checks read: what only the person can answer, when the looking is done,
+   * and no stand-in for it in anything saved or sent.
+   */
+  test("what only the person can answer is asked, and never stood in for, on every Bot", () => {
+    for (const guidance of [ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE]) {
+      expect(flat(guidance)).toContain(
+        flat(
+          `anything that reaches other people, is still asked once you have looked: ${NO_STAND_IN_CLAUSE}.`,
+        ),
+      );
     }
   });
 
@@ -869,6 +887,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(sections.map((section) => /^<(\w+)>/.exec(section)?.[1])).toEqual([
         "how_to_work",
         "asking",
+        "grounding",
         "sources",
         "answer_format",
         "dates_and_state",
@@ -974,6 +993,82 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       );
     },
   );
+
+  /*
+   * Found in the re-measure with Claude on Opus 5.5 (2026-12-04): a Bot judged which calls had
+   * someone from outside the company by their invite lists and missed three whose outside speakers
+   * were on no invite (PX-51), and a drafted follow-up thanked a customer for kind words no source
+   * recorded (PX-48). The live proof is the server's `read-the-source.live.test.ts`; this holds that
+   * every Bot is told, whatever runs it, and that the rule names no app or tool.
+   */
+  test.each([
+    ["a built-in Bot", workingGuidance({ untrusted: "x" }).join("\n\n")],
+    [
+      "a connected Bot",
+      workingGuidance({ brought: true, untrusted: "x" }).join("\n\n"),
+    ],
+  ])(
+    "%s decides from the content itself and writes only what it read",
+    (_, prompt) => {
+      const said = flat(prompt);
+      expect(said).toContain("<grounding>");
+      // Decide from the content, never the proxy, for every item the decision turns on.
+      expect(said).toContain("decide from the content itself");
+      expect(said).toContain("open it and read that part");
+      expect(said).toContain(
+        "says which items to open first, never the answer either way",
+      );
+      expect(said).toContain(
+        "open every item that could qualify, however long the list",
+      );
+      expect(said).toContain(
+        "leave unopened only what plainly could not, whatever it says inside",
+      );
+      // Where it can't be read, say what the decision rested on: in the answer, never a working
+      // line, which would leak the Bot's deciding into the chat (R4's rule).
+      expect(said).toContain("in your answer, never in a line while you work");
+      expect(said).toContain("'no transcript, so i went by the invite list'");
+      // Round 3 (staging): "I found no item" for a Complete item, after one search whose pattern could
+      // not match its title. Missing is said only after a search that could have found it.
+      expect(said).toContain(
+        "say something is missing only after a search that could have found it",
+      );
+      expect(said).toContain(
+        "try the other words it may go by, or read the whole list",
+      );
+      // Every factual claim traces to a source read in this conversation, drafts included.
+      expect(said).toContain("write only what you read");
+      expect(said).toContain(
+        "in anything you draft, send, post or save comes from something you read in this conversation",
+      );
+      expect(said).toContain("add nothing to sound warm");
+      expect(said).toContain("leave a placeholder in square brackets");
+      // A plan before a meeting is no record of what happened in it.
+      expect(said).toContain(
+        "with no record, say nothing of what was covered or agreed there",
+      );
+      // Anthropic's check, bounded to once.
+      expect(said).toContain(
+        "read it once against your sources and take out any fact nothing supports",
+      );
+    },
+  );
+
+  test("the grounding rule names no app, tool or source", () => {
+    const said = flat(GROUNDING_GUIDANCE);
+    for (const name of [
+      "fireflies",
+      "gmail",
+      "slack",
+      "hubspot",
+      "notion",
+      "zendesk",
+      "drive",
+      "calendar",
+      "_",
+    ])
+      expect(said).not.toContain(name);
+  });
 
   /*
    * Found on OpenBot Cloud: a Bot with 21 independent parts started one to three subagents a step,

@@ -1,7 +1,22 @@
-import { untitledLine } from "@openbot/shared/conversation-title";
+import { untitledLine as serverUntitledLine } from "@openbot/shared/conversation-title";
 import { openingOf } from "@/lib/voice/cut";
+import { startedOpening } from "./started-openings";
 
-export { untitledLine };
+/**
+ * What a conversation is called before it has a name: the server's line for it
+ * (shared/conversation-title.ts), and until that reaches this page, the words this page started it
+ * with (`started-openings.ts`), never a bare "New conversation" for a conversation already begun.
+ */
+export function untitledLine(channel: {
+  id?: string;
+  opening?: string | null;
+  lastMessage?: string | null;
+}): string | undefined {
+  return (
+    serverUntitledLine(channel) ??
+    (channel.id ? startedOpening(channel.id) : undefined)
+  );
+}
 
 /**
  * How a conversation is named in a picker: its Bot and, once it has one, its title.
@@ -15,6 +30,7 @@ export { untitledLine };
  * where the character should be.
  */
 export function conversationLabel(channel: {
+  id?: string;
   name: string;
   summary?: string | null;
   opening?: string | null;
@@ -32,6 +48,7 @@ export function conversationLabel(channel: {
  * Assistant?" read as deleting the Bot.
  */
 export function conversationTitle(channel: {
+  id?: string;
   summary?: string | null;
   opening?: string | null;
   lastMessage?: string | null;

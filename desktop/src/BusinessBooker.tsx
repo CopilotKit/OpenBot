@@ -16,7 +16,7 @@ import {
   type BusinessFeatureIcon,
   bookingCalendarSrc,
   type DesktopBusinessPlace,
-  SETUP_GUIDE_URL,
+  SELF_HOSTED_GUIDE_URL,
 } from "../../shared/openbot-for-business";
 import { CloudMarks } from "./CloudMarks";
 import { ExternalLink } from "./ExternalLink";
@@ -135,7 +135,7 @@ export function BusinessBooker({
             </p>
             <ExternalLink
               className="button-link primary"
-              href={SETUP_GUIDE_URL}
+              href={SELF_HOSTED_GUIDE_URL}
             >
               Open the setup guide
               <IconArrowUpRight aria-hidden="true" stroke={1.75} />

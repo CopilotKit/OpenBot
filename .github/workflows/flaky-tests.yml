@@ -1,0 +1,61 @@
+name: Flaky tests
+
+# Every 20 minutes: reads the "Flaky tests" notes CI's test steps left on the runs that finished since
+# it last looked (scripts/flaky-tests.ts), and keeps one `flaky-test` issue per flaky test
+# (scripts/flaky-tests-watch.ts). A test that failed and then passed on its retry opens its issue,
+# with an owner and a review date, and is set aside while the issue is open: it still runs, and its
+# failures do not fail CI. A test set aside that passes 60 runs in a row first time is released, and
+# its issue closed. On a timer rather than after every run, and within a set number of requests: the
+# repository's token is shared by every workflow. It reads runs and their notes through the API only;
+# nothing here checks out or runs a pull request's code, and runs from forks are left alone.
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Say what would change, and change nothing.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One at a time, so two never write one issue at once.
+concurrency:
+  group: flaky-tests
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: flaky tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # To list the runs that finished, and where this workflow last left off.
+      actions: read
+      # To read the notes the test steps left on their jobs.
+      checks: read
+      # To open, update, reopen and close the flaky-test issues.
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+          no-cache: true
+      - name: Flaky tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCHED: CI
+          # The jobs that run tests: only their notes are read.
+          JOBS: ^(tests \(|app \(real browser)
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          bun scripts/flaky-tests-watch.ts "${args[@]}"

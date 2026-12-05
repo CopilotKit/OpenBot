@@ -20,7 +20,11 @@ The card says what the Bot is about to do and where it goes: for an app's action
 channel or page it goes to, its subject or title, and the words it writes, read from the names of
 the action's arguments, so an app OpenBot has never seen reads the same way. Nothing is shown as
 JSON. The first answer is picked to start with; only a click, a number key or the arrow keys pick
-another, never the pointer passing over one.
+another, never the pointer passing over one, and a click lands on the answer it was aimed at even
+when a screen reader or find in page has just moved the conversation to show the card.
+
+Once you answer, the conversation goes on in front of you: the Bot's steps, its words and the next
+card show as they happen, with no reload, for any Bot.
 
 | Answer | What it does |
 | --- | --- |

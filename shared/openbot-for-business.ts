@@ -13,11 +13,12 @@
 export const BUSINESS_URL = "https://open.bot/business";
 
 /**
- * The guide a company's coding agent reads to install OpenBot in its own cloud or on-prem, with no
- * call first: plain server-rendered text for an agent, with a Markdown twin at the same address
- * plus `.md`. Desktop's first screen offers it beside Book a demo.
+ * Setting OpenBot up yourself, in your own cloud or on-prem: open.bot's install guide ("OpenBot on
+ * your cloud"), step by step from the questions to ask to a running cluster. Its own page, rather
+ * than the deployment section of open.bot/resources that leads to it; there is no docs site of its
+ * own to send somebody to.
  */
-export const SETUP_GUIDE_URL =
+export const SELF_HOSTED_GUIDE_URL =
   "https://open.bot/resources/enterprise-agent-guide";
 
 /**
@@ -123,17 +124,21 @@ export type BusinessFeatureIcon =
  * What the team edition has and the personal edition does not, one short line each, in the three
  * things a team gets: its people, where its Bots work, and control over both. Each group's
  * `summary` says the group in one sentence: Desktop's OpenBot for Business page shows it beside the
- * group's name, over the full list.
+ * group's name, over the full list, and the web app's Self-hosted OpenBot shows it in place of the
+ * list.
  *
  * Where it runs leads the list, so it is findable alongside the other features.
  */
 export const BUSINESS_FEATURE_GROUPS: readonly {
   title: string;
   summary: string;
+  /** The group's own icon, where it is shown as its summary rather than its list. */
+  icon: BusinessFeatureIcon;
   features: readonly { title: string; icon: BusinessFeatureIcon }[];
 }[] = [
   {
     title: "For your whole organization",
+    icon: "people",
     summary:
       "Everyone signs in with single sign-on, has a role, and shares Bots and learning with the organization.",
     features: [
@@ -161,6 +166,7 @@ export const BUSINESS_FEATURE_GROUPS: readonly {
   },
   {
     title: "Where your Bots work",
+    icon: "chat",
     summary:
       "Your Bots work in Slack and Microsoft Teams, each on a computer of its own.",
     features: [
@@ -170,6 +176,7 @@ export const BUSINESS_FEATURE_GROUPS: readonly {
   },
   {
     title: "In control",
+    icon: "controls",
     summary:
       "You govern models, apps and networks with rules and policies in plain English, and keep a full audit trail.",
     features: [

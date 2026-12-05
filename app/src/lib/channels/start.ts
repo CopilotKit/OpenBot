@@ -25,6 +25,7 @@ import {
 import { pendingStartPath, settlePendingStart } from "./pending-start";
 import { channelKeys } from "./queries";
 import { CoworkerRoutingRefusedError, routeMessage } from "./route";
+import { noteStartedOpening } from "./started-openings";
 
 /**
  * Start a channel with a coworker the person chose themselves, and say so first.
@@ -218,6 +219,8 @@ export function useStartChannel(
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
         stashFirstMessage(channelId, text, attachments);
+        // Its row in the lists says these words until the server's own line for it arrives.
+        noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
         if (pendingId !== undefined) {
           // Remembered whether or not they are looking, so coming back to the placeholder opens it.

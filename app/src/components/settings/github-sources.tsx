@@ -94,7 +94,12 @@ export function GithubSources() {
             <Fragment key={binding.id}>
               {index > 0 ? <Separator /> : null}
               <RepositoryRow
-                address={`${window.location.origin}${binding.webhookPath}`}
+                // The server's whole address for it, on the address it gives programs; a
+                // server from before `webhookUrl` is reached where the app is open.
+                address={
+                  binding.webhookUrl ??
+                  `${window.location.origin}${binding.webhookPath}`
+                }
                 onRemove={() => remove.mutate(binding.id)}
                 removing={remove.isPending}
                 repository={binding.repository}
