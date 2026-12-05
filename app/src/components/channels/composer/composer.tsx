@@ -520,9 +520,12 @@ export function Composer({
   /** A send has completed and the caret is owed back, as soon as the editor will take it. */
   const wantsFocus = useRef(false);
   const sendDictatedDraft = useRef(false);
-  /** The box as it is now, for live dictation to add its words to. */
+  /**
+   * The box as it is now, for live dictation to add its words to: as it shows, a locked Bot's chip
+   * included, so where the words and the caret go is measured in the text the person sees.
+   */
   const valueRef = useRef(value);
-  valueRef.current = value;
+  valueRef.current = withLocked(value, lockedAgent);
   /** The box as it was when live dictation began: each transcript replaces what came after it. */
   const liveBase = useRef<Segment[]>([]);
   /**
