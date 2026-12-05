@@ -535,17 +535,16 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
         });
         // A square with a hover of its own, filled when the pointer is on it.
         await page.mouse.move(900, 600);
+        await still(page);
         const rest = await gear.evaluate(
           (link) => getComputedStyle(link).backgroundColor,
         );
         await gear.hover();
-        let hovered = rest;
-        for (let tries = 0; hovered === rest && tries < 20; tries++) {
-          await page.waitForTimeout(50);
-          hovered = await gear.evaluate(
-            (link) => getComputedStyle(link).backgroundColor,
-          );
-        }
+        // Read once its colour has finished changing (`transition-colors`).
+        await still(page);
+        const hovered = await gear.evaluate(
+          (link) => getComputedStyle(link).backgroundColor,
+        );
         expect({ engine, hovers: hovered !== rest }).toEqual({
           engine,
           hovers: true,
@@ -596,15 +595,13 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           turns: ["none", "-90deg"],
         });
         await page.mouse.move(900, 600);
+        await still(page);
         const open = await colour("Chief of Staff");
         const closed = await colour("General Assistant");
         await botLink(page, "General Assistant").hover();
         // Read once its colour has finished changing (`transition-colors`).
-        let hovered = await colour("General Assistant");
-        for (let tries = 0; hovered !== open && tries < 20; tries++) {
-          await page.waitForTimeout(50);
-          hovered = await colour("General Assistant");
-        }
+        await still(page);
+        const hovered = await colour("General Assistant");
         expect({ engine, light: closed !== open, hovered }).toEqual({
           engine,
           light: true,
