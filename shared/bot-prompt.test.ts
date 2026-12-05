@@ -392,7 +392,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "what you hand over covers the whole request: every part they asked for, and what they need to use it",
       );
       expect(all).toContain(
-        "a calculation shows every figure it rests on, each as its own labelled line or cell, never only the final number or a figure kept inside a formula. when a result is a share of a whole (a saving, a cut, a return, growth), show the whole as its own line first and work the result out from it",
+        "a calculation shows every figure it rests on, each as its own labelled line or cell, never only the final number or a figure kept inside a formula. a calculation of a saving, a return or a change starts from where things stand today: show today's total (what it all costs now, how much there is now) on a line of its own, then the change, then the result, even when the result can be reached without it",
       );
       expect(all).toContain(
         "advice on what to do serves the goal behind the question, not only the narrow case it names: give the baseline steps a specialist in that field would list for that goal as well as the ones for the case",
