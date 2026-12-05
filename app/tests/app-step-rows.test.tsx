@@ -306,43 +306,52 @@ test("resting the pointer on an app's logo names the app", async () => {
   ).toBeTruthy();
 });
 
-test("an app's call on a line of its own reads the same way, running or done", async () => {
-  const one = (answered: boolean) => [
-    ASKED,
-    ...call(
+test("a lone call on an app is its app's line from the first call, and a second call joins it without a rename", async () => {
+  const turnOf = (...calls: Message[][]) => [ASKED, ...calls.flat()];
+  const first = (answered: boolean) =>
+    call(
       "list-1",
       LIST_EVENTS,
       { timeMin: "2026-12-01" },
       answered ? EVENTS : undefined,
+    );
+  const second = (answered: boolean) =>
+    call(
+      "list-2",
+      LIST_EVENTS,
+      { timeMin: "2026-12-08" },
+      answered ? EVENTS : undefined,
+    );
+
+  // One call, running: its app's line, shimmering, folded. Not a line of the action's own that a
+  // second call would rename.
+  const view = render(transcript(turnOf(first(false)), true));
+  const running = await view.findByText("Using Google Calendar…");
+  expect(running.closest(".tool-line-running")).not.toBeNull();
+  expect(view.queryByText("List events")).toBeNull();
+  const row = running.closest("details");
+  expect(row).not.toBeNull();
+  await waitFor(() =>
+    expect(row?.querySelector("summary img")?.getAttribute("src")).toBe(
+      APP.logo,
     ),
-  ];
-  const view = render(transcript(one(false), true));
-  const line = (await view.findByText("List events"))
-    .parentElement as HTMLElement;
-  await waitFor(() => expect(markOf(line).logo).toBe(APP.logo));
-  // The app's logo, naming the app; the action; and "In progress" for a screen reader, which hears
-  // no shimmer.
-  expect(markOf(line).name).toBe(APP.title);
-  expect(line.textContent).toBe("List eventsIn progress");
-  expect(line.classList.contains("tool-line-running")).toBe(true);
-  expect(line.querySelector(".sr-only")?.textContent).toBe("In progress");
+  );
   expect(view.container.textContent).not.toContain("Googlecalendar");
 
-  view.rerender(transcript(one(true), true));
-  await waitFor(() =>
-    expect(
-      view
-        .getByText("List events")
-        .parentElement?.classList.contains("tool-line-running"),
-    ).toBe(false),
-  );
-  const done = view.getByText("List events").parentElement;
-  expect(done?.textContent).toBe("List events");
-  // Drawn as it was while running, less the running.
-  const running = new Set(["tool-line-running", "tabular-nums"]);
-  expect([...(done?.classList ?? [])]).toEqual(
-    [...line.classList].filter((name) => !running.has(name)),
-  );
+  // Answered, the Bot still on it: the same line says what was done.
+  view.rerender(transcript(turnOf(first(true)), true));
+  expect(await view.findByText("Used Google Calendar")).toBeTruthy();
+  expect(view.getByText("Used Google Calendar").closest("details")).toBe(row);
+
+  // A second call on the app joins it: the same line, running again, and nothing renamed.
+  view.rerender(transcript(turnOf(first(true), second(false)), true));
+  expect(await view.findByText("Using Google Calendar…")).toBeTruthy();
+  expect(view.getByText("Using Google Calendar…").closest("details")).toBe(row);
+
+  // Opened, it lists both calls.
+  fireEvent.click(view.getByText("Using Google Calendar…"));
+  const steps = view.getByRole("list", { name: "Tool steps" });
+  expect(within(steps).getAllByText("List events")).toHaveLength(2);
 });
 
 test("a step that doesn't open keeps the chevron's room in a list where others open, so the rows line up", async () => {

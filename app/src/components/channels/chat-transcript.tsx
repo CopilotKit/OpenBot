@@ -203,6 +203,7 @@ import {
 import {
   ActivityAppMarks,
   AppMark,
+  appOfCall,
   attachmentReadName,
   dropRepeatedAppCards,
   foundToolsInWords,
@@ -2129,6 +2130,12 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
  * (`ToolCallBody`). A run is steps, and so is a lone browser step, and a subtask, which is drawn as
  * work even alone, so a second call joining it does not change its shape.
  *
+ * A LONE STEP ON AN APP IS ITS APP'S LINE FROM ITS FIRST FRAME (`folds`). "Fetch emails", alone, was
+ * a line of its own; when the Bot fetched again, the two were a run, and a run is its app's line, so
+ * the same row read "Fetch emails", then "Using Gmail…". Now it is "Using Gmail…" from the first
+ * call, "Used Gmail" once answered, and opens to "Fetch emails": a second call joins it and only the
+ * list under it grows.
+ *
  * `openAmongRows`: drawn open among a conversation's "Worked for" line's rows, where a lone call the
  * server ran is a step as theirs are. "Looked for a tool" was a muted line in a gray circle, a gap
  * above "Find free slots"; it is one more entry in the list, with its own mark. A call the app draws
@@ -2137,12 +2144,13 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
 function drawnAsSteps(
   steps: ToolGroup["steps"],
   isDrawn: (name: string) => boolean,
-  openAmongRows: boolean,
+  { folds, openAmongRows }: { folds: boolean; openAmongRows: boolean },
 ): boolean {
   const [only] = steps;
   if (steps.length !== 1 || !only || isBrowserStep(only)) return true;
   const name = only.toolCall.function.name;
   if (name === SUBAGENT_TOOL) return true;
+  if (folds && appOfCall(name)) return true;
   return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
 }
 
@@ -2165,7 +2173,10 @@ const ToolRow = memo(function ToolRow({
       <Arriving>
         {only &&
         !workAlone &&
-        !drawnAsSteps(steps, isDrawn, Boolean(expanded && folds)) ? (
+        !drawnAsSteps(steps, isDrawn, {
+          folds: Boolean(folds),
+          openAmongRows: Boolean(expanded && folds),
+        }) ? (
           <ArgumentsArrivingContext.Provider value={active}>
             <ToolCallBody
               args={only.toolCall.function.arguments}
@@ -3277,7 +3288,10 @@ export function ChatTranscript({
               const above = work.rows[at - 1];
               const listOfSteps = (item: TranscriptItem) =>
                 item.kind === "tools" &&
-                drawnAsSteps(item.steps, isDrawn, true);
+                drawnAsSteps(item.steps, isDrawn, {
+                  folds: true,
+                  openAmongRows: true,
+                });
               const shape = taskThread ? stepsShape(row.item) : "list";
               const joins =
                 above !== undefined &&

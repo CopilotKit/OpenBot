@@ -194,14 +194,19 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
   const view = render(transcript([ask, ...steps.slice(0, 1)], true));
   expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
   expect(view.container.querySelector('img[src*="notion.svg"]')).not.toBeNull();
-  // The app is its logo, which says its name (to a screen reader, and on hover).
+  // The app is its logo, which says its name (to a screen reader, and on hover). One call on it is
+  // already its line, "Using Notion…", so a second call joining it renames nothing.
   expect(view.getByRole("img", { name: "Notion" })).toBeTruthy();
-  expect(view.getByText("Search pages")).toBeTruthy();
+  const line = view.getByText("Using Notion…").closest("details");
+  expect(line).not.toBeNull();
+  expect(view.queryByText("Search pages")).toBeNull();
   expect(view.getByText("In progress")).toBeTruthy();
 
   view.rerender(transcript([ask, ...steps.slice(0, 3)], true));
-  // Two calls on Notion while the turn runs: Notion's line, shimmering, which opens to its steps.
-  fireEvent.click(await view.findByText("Using Notion…"));
+  // Two calls on Notion while the turn runs: the same line, shimmering, which opens to its steps.
+  const using = await view.findByText("Using Notion…");
+  expect(using.closest("details")).toBe(line);
+  fireEvent.click(using);
   const liveSteps = view.getByRole("list", { name: "Tool steps" });
   expect(liveSteps.textContent).toContain("Get page");
   expect(view.getAllByText("Get page")).toHaveLength(1);

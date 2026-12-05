@@ -139,8 +139,9 @@ export type TranscriptItem = VisibleChatItem | ToolGroup;
  * A coding harness's reads and searches fold too, though the app draws them, because Claude Code
  * folds them: a run of Read, Grep, Glob and plain `ls`, `cat` or `grep` commands is one line saying
  * "Read 3 files and searched for 2 patterns" (its changelog, 2.1.0 to 2.1.89). Its edits, writes,
- * other commands and plan keep their own rows, as they do there. A single call on its own keeps its own line; one browser step is still a group, as it
- * always was, so the row does not change shape when the second step arrives.
+ * other commands and plan keep their own rows, as they do there. A single call on its own keeps its
+ * own line, but one browser step, or one step on an app, is drawn as a group from the start, so the
+ * row does not change shape when the second step arrives (`drawnAsSteps`, chat-transcript.tsx).
  *
  * `isDrawn` says which tools the app draws itself; the transcript reads it from `useDrawnTool`.
  *
