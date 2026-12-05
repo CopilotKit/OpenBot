@@ -261,13 +261,23 @@ export function BotOrbArt({
  *
  * - `idle`: still.
  * - `working`: live, it breathes.
- * - `waiting`: something from it waits on the person, the next move theirs: still, in a ring of
- *   `warning`, the color for what needs them, with a gap of whatever is behind it between ring and
- *   orb, so the ring reads on an orb of any color, the warm ones included.
+ * - `waiting`: something from it waits on the person, the next move theirs: still, with two short
+ *   arcs of its own color (`orbColor`) at its upper right, like a phone ringing, the Bot calling for
+ *   them. They stand clear of the orb, so they read on an orb of any color.
  *
  * A new state is one more name here and one more rule there.
  */
 export type BotOrbState = "idle" | "working" | "waiting";
+
+/**
+ * The one color an orb reads as from a step back: halfway between its ground's two colors, the
+ * sweep from the top left to the foot that the rest of the drawing lights. What a state draws in the
+ * Bot's own color (its waiting arcs) is drawn in this.
+ */
+export function orbColor({ silk: { from, to } }: OrbLook): string {
+  const half = (at: 0 | 1 | 2) => Math.round((from[at] + to[at]) / 2);
+  return rgb([half(0), half(1), half(2)]);
+}
 
 /**
  * A Bot drawn as its orb, in the colors its seed picks (`orbLook`), so renaming a Bot keeps its
@@ -297,12 +307,13 @@ export function BotOrb({
       data-state={state}
       data-variant={state === "working" ? "live" : "static"}
       role="img"
-      // Its size, for what a state draws around it to scale with it.
+      // Its size and color, for what a state draws around it to scale with it and wear its color.
       style={
         {
           height: size,
           width: size,
           "--bot-orb-size": `${size}px`,
+          "--bot-orb-color": orbColor(look),
         } as CSSProperties
       }
     >

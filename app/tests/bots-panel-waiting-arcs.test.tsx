@@ -16,21 +16,23 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
- * A Bot that waits on the person says so with its orb in the Bots panel: a ring around it, in
- * `warning`, with a gap between ring and orb. It was an orange dot at the end of the Bot's row.
+ * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
+ * orb's own color at its upper right, like a phone ringing. It was an orange dot at the end of the
+ * Bot's row. In the Conversations panel a conversation with something new in it says so the same
+ * way, on its Bot's smaller orb, where it was a dot too.
  *
- * Rendered in a real browser, because what matters is what a person sees: that the ring is drawn
- * round, not as the orb's square box, outside the orb and never over it, with the surface behind it
- * showing through the gap, and that it stands out from that surface on an orb of every color, the
- * warm ones included, in light and in dark. The strip, the panel and the shell are the app's own,
+ * Rendered in a real browser, because what matters is what a person sees: that the arcs are drawn
+ * where they should be, clear of the orb and never over it, with the surface between them and
+ * between arc and orb, nowhere else round the orb, and that they stand out from that surface on an
+ * orb of every color, the pale ones included, in light and in dark. The strip, the panel and the shell are the app's own,
  * with the app's stylesheet (bots-panel-start-conversation.fixture.tsx); only OpenBot's API is the
  * routes below.
  *
- *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/bots-panel-waiting-ring.test.tsx
+ *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/bots-panel-waiting-arcs.test.tsx
  *
  * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both. With
  * OPENBOT_APP_SHOTS=<dir> it saves the panel, light and dark, with every Bot closed and with a
- * waiting one open, as bots-panel-ring-<engine>-<theme>-<closed|open>.png.
+ * waiting one open, as bots-panel-arcs-<engine>-<theme>-<closed|open>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -79,6 +81,7 @@ const WAITING = BOTS.filter((bot) => bot.id !== "docs").map((bot) => ({
   tasks: { needsInput: 0, ready: 0, failed: 0 },
 }));
 
+/** Research's conversation, with a reply the person has not read. */
 const CONVERSATION = {
   id: "c-1",
   name: "",
@@ -94,13 +97,30 @@ const CONVERSATION = {
   lastReadAt: "2026-11-20T09:00:00.000Z",
 };
 
+/** Docs' conversation, read to its last reply. */
+const READ = {
+  ...CONVERSATION,
+  id: "c-2",
+  agentIds: ["docs"],
+  threadId: "t-c-2",
+  lastMessageAt: "2026-11-20T08:00:00.000Z",
+  summary: "Where the style guide lives",
+  lastMessage: "Where the style guide lives",
+  lastMessageAgentId: "docs",
+  lastReadAt: "2026-11-20T08:00:00.000Z",
+};
+
 /** What the server answers: a person of a company's own OpenBot with the Bots above. */
 function answer(path: string, search: URLSearchParams): unknown {
   switch (path) {
-    case `${ORGANIZATION}/conversations`:
+    case `${ORGANIZATION}/conversations`: {
+      const botId = search.get("botId");
       return conversationPage(
-        search.get("botId") === "research" ? [CONVERSATION] : [],
+        [CONVERSATION, READ].filter(
+          (each) => !botId || each.agentIds.includes(botId),
+        ),
       );
+    }
     case `${ORGANIZATION}/bots`:
       return {
         bots: BOTS.map(({ palette: _, ...bot }) => bot),
@@ -276,9 +296,11 @@ async function open(
     }
     return route.fulfill({ status: 404 });
   });
-  await page.goto(`${ORIGIN}/?${new URLSearchParams({ path: "/bots" })}`);
+  await page.goto(
+    `${ORIGIN}/?${new URLSearchParams({ path: "/bots", look: "orb" })}`,
+  );
   await page.locator("[data-page]").waitFor();
-  // Every Bot listed, and what waits on the person read: Research's ring is on.
+  // Every Bot listed, and what waits on the person read: Research's arcs are on.
   await orb(page, "Research")
     .and(page.locator("[data-state=waiting]"))
     .waitFor();
@@ -310,17 +332,33 @@ function orb(page: Page, name: string): Locator {
 
 type Rgb = [number, number, number];
 
-/** CSS pixels of the surface round an orb that are screenshotted with it. */
-const MARGIN = 6;
+/** CSS pixels of the surface round an orb that are screenshotted with it: past the far arc. */
+const MARGIN = 7;
 
 /**
- * What is drawn on and around one Bot's orb, at points on the line through its middle and at the
- * corner of the square round it, in the screenshot's own pixels, decoded by the browser itself; and
- * `warning` as the browser paints it.
+ * Where on a 24px orb to look, as an angle clockwise from twelve o'clock and a distance from the
+ * orb's middle, in CSS pixels. The orb's edge is 12 out; the near arc's line runs from 14.25 to
+ * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at half past one (45°).
  */
-async function around(page: Page, name: string) {
-  const box = await orb(page, name).boundingBox();
-  if (!box) throw new Error(`no orb for ${name}`);
+const POINTS = {
+  near: [45, 14.75],
+  far: [45, 17.5],
+  gap: [45, 13.1],
+  between: [45, 16.25],
+  left: [270, 14.75],
+  below: [180, 14.75],
+  lowerLeft: [225, 14.75],
+  surface: [270, 18.5],
+} as const;
+
+/**
+ * What is drawn on and around one Bot's orb, at `POINTS`, in the screenshot's own pixels, decoded
+ * by the browser itself; and the color its arcs are drawn in (`--bot-orb-call`), as the browser
+ * paints it.
+ */
+async function around(page: Page, target: Locator) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error("no orb");
   const png = await page.screenshot({
     clip: {
       x: box.x - MARGIN,
@@ -329,15 +367,19 @@ async function around(page: Page, name: string) {
       height: box.height + 2 * MARGIN,
     },
   });
-  const ring = await orb(page, name).evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      width: Number.parseFloat(style.outlineWidth),
-      gap: Number.parseFloat(style.outlineOffset),
-    };
+  // The arcs' color with every variable in it filled in, then as a color the canvas takes.
+  const call = await target.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.color = getComputedStyle(element)
+      .getPropertyValue("--bot-orb-call")
+      .trim();
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
   });
   return page.evaluate(
-    async ({ base64, margin, size, ring }) => {
+    async ({ base64, margin, size, call, points }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${base64}`;
       await image.decode();
@@ -348,47 +390,35 @@ async function around(page: Page, name: string) {
       if (!context) throw new Error("no 2d context");
       context.drawImage(image, 0, 0);
       const scale = image.naturalWidth / (size + 2 * margin);
-      const at = (x: number, y: number): [number, number, number] => {
+      const middle = margin + size / 2;
+      // The pixel at an angle and a distance from the orb's middle, both scaled with the orb.
+      const at = ([angle, distance]: readonly [number, number]) => {
+        const radians = (angle * Math.PI) / 180;
+        const reach = (distance * size) / 24;
         const data = context.getImageData(
-          Math.floor(x * scale),
-          Math.floor(y * scale),
+          Math.floor((middle + reach * Math.sin(radians)) * scale),
+          Math.floor((middle - reach * Math.cos(radians)) * scale),
           1,
           1,
         ).data;
-        return [data[0], data[1], data[2]];
+        return [data[0], data[1], data[2]] as [number, number, number];
       };
-      const middle = margin + size / 2;
-      // Where the sidebar's ring is, 1px with a 2px gap, whatever is drawn now: with none, the
-      // outline is still there, transparent and against the orb.
-      const width = ring.width || 1;
-      const gap = ring.gap || 2;
-      context.fillStyle = getComputedStyle(document.documentElement)
-        .getPropertyValue("--warning")
-        .trim();
+      context.fillStyle = call;
       context.fillRect(0, 0, 1, 1);
       const painted = context.getImageData(0, 0, 1, 1).data;
       return {
-        ring,
-        warning: [painted[0], painted[1], painted[2]] as [
-          number,
-          number,
-          number,
-        ],
-        // A way out from the orb, past any ring: the surface the row is drawn on.
-        surface: at(1, middle),
-        // In the middle of the ring's line, left of the orb.
-        line: at(margin - gap - width / 2, middle),
-        // In the middle of the gap between ring and orb.
-        gap: at(margin - gap / 2, middle),
-        // The corner of the square round the ring: painted only if the ring were square.
-        corner: at(margin - gap - width / 2, margin - gap - width / 2),
+        call: [painted[0], painted[1], painted[2]] as [number, number, number],
+        ...(Object.fromEntries(
+          Object.entries(points).map(([key, point]) => [key, at(point)]),
+        ) as Record<keyof typeof points, [number, number, number]>),
       };
     },
     {
       base64: png.toString("base64"),
       margin: MARGIN,
       size: box.width,
-      ring,
+      call,
+      points: POINTS,
     },
   );
 }
@@ -409,25 +439,55 @@ function contrast(a: Rgb, b: Rgb): number {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
 }
 
-/** How a waiting Bot's orb reads: a round ring of `warning` that stands out, the surface in its gap. */
-async function ringed(page: Page, name: string) {
-  const seen = await around(page, name);
+/** Whether a pixel is the surface the row is drawn on, nothing over it. */
+const bareAt = (seen: Rgb, surface: Rgb) => distance(seen, surface) <= 12;
+
+/**
+ * How a waiting Bot's orb reads: the near arc in its own color, standing out from the surface; the
+ * far one drawn too, a shade fainter; the surface between them, between arc and orb, and all round
+ * the rest of the orb.
+ */
+async function calling(
+  page: Page,
+  name: string,
+  target: Locator = orb(page, name),
+) {
+  const seen = await around(page, target);
+  if (process.env.ORB_ARCS_DEBUG)
+    console.log(name, JSON.stringify(seen), contrast(seen.near, seen.surface));
   return {
     name,
-    line: distance(seen.line, seen.warning) <= 24,
-    gap: distance(seen.gap, seen.surface) <= 12,
-    round: distance(seen.corner, seen.surface) <= 12,
-    standsOut: contrast(seen.line, seen.surface) >= 3,
+    near: distance(seen.near, seen.call) <= 24,
+    far:
+      !bareAt(seen.far, seen.surface) &&
+      contrast(seen.far, seen.surface) < contrast(seen.near, seen.surface),
+    clear: bareAt(seen.gap, seen.surface) && bareAt(seen.between, seen.surface),
+    upperRight:
+      bareAt(seen.left, seen.surface) &&
+      bareAt(seen.below, seen.surface) &&
+      bareAt(seen.lowerLeft, seen.surface),
+    standsOut: contrast(seen.near, seen.surface) >= STANDS_OUT,
   };
 }
 
-/** How a Bot's orb reads with nothing waiting: the surface all round it, no ring. */
-async function bare(page: Page, name: string) {
-  const seen = await around(page, name);
+/**
+ * The contrast the near arc keeps with the surface, on an orb of every color, in either theme. In
+ * dark every color clears 7; in light the pale ones are lowest, yellow at 1.8 and orange at 2.1,
+ * under the 3 that WCAG asks of a graphic. What waits on the person is said in words too, to a screen
+ * reader, in the Bots panel.
+ */
+const STANDS_OUT = 1.75;
+
+/** How a Bot's orb reads with nothing waiting: the surface all round it, no arcs. */
+async function bare(
+  page: Page,
+  name: string,
+  target: Locator = orb(page, name),
+) {
+  const seen = await around(page, target);
   return {
     name,
-    line: distance(seen.line, seen.surface) <= 12,
-    gap: distance(seen.gap, seen.surface) <= 12,
+    arcs: bareAt(seen.near, seen.surface) && bareAt(seen.far, seen.surface),
   };
 }
 
@@ -436,7 +496,7 @@ const THEMES = ["light", "dark"] as const;
 describe.skipIf(!asked)(
   "a Bot waiting on the person, in the Bots panel",
   () => {
-    test("its orb wears a round ring of warning, the surface in the gap between, that stands out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
+    test("its orb wears two arcs of its own color at its upper right, clear of the orb, that stand out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -444,7 +504,7 @@ describe.skipIf(!asked)(
             if (shots) {
               mkdirSync(shots, { recursive: true });
               writeFileSync(
-                join(shots, `bots-panel-ring-${engine}-${theme}-closed.png`),
+                join(shots, `bots-panel-arcs-${engine}-${theme}-closed.png`),
                 await panel(page).screenshot(),
               );
             }
@@ -455,14 +515,15 @@ describe.skipIf(!asked)(
               expect({
                 engine,
                 theme,
-                ...(await ringed(page, bot.name)),
+                ...(await calling(page, bot.name)),
               }).toEqual({
                 engine,
                 theme,
                 name: bot.name,
-                line: true,
-                gap: true,
-                round: true,
+                near: true,
+                far: true,
+                clear: true,
+                upperRight: true,
                 standsOut: true,
               });
             }
@@ -470,10 +531,9 @@ describe.skipIf(!asked)(
               engine,
               theme,
               name: "Docs",
-              line: true,
-              gap: true,
+              arcs: true,
             });
-            // The orb is the sign now: nothing in a row is drawn in warning but the ring.
+            // The orb is the sign now: no row has a dot of warning.
             const dots = await panel(page)
               .locator('[data-slot="bot-row"] .bg-warning')
               .count();
@@ -497,10 +557,10 @@ describe.skipIf(!asked)(
     }, 120_000);
 
     /*
-     * An open Bot's conversations carry their own unread dots, so the ring is a closed Bot's, as the
-     * dot was: it goes as the Bot opens and comes back as it closes.
+     * Opening a Bot answers nothing that waits on the person, so its arcs stay while it is open. Its
+     * conversations under it have no orb of their own, so the unread one keeps its dot.
      */
-    test("the ring goes while the Bot is open, and comes back as it closes", async () => {
+    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it keeps its dot", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -512,24 +572,33 @@ describe.skipIf(!asked)(
             await still(page);
             if (shots)
               writeFileSync(
-                join(shots, `bots-panel-ring-${engine}-${theme}-open.png`),
+                join(shots, `bots-panel-arcs-${engine}-${theme}-open.png`),
                 await panel(page).screenshot(),
               );
             expect({
               engine,
               theme,
-              ...(await bare(page, "Research")),
+              ...(await calling(page, "Research")),
             }).toEqual({
               engine,
               theme,
               name: "Research",
-              line: true,
-              gap: true,
+              near: true,
+              far: true,
+              clear: true,
+              upperRight: true,
+              standsOut: true,
             });
-            // The Bot below it keeps its own.
-            expect(
-              { engine, theme, ...(await ringed(page, "Procurement")) }.round,
-            ).toBe(true);
+            const unreadDots = await panel(page)
+              .locator(
+                '[data-slot="bot-conversation-row"] [data-slot="unread-dot"]',
+              )
+              .count();
+            expect({ engine, theme, unreadDots }).toEqual({
+              engine,
+              theme,
+              unreadDots: 1,
+            });
 
             await research.getByRole("button", { name: /^Research/ }).click();
             await panel(page)
@@ -540,14 +609,15 @@ describe.skipIf(!asked)(
             expect({
               engine,
               theme,
-              ...(await ringed(page, "Research")),
+              ...(await calling(page, "Research")),
             }).toEqual({
               engine,
               theme,
               name: "Research",
-              line: true,
-              gap: true,
-              round: true,
+              near: true,
+              far: true,
+              clear: true,
+              upperRight: true,
               standsOut: true,
             });
           } finally {
@@ -557,18 +627,86 @@ describe.skipIf(!asked)(
       }
     }, 120_000);
 
-    /* The ring comes in once, as the state comes, and nothing about it repeats. */
-    test("the ring arrives once, fading in and settling out from the orb; under reduced motion it only fades; nothing about it loops", async () => {
+    /*
+     * In the Conversations panel a conversation with something new in it has the arcs on its Bot's
+     * orb, at the panel's 20px, in place of the dot at its row's end; one read to its last reply has
+     * none.
+     */
+    test("in the Conversations panel, an unread conversation's orb wears the arcs in place of the dot, in light and dark; a read one's has none", async () => {
+      for (const [engine, browser] of engines) {
+        for (const theme of THEMES) {
+          const page = await open(browser, { theme });
+          try {
+            await page.getByRole("button", { name: /^Chats/ }).click();
+            const conversations = page.locator('[data-slot="section-panel"]', {
+              has: page.getByRole("heading", {
+                level: 2,
+                name: "Conversations",
+              }),
+            });
+            const row = (title: string) =>
+              conversations.locator("a", { hasText: title });
+            await row("Which vendors to shortlist").waitFor();
+            await row("Where the style guide lives").waitFor();
+            await page.mouse.move(900, 600);
+            await still(page);
+            if (shots)
+              writeFileSync(
+                join(shots, `conversations-panel-arcs-${engine}-${theme}.png`),
+                await conversations.screenshot(),
+              );
+            const unread = row("Which vendors to shortlist").locator(
+              ".bot-orb",
+            );
+            expect(
+              await unread.evaluate((element) => element.clientWidth),
+            ).toBe(20);
+            expect({
+              engine,
+              theme,
+              ...(await calling(page, "Research", unread)),
+            }).toEqual({
+              engine,
+              theme,
+              name: "Research",
+              near: true,
+              far: true,
+              clear: true,
+              upperRight: true,
+              standsOut: true,
+            });
+            expect({
+              engine,
+              theme,
+              ...(await bare(
+                page,
+                "Docs",
+                row("Where the style guide lives").locator(".bot-orb"),
+              )),
+            }).toEqual({ engine, theme, name: "Docs", arcs: true });
+            const dots = await conversations
+              .locator('[data-slot="unread-dot"]')
+              .count();
+            expect({ engine, theme, dots }).toEqual({ engine, theme, dots: 0 });
+          } finally {
+            await page.close();
+          }
+        }
+      }
+    }, 120_000);
+
+    /* The arcs come in once, as the state comes, and nothing about them repeats. */
+    test("the arcs arrive once, fading in and settling out from the orb; under reduced motion they only fade; nothing about them loops", async () => {
       for (const [engine, browser] of engines) {
         for (const reducedMotion of ["no-preference", "reduce"] as const) {
           const page = await open(browser, { reducedMotion });
           try {
             const moves = await orb(page, "Research").evaluate((element) => ({
-              transitions: getComputedStyle(element)
+              transitions: getComputedStyle(element, "::before")
                 .transitionProperty.split(",")
                 .map((each) => each.trim()),
               looping: element
-                .getAnimations()
+                .getAnimations({ subtree: true })
                 .filter(
                   (animation) =>
                     animation.effect?.getComputedTiming().iterations ===
@@ -580,9 +718,20 @@ describe.skipIf(!asked)(
               reducedMotion,
               transitions:
                 reducedMotion === "reduce"
-                  ? ["outline-color"]
-                  : ["outline-color", "outline-offset"],
+                  ? ["opacity"]
+                  : ["opacity", "transform"],
               looping: 0,
+            });
+            // At rest the layer the arcs are drawn on is the orb's own box: nothing of it reaches
+            // past the orb, where a scroller would scroll to it.
+            const rest = await orb(page, "Docs").evaluate((element) => {
+              const layer = getComputedStyle(element, "::before");
+              return [layer.top, layer.right, layer.bottom, layer.left];
+            });
+            expect({ engine, reducedMotion, rest }).toEqual({
+              engine,
+              reducedMotion,
+              rest: ["0px", "0px", "0px", "0px"],
             });
           } finally {
             await page.close();

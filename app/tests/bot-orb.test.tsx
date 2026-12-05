@@ -7,8 +7,8 @@ import { settleReactWork } from "./settle-react-work";
 /*
  * A Bot's orb, in its own palette: one SVG drawing at every size. It stands still at rest and while
  * it waits, and is live (it breathes, in CSS) only while its Bot works, so a sidebar of twenty
- * idle Bots moves nothing. While something from its Bot waits on the person it wears a ring, drawn
- * around it in CSS (bots-panel-waiting-ring.test.tsx looks at it in a real browser).
+ * idle Bots moves nothing. While something from its Bot waits on the person it wears two arcs, drawn
+ * beside it in CSS (bots-panel-waiting-arcs.test.tsx looks at them in a real browser).
  */
 
 beforeAll(() => GlobalRegistrator.register());
@@ -42,7 +42,7 @@ test("a waiting orb is still: the next move is the person's", () => {
   expect(view.getByRole("img").dataset.variant).toBe("static");
 });
 
-test("an orb says its state for its ring to be drawn by, and names the Bot alone, waiting or not", () => {
+test("an orb says its state for its arcs to be drawn by, and names the Bot alone, waiting or not", () => {
   const view = render(
     <>
       <BotOrb name="Knowledge" seed="knowledge" size={24} state="waiting" />
@@ -55,7 +55,7 @@ test("an orb says its state for its ring to be drawn by, and names the Bot alone
   expect(idle?.dataset.state).toBe("idle");
 });
 
-test("an orb hands its size to what its state draws around it, so a ring scales with the orb", () => {
+test("an orb hands its size to what its state draws around it, so its arcs scale with the orb", () => {
   const view = render(
     <BotOrb name="Knowledge" seed="knowledge" size={24} state="waiting" />,
   );

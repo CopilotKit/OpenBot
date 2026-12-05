@@ -524,7 +524,7 @@ test("the search narrows Bots by name, and says when none match", async () => {
   expect(await view.findByText(/No Bots match/)).toBeTruthy();
 });
 
-test("a Bot with something waiting on you wears the waiting ring, and says what to a screen reader", async () => {
+test("a Bot with something waiting on you wears the waiting arcs, and says what to a screen reader", async () => {
   const { view } = renderPanel([
     {
       botId: "research",
@@ -750,11 +750,11 @@ test("no Bot's row has a + any more: a new conversation is the row under the ope
 });
 
 /*
- * A closed Bot's orb wears the ring while something waits on the person from it, and the row says
- * what in words, last, where the dot that said it was. Open, its conversations under it carry their
- * own, so the Bot's orb has none. No row has a dot any more, so each ends in its caret.
+ * A Bot's orb wears the arcs while something waits on the person from it, and the row says what in
+ * words, last, where the dot that said it was. Opening the Bot answers nothing, so both stay while it
+ * is open. No row has a dot any more, so each ends in its caret.
  */
-test("the waiting ring is a closed Bot's: gone while it is open, back once it closes; every row ends in its caret", async () => {
+test("the waiting arcs stay through opening and closing the Bot; every row ends in its caret", async () => {
   const { view, user } = renderPanel([
     {
       botId: "invoice",
@@ -777,7 +777,7 @@ test("the waiting ring is a closed Bot's: gone while it is open, back once it cl
   expect(row.lastElementChild?.textContent).toBe("1 question");
   expect(row.querySelector("button [data-slot=bot-waiting]")).toBeNull();
   expect(orb().dataset.state).toBe("waiting");
-  // A Bot with nothing waiting: no ring, nothing said.
+  // A Bot with nothing waiting: no arcs, nothing said.
   const other = (
     await view.findByRole("button", { name: botLink("Finance Ops") })
   ).closest("[data-slot=bot-row]") as HTMLElement;
@@ -788,11 +788,16 @@ test("the waiting ring is a closed Bot's: gone while it is open, back once it cl
 
   await openBot(view, user, "Invoice Review");
   await view.findByRole("link", { name: "Invoice Review settings" });
-  expect(orb().dataset.state).toBe("idle");
-  expect(view.queryByText("1 question")).toBeNull();
+  expect(orb().dataset.state).toBe("waiting");
+  expect(row.lastElementChild?.textContent).toBe("1 question");
 
   await openBot(view, user, "Invoice Review");
-  await waitFor(() => expect(orb().dataset.state).toBe("waiting"));
+  await waitFor(() =>
+    expect(
+      view.queryByRole("link", { name: "Invoice Review settings" }),
+    ).toBeNull(),
+  );
+  expect(orb().dataset.state).toBe("waiting");
   expect(view.getByText("1 question")).toBeTruthy();
 
   // No dot, and no place kept for one: every row but the waiting Bot's ends in its caret.

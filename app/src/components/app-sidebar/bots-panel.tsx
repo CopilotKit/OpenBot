@@ -194,8 +194,8 @@ const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 
 /**
  * One Bot: its orb and name; while it is open, a gear to its page; and its caret, pointing down while
- * it is open and on, light, while it is closed. While it is closed and something waits on the person
- * from it, its orb wears the waiting ring (`BotOrb`'s state), and the row says what in words to a
+ * it is open and on, light, while it is closed. While something waits on the person from it, open or
+ * closed, its orb wears the waiting arcs (`BotOrb`'s state), and the row says what in words to a
  * screen reader. The caret keeps its place, open or closed.
  *
  * PRESSING A BOT OPENS OR CLOSES IT, anywhere on its row but the gear, and the page stays where it
@@ -243,14 +243,14 @@ function BotRow({
               type="button"
             >
               {/*
-               * The ring is a closed Bot's: an open Bot's conversations under it carry their own
-               * unread dots. It fades as the Bot opens and comes back as it closes.
+               * The arcs stay while the Bot is open: they say the Bot is waiting on the person, which
+               * opening it does not answer. Its conversations under it carry their own unread dots.
                */}
               <BotOrb
                 name={bot.name}
                 seed={bot.avatarSeed}
                 size={24}
-                state={waiting && !expanded ? "waiting" : "idle"}
+                state={waiting ? "waiting" : "idle"}
               />
               <span className="min-w-0 flex-1 truncate">{bot.name}</span>
             </button>
@@ -313,10 +313,10 @@ function BotRow({
           />
         </span>
         {/*
-         * What the ring means, in words, for a screen reader, last in the row where the dot that
-         * said it was, and like the ring, a closed Bot's only.
+         * What the arcs mean, in words, for a screen reader, last in the row where the dot that said
+         * it was, open or closed like the arcs.
          */}
-        {waiting && !expanded ? (
+        {waiting ? (
           <span className="sr-only" data-slot="bot-waiting">
             {waiting}
           </span>
