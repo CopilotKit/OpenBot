@@ -1,5 +1,3 @@
-import pLimit from "p-limit";
-import pRetry, { AbortError } from "p-retry";
 import {
   cancelAttachmentUpload,
   completeAttachmentUpload,
@@ -8,10 +6,11 @@ import {
   uploadConversationAttachment,
 } from "@/lib/api/generated/conversations/conversations";
 import type { Attachment } from "@/lib/api/generated/model";
-import { mayPass } from "@/lib/api/may-pass";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { sendRetrying } from "@/lib/api/retrying";
 import { ClientError } from "@/lib/client";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
+import { oneAtATime } from "./one-at-a-time";
 import { trackUpload } from "./upload-progress";
 
 /**
@@ -43,91 +42,7 @@ export const PARTS_ABOVE_BYTES = 1024 * 1024;
  * shared. One at a time, every part takes as long as it would alone, and the files still finish
  * as soon as the connection allows. Starting and finishing an upload carry no file and don't wait.
  */
-const partLane = pLimit(1);
-
-/**
- * How each request is tried again: up to 8 tries, waiting about 1, 2, 4 and 8 seconds and then at
- * most 30, each wait drawn at random between one and two times its step (jitter), so tabs that
- * failed together don't all come back at once. The defaults of Google's and AWS's storage clients.
- */
-const RETRIES = {
-  retries: 7,
-  minTimeout: 1000,
-  factor: 2,
-  maxTimeout: 30_000,
-  randomize: true,
-} as const;
-
-/** The longest a server's `Retry-After` is waited out before the next try. */
-const LONGEST_RETRY_AFTER_MS = 60_000;
-
-/**
- * A failure that may pass, as p-retry is handed it. p-retry never tries a TypeError again unless
- * its words are a browser's own for a lost connection, and the app says a lost connection in
- * OpenBot's words (`NoAnswerError`), so each failure worth another try goes in wrapped.
- */
-class MayPass extends Error {
-  constructor(readonly failure: unknown) {
-    super("This request may pass if it is sent again.");
-    this.name = "MayPass";
-  }
-}
-
-function asError(value: unknown): Error {
-  return value instanceof Error ? value : new Error(String(value));
-}
-
-function waitFor(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
-  });
-}
-
-/** Send a request, and again while its failure may pass. Throws the last failure as it came. */
-export async function sendRetrying<T>(
-  send: () => Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  try {
-    return await pRetry(
-      async () => {
-        try {
-          return await send();
-        } catch (error) {
-          if (signal?.aborted || !mayPass(error))
-            throw new AbortError(asError(error));
-          throw new MayPass(error);
-        }
-      },
-      {
-        ...RETRIES,
-        signal,
-        // A server that said how long to leave it is left that long, not only the step's wait.
-        onFailedAttempt: async ({ error, retriesLeft, retryDelay }) => {
-          if (retriesLeft === 0 || !(error instanceof MayPass)) return;
-          const { failure } = error;
-          const asked =
-            failure instanceof ClientError ? failure.retryAfterMs : undefined;
-          if (asked !== undefined && asked > retryDelay)
-            await waitFor(
-              Math.min(asked, LONGEST_RETRY_AFTER_MS) - retryDelay,
-              signal,
-            );
-        },
-      },
-    );
-  } catch (error) {
-    throw error instanceof MayPass ? error.failure : error;
-  }
-}
+const partLane = oneAtATime();
 
 /** The refusal to finish an upload that is missing a part. */
 const PARTS_MISSING = "ATTACHMENT_PARTS_MISSING";
@@ -279,7 +194,7 @@ async function uploadInParts({
             },
           );
         }),
-      signal,
+      { signal },
     );
     return part.size;
   };

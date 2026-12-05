@@ -1,4 +1,4 @@
-import { mayPass } from "@/lib/api/may-pass";
+import { sendRetrying } from "@/lib/api/retrying";
 import { DEFAULT_ATTACHMENT_LIMITS } from "@/lib/channels/attachments";
 import { queryClient } from "@/query-client";
 import {
@@ -24,10 +24,15 @@ import {
  */
 export async function attachmentLimitsNow(): Promise<AttachmentReading> {
   try {
-    return await queryClient.ensureQueryData({
-      ...attachmentLimitsQueryOptions(),
-      retry: (failures, error) => failures < 3 && mayPass(error),
-    });
+    // Retried here rather than by the query, on the uploads' own rule and backoff.
+    return await sendRetrying(
+      () =>
+        queryClient.ensureQueryData({
+          ...attachmentLimitsQueryOptions(),
+          retry: false,
+        }),
+      { tries: 4 },
+    );
   } catch {
     return { limits: DEFAULT_ATTACHMENT_LIMITS, readsWhole: false };
   }
