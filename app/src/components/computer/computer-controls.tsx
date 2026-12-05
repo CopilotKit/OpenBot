@@ -2,6 +2,7 @@ import { IconDeviceDesktop } from "@/components/icons";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { cn } from "@/lib/utils";
 import { useComputerInUse } from "./use-computer-in-use";
 
 /** The same ownership action appears in chat, the computer sidebar, and the full-size viewer. */
@@ -112,7 +113,10 @@ export function ComputerChatControls({
     <Button
       aria-expanded={open}
       aria-label={open ? "Close Computer" : "Open Computer"}
-      className={open ? "relative bg-foreground/5" : "relative"}
+      className={cn(
+        "relative pointer-coarse:size-10",
+        open && "bg-foreground/5",
+      )}
       disabled={!computerId}
       onClick={() => onOpenChange(!open)}
       size="icon"

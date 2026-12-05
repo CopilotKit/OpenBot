@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, Locator, Page } from "playwright-core";
+import type {
+  Browser,
+  BrowserContextOptions,
+  Locator,
+  Page,
+} from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
 import { launchBrowserEngines } from "./browser-engines";
@@ -28,7 +33,8 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both.
  * With OPENBOT_APP_SHOTS=<dir> it saves the panel, light and dark, in a desktop window with Chief of
- * Staff pressed and a narrow one, as bots-panel-<engine>-<width>-<theme>.png. With
+ * Staff pressed and a narrow one, as bots-panel-<engine>-<width>-<theme>.png, and the sheet on a
+ * phone, the Bots panel and Chats, as sidebar-phone-<engine>-<panel>.png. With
  * OPENBOT_APP_VIDEOS=<dir> it records the panel opening, switching and closing Bots, light and dark,
  * as bots-panel-<engine>-<theme>.webm.
  */
@@ -71,13 +77,18 @@ const CONVERSATION = {
   lastReadAt: "2026-11-20T10:00:00.000Z",
 };
 
-/** What the server answers: a person of a company's own OpenBot with the three Bots. */
+/**
+ * What the server answers: a person of a company's own OpenBot with the three Bots. Chief of Staff's
+ * one conversation is in Chats too, the list of every conversation, read with no Bot.
+ */
 function answer(path: string, search: URLSearchParams): unknown {
   switch (path) {
-    case `${ORGANIZATION}/conversations`:
+    case `${ORGANIZATION}/conversations`: {
+      const botId = search.get("botId");
       return conversationPage(
-        search.get("botId") === "chief-of-staff" ? [CONVERSATION] : [],
+        botId === null || botId === "chief-of-staff" ? [CONVERSATION] : [],
       );
+    }
     case `${ORGANIZATION}/bots`:
       return { bots: BOTS, nextCursor: null };
     case `${ORGANIZATION}/people/me/bot-attention`:
@@ -183,6 +194,8 @@ async function stylesheet(classes: string[]): Promise<string> {
 let script: string;
 let css: string;
 const engines: [string, Browser][] = [];
+/** A phone's screen, touch and pointer, in each engine: Safari's on an iPhone, Chrome's on a Pixel. */
+const phones: Record<string, BrowserContextOptions> = {};
 
 beforeAll(async () => {
   if (!asked) return;
@@ -200,26 +213,43 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
+  const playwright = await import("playwright-core");
   await launchBrowserEngines(
-    await import("playwright-core"),
+    playwright,
     process.env.OPENBOT_APP_ENGINES,
     engines,
   );
+  for (const [engine] of engines) {
+    const { defaultBrowserType: _, ...phone } =
+      playwright.devices[engine === "webkit" ? "iPhone 15" : "Pixel 7"];
+    phones[engine] = phone;
+  }
 }, 120_000);
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
 });
 
-/** The app opened on the Bots page, its panel beside it; in a narrow window, the sheet opened. */
+/**
+ * The app opened on the Bots page, its panel beside it; in a narrow window, the sheet opened. On a
+ * `phone` (the engine's: see `phones`), the phone's screen, touch and pointer, the sheet opened.
+ */
 async function open(
   browser: Browser,
   {
     theme = "light",
-    width = 1000,
+    width: windowWidth = 1000,
     video,
-  }: { theme?: "light" | "dark"; width?: number; video?: string } = {},
+    phone,
+  }: {
+    theme?: "light" | "dark";
+    width?: number;
+    video?: string;
+    phone?: string;
+  } = {},
 ): Promise<Page> {
+  const device = phone ? phones[phone] : undefined;
+  const width = device?.viewport?.width ?? windowWidth;
   /*
    * A recording is one pixel to a point whatever the window's scale, so for one, the window is twice
    * the size and the page is drawn at twice its size in it (`zoom`): the same layout, as sharp as the
@@ -230,11 +260,13 @@ async function open(
     width: width * scale,
     height: (width < 768 ? 820 : 640) * scale,
   };
-  const page = await browser.newPage({
-    viewport,
-    deviceScaleFactor: video ? 1 : 2,
-    ...(video ? { recordVideo: { dir: video, size: viewport } } : {}),
-  });
+  const page = await browser.newPage(
+    device ?? {
+      viewport,
+      deviceScaleFactor: video ? 1 : 2,
+      ...(video ? { recordVideo: { dir: video, size: viewport } } : {}),
+    },
+  );
   page.on("pageerror", (error) => console.error(error));
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -290,6 +322,54 @@ function botItem(page: Page, name: string): Locator {
 function botLink(page: Page, name: string): Locator {
   return botItem(page, name).getByRole("button", {
     name: new RegExp(`^${name}(?!.* settings$)`),
+  });
+}
+
+/** A control's box, width × height, in whole points. */
+async function sizeOf(control: Locator): Promise<string | null> {
+  const box = await control.boundingBox();
+  return box ? `${Math.round(box.width)}×${Math.round(box.height)}` : null;
+}
+
+/**
+ * What a finger or a mouse gets in the Bots panel with Chief of Staff open: each row's height, the
+ * gear's and New Bot's boxes, and the words' size.
+ */
+async function sidebarSizes(page: Page) {
+  return page.evaluate(() => {
+    const height = (element: Element | null | undefined) =>
+      element ? Math.round(element.getBoundingClientRect().height) : null;
+    const box = (element: Element | null | undefined) => {
+      if (!element) return null;
+      const { width, height } = element.getBoundingClientRect();
+      return `${Math.round(width)}×${Math.round(height)}`;
+    };
+    const words = (element: Element | null | undefined) =>
+      element ? getComputedStyle(element).fontSize : null;
+    const chief = [...document.querySelectorAll("li")].find((each) =>
+      each
+        .querySelector('[data-slot="bot-row"]')
+        ?.textContent?.includes("Chief of Staff"),
+    );
+    const bot = chief?.querySelector('[data-slot="bot-row"] button');
+    const fresh = chief?.querySelector(
+      'a[aria-label="New conversation with Chief of Staff"]',
+    );
+    const conversation = chief?.querySelector(
+      '[data-slot="bot-conversation-row"]',
+    );
+    return {
+      bot: height(bot),
+      botName: words(bot),
+      gear: box(
+        chief?.querySelector('a[aria-label="Chief of Staff settings"]'),
+      ),
+      newConversation: height(fresh),
+      newConversationWords: words(fresh),
+      conversation: height(conversation),
+      conversationTitle: words(conversation?.querySelector("[title]")),
+      newBot: box(document.querySelector('[aria-label="New Bot"]')),
+    };
   });
 }
 
@@ -733,6 +813,126 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       }
     }
   }, 120_000);
+
+  /*
+   * On a phone the sidebar's rows were a mouse's size: a conversation 32px tall, a Bot 36px, New
+   * conversation 28px, the gear 36px, the words 14px. Where a finger is the pointer (`pointer:
+   * coarse`) each is 44px, the smallest a fingertip lands on surely (Apple's 44pt, WCAG's 44px), the
+   * words a size up, a conversation's orb too; the toggle that brings the sidebar back is 40px, as
+   * the buttons in a conversation's top bar are. With a mouse every one keeps its size, in a narrow
+   * window, where the sidebar is the same sheet, as in a wide one.
+   */
+  test("on a phone, the sidebar's rows, the gear and its buttons are a fingertip's size, and a tap does what a press does; with a mouse they keep their size", async () => {
+    const FINGER = {
+      bot: 44,
+      botName: "16px",
+      gear: "44×44",
+      newConversation: 44,
+      newConversationWords: "16px",
+      conversation: 44,
+      conversationTitle: "16px",
+      newBot: "44×44",
+    };
+    const MOUSE = {
+      bot: 36,
+      botName: "14px",
+      gear: "36×36",
+      newConversation: 28,
+      newConversationWords: "14px",
+      conversation: 32,
+      conversationTitle: "14px",
+      newBot: "32×32",
+    };
+    for (const [engine, browser] of engines) {
+      for (const device of ["phone", "narrow window", "wide window"] as const) {
+        const touch = device === "phone";
+        const sheet = device !== "wide window";
+        const page = await open(
+          browser,
+          touch ? { phone: engine } : { width: sheet ? 400 : 1000 },
+        );
+        const press = (target: Locator) =>
+          touch ? target.tap() : target.click();
+        try {
+          expect({
+            engine,
+            device,
+            finger: await page.evaluate(
+              () => matchMedia("(pointer: coarse)").matches,
+            ),
+          }).toEqual({ engine, device, finger: touch });
+
+          await press(botLink(page, "Chief of Staff"));
+          const chief = botItem(page, "Chief of Staff");
+          await chief.getByText("Weekly priorities").waitFor();
+          await still(page);
+          expect({ engine, device, sizes: await sidebarSizes(page) }).toEqual({
+            engine,
+            device,
+            sizes: touch ? FINGER : MOUSE,
+          });
+
+          // A conversation's row opens it; in the sheet, the sheet closes over it.
+          await press(chief.locator('[data-slot="bot-conversation-row"]'));
+          await page.locator('[data-page="/channel/c-1"]').waitFor();
+          if (sheet)
+            await page
+              .locator('[data-slot="sidebar"][data-mobile="true"]')
+              .waitFor({ state: "detached" });
+          const toggle = page
+            .getByRole("button", { name: "Show sidebar" })
+            .filter({ visible: true })
+            .first();
+          expect({
+            engine,
+            device,
+            toggle: sheet ? await sizeOf(toggle) : null,
+          }).toEqual({
+            engine,
+            device,
+            toggle: touch ? "40×40" : sheet ? "32×32" : null,
+          });
+
+          // Chats lists the same conversation, one line, at the same height, its avatar a size up.
+          if (sheet) {
+            await press(toggle);
+            await page
+              .locator('[data-slot="sidebar"][data-mobile="true"]')
+              .waitFor();
+          }
+          await press(page.getByRole("button", { name: "Chats" }));
+          const chats = page.locator('[data-slot="section-panel"]', {
+            has: page.getByRole("heading", { level: 2, name: "Conversations" }),
+          });
+          const row = chats.locator('a[href="/channel/c-1"]');
+          await row.waitFor();
+          await still(page);
+          expect({
+            engine,
+            device,
+            chats: await row.evaluate((link) => ({
+              row: Math.round(link.getBoundingClientRect().height),
+              // The Bot's avatar, before the title: an orb, or here a face (no `?look=orb`).
+              avatar: Math.round(
+                link.querySelector(".shrink-0")?.getBoundingClientRect()
+                  .width ?? 0,
+              ),
+              title: getComputedStyle(link.querySelector("[title]") ?? link)
+                .fontSize,
+            })),
+          }).toEqual({
+            engine,
+            device,
+            chats: touch
+              ? { row: 44, avatar: 24, title: "16px" }
+              : { row: 32, avatar: 20, title: "14px" },
+          });
+        } finally {
+          await page.close();
+        }
+      }
+    }
+  }, 180_000);
 
   test.skipIf(!videos)(
     "videos of the Bots panel opening, switching and closing Bots, light and dark",
