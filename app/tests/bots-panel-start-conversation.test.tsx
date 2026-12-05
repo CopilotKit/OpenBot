@@ -438,6 +438,65 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
+  test("every Bot has its caret in one column: light while closed, the open caret's colour on hover, and pressing it opens the Bot", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser);
+      try {
+        await botLink(page, "Chief of Staff").click();
+        await botItem(page, "Chief of Staff")
+          .getByRole("button", { name: "Hide Chief of Staff's conversations" })
+          .waitFor();
+        const caret = (name: string) =>
+          botItem(page, name).locator('[data-slot="bot-caret"]');
+        const colour = (name: string) =>
+          caret(name).evaluate((element) => getComputedStyle(element).color);
+        const boxes = await Promise.all(
+          ["Chief of Staff", "General Assistant", "Knowledge"].map((name) =>
+            caret(name).boundingBox(),
+          ),
+        );
+        expect({
+          engine,
+          lefts: boxes.map((box) => box?.x),
+          widths: boxes.map((box) => box?.width),
+        }).toEqual({
+          engine,
+          lefts: Array(3).fill(boxes[0]?.x),
+          widths: Array(3).fill(boxes[0]?.width),
+        });
+        await page.mouse.move(900, 600);
+        const open = await colour("Chief of Staff");
+        const closed = await colour("General Assistant");
+        await botLink(page, "General Assistant").hover();
+        // Read once its colour has finished changing (`transition-colors`).
+        let hovered = await colour("General Assistant");
+        for (let tries = 0; hovered !== open && tries < 20; tries++) {
+          await page.waitForTimeout(50);
+          hovered = await colour("General Assistant");
+        }
+        expect({ engine, light: closed !== open, hovered }).toEqual({
+          engine,
+          light: true,
+          hovered: open,
+        });
+
+        // A closed caret is no button of its own: pressing it presses the Bot, which opens it.
+        await caret("General Assistant").click({ force: true });
+        await page
+          .locator('[data-page="/"][data-agent="general-assistant"]')
+          .waitFor();
+        expect({
+          engine,
+          open: await botLink(page, "General Assistant").getAttribute(
+            "aria-expanded",
+          ),
+        }).toEqual({ engine, open: "true" });
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
   /* #2936's + did what pressing the Bot does now; no Bot's row has one. */
   test("no Bot's row has a +", async () => {
     for (const [engine, browser] of engines) {

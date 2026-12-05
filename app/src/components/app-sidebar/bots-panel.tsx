@@ -187,9 +187,17 @@ const BOT_ROW_SQUARE =
   "relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
 
 /**
- * One Bot: its orb and name; while it is open, a gear to its page and the caret that closes it; and
- * at the row's end a dot when something waits on the person from it. The dot keeps its place, open or
- * closed.
+ * A closed Bot's caret, where the open Bot's is: light, and only a sign. Pressing it is pressing the
+ * Bot, under it, which opens it; hovering the row brings it up to the open caret's colour.
+ */
+const BOT_ROW_CLOSED_CARET =
+  "pointer-events-none flex size-9 shrink-0 items-center justify-center text-muted-foreground/40 transition-colors group-hover/bot-row:text-muted-foreground";
+
+/**
+ * One Bot: its orb and name; while it is open, a gear to its page; its caret, pointing down and
+ * closing it while it is open, pointing on and light while it is closed; and at the row's end, while
+ * it is closed, a dot when something waits on the person from it. The caret and the dot keep their
+ * places, open or closed.
  *
  * PRESSING A CLOSED BOT STARTS A CONVERSATION WITH IT. It opens under its row, closing whichever Bot
  * was open, and the New conversation row under it is selected: home's message box, with the Bot in it
@@ -221,7 +229,7 @@ function BotRow({
        * it included; only the gear and the caret sit above it.
        */}
       <div
-        className="relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
+        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
         data-slot="bot-row"
       >
         <ContextMenu>
@@ -283,20 +291,35 @@ function BotRow({
               aria-expanded
               aria-label={`Hide ${bot.name}'s conversations`}
               className={BOT_ROW_SQUARE}
+              data-slot="bot-caret"
               onClick={onClose}
               type="button"
             >
               <IconChevronDown aria-hidden="true" className="size-4" />
             </button>
           </>
-        ) : null}
-        {waiting ? (
+        ) : (
+          <span
+            aria-hidden="true"
+            className={BOT_ROW_CLOSED_CARET}
+            data-slot="bot-caret"
+          >
+            <IconChevronDown className="-rotate-90 size-4" />
+          </span>
+        )}
+        {/*
+         * The dot is a closed Bot's: an open Bot's conversations under it carry their own. Its place is
+         * kept when there is none, so every row's caret is in one column.
+         */}
+        {waiting && !expanded ? (
           <span
             aria-label={waiting}
             className="ml-2 size-2 shrink-0 rounded-full bg-warning"
             role="img"
           />
-        ) : null}
+        ) : (
+          <span aria-hidden="true" className="ml-2 size-2 shrink-0" />
+        )}
       </div>
       {expanded ? (
         // The line stops short of the next Bot's orb, which sits right under it otherwise.

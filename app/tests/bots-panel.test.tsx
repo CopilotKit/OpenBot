@@ -263,13 +263,27 @@ test("Bots are listed newest conversation first, and Bots with none last", async
   ]);
 });
 
-test("every Bot starts closed, with no caret; pressing one opens it, its conversations read from the server by Bot", async () => {
+test("every Bot starts closed, its caret only a sign; pressing one opens it, its conversations read from the server by Bot", async () => {
   served.invoice = () =>
     Response.json(
       conversationPage([conversation("i1", ["invoice"], "Open Acme invoices")]),
     );
   const { view, user } = renderPanel();
   await view.findByRole("link", { name: botLink("Invoice Review") });
+  // Every row has its caret, and a closed Bot's is no button of its own: pressing it presses the Bot.
+  const carets = [
+    ...view.container.querySelectorAll(
+      "[data-slot=bot-row] [data-slot=bot-caret]",
+    ),
+  ];
+  expect(carets).toHaveLength(5);
+  expect(
+    carets.every(
+      (caret) =>
+        caret.tagName === "SPAN" &&
+        caret.getAttribute("aria-hidden") === "true",
+    ),
+  ).toBe(true);
   expect(view.queryAllByRole("button", { name: /'s conversations$/ })).toEqual(
     [],
   );
@@ -436,7 +450,7 @@ test("pressing a Bot starts a conversation with it and opens it, closing the Bot
   );
   expect(await view.findByText("Open Acme invoices")).toBeTruthy();
   await waitFor(() => expect(view.queryByText("Last year")).toBeNull());
-  // Only the open Bot has a caret, and it closes it.
+  // Only the open Bot's caret is a button, and it closes it.
   const carets = view.getAllByRole("button", { name: /'s conversations$/ });
   expect(carets.map((caret) => caret.getAttribute("aria-label"))).toEqual([
     "Hide Invoice Review's conversations",
@@ -723,7 +737,11 @@ test("no Bot's row has a + any more: a new conversation is the Bot itself", asyn
   ).toEqual(["New conversation with Invoice Review"]);
 });
 
-test("the waiting dot keeps its place at the end of the row, open or closed", async () => {
+/*
+ * A closed Bot's dot says what waits on the person from it. Open, its conversations under it carry
+ * their own, so the Bot's row has none; the dot's place is kept, so every caret is in one column.
+ */
+test("the waiting dot is last in a closed Bot's row, and gone while it is open, its place kept", async () => {
   const { view, user } = renderPanel([
     {
       botId: "invoice",
@@ -738,13 +756,22 @@ test("the waiting dot keeps its place at the end of the row, open or closed", as
       tasks: { needsInput: 0, ready: 0, failed: 0 },
     },
   ]);
-  await openBot(view, user, "Invoice Review");
   const row = (await view.findByRole("img", { name: "1 question" })).closest(
     "[data-slot=bot-row]",
   ) as HTMLElement;
   // Last in the row, after the caret, and outside the Bot's link.
   expect(row.lastElementChild?.getAttribute("aria-label")).toBe("1 question");
   expect(row.querySelector("a [role=img][aria-label='1 question']")).toBeNull();
+
+  await openBot(view, user, "Invoice Review");
+  await view.findByRole("link", { name: "Invoice Review settings" });
+  expect(view.queryByRole("img", { name: "1 question" })).toBeNull();
+  // Its place, kept and empty, last in the row as the dot was; every other row has it too.
+  const place = row.lastElementChild as HTMLElement;
+  expect(place.getAttribute("aria-hidden")).toBe("true");
+  expect(place.className).toContain("size-2");
+  for (const each of view.container.querySelectorAll("[data-slot=bot-row]"))
+    expect(each.lastElementChild?.className).toContain("size-2");
 });
 
 test("an open Bot with no conversations says so, and offers nothing to start one: pressing it did", async () => {
