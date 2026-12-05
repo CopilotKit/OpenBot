@@ -36,8 +36,13 @@ const PAIRS: [Token, Token[], number][] = [
   ["sidebar-foreground", ["sidebar"], TEXT],
   ["sidebar-primary-foreground", ["sidebar-primary"], TEXT],
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
+  // A read-only field is filled with `muted`.
+  ["foreground", ["muted"], TEXT],
   ["ring", ["background"], NON_TEXT],
   ["ring", ["card"], NON_TEXT],
+  // A control's ring is drawn outside it, on whatever it stands on: a dialog, a muted row.
+  ["ring", ["popover"], NON_TEXT],
+  ["ring", ["muted"], NON_TEXT],
   ["sidebar-ring", ["sidebar"], NON_TEXT],
 ];
 
