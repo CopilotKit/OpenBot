@@ -161,14 +161,14 @@ import {
 } from "@/lib/plugins/tool-result";
 import { useResultVisibility } from "@/lib/product-telemetry";
 import {
-  publishThreadSubtasks,
-  subtasksOf,
-} from "@/lib/subagents/thread-subtasks";
-import {
   NO_SLACK_NAMES,
   type SlackNames,
   slackNamesIn,
 } from "@/lib/slack/mentions";
+import {
+  publishThreadSubtasks,
+  subtasksOf,
+} from "@/lib/subagents/thread-subtasks";
 import { readTeamBotConsent } from "@/lib/team-bots";
 import { cn } from "@/lib/utils";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
@@ -189,7 +189,6 @@ import {
   toVisibleChatItems,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
-import { SubtaskAskContext } from "./subtask-ask";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
@@ -200,6 +199,7 @@ import { mendedSends } from "./mended-sends";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
+import { SubtaskAskContext } from "./subtask-ask";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
