@@ -64,7 +64,7 @@ test("an orb hands its size to what its state draws around it, so its arcs scale
   );
 });
 
-test("an orb whose routine spoke last says so for its clock to be drawn by, and wears its foot color for the ink; others say nothing", () => {
+test("an orb whose routine spoke last says so for its clock to be drawn by; others say nothing", () => {
   const view = render(
     <>
       <BotOrb name="Digest" seed="digest" size={20} startedBy="routine" />
@@ -74,9 +74,6 @@ test("an orb whose routine spoke last says so for its clock to be drawn by, and 
   const [routine, own] = view.getAllByRole("img");
   expect(routine?.dataset.startedBy).toBe("routine");
   expect(routine?.getAttribute("aria-label")).toBe("Digest");
-  expect(routine?.style.getPropertyValue("--bot-orb-foot")).toMatch(
-    /^rgb\(\d+,\d+,\d+\)$/,
-  );
   expect(own?.dataset.startedBy).toBeUndefined();
 });
 

@@ -756,11 +756,23 @@ describe.skipIf(!asked)(
               width: box.width + 2 * MARGIN,
               height: box.height + 2 * MARGIN,
             };
+            // Every entrance on the orb done first, the arcs' and the clock's, so the two pictures
+            // differ by the clock alone.
+            const settled = () =>
+              routine.evaluate((element) =>
+                Promise.all(
+                  element
+                    .getAnimations({ subtree: true })
+                    .map((animation) => animation.finished),
+                ).then(() => undefined),
+              );
+            await settled();
             const withClock = await page.screenshot({ clip });
             await routine.evaluate((element) => {
               delete (element as HTMLElement).dataset.startedBy;
             });
             await still(page);
+            await settled();
             const without = await page.screenshot({ clip });
             const seen = await page.evaluate(
               async ({ a, b, margin, size }) => {

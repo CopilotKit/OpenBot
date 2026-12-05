@@ -274,8 +274,8 @@ export type BotOrbState = "idle" | "working" | "waiting";
  * (styles.css, `.bot-orb[data-started-by]`) beside whatever its state draws around it.
  *
  * - `routine`: a routine (a schedule, a check-in, a goal) spoke last, and nobody has written since.
- *   A small clock inside the orb: two fine hands at nine o'clock and a faint sweep behind the long
- *   one, just reaching twelve, so a routine's conversation reads apart from the person's own.
+ *   A small clock inside the orb: a pale, soft dial and one slim hand at one o'clock, a shade deeper
+ *   than the orb, so a routine's conversation reads apart from the person's own.
  *
  * A trigger's run can be one more name here, or wear the same clock.
  */
@@ -323,15 +323,13 @@ export function BotOrb({
       data-state={state}
       data-variant={state === "working" ? "live" : "static"}
       role="img"
-      // Its size and colors, for what a state draws to scale with it and wear its colors: the
-      // routine's clock is inked in the orb's foot color (`silk.to`), pressed deep.
+      // Its size and color, for what a state draws around it to scale with it and wear its color.
       style={
         {
           height: size,
           width: size,
           "--bot-orb-size": `${size}px`,
           "--bot-orb-color": orbColor(look),
-          "--bot-orb-foot": rgb(look.silk.to),
         } as CSSProperties
       }
     >
