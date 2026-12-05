@@ -13,6 +13,15 @@
 export const BUSINESS_URL = "https://open.bot/business";
 
 /**
+ * Setting OpenBot up yourself, in your own cloud or on-prem: the deployment guide on open.bot, with
+ * the Helm reference and the step-by-step install guide. The website's own Deploy links for AWS,
+ * Azure, Google Cloud and Kubernetes (open.bot/business#self-hosting) go here too; there is no docs
+ * site of its own to send somebody to.
+ */
+export const SELF_HOSTED_GUIDE_URL =
+  "https://open.bot/resources#deployment-guide";
+
+/**
  * The OpenBot for Business booking event on Calendly: the same calls the page above books. The
  * onboarding step, the OpenBot for Business dialog and Desktop's first screen embed it, and fall
  * back to {@link BUSINESS_URL} when it can't load.
@@ -115,7 +124,8 @@ export type BusinessFeatureIcon =
  * What the team edition has and the personal edition does not, one short line each, in the three
  * things a team gets: its people, where its Bots work, and control over both. Each group's
  * `summary` says the group in one sentence: Desktop's OpenBot for Business page shows it beside the
- * group's name, over the full list.
+ * group's name, over the full list, and the web app's Self-hosted OpenBot shows it in place of the
+ * list.
  *
  * Where it runs leads the list, so it is findable alongside the other features.
  */
