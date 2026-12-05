@@ -717,7 +717,9 @@ test("no Bot's row has a + any more: a new conversation is the Bot itself", asyn
   await openBot(view, user, "Invoice Review");
   await view.findByRole("link", { name: "Invoice Review settings" });
   expect(
-    view.container.querySelectorAll('[data-slot=bot-row] a[href^="/channel/new"]'),
+    view.container.querySelectorAll(
+      '[data-slot=bot-row] a[href^="/channel/new"]',
+    ),
   ).toHaveLength(0);
   // The only New conversation is the row under the open Bot.
   expect(
@@ -762,7 +764,9 @@ test("a Bot's row is filled only on hover, not for being where the page is", asy
   const { view, router } = renderPanel();
   await view.findByRole("heading", { level: 2, name: "Bots" });
   await router.navigate({ to: "/", search: { bot: "invoice" } });
-  const link = await view.findByRole("link", { name: botLink("Invoice Review") });
+  const link = await view.findByRole("link", {
+    name: botLink("Invoice Review"),
+  });
   await waitFor(() => expect(link.getAttribute("data-status")).toBe("active"));
   expect(link.className.split(/\s+/)).not.toContain("bg-foreground/5");
 });

@@ -426,7 +426,9 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       const page = await open(browser);
       try {
         await botLink(page, "Chief of Staff").click();
-        await botItem(page, "Chief of Staff").getByText("Weekly priorities").waitFor();
+        await botItem(page, "Chief of Staff")
+          .getByText("Weekly priorities")
+          .waitFor();
         expect({
           engine,
           pluses: await panel(page)
