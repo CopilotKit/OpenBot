@@ -25,8 +25,8 @@ describe("orbLook", () => {
   test("each of the eight has its nine colors and a deeper shade, under its own name", () => {
     expect(ORB_PALETTES.map((palette) => palette.name)).toEqual([
       "mint",
-      "violet",
-      "periwinkle",
+      "yellow",
+      "pink",
       "sky",
       "orange",
       "red",

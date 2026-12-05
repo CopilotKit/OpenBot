@@ -12,7 +12,8 @@ import type { Browser, BrowserContext, Page } from "playwright-core";
  * it hit whichever test had a page open: a home page, an organization that was out of reach. The
  * test then failed with "Target page, context or browser has been closed", for nothing it checks.
  *
- * So the real-browser test files take `test` from here instead of from bun:test. It is bun's own
+ * So the real-browser test files take `test` from here instead of from bun:test, and every file
+ * WebKit runs must (scripts/ci-changes.test.ts fails CI on one that doesn't). It is bun's own
  * `test`, with one difference: when a page's renderer crashed while the test ran, as Playwright
  * reports it (`page.on("crash")`), the test runs again, and the log says so, up to
  * `CRASH_RETRIES` times. A test that fails any other way fails on that go, as it always did.
@@ -158,15 +159,49 @@ function surviving(body: Body): Body {
 type Options = Parameters<typeof bunTest>[2];
 
 /**
+ * A `test.each` body that survives a renderer crash. It is handed each row's values, so it keeps
+ * the body's own `length`, which is what bun reads to tell whether it takes `done`.
+ */
+function survivingEach(body: (...row: unknown[]) => unknown) {
+  if (typeof body !== "function") return body;
+  const wrapped = (...row: unknown[]) =>
+    survivingRendererCrash(() => body(...row));
+  Object.defineProperty(wrapped, "length", { value: body.length });
+  return wrapped;
+}
+
+/**
  * bun's `test`, where a test the browser's renderer crashed in runs again: called directly, or
- * through `test.skipIf` and `test.if`. Everything else on it is bun's own.
+ * through `test.skipIf`, `test.if` and `test.each`. Everything else on it is bun's own.
  */
 export const test: typeof bunTest = new Proxy(bunTest, {
   apply: (target, _this, [name, body, options]: [string, Body, Options]) =>
     target(name, surviving(body), options),
-  get: (target, key, receiver) =>
+  get: (target, key) =>
     key === "skipIf" || key === "if"
       ? (condition: boolean) => (name: string, body: Body, options?: Options) =>
           target[key](condition)(name, surviving(body), options)
-      : Reflect.get(target, key, receiver),
+      : key === "each"
+        ? (table: unknown[]) =>
+            (
+              name: string,
+              body: (...row: unknown[]) => unknown,
+              options?: Options,
+            ) =>
+              (target.each as (rows: unknown[]) => typeof target)(table)(
+                name,
+                survivingEach(body) as Body,
+                options,
+              )
+        : bunsOwn(target, key),
 });
+
+/*
+ * The rest of bun's `test` (`test.skip`, `test.todo`, `test.only`) called on bun's own `test`:
+ * called on this Proxy instead, bun refuses it ("Expected this to be instanceof ScopeFunctions"),
+ * and the whole file fails to load.
+ */
+function bunsOwn(target: typeof bunTest, key: string | symbol): unknown {
+  const value: unknown = Reflect.get(target, key, target);
+  return typeof value === "function" ? value.bind(target) : value;
+}

@@ -200,7 +200,16 @@ beforeEach(async () => {
   askedPermission = 0;
   setSignedInPerson("ada");
   // The phone reads the person's organizations once for a sign-in: read again, so a test's own list is the one used.
-  await rereadOrganizations();
+  // A test refused as too many leaves the phone waiting (src/api/hold.ts): the next starts once the wait is over.
+  for (;;) {
+    try {
+      await rereadOrganizations();
+      break;
+    } catch {
+      await settle(100);
+    }
+  }
+  attempts = 0;
 });
 afterEach(() => {
   running?.();
@@ -322,7 +331,10 @@ test("refused as too many with no Retry-After, the phone still waits before it r
   keep();
   await settle(200);
   tellListeners("second");
-  await chooseOrganization("org_home");
+  // While the phone waits out the refusal, even the pick of another organization isn't sent (src/api/hold.ts).
+  await expect(chooseOrganization("org_home")).rejects.toMatchObject({
+    status: 429,
+  });
   await settle(800);
   expect(attempts).toBe(1);
 });

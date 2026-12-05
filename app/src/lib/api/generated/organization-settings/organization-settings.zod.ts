@@ -77,6 +77,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.",
       ),
+    windowConnections: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.",
+      ),
     durableHistory: zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
@@ -155,6 +161,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "How large a file attached to a message may be, by kind, in bytes. An upload over its kind's limit is refused. Absent, as from an older OpenBot, the limits are 8388608 for an image or a document (a PDF, or a Word, Excel or PowerPoint file) and 1048576 for any other file. The limits can rise while OpenBot runs, so a client reads them again rather than keeping them for good. What a Bot's model is shown of a large file is a separate matter: the file is kept and can be downloaded whatever the model can read of it.",
+      ),
+    attachmentUploadsInParts: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a file can be uploaded in parts (createAttachmentUpload, uploadAttachmentPart and completeAttachmentUpload), so that no one request has to carry the whole file over a slow connection. Absent or false, as from an older OpenBot, send each file in one request with uploadConversationAttachment.",
       ),
     attachmentsReadWhole: zod
       .boolean()

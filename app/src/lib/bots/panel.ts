@@ -1,11 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ChannelSummary } from "@/lib/channels/queries";
 
 /** How many of a Bot's conversations the Bots panel lists at a time, and Show more adds. */
 export const BOT_CONVERSATIONS_PAGE = 5;
-
-/** How many Bots, from the top, start open when the panel first has its Bots. */
-export const DEFAULT_EXPANDED = 3;
 
 /** Where this browser remembers which Bots the person opened or closed. */
 export const EXPANDED_BOTS_STORAGE_KEY = "openbot-expanded-bots";
@@ -85,28 +82,21 @@ function stored(): Record<string, boolean> {
 }
 
 /**
- * Which Bots are open in the panel. A Bot the person opened or closed stays so, in this browser. Any
- * other Bot is open when it was among the top {@link DEFAULT_EXPANDED} the first time the panel had
- * Bots in this page: taken once, so a Bot that climbs into the top later does not open itself and
- * one that drops does not close, and nothing moves under the pointer.
+ * Which Bots are open in the panel. Every Bot starts closed; a Bot the person opened or closed stays
+ * so, in this browser.
  */
-export function useExpandedBots(orderedIds: readonly string[]): {
+export function useExpandedBots(): {
   isExpanded: (id: string) => boolean;
   toggle: (id: string) => void;
 } {
   const [choices, setChoices] = useState(stored);
-  const defaults = useRef<ReadonlySet<string> | null>(null);
-  if (defaults.current === null && orderedIds.length > 0)
-    defaults.current = new Set(orderedIds.slice(0, DEFAULT_EXPANDED));
-
   const isExpanded = useCallback(
-    (id: string) => choices[id] ?? defaults.current?.has(id) ?? false,
+    (id: string) => choices[id] ?? false,
     [choices],
   );
   const toggle = useCallback((id: string) => {
     setChoices((current) => {
-      const open = current[id] ?? defaults.current?.has(id) ?? false;
-      const next = { ...current, [id]: !open };
+      const next = { ...current, [id]: !current[id] };
       try {
         window.localStorage.setItem(
           EXPANDED_BOTS_STORAGE_KEY,

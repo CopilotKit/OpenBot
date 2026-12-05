@@ -3338,7 +3338,7 @@ paths:
         - Conversations
       operationId: createConversationJoinToken
       summary: Get a token to watch a conversation live
-      description: 'Make a join token for the conversation''s thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot''s runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app''s access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live.'
+      description: 'Make a join token for the conversation''s thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot''s runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app''s access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread''s last run and how it ended (lastRun), as a thread''s status says whether its last run failed.'
       security:
         - webSession: []
         - appOAuth:
@@ -4399,7 +4399,7 @@ paths:
         - Conversations
       operationId: getAttachment
       summary: Download an attachment
-      description: Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF or a Word, Excel or PowerPoint file among them, is served as a download.
+      description: Return the bytes of a file attached to a message, in the type OpenBot recognised it as. Only somebody in the conversation it was sent in, or the person still holding it to send, can read it. A picture is served to open in place. Every other file, a PDF, an HTML page or a Word, Excel or PowerPoint file among them, is served as a download, with X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page.
       security:
         - webSession: []
         - appOAuth:
@@ -13944,6 +13944,50 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/people/me/desktop-installations:
+    post:
+      tags:
+        - Product events
+      operationId: recordDesktopInstallation
+      summary: Record the OpenBot Desktop installation the caller signed in from
+      description: 'Tell OpenBot that the caller signed in from this OpenBot Desktop installation, by the random id its usage data is sent under at the sign-in, so usage data can join what the installation did before the sign-in with what the caller does after it. OpenBot Cloud only: Desktop''s usage-data switch is consent to CopilotKit, not to a company''s own server, so Desktop hands the id over, or sends it itself, only when the address it signed in to is OpenBot Cloud. A self-hosted OpenBot never receives it from Desktop. One operation serves every way Desktop signs in to OpenBot Cloud. Where Desktop''s window holds the sign-in, Desktop hands the window''s page the id with the sign-in''s code, and the page sends it with its own session once it has traded the code, with keepalive, so it still leaves when the page goes on. Where Desktop signs in itself, as Move to Cloud''s sign-in does, Desktop sends it with that sign-in. Desktop hands the id over only while the person shares usage data, and nothing is sent without that. An installation is the person''s, not an organization''s, and the page has just signed in and names none, so the address names none either. The id is a random (version 4) UUID, made by the installation, and names nothing about the person or the computer; any other version, which could carry a time or a hardware address, is refused. It is best effort: a client sends it once per sign-in with a new Idempotency-Key, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot''s product telemetry, beside the caller''s pseudonym, never their email or account id. Its event id is made from the deployment, the caller''s pseudonym and the installation id in lower case, so it repeats for the same caller and installation: when the window and Move to Cloud both send it for one person, distinct ids still count the link once. It joins the two; it merges no one. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped, whoever sends it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DesktopInstallation'
+            examples:
+              signedIn:
+                $ref: '#/components/examples/DesktopInstallationSignedIn'
+      responses:
+        '204':
+          description: The report is accepted, including where product telemetry is switched off and it is dropped.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/teams:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -16120,6 +16164,20 @@ paths:
                     intent == "run_command" && initiator.kind != "person":
                       name: No commands when nobody is watching
                       description: Stops a Bot running a shell command in a run nobody started by hand.
+              cedarRules:
+                value:
+                  mode: enforce
+                  rules:
+                    - id: rule_no_unattended_commands
+                      effect: forbid
+                      cedar: |-
+                        forbid (principal, action == OpenBot::Action::"run_command", resource)
+                        when { context.initiator.kind != "person" };
+                      name: No commands when nobody is watching
+                      description: Stops a Bot running a shell command in a run nobody started by hand.
+                      english: No shell commands when nobody is watching.
+                    - effect: permit
+                      cedar: permit (principal, action, resource);
       responses:
         '200':
           description: The boundaries, as saved.
@@ -16174,11 +16232,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ChangeDescription'
+              $ref: '#/components/schemas/BoundaryTranslationRequest'
             examples:
               commands:
                 value:
                   text: No shell commands when nobody is watching.
+              cedar:
+                value:
+                  text: No shell commands when nobody is watching.
+                  language: cedar
       responses:
         '200':
           description: The proposed rule, and what it does.
@@ -18408,7 +18470,7 @@ paths:
         - Computers
       operationId: getComputer
       summary: Read a Bot's computer
-      description: 'Say where the Bot''s computer is in its life for the caller: absent (not running, and it starts on the Bot''s next action), starting, ready or unreachable. Reading it never starts the computer.'
+      description: 'Say where the Bot''s computer is in its life for the caller: absent (not running, and it starts on the Bot''s next action), starting, ready, unreachable, or failed (it tried to start and can''t, with the reason). Reading it never starts the computer.'
       security:
         - webSession: []
         - appOAuth:
@@ -18454,7 +18516,7 @@ paths:
         - Computers
       operationId: wakeComputer
       summary: Start a Bot's computer
-      description: Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. The audit trail records a computer resumed this way.
+      description: Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. A failed computer whose failure is recoverable is started afresh, as Try again asks; one that isn't answers failed as it is. The audit trail records a computer resumed this way.
       security:
         - webSession: []
         - appOAuth:
@@ -29513,6 +29575,216 @@ paths:
           $ref: '#/components/responses/BugReportsUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/ConversationId'
+    post:
+      tags:
+        - Conversations
+      operationId: createAttachmentUpload
+      summary: Start uploading a file in parts
+      description: Start an upload of one file to send with the caller's next message in the conversation, sent in parts so that no one request has to carry the whole file. Send each part with uploadAttachmentPart, in any order, then completeAttachmentUpload. The answer says how large each part is (partBytes) and how many there are; every part is exactly partBytes except the last, which holds what is left. An upload not completed by expiresAt is removed with its parts. A file larger than the largest the deployment takes (its attachmentLimits) is refused here (422), before any part is sent. The file is checked when the upload is completed, as uploadConversationAttachment checks it. Offered where the deployment's attachmentUploadsInParts is true.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttachmentUploadStart'
+            examples:
+              example:
+                $ref: '#/components/examples/AttachmentUploadStartExample'
+      responses:
+        '201':
+          description: The upload is ready for its parts.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentUploadSession'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentUploadSessionExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentConflict'
+        '422':
+          $ref: '#/components/responses/AttachmentTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+    delete:
+      tags:
+        - Conversations
+      operationId: cancelAttachmentUpload
+      summary: Stop an upload
+      description: Stop an upload the caller started and has not completed, and remove the parts already sent. Stopping one that is already stopped answers 204 again. A completed upload is a file now; remove it with deleteAttachment.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The upload is stopped and its parts are removed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/parts/{partNumber}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+      - $ref: '#/components/parameters/AttachmentPartNumber'
+    put:
+      tags:
+        - Conversations
+      operationId: uploadAttachmentPart
+      summary: Send one part of a file
+      description: Send one part of an upload started with createAttachmentUpload, as its bytes. Every part is exactly the upload's partBytes except the last, which holds what is left; a part of any other size is refused. Parts go in any order. Sending a part again replaces it, so after a dropped connection an app sends the part again, with the same Idempotency-Key.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: The part arrived.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentUploadPart'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentUploadPartExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AttachmentUploadNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AttachmentUploadId'
+    post:
+      tags:
+        - Conversations
+      operationId: completeAttachmentUpload
+      summary: Finish an upload
+      description: Put an upload's parts together into one file, held for the caller's next message in the conversation exactly as uploadConversationAttachment holds one, and refused for the same reasons. A part that has not arrived is refused (409, naming it); send it and complete again. Completing an upload that was already completed answers the same file again. A refusal for the file itself (its type or its size) ends the upload and removes its parts.
+      security:
+        - webSession: []
+        - appOAuth:
+            - conversations:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The file is held for the next message.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+              examples:
+                example:
+                  $ref: '#/components/examples/AttachmentExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/AttachmentUploadNotFound'
+        '409':
+          $ref: '#/components/responses/AttachmentUploadConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedFile'
+        '422':
+          $ref: '#/components/responses/AttachmentTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -30722,6 +30994,27 @@ components:
         type: string
         format: uuid
       example: 5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
+    AttachmentUploadId:
+      name: uploadId
+      in: path
+      required: true
+      description: The upload's id, as createAttachmentUpload gave it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+        pattern: \S
+      example: 4e2a9c1b-6f0e-4c1e-9d55-2f4a8c1b6e21
+    AttachmentPartNumber:
+      name: partNumber
+      in: path
+      required: true
+      description: Which part of the file, counted from 1.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+      example: 1
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -30862,6 +31155,13 @@ components:
             - browser
             - windows
           description: 'The computer it works on: browser, the Bot''s own browser computer, which every Bot has unless told otherwise; or windows, the Windows computer of the person it works for: in a conversation, theirs; in a routine, its owner''s. One at a time. Experimental.'
+        computerAccess:
+          type: string
+          x-extensible-enum:
+            - allowed
+            - refused
+          readOnly: true
+          description: 'Whether the caller may see and use this Bot''s browser computer: its screen, its terminal, who has control and its activity. allowed for an admin, on a public Bot, and for its owner. refused for anybody else, such as a teammate a private Bot is shared with, who still chats with it; every computer call and the live screen and terminal answer them 404 BOT_NOT_FOUND. A client that reads refused opens none of them and says so. Absent from a server older than this field, where a client learns it from that 404. A value this client doesn''t know reads as allowed. Never accepted when a Bot is created or changed.'
         instructions:
           type: string
           description: What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.
@@ -32197,6 +32497,9 @@ components:
         mobileConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it.
+        windowConnections:
+          type: boolean
+          description: Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -32242,6 +32545,9 @@ components:
           description: 'Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can''t make one right now, which the list''s creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn''t ask.'
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
+        attachmentUploadsInParts:
+          type: boolean
+          description: Whether a file can be uploaded in parts (createAttachmentUpload, uploadAttachmentPart and completeAttachmentUpload), so that no one request has to carry the whole file over a slow connection. Absent or false, as from an older OpenBot, send each file in one request with uploadConversationAttachment.
         attachmentsReadWhole:
           type: boolean
           description: Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.
@@ -33552,6 +33858,11 @@ components:
             - string
             - 'null'
           description: The run in progress in the thread, or null when the Bot is not working.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ConversationRun'
+            - type: 'null'
+          description: 'The Bot''s most recent run in the thread, and how it ended, as getConversationRun says it: the run in progress, while one is (its outcome null), and otherwise the last one. Null when this server keeps no record of a run in the thread. Absent from a server before it said this. A client that opens the conversation without replaying its runs to the end reads here whether the last one failed, so it can say so and offer to carry on, as it would had it heard the run''s RUN_ERROR.'
         realtime:
           type: object
           description: Where to use the token.
@@ -34208,6 +34519,34 @@ components:
           description: True uses OpenBot's list, false hands each computer back its own.
         apps:
           $ref: '#/components/schemas/WindowsAllowlistApps'
+    ConversationRun:
+      type: object
+      description: One of a Bot's runs in a conversation, and how it ended.
+      required:
+        - id
+        - outcome
+        - endedAt
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The run's id, as its events carry it.
+        outcome:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum:
+            - succeeded
+            - interrupted
+            - cancelled
+            - failed
+          description: 'How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.'
+        endedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When the run ended, or null while outcome is null.
     ConversationWork:
       type: object
       description: 'Something still owed an answer in a conversation: another Bot that was asked and has not answered (handoff), a routine running into it (routine), or the person''s own turn, which the server is carrying on with no page open (turn).'
@@ -36698,8 +37037,9 @@ components:
         - apps
         - desktop
         - mobile
+        - window
       default: connections
-      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection. Never an address. A client sends mobile only where getDeployment says mobileConnections.'
+      description: 'Which of OpenBot''s own pages the app sends the person back to: connections, the person''s own page for the app; apps, the app''s page for administrators; desktop, back to OpenBot Desktop; mobile, back to OpenBot Mobile, which then calls confirmConnection; window, a page that needs no sign-in and closes the window the sign-in ran in, for OpenBot embedded in another app''s page, which opened that window and reads the connection again once the person is back. Never an address. A client sends mobile only where getDeployment says mobileConnections, and window only where it says windowConnections.'
     ConnectionValues:
       type: object
       description: What the person typed into the boxes a form answer asked for, by each box's name. Sent once to the app and never logged or kept here.
@@ -37128,8 +37468,9 @@ components:
       enum:
         - apps
         - desktop
+        - window
       default: apps
-      description: 'Which of OpenBot''s own pages the app sends the administrator back to: apps, the app''s page for administrators; desktop, back to OpenBot Desktop. Never an address.'
+      description: 'Which of OpenBot''s own pages the app sends the administrator back to: apps, the app''s page for administrators; desktop, back to OpenBot Desktop; window, a page that needs no sign-in and closes the window the sign-in ran in (see ConnectionReturnTo). Never an address. A client sends window only where getDeployment says windowConnections.'
     ConnectSharedAppRequest:
       type: object
       additionalProperties: false
@@ -41216,6 +41557,18 @@ components:
               description: The organizations to deal with first, as getAccountDeletion lists them.
               items:
                 $ref: '#/components/schemas/AccountDeletionBlocker'
+    DesktopInstallation:
+      type: object
+      description: The OpenBot Desktop installation the caller signed in from, by the random (version 4) UUID it keeps for its usage data. Names nothing about the computer, or about the person, who is the caller.
+      additionalProperties: false
+      required:
+        - installationId
+      properties:
+        installationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: The random (version 4) UUID OpenBot Desktop sends its usage data under at the sign-in; Desktop's own events carry it as their `deployment_id`. Desktop makes a new one when usage data is turned off and on again, or when the account it is tied to changes or signs out. Any other UUID version is refused.
     TeamSource:
       type: string
       description: 'Where a team comes from. openbot is a team made here. directory is a group of the company''s directory, kept in step with it: its name and its people are the directory''s and can''t be changed here.'
@@ -42886,6 +43239,115 @@ components:
         - enforce
         - dry-run
       description: enforce refuses what the rules refuse. dry-run records what they would have refused and lets it through, to try a rule before it stops anybody's work.
+    BoundaryRuleEffect:
+      type: string
+      enum:
+        - forbid
+        - permit
+      description: forbid refuses an action the rule matches, whatever any other rule says. permit allows an action it matches, unless a forbid rule matches it too.
+    BoundaryRuleLanguageAnswer:
+      type: string
+      x-extensible-enum:
+        - cel
+        - cedar
+      description: 'The language that decides a rule now: cedar, or cel for a rule OpenBot couldn''t yet move to Cedar with the same result.'
+    BoundaryRuleEnglishSource:
+      type: string
+      x-extensible-enum:
+        - authoring
+        - description
+        - reading
+      description: 'Where a rule''s English came from: authoring, the sentence an administrator wrote it from; description, its description; reading, OpenBot''s reading of the rule, for a rule typed by hand.'
+    BoundaryRuleConversion:
+      type: object
+      description: How a rule written in CEL was moved to Cedar, or why it wasn't.
+      required:
+        - tier
+        - status
+        - checked
+        - mismatches
+        - at
+      properties:
+        tier:
+          type: string
+          x-extensible-enum:
+            - exact
+            - model
+            - none
+          description: exact, translated rule for rule; model, written in Cedar by the deployment's model from the rule's English; none, no Cedar candidate could be written.
+        status:
+          type: string
+          x-extensible-enum:
+            - converted
+            - needs_rewrite
+          description: converted, the Cedar rule decided every action checked as the CEL rule did and now decides in its place; needs_rewrite, it didn't, or none could be written, so the CEL rule still decides and an administrator should rewrite it.
+        checked:
+          type: integer
+          minimum: 0
+          description: How many actions, past and made up, both rules were asked about.
+        mismatches:
+          type: integer
+          minimum: 0
+          description: How many of them the two rules decided differently.
+        at:
+          type: string
+          format: date-time
+          description: When the conversion ran.
+    BoundaryRule:
+      type: object
+      description: One rule, in the administrator's order. A rule is decided in Cedar when it has Cedar, and in CEL while it has none.
+      required:
+        - id
+        - effect
+        - language
+        - cedar
+        - cel
+        - name
+        - description
+        - english
+        - englishFrom
+        - conversion
+      properties:
+        id:
+          type: string
+          description: The rule's own id, which stays when its text changes.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+        cedar:
+          type:
+            - string
+            - 'null'
+          description: The rule as one Cedar policy. Null while the rule is still CEL.
+        cel:
+          type:
+            - string
+            - 'null'
+          description: 'The rule in CEL: the text it was written in, or the CEL form of a rule written in Cedar. Null when it has none, so a server older than the one that saved it doesn''t apply it.'
+        name:
+          type:
+            - string
+            - 'null'
+        description:
+          type:
+            - string
+            - 'null'
+          description: What the rule stops, in words.
+        english:
+          type:
+            - string
+            - 'null'
+          description: The English the rule was written from, when OpenBot has it.
+        englishFrom:
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleEnglishSource'
+            - type: 'null'
+        conversion:
+          description: How the rule was moved from CEL. Null for a rule written in Cedar.
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleConversion'
+            - type: 'null'
     BoundaryRuleLabel:
       type: object
       description: What a rule is called and what it stops, in words. Never evaluated.
@@ -42899,7 +43361,7 @@ components:
           type: string
     Boundaries:
       type: object
-      description: 'What every Bot may do. Deny rules are read first: an action any of them is true for is refused, whatever an allow rule says. Then an action any allow rule is true for is permitted, and one that none is true for is refused.'
+      description: 'What every Bot may do. Forbid rules are read first: an action any of them matches is refused, whatever a permit rule says. Then an action any permit rule matches is allowed, and one that none matches is refused.'
       required:
         - mode
         - deny
@@ -42908,21 +43370,96 @@ components:
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule, forbid and permit, in the administrator's order.
+          items:
+            $ref: '#/components/schemas/BoundaryRule'
         deny:
           type: array
-          description: The deny rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Read `rules` instead. The forbid rules that have a CEL form, each a CEL expression.
           items:
             type: string
         allow:
           type: array
-          description: The allow rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Read `rules` instead. The permit rules that have a CEL form, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Read `rules` instead. Each CEL rule's name and description, keyed by the rule's own text.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabel'
+    BoundaryRuleInput:
+      type: object
+      additionalProperties: false
+      description: 'One rule to save. Give its Cedar, or its CEL to have OpenBot move it to Cedar; a rule with neither is refused. A rule exactly as a read answers it (`BoundaryRule`) is accepted too, so a client can send back what it read: a null field is one left out, and the fields only OpenBot sets (`language`, `englishFrom`, `conversion`) are ignored.'
+      required:
+        - effect
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The id of a rule being kept or changed. Leave it out for a new rule.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        cedar:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          description: 'The rule as one Cedar policy whose effect matches `effect`. It must be one OpenBot can check against its schema. Null, as a read answers it for a rule still in CEL, is the same as leaving it out: the rule is saved from its `cel`.'
+        cel:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          description: 'The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it to Cedar when the result decides the same. Sent beside `cedar`, it is ignored: the CEL form of a rule in Cedar is OpenBot''s own. Null is the same as leaving it out.'
+        name:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed. Null or left out, the rule has no name.
+        description:
+          type:
+            - string
+            - 'null'
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: At most 300 characters once trimmed. Null or left out, the rule has no description.
+        english:
+          type:
+            - string
+            - 'null'
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: The English the rule was written from. Left out, a rule kept by its id keeps the English it has. Null, like an empty string, says it has none.
+        language:
+          type: string
+          description: 'Read-only: the language a read says decides the rule. Accepted so a rule read can be sent back as it is, and ignored; OpenBot works it out from `cedar` and `cel`.'
+        englishFrom:
+          type:
+            - string
+            - 'null'
+          description: 'Read-only: where a read says the rule''s English came from. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.'
+        conversion:
+          type:
+            - object
+            - 'null'
+          description: 'Read-only: how a read says the rule was moved from CEL. Accepted so a rule read can be sent back as it is, and ignored; OpenBot keeps its own.'
     BoundaryRuleLabelInput:
       type: object
       additionalProperties: false
@@ -42943,30 +43480,66 @@ components:
     BoundariesInput:
       type: object
       additionalProperties: false
+      description: The boundaries to save. With `rules`, the rules are exactly those, in that order, and `deny`, `allow` and `labels` are ignored. Without it, `deny` and `allow` replace the rules that have a CEL form, and a rule that has none is kept as it is.
       required:
         - mode
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule, forbid and permit, in order. A rule added here must be one OpenBot can check.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
-          description: The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression. One added here must be one OpenBot can evaluate.
           items:
             type: string
         allow:
           type: array
           default: []
-          description: The allow rules, each a CEL expression. Empty permits nothing.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression. Empty permits nothing.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
         authoring:
           $ref: '#/components/schemas/Authoring'
+    BoundaryRuleLanguage:
+      type: string
+      enum:
+        - cel
+        - cedar
+      description: The language a rule is written in. cedar is the language rules are written in from now on. cel is the language rules were written in before; a rule in it is still accepted, and is moved to Cedar when it is saved.
+    BoundaryTranslationRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: The change in a sentence or two, at most 1,000 characters once trimmed.
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguage'
+          description: The language to write the rule in. Leave it out for cel, as before; send cedar for a rule in Cedar.
     BoundaryTranslation:
       type: object
       required:
@@ -42977,9 +43550,12 @@ components:
         - compile
         - warning
       properties:
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+          description: The language `rule` is written in. Absent means cel.
         rule:
           type: string
-          description: The rule the model wrote, as a CEL expression.
+          description: The rule the model wrote, in `language`.
         effect:
           type: string
           enum:
@@ -43006,25 +43582,41 @@ components:
     BoundariesDraft:
       type: object
       additionalProperties: false
-      description: Boundaries to test, as a save would take them.
+      description: Boundaries to test, as a save would take them. With `rules`, the rules are those and `deny`, `allow` and `labels` are ignored.
       required:
         - mode
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule to test, forbid and permit, in order.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression.
           items:
             type: string
         allow:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
+          deprecated: true
+          x-deprecation-date: '2026-12-03'
+          x-sunset: '2028-01-03'
+          description: Deprecated. Send `rules` instead. Each rule's name and description, keyed by the rule's own text. A label for a rule in neither list is dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
     BoundaryReplayRequest:
@@ -43130,6 +43722,11 @@ components:
             - string
             - 'null'
           description: The rule that decides it. Null when no rule permits the action, so it is refused.
+        ruleId:
+          type:
+            - string
+            - 'null'
+          description: The id of the rule that decides it, as in `rules`. Null when no rule permits the action, or the rule has no id.
         reason:
           type: string
     BoundaryReplayReport:
@@ -44582,7 +45179,17 @@ components:
         - starting
         - ready
         - unreachable
-      description: 'Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot''s next action. starting is on its way up. unreachable is the only one that is something wrong.'
+        - failed
+      description: 'Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot''s next action. starting is on its way up. unreachable is one the server can''t ask about. failed is one that tried to start and can''t: it crashed again after a few tries, or didn''t come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.'
+    ComputerFailureReason:
+      type: string
+      x-extensible-enum:
+        - not_writable
+        - crash_loop
+        - start_timeout
+        - image_unavailable
+        - start_failed
+      description: 'Why a computer can''t start. not_writable: it can''t write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn''t come up by its start deadline. image_unavailable: what it runs can''t be fetched. start_failed: any other reason the computer gave. Read a value you don''t know as start_failed.'
     ComputerProblem:
       description: 'A problem from a Bot''s computer: the shared problem details, with what a Bot or the app needs to carry on when an action was refused or could not finish.'
       allOf:
@@ -44607,6 +45214,11 @@ components:
               description: Why an action on an element that is there did not finish, as the computer named it (COMPUTER_ACTION_UNFINISHED).
             computerState:
               $ref: '#/components/schemas/ComputerState'
+            reasonCode:
+              $ref: '#/components/schemas/ComputerFailureReason'
+            recoverable:
+              type: boolean
+              description: 'Whether starting the computer again may work (COMPUTER_CANT_START). False when it would fail the same way: a Bot says so to the person rather than trying again.'
     ComputerTarget:
       type: object
       additionalProperties: false
@@ -44669,7 +45281,12 @@ components:
           $ref: '#/components/schemas/ComputerState'
         reason:
           type: string
-          description: Why it is unreachable, written for an administrator.
+          description: Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.
+        reasonCode:
+          $ref: '#/components/schemas/ComputerFailureReason'
+        recoverable:
+          type: boolean
+          description: Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.
     WorkspaceSnapshotKind:
       type: string
       x-extensible-enum:
@@ -44843,7 +45460,12 @@ components:
           $ref: '#/components/schemas/ComputerState'
         reason:
           type: string
-          description: Why it is unreachable, written for an administrator.
+          description: Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.
+        reasonCode:
+          $ref: '#/components/schemas/ComputerFailureReason'
+        recoverable:
+          type: boolean
+          description: 'Set when state is failed: whether starting it again may work. See ComputerStatus.'
     ComputerScreenshot:
       oneOf:
         - $ref: '#/components/schemas/ComputerFrame'
@@ -46917,7 +47539,7 @@ components:
           description: Where the caller saw or copied it.
     AppError:
       type: object
-      description: An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere.
+      description: An error the app hit and did not handle, as the app saw it. OpenBot scrubs and bounds it again before it is sent anywhere. Where it happened is said only by the route's pattern, the page's and browser's languages and the browser's and operating system's names and major versions, never by an address, an ID or anything on the page.
       additionalProperties: false
       required:
         - source
@@ -46958,6 +47580,51 @@ components:
           minLength: 1
           maxLength: 32
           pattern: ^v?\d+(?:\.\d+){1,3}(?:-[a-z]+(?:\.\d{1,9})?)?$
+        route:
+          type: string
+          description: The pattern of the app's route the page was on, such as /bots/$botId, never its address. No IDs, query or fragment.
+          minLength: 1
+          maxLength: 200
+          pattern: ^/[A-Za-z0-9_$./~{}*-]*$
+        pageLanguage:
+          type: string
+          description: The page's language, from the lang attribute of its html element, such as en. A page translated in the browser often says the language it was translated into.
+          minLength: 1
+          maxLength: 35
+          pattern: ^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$
+        pageTranslated:
+          type: boolean
+          description: Whether the browser had translated the page when the error happened, by the marks a page translator leaves on it.
+        browserLanguage:
+          type: string
+          description: The browser's preferred language, such as pt-BR.
+          minLength: 1
+          maxLength: 35
+          pattern: ^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8}){0,4}$
+        browserName:
+          type: string
+          description: The browser's name, such as Chrome or Safari.
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9 ._()-]+$
+        browserVersion:
+          type: string
+          description: The browser's major version, such as 141.
+          minLength: 1
+          maxLength: 6
+          pattern: ^\d{1,6}$
+        osName:
+          type: string
+          description: The operating system's name, such as Windows or macOS.
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9 ._()-]+$
+        osVersion:
+          type: string
+          description: The operating system's major version, such as 11, when the browser says it.
+          minLength: 1
+          maxLength: 6
+          pattern: ^\d{1,6}$
     NudgeEvent:
       type: object
       description: What the caller did with a nudge, and where. Names nothing about the person, who is the caller. The moment that made the nudge due is added by OpenBot, not sent.
@@ -49219,34 +49886,6 @@ components:
           description: The apps that came across connected.
           items:
             $ref: '#/components/schemas/CarriedApp'
-    ConversationRun:
-      type: object
-      description: One of a Bot's runs in a conversation, and how it ended.
-      required:
-        - id
-        - outcome
-        - endedAt
-      properties:
-        id:
-          type: string
-          minLength: 1
-          description: The run's id, as its events carry it.
-        outcome:
-          type:
-            - string
-            - 'null'
-          x-extensible-enum:
-            - succeeded
-            - interrupted
-            - cancelled
-            - failed
-          description: 'How the run ended, as its own last event said. succeeded: it finished. interrupted: it stopped to ask a person (an approval, a missing value). cancelled: it was stopped. failed: it ended with an error, or its stream failed, or its server ended it on the way down. Null while the run is going, and for a run that ended without saying how.'
-        endedAt:
-          type:
-            - string
-            - 'null'
-          format: date-time
-          description: When the run ended, or null while outcome is null.
     ConversationRunResponse:
       type: object
       required:
@@ -51379,6 +52018,63 @@ components:
           items:
             type: string
             format: binary
+    AttachmentUploadStart:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - sizeBytes
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The file's name.
+        sizeBytes:
+          type: integer
+          minimum: 1
+          description: The file's size, in bytes. The parts must add up to it.
+        uploadGroup:
+          type: string
+          description: Names the message being written, so the files of two windows are counted apart.
+          maxLength: 200
+    AttachmentUploadSession:
+      type: object
+      description: An upload waiting for its parts.
+      required:
+        - id
+        - partBytes
+        - partCount
+        - expiresAt
+      properties:
+        id:
+          type: string
+          description: The upload's id.
+        partBytes:
+          type: integer
+          minimum: 1
+          description: The size of every part but the last, in bytes. Chosen by OpenBot so that a part reaches it even over a slow connection.
+        partCount:
+          type: integer
+          minimum: 1
+          description: How many parts the file is sent in.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an upload not yet completed is removed with its parts.
+    AttachmentUploadPart:
+      type: object
+      description: A part that arrived.
+      required:
+        - partNumber
+        - sizeBytes
+      properties:
+        partNumber:
+          type: integer
+          minimum: 1
+        sizeBytes:
+          type: integer
+          minimum: 1
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -56590,7 +57286,7 @@ components:
                 traceId: trace_example
                 capability: teamBots
     ComputerUnavailable:
-      description: 'The computer could not be reached, or is still starting: the call was not performed, and is worth sending again in a moment.'
+      description: 'The computer could not be reached, or is still starting: the call was not performed, and is worth sending again in a moment. Or it can''t start (COMPUTER_CANT_START): the call was not performed, and sending it again does nothing until the computer is started afresh, which recoverable says may work.'
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -56630,6 +57326,20 @@ components:
                 code: COMPUTER_RESTORING
                 category: dependency
                 retryable: true
+                requestId: req_example
+                traceId: trace_example
+            cantStart:
+              value:
+                type: https://open.bot/errors/computer-cant-start
+                title: The computer can't start.
+                status: 503
+                detail: The computer can't start. It stopped each time it started. This call was not performed.
+                code: COMPUTER_CANT_START
+                category: dependency
+                retryable: false
+                computerState: failed
+                reasonCode: crash_loop
+                recoverable: true
                 requestId: req_example
                 traceId: trace_example
     OrganizationComputerNotFound:
@@ -60053,6 +60763,94 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    AttachmentTooLarge:
+      description: The file is larger than this OpenBot takes for a file of its kind (the deployment's attachmentLimits). Nothing was kept.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            tooLarge:
+              value:
+                type: https://open.bot/errors/attachment-too-large
+                title: The file is larger than OpenBot takes.
+                status: 422
+                detail: '''budget.xlsx'' is larger than the 8MB limit for spreadsheets.'
+                code: ATTACHMENT_TOO_LARGE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AttachmentUploadConflict:
+      description: 'The upload cannot take this: a part has not arrived yet (code ATTACHMENT_PARTS_MISSING, with each missing part in problems, as partNumber), the upload is already completed, the message already holds as many files as it may, or the caller is holding too many unsent files. Or the Idempotency-Key was already used for a different request.'
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/attachment-parts-missing
+                title: Some parts of the file haven't arrived.
+                status: 409
+                detail: Part 3 of 'budget.xlsx' hasn't arrived yet. Send it, then finish the upload.
+                code: ATTACHMENT_PARTS_MISSING
+                category: conflict
+                retryable: false
+                problems:
+                  - partNumber: 3
+                    detail: Part 3 hasn't arrived yet.
+                requestId: req_example
+                traceId: trace_example
+            full:
+              value:
+                type: https://open.bot/errors/conflict
+                title: The request conflicts with the current state.
+                status: 409
+                detail: You can attach 8 files to a message, and 8 are already waiting to send.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AttachmentUploadNotFound:
+      description: The upload does not exist, is another person's, was stopped or has expired, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: That upload isn't here anymore. Attach the file again.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
   examples:
     ReactionPageLast:
       summary: Every reaction in a conversation, on one page.
@@ -60466,6 +61264,7 @@ components:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
+        attachmentUploadsInParts: true
         attachmentsReadWhole: true
         api:
           - v2
@@ -60754,6 +61553,10 @@ components:
         expiresAt: '2026-11-14T12:00:30.000Z'
         threadId: 6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
         runId: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        lastRun:
+          id: 0b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          outcome: null
+          endedAt: null
         realtime:
           clientUrl: wss://realtime.example.com/client
           topic: thread:6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a
@@ -63226,6 +64029,10 @@ components:
       value:
         status: deleting
         blockers: []
+    DesktopInstallationSignedIn:
+      summary: The caller signed in to OpenBot Cloud from OpenBot Desktop.
+      value:
+        installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
     TeamPageLast:
       summary: An organization's teams, on one page.
       value:
@@ -63621,9 +64428,42 @@ components:
             reason: The deal is worth more than $100,000.
             hadRequest: true
     BoundariesExample:
-      summary: One deny rule, and everything else allowed.
+      summary: One forbid rule, and everything else allowed.
       value:
         mode: enforce
+        rules:
+          - id: rule_no_unattended_commands
+            effect: forbid
+            language: cedar
+            cedar: |-
+              forbid (principal, action == OpenBot::Action::"run_command", resource)
+              when { context.initiator.kind != "person" };
+            cel: intent == "run_command" && initiator.kind != "person"
+            name: No commands when nobody is watching
+            description: Stops a Bot running a shell command in a run nobody started by hand.
+            english: No shell commands when nobody is watching.
+            englishFrom: authoring
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
+          - id: rule_everything_else
+            effect: permit
+            language: cedar
+            cedar: permit (principal, action, resource);
+            cel: 'true'
+            name: null
+            description: null
+            english: null
+            englishFrom: null
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
         deny:
           - intent == "run_command" && initiator.kind != "person"
         allow:
@@ -63665,6 +64505,7 @@ components:
             was: allowed
             would: refused
             rule: intent == "run_command" && initiator.kind != "person"
+            ruleId: rule_no_unattended_commands
             reason: A deny rule matched.
     WhatIfVocabularyExample:
       summary: One Bot, one person, one group and one app.
@@ -64582,6 +65423,14 @@ components:
               at BotCard (/assets/route-app-secondary.js:12:345)
         surface: web
         appVersion: 1.1.0-rc.2
+        route: /bots/$botId
+        pageLanguage: ja
+        pageTranslated: true
+        browserLanguage: ja-JP
+        browserName: Chrome
+        browserVersion: '141'
+        osName: Windows
+        osVersion: '11'
     NudgeClicked:
       summary: The caller opened OpenBot's repository from the star card, in OpenBot Desktop.
       value:
@@ -65926,3 +66775,21 @@ components:
             url: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f/attachments/5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
         createdAt: '2026-12-02T18:04:11.000Z'
         updatedAt: '2026-12-02T18:04:11.000Z'
+    AttachmentUploadStartExample:
+      summary: A 10MB workbook to send in parts.
+      value:
+        name: budget.xlsx
+        sizeBytes: 10485760
+        uploadGroup: 5d1f0a3e-2c4b-4e6f-8a9d-1b2c3d4e5f60
+    AttachmentUploadSessionExample:
+      summary: Ten parts of 1MB.
+      value:
+        id: 4e2a9c1b-6f0e-4c1e-9d55-2f4a8c1b6e21
+        partBytes: 1048576
+        partCount: 10
+        expiresAt: '2026-12-05T12:00:00.000Z'
+    AttachmentUploadPartExample:
+      summary: The third part arrived.
+      value:
+        partNumber: 3
+        sizeBytes: 1048576

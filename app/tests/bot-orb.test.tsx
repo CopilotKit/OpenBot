@@ -61,7 +61,7 @@ test("two Bots with different seeds get different colors", () => {
   };
   // These two seeds land on different palettes.
   expect(colors("knowledge")).toEqual(["sky", "rgb(105,205,254)"]);
-  expect(colors("risk-analyst")).toEqual(["violet", "rgb(136,138,253)"]);
+  expect(colors("risk-analyst")).toEqual(["yellow", "rgb(255,215,90)"]);
 });
 
 test("the folds are drawn only where there is room for them, over 40px", () => {

@@ -187,6 +187,7 @@ import {
 import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
+import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
@@ -194,7 +195,10 @@ import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
-import { ReplyToolbar } from "./telemetry-assistant-message";
+import {
+  MakeArtifactToolbar,
+  ReplyToolbar,
+} from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
   attachmentReadName,
@@ -287,6 +291,12 @@ type ChatTranscriptProps = {
    */
   onCarryOn?: () => void;
   /**
+   * Send the Bot the person's ask to keep one drawn answer as an artifact, drawn as "Make this an
+   * artifact" under each answer the Bot drew (`drawn-answers.ts`). Absent where nothing can be
+   * sent: no button is drawn.
+   */
+  onMakeArtifact?: (ask: string) => void;
+  /**
    * The person dismissed `stopped` for this turn: it is not drawn, though the turn is still the one
    * that stopped (its work stays unfolded, as it was under the notice).
    */
@@ -299,11 +309,18 @@ type ChatTranscriptProps = {
    * answer will appear.
    */
   working?: React.ReactNode;
+  /**
+   * The Bot is waiting to try its model again after the connection dropped (`useReconnecting`).
+   * While `busy`, the turn's live line says "Reconnecting…" in place of "Thinking", under whatever
+   * the Bot said last.
+   */
+  reconnecting?: boolean;
 };
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
+const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
 
 /*
  * HELD, NOT INERT, AND PER ROW. A read-only row has to stop every press in it, including ones no
@@ -440,8 +457,13 @@ export function RestoringTranscript() {
  *
  * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
  * work is a tool call or a model that has not spoken yet.
+ *
+ * While the Bot waits to try its model again after the connection dropped, the same line says
+ * "Reconnecting…" (`reconnecting` on the transcript). Same line and same shimmer: the Bot is still
+ * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
+ * notice say so.
  */
-function Thinking() {
+function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
   return (
     <p
       className="tool-line-running text-muted-foreground text-sm"
@@ -449,7 +471,7 @@ function Thinking() {
       // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
       role="status"
     >
-      Thinking
+      {reconnecting ? "Reconnecting…" : "Thinking"}
     </p>
   );
 }
@@ -1431,6 +1453,45 @@ const TranscriptMessage = memo(function TranscriptMessage({
         </Arriving>
       </MessageContent>
     </MessageRow>
+  );
+});
+
+/**
+ * "Make this an artifact" under an answer the Bot drew, sending the person's ask for it.
+ *
+ * Laid out as the toolbar under a reply is, a little closer to what it is under: a drawn answer
+ * ends in its own frame, not in a last line of words. The newest drawn answer's stays shown, as the
+ * newest reply's Copy does; an earlier one's shows on hover, so a conversation of charts is not a
+ * column of buttons.
+ *
+ * Its room is kept while the turn is still going, unseen and out of reach, as the reply toolbar's
+ * is: what the Bot says after the drawing does not move down when the turn ends and this shows.
+ */
+const MakeArtifactAction = memo(function MakeArtifactAction({
+  ask,
+  newest,
+  onMakeArtifact,
+  settled,
+}: {
+  ask: string;
+  newest: boolean;
+  onMakeArtifact: (ask: string) => void;
+  /** The drawn answer's turn is over. */
+  settled: boolean;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn(
+        "mt-1",
+        !settled && "invisible",
+        settled && !newest && ON_HOVER,
+      )}
+      data-drawn-actions=""
+      inert={!settled}
+    >
+      <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+    </div>
   );
 });
 
@@ -2617,9 +2678,11 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onMakeArtifact,
   stoppedDismissed = false,
   onDismissStopped,
   working,
+  reconnecting = false,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -2670,6 +2733,14 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  /*
+   * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
+   * stays shown, as the newest reply's Copy does; earlier ones show on hover.
+   */
+  const artifactAsks = onMakeArtifact
+    ? makeArtifactAsks(items)
+    : NO_ARTIFACT_ASKS;
+  const newestDrawn = [...artifactAsks.keys()].at(-1);
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -2766,6 +2837,12 @@ export function ChatTranscript({
        * the Thinking indicator.
        */
       lastItem?.kind === "attachments");
+  /*
+   * WAITING TO RECONNECT IS DRAWN WHEREVER THE TURN IS. The model's connection can drop after the
+   * Bot has already said something this turn, with its words the last thing on screen. Nothing else
+   * says it is still working then, so the live line comes back under them until the Bot carries on.
+   */
+  const reconnectingNow = busy && reconnecting;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
@@ -3169,6 +3246,13 @@ export function ChatTranscript({
     if (taskWork.folds.inside.has(item.id)) return null;
     // A refused turn's notice, under the last row of the person's message it answered.
     const refusal = refusedUnder.get(item.id);
+    /*
+     * Under an answer the Bot drew: the way to keep it as an artifact, once its turn is over. Not on
+     * a read-only row, whose presses go nowhere.
+     */
+    const ask = artifactAsks.get(item.id);
+    const offersArtifact =
+      ask !== undefined && onMakeArtifact !== undefined && !readOnly;
     return (
       <MessageScrollerItem
         key={item.id}
@@ -3179,9 +3263,27 @@ export function ChatTranscript({
             : undefined
         }
         {...openingProps(item.id)}
+        // The row is the hover that brings out an earlier drawn answer's action.
+        {...(offersArtifact
+          ? {
+              className: cn(openingProps(item.id).className, "group/message"),
+            }
+          : {})}
         {...rowGuard}
       >
         {rowContent(item, index)}
+        {/*
+         * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
+         * the interface again, and an interface drawn in a frame would load again.
+         */}
+        {offersArtifact ? (
+          <MakeArtifactAction
+            ask={ask}
+            newest={item.id === newestDrawn}
+            onMakeArtifact={onMakeArtifact}
+            settled={!busy || index < turnStart}
+          />
+        ) : null}
         {/*
          * Inside the message's own row, not a row of its own: the scroller counts its rows by
          * position, and a row added beside a message would read as a new one arriving. The gap is
@@ -3320,8 +3422,8 @@ export function ChatTranscript({
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel ? (
-                        <Thinking />
+                      ) : waitingOnTheModel || reconnectingNow ? (
+                        <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}
                       {queued.map((message) => (

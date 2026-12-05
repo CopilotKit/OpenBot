@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { ORB_PALETTES, orbPalette } from "../src/lib/orb-palette";
+import {
+  OPENBOT_ORB,
+  ORB_PALETTES,
+  orbPalette,
+  type Rgb,
+} from "../src/lib/orb-palette";
 
 /*
  * A Bot's orb color comes from its seed (`avatarSeed`, the Bot's id by default), never its name,
@@ -55,7 +60,51 @@ describe("orbPalette", () => {
     );
   });
 
+  test("no two palettes share a hue, and only one is purple", () => {
+    // A palette's hue is its ground's, the middle of the mesh, which fills most of a small orb.
+    // Before, violet, periwinkle and lilac were all purple, and a sidebar of Bots read as purple.
+    const grounds = ORB_PALETTES.map((palette) => hue(palette.mesh[4]));
+    for (let a = 0; a < grounds.length; a++)
+      for (let b = a + 1; b < grounds.length; b++)
+        expect(
+          hueDistance(grounds[a], grounds[b]),
+          `${ORB_PALETTES[a].name} and ${ORB_PALETTES[b].name} are too alike`,
+        ).toBeGreaterThanOrEqual(15);
+    const purple = (h: number) => h >= 230 && h <= 300;
+    expect(
+      ORB_PALETTES.filter((palette) => purple(hue(palette.mesh[4]))).map(
+        (palette) => palette.name,
+      ),
+    ).toEqual(["lilac"]);
+  });
+
+  test("OpenBot's own orb is no Bot's", () => {
+    expect(ORB_PALETTES).not.toContain(OPENBOT_ORB);
+    expect(ORB_PALETTES.map((palette) => palette.name)).not.toContain(
+      OPENBOT_ORB.name,
+    );
+  });
+
   test("an empty seed gives the first palette", () => {
     expect(orbPalette("")).toBe(ORB_PALETTES[0]);
   });
 });
+
+/** A color's hue, 0–360. */
+function hue([r, g, b]: Rgb): number {
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d === 0) return 0;
+  const h =
+    max === r
+      ? ((g - b) / d) % 6
+      : max === g
+        ? (b - r) / d + 2
+        : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+function hueDistance(a: number, b: number): number {
+  const d = Math.abs(a - b) % 360;
+  return Math.min(d, 360 - d);
+}

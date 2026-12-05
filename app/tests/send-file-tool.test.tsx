@@ -139,7 +139,7 @@ test("a file a Bot sent with its contents is a card that downloads the stored fi
 
 test("a file that was refused is one line with the server's reason, and no card", async () => {
   const reason =
-    "setup.exe can't be sent. Bots can send images (PNG, JPEG, GIF, WebP), PDFs, and text, Markdown, CSV or JSON files.";
+    "setup.exe can't be sent. Bots can send images (PNG, JPEG, GIF, WebP), PDFs, and text, Markdown, CSV, JSON or HTML files.";
   const view = draw(
     storedThread(
       { name: "setup.exe", content: "TVqQAAMAAAAEAAAA", encoding: "base64" },

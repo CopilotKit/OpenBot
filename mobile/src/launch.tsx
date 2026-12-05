@@ -51,14 +51,25 @@ SplashScreen.setOptions({ fade: true, duration: 150 });
 /** OpenBot's orb: the desktop app's icon, without a ground. */
 const ORB = require("../assets/orb.png");
 
-/** What the cover waits for before it opens. `setup`: whether a signed-in person has setting up to finish (src/setup-gate.tsx). */
-export type LaunchWait = "fonts" | "floor" | "session" | "version" | "setup";
+/**
+ * What the cover waits for before it opens. `setup`: whether a signed-in person has setting up to finish
+ * (src/setup-gate.tsx). `update`: whether a critical update is on its way, to be started before anything else
+ * (src/critical-update-gate.tsx).
+ */
+export type LaunchWait =
+  | "fonts"
+  | "floor"
+  | "session"
+  | "version"
+  | "setup"
+  | "update";
 const WAITS: readonly LaunchWait[] = [
   "fonts",
   "floor",
   "session",
   "version",
   "setup",
+  "update",
 ];
 
 /** How long a wait may last before the cover says what it is waiting for. */

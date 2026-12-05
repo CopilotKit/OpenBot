@@ -1,0 +1,37 @@
+# The packages this Bot asks for. requirements.txt is this file compiled, every package at one
+# version with its hashes, and is all the image and CI install, so nothing PyPI releases reaches
+# either until the lock is compiled again: scripts/python-locks.sh agent-crewai
+#
+# The Bot is a conversational CrewAI Agent (`Agent(conversational=True)`'s Flow session), served by
+# ag-ui-crewai's `conversational=True`. Pinned here too, not left to the lock: `src/main.py` relies
+# on parts of both that neither publishes (the Flow session's `_conversation_streaming_enabled`,
+# `_emit_conversation_message_added`, `_assistant_reply_appended`, `_standalone_agent` and
+# `_skip_auto_memory`; how CrewAI builds and sends tool schemas, and when it moves a model to the
+# Responses API; ag-ui-crewai's `crewai_prepare_inputs` and `is_backend_tool_event`). A rename
+# upstream would post a reply twice or start CrewAI's memory, which embeds with OpenAI by default.
+# An upgrade is a change to this file, so CI runs it (`tests/test_main.py` checks each of those
+# parts is still there) before it ships.
+#
+# The extras are CrewAI's own clients for the providers OpenBot offers. CrewAI calls a model it
+# knows through the provider's SDK and refuses to start without it, even with LiteLLM installed.
+#
+# Pinned for Python before 3.14, which covers the image and CI (3.12). The lock is compiled for every
+# Python, and on 3.14 these two versions can't be installed together: ag-ui-crewai 1.0.0 holds
+# fastapi below 0.116, whose starlette is older than the one mcp 1.30 (which crewai 1.15.41 needs)
+# takes there. Named again unpinned for 3.14 on, so the lock resolves there as it did before the pin.
+crewai[anthropic,google-genai]==1.15.41 ; python_full_version < '3.14'
+crewai[anthropic,google-genai] ; python_full_version >= '3.14'
+ag-ui-crewai==1.0.0 ; python_full_version < '3.14'
+ag-ui-crewai ; python_full_version >= '3.14'
+uvicorn[standard]
+# litellm 1.106.0 imports `CacheableResult` from `mcp.types`, which exists only in mcp 2.x, while
+# ag-ui-crewai 1.0.0 requires mcp<2. The two cannot both be satisfied, so every CrewAI run failed
+# with `APIConnectionError: cannot import name 'CacheableResult' from 'mcp.types'` — a model call
+# reporting a missing import, which reads as a network fault and is not one.
+#
+# Held here rather than raising mcp, because mcp>=2 is only reachable by letting the resolver walk
+# ag-ui-crewai back to 0.3.1 and crewai to 1.6.1. 1.105.1 does not reference the symbol at all and
+# leaves every other version exactly where it was. Lift this when ag-ui-crewai supports mcp 2.
+#
+# Still installed: CrewAI calls a model through LiteLLM when no provider SDK of its own knows it.
+litellm<1.106.0

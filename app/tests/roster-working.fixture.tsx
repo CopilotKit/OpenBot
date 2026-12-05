@@ -13,6 +13,7 @@ import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip, StripItem } from "@/components/layout/strip";
 import { Sidebar, SidebarInset, SidebarRail } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { EXPANDED_BOTS_STORAGE_KEY } from "@/lib/bots/panel";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -29,6 +30,11 @@ if (query.get("theme") === "dark")
   document.documentElement.classList.add("dark");
 
 setCurrentOrganization("default");
+// Every Bot starts closed: the Bot here the person opened earlier, so its conversation shows.
+window.localStorage.setItem(
+  EXPANDED_BOTS_STORAGE_KEY,
+  JSON.stringify({ assistant: true }),
+);
 
 declare global {
   interface Window {

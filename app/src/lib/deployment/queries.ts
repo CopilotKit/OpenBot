@@ -58,6 +58,12 @@ export type DeploymentCapabilities = {
    * what they use most of Admin under Settings too. A server from before the switch reads as `team`.
    */
   edition: "team" | "personal";
+  /**
+   * Whether an app's sign-in can come back to a page that closes the window it ran in
+   * (`returnTo: window`), which OpenBot embedded in another app's page asks for
+   * (lib/plugins/consent-tab.ts). Absent from a server older than it.
+   */
+  windowConnections?: boolean;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -281,6 +287,7 @@ export function attachmentLimitsQueryOptions() {
       return {
         limits: attachmentLimitsFrom(body.attachmentLimits),
         readsWhole: body.attachmentsReadWhole === true,
+        inParts: body.attachmentUploadsInParts === true,
       };
     },
   });
@@ -315,18 +322,32 @@ export type AttachmentReading = {
   limits: AttachmentLimits;
   /** Whether a Bot can read the whole of a text file past the part it is first shown. */
   readsWhole: boolean;
+  /**
+   * Whether a large file can be sent in parts (`attachmentUploadsInParts`), so a slow connection can
+   * still attach it. Read with the limits because it too changes when the server is upgraded, and
+   * asked when a file is sent (`uploadAttachment` in lib/channels/upload.ts), never from what a
+   * screen drew before the answer came. Absent is no: an older server takes each file in one request.
+   */
+  inParts?: boolean;
 };
 
 /** The limits a composer screens a pick against, and how it asks for them again. */
 export type ComposerAttachmentLimits = AttachmentReading & {
   /** Read the limits again, as after a refusal: the refusal may be the first sign they changed. */
   refresh: () => void;
+  /**
+   * True while the deployment answer is still on its way, so `limits` are only the defaults standing
+   * in for it: a pick is then screened once the answer is in (`attachmentLimitsNow`), never against
+   * these. Absent is false: limits given outright are the ones to screen with.
+   */
+  pending?: boolean;
 };
 
 /**
  * {@link attachmentLimitsQueryOptions} for a screen with a composer: the server's limits, and the
  * defaults while they load or when they could not be read. The defaults are the safe side, the
- * smallest any server takes.
+ * smallest any server takes, for drawing; a pick made while they load waits for the answer
+ * (`pending`).
  */
 export function useAttachmentLimits(): ComposerAttachmentLimits {
   const query = useQuery(attachmentLimitsQueryOptions());
@@ -336,8 +357,9 @@ export function useAttachmentLimits(): ComposerAttachmentLimits {
       limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
       readsWhole: query.data?.readsWhole ?? false,
       refresh: () => void refetch(),
+      pending: query.isPending,
     }),
-    [query.data, refetch],
+    [query.data, query.isPending, refetch],
   );
 }
 
@@ -386,6 +408,7 @@ export function deploymentCapabilitiesQueryOptions() {
         runPartsByReference: body.runPartsByReference === true,
         runStateByReference: body.runStateByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
+        windowConnections: body.windowConnections === true,
       };
     },
   });

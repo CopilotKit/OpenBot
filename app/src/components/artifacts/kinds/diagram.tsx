@@ -31,7 +31,12 @@ function serial<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** A token as `#rrggbb`, read from an element: the browser resolves oklch() and the rest for us. */
+/**
+ * A token as `#rrggbb`, read from an element: the browser resolves oklch() and the rest for us.
+ * `fallback` where it can't be read, a failed pixel read included: WebKit throws `InvalidStateError`
+ * from `getImageData` when it can't read the pixel back (low on memory, say), and the diagram was
+ * left on "Drawing the diagram…" for good.
+ */
 function tokenColour(element: Element, name: string, fallback: string): string {
   const value = getComputedStyle(element).getPropertyValue(name).trim();
   if (!value) return fallback;
@@ -43,7 +48,13 @@ function tokenColour(element: Element, name: string, fallback: string): string {
   context.fillStyle = "#000";
   context.fillStyle = value;
   context.fillRect(0, 0, 1, 1);
-  const [r = 0, g = 0, b = 0, a = 255] = context.getImageData(0, 0, 1, 1).data;
+  let pixel: Uint8ClampedArray;
+  try {
+    pixel = context.getImageData(0, 0, 1, 1).data;
+  } catch {
+    return fallback;
+  }
+  const [r = 0, g = 0, b = 0, a = 255] = pixel;
   if (a === 0) return fallback;
   return `#${[r, g, b].map((part) => part.toString(16).padStart(2, "0")).join("")}`;
 }
@@ -159,19 +170,20 @@ export function MermaidDiagram({
     setDrawn({ state: "drawing" });
     void serial(async () => {
       const mermaid = await loadMermaid();
-      mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: "strict",
-        theme: "base",
-        // Flat, as everything in the page is: no shadows under the shapes.
-        look: "classic",
-        themeVariables: mermaidTheme(element),
-        htmlLabels: false,
-        // On paper the drawing is its own size, a file of its own (svg-file.ts).
-        flowchart: { useMaxWidth: !onPaper },
-        ...(onPaper ? { suppressErrorRendering: true } : {}),
-      });
+      // Inside the try: a throw here was a rejection nobody heard, and "Drawing the diagram…" for good.
       try {
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: "base",
+          // Flat, as everything in the page is: no shadows under the shapes.
+          look: "classic",
+          themeVariables: mermaidTheme(element),
+          htmlLabels: false,
+          // On paper the drawing is its own size, a file of its own (svg-file.ts).
+          flowchart: { useMaxWidth: !onPaper },
+          ...(onPaper ? { suppressErrorRendering: true } : {}),
+        });
         await mermaid.parse(source);
         // Named for the mode too: a switch between light and dark draws a new diagram.
         const { svg } = await mermaid.render(

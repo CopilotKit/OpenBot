@@ -112,7 +112,9 @@ function hasVisibleOutcome(item: TranscriptItem): boolean {
       refusalOf(asText(result)) !== undefined ||
       unofferedTool(result) ||
       toolResultFailed(result) ||
-      (toolCall.function.name.startsWith("computer_") &&
+      // A send that sent nothing reads the same whichever of the two tools tried it.
+      ((toolCall.function.name.startsWith("computer_") ||
+        isSendFileTool(toolCall.function.name)) &&
         readOutcome(result)?.ok === false)
     );
   });

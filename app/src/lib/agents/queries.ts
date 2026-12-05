@@ -13,7 +13,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
-import { type Failure, failureOf, isHeld } from "@/lib/load-failure";
+import { type Failure, failureOf } from "@/lib/load-failure";
 
 export type AgentVisibility = BotVisibility;
 
@@ -136,20 +136,19 @@ export function agentQueryOptions(agentId: string) {
 /**
  * Whether a Bot is, right now, not one this person can use: the read of it answers "not found".
  *
- * A verdict about this moment, asked when a message to the Bot was refused, so it is not cached and
- * it fails closed: only the API's own 404 says the Bot is gone. A read that could not be made, or a
- * server that broke, says nothing about the Bot, and answers false.
- *
- * Except OpenBot holding off (a move, or the organization's database briefly out of reach): that
- * refusal is thrown as it came, so the caller can say the server's sentence calmly (`failedRunReason`).
+ * A verdict about this moment, asked when a message to the Bot was refused, so it is not cached:
+ * only the API's own 404 says the Bot is gone, and only a read that answered says it is still there.
+ * A read that could not be made, or a server that broke, says nothing about the Bot, and is thrown
+ * as it came, so the caller claims neither (`failedRunReason`). OpenBot holding off (a move, or the
+ * organization's database briefly out of reach) is thrown the same way, and said calmly.
  */
 export async function botNoLongerUsable(agentId: string): Promise<boolean> {
   try {
     await getBot(organizationId(), agentId);
     return false;
   } catch (error) {
-    if (isHeld(error)) throw error;
-    return error instanceof ClientError && error.status === 404;
+    if (error instanceof ClientError && error.status === 404) return true;
+    throw error;
   }
 }
 

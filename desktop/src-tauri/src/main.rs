@@ -28,9 +28,9 @@ mod zoom;
 mod test_support;
 
 use openbot_desktop_lib::{
-    acquire, app_update, deployment, deployment_release, docker_config, early_downloads, engine,
-    engine_versions, env as openbot_env, harness, host_access, install, local_eval,
-    local_eval_state, logging, machine_size, own_machine, preparation,
+    acquire, app_location, app_update, deployment, deployment_release, docker_config,
+    early_downloads, engine, engine_versions, env as openbot_env, harness, host_access, install,
+    local_eval, local_eval_state, logging, machine_size, own_machine, preparation,
     problem::{LeftoverReset, Problem},
     provider, pull_metrics, quiet, recorder_external, recorder_host, recorder_install,
     security_floor, stack, superseded_images, telemetry, tray, troubleshooting, uninstall,
@@ -48,12 +48,25 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager};
 
 /// What the shell is running, so the window and the tray say the same thing.
+/// A test's answer to one of the shell's native dialogs: whether the first button was chosen.
+#[cfg(test)]
+type AnswerPrompt = Box<dyn FnMut(&app_update::Prompt) -> bool + Send>;
+
 #[derive(Default)]
 struct Shell {
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
     update_cancelled: std::sync::atomic::AtomicBool,
+    /// The offer to move to Applications is on screen, or the move it started is under way
+    /// (`offer_move_for_update`): a second Update and restart meanwhile asks nothing more.
+    asking_to_move: std::sync::atomic::AtomicBool,
+    /// Where a test says this app runs from, in place of `std::env::current_exe` (`this_app_place`).
+    #[cfg(test)]
+    place_for_test: Mutex<Option<app_location::Place>>,
+    /// How a test answers the shell's native dialogs, in place of showing them (`show_prompt`).
+    #[cfg(test)]
+    prompts_for_test: Mutex<Option<AnswerPrompt>>,
     /// What the status reads know of the engine between them, and whether the Status window shows.
     status_reads: desktop_status::StatusReads,
     /// Session-only local folder authority; shutdown retires it before stopping the API server.
@@ -1961,7 +1974,16 @@ fn record_setup_event<R: tauri::Runtime>(app: tauri::AppHandle<R>, event: serde_
         }),
     ) = serde_json::from_value(event)
     {
-        desktop_telemetry::record(&app, event);
+        match event {
+            // Setup already ended with a connection: a step it shows is counted, and a quit there
+            // is not `setup_abandoned`.
+            telemetry::EventData::StepViewed { step }
+                if desktop_connected::setup_ended_with_connection(&app) =>
+            {
+                desktop_telemetry::record_step_after_setup(&app, step);
+            }
+            event => desktop_telemetry::record(&app, event),
+        }
     }
 }
 
@@ -2549,9 +2571,9 @@ async fn put_back_interrupted_upgrade(app: &tauri::AppHandle, root: &Path) -> Re
     .map_err(|e| Problem::from(e.to_string()))?
 }
 
-/// Read the update feed at launch and every six hours, on a thread of its own, when this build is
-/// offered updates at all: a stable, unpinned build with the updater (see `app_update`). Any other
-/// build never reads the feed.
+/// Read the update feed at launch and every 12 to 18 minutes after (`app_update::Schedule::new`),
+/// on a thread of its own, when this build is offered updates at all: a stable, unpinned build with
+/// the updater (see `app_update`). Any other build never reads the feed.
 fn watch_for_app_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(feed) = app_update_feed(app) else {
         let version = &app.package_info().version;
@@ -2771,9 +2793,10 @@ fn show_security_floor_notice<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// Read the security floor at launch and every six hours, on a thread of its own, keep a newer one
-/// that verifies, and hold OpenBot here below it. Every build reads it: a build that can't update
-/// itself is told how to get one that can.
+/// Read the security floor at launch and every 12 to 18 minutes after, on the update feed's schedule
+/// with draws of its own, on a thread of its own, keep a newer one that verifies, and hold OpenBot
+/// here below it. Every build reads it: a build that can't update itself is told how to get one
+/// that can.
 fn watch_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let handle = app.clone();
     let watching = std::thread::Builder::new()
@@ -3193,7 +3216,7 @@ fn watch_test_feed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, folder: PathBuf
             let current = handle.package_info().version.clone();
             let mut said: Option<String> = None;
             app_update::watch(
-                app_update::Schedule::new(app_update::TICK),
+                app_update::Schedule::fixed(app_update::TICK),
                 std::time::SystemTime::now,
                 |tick| {
                     std::thread::sleep(tick);
@@ -3287,6 +3310,12 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
             Ok(app_update::Asked::Available { version, .. }) => Some(version.clone()),
             _ => None,
         };
+        // Open from its disk image or a translocated copy, OpenBot can't install the update where
+        // it is: the offer is to move first, in one dialog, which says itself how it went.
+        if offered.is_some() && this_app_place(&app).needs_move() {
+            let _ = update_or_move(app).await;
+            return;
+        }
         let answering = app.clone();
         show_prompt(&app, app_update::prompt(&asked), move |update| {
             let Some(version) = offered else {
@@ -3300,7 +3329,7 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
             }
             tauri::async_runtime::spawn(async move {
                 // Returns only when it failed: on success the app restarts into the new version.
-                if let Err(problem) = install_app_update_now(answering.clone()).await {
+                if let Err(problem) = update_or_move(answering.clone()).await {
                     show_prompt(
                         &answering,
                         app_update::install_failed(&problem.said),
@@ -3318,11 +3347,23 @@ fn check_for_updates_from_menu(app: tauri::AppHandle) {
 /// On macOS, OpenBot's own alert, with OpenBot's icon (`native_alert`): the dialog plugin shows a
 /// message with no parent window in an alert the system draws, with its grey note icon. Elsewhere,
 /// the dialog plugin's message, which on Windows carries the information icon a message box should.
-fn show_prompt(
-    app: &tauri::AppHandle,
+fn show_prompt<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     prompt: app_update::Prompt,
     answered: impl FnOnce(bool) + Send + 'static,
 ) {
+    #[cfg(test)]
+    if let Some(answer) = app
+        .state::<Shell>()
+        .prompts_for_test
+        .lock()
+        .unwrap()
+        .as_mut()
+    {
+        let go = answer(&prompt);
+        std::thread::spawn(move || answered(go));
+        return;
+    }
     #[cfg(target_os = "macos")]
     {
         let shown = app.run_on_main_thread(move || {
@@ -3364,6 +3405,7 @@ fn app_update_status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_update
         &app.package_info().version,
         config.as_deref(),
         app_update_feed(app).is_some(),
+        this_app_place(app).needs_move(),
     )
 }
 
@@ -3654,6 +3696,199 @@ fn quit_done_for_restart(quit: &QuitState) {
     *quit.phase.lock().unwrap() = QuitPhase::Complete(tauri::RESTART_EXIT_CODE);
 }
 
+/// Where this running app is, as far as an update is concerned (`app_location`).
+fn this_app_place<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> app_location::Place {
+    #[cfg(test)]
+    if let Some(place) = app.state::<Shell>().place_for_test.lock().unwrap().clone() {
+        return place;
+    }
+    let _ = app;
+    match std::env::current_exe() {
+        Ok(exe) => app_location::place(&exe),
+        Err(error) => {
+            log::warn!("[move to Applications] could not read where OpenBot runs from: {error}");
+            app_location::Place::Fine
+        }
+    }
+}
+
+/**
+Copy this app into Applications (`app_location::move_into`) and start what opens the moved app once
+this one has quit, ejecting the disk image it came on (`app_location::open_after_quit`). The caller
+quits. `/Applications` when this person can write to it, or the Applications folder in their home.
+*/
+fn move_to_applications(place: &app_location::Place) -> Result<app_location::Moved, String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let folder = app_location::applications_folder(Path::new("/Applications"), home.as_deref());
+    let moved = app_location::move_into(place, &folder, app_location::trash)?;
+    app_location::open_after_quit(std::process::id(), &moved, Path::new("/usr/bin/open"))
+        .map_err(|error| format!("could not start opening {}: {error}", moved.app.display()))?;
+    log::info!(
+        "[move to Applications] moved to {}; opening it after this one quits{}",
+        moved.app.display(),
+        moved
+            .eject
+            .as_ref()
+            .map(|volume| format!(", then ejecting {}", volume.display()))
+            .unwrap_or_default()
+    );
+    Ok(moved)
+}
+
+/**
+OpenBot open from its disk image, or from a copy Gatekeeper translocated, asks to move to
+Applications before anything else opens or starts, as LetsMove asks before an app finishes
+launching. Move to Applications moves it, and this copy quits at once: nothing has started yet. Not
+now carries on where it is, and the next launch asks again; updating still asks first
+(`offer_move_for_update`).
+*/
+fn offer_move_at_launch(app: &tauri::AppHandle) {
+    let place = this_app_place(app);
+    if !place.needs_move() {
+        return;
+    }
+    log::info!("[move to Applications] open from {place:?}; asking at launch");
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            log::error!("[move to Applications] the launch offer was not on the main thread");
+            return;
+        };
+        let prompt = app_location::at_launch(&place);
+        let show = |prompt: app_update::Prompt| {
+            openbot_desktop_lib::native_alert::ask(
+                mtm,
+                &prompt.title,
+                &prompt.message,
+                prompt.buttons,
+            )
+        };
+        if !show(prompt) {
+            log::info!("[move to Applications] not now");
+            return;
+        }
+        match move_to_applications(&place) {
+            Ok(_) => {
+                log::logger().flush();
+                std::process::exit(0);
+            }
+            Err(error) => {
+                log::error!("[move to Applications] the move failed: {error}");
+                show(app_location::move_failed());
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/**
+Every Update and restart: the banner and Settings > This computer in OpenBot's page, the gate for
+an OpenBot that needs a newer app, the setup window, and Check for Updates…. The one way to
+`install_app_update_now`.
+
+Where OpenBot can't install (`this_app_place`), it asks to move to Applications first
+(`offer_move_for_update`) and downloads nothing: from a disk image the download only ever ended in
+"Read-only file system". Everywhere else, the update installs as it always has.
+*/
+async fn update_or_move<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
+    let place = this_app_place(&app);
+    if place.needs_move() {
+        return offer_move_for_update(app, place).await;
+    }
+    install_app_update_now(app).await
+}
+
+/// Update and restart while OpenBot can't install where it is: the offer to move first, in a
+/// native dialog, which says itself how it went. Not now leaves everything as it was. A press
+/// while the offer is up, or its move is under way, asks nothing more.
+async fn offer_move_for_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    place: app_location::Place,
+) -> Result<(), Problem> {
+    let not_moved = || Err(Problem::plain(app_location::NOT_MOVED));
+    if app
+        .state::<Shell>()
+        .asking_to_move
+        .swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
+        return not_moved();
+    }
+    let asked_no_more = || {
+        app.state::<Shell>()
+            .asking_to_move
+            .store(false, std::sync::atomic::Ordering::SeqCst)
+    };
+    let version = app
+        .state::<Shell>()
+        .app_update
+        .newer()
+        .map(|v| v.to_string());
+    let (answer, answered) = std::sync::mpsc::channel();
+    show_prompt(
+        &app,
+        app_location::at_update(&place, version.as_deref()),
+        move |go| {
+            let _ = answer.send(go);
+        },
+    );
+    let go = tauri::async_runtime::spawn_blocking(move || answered.recv().unwrap_or(false))
+        .await
+        .unwrap_or(false);
+    if !go {
+        log::info!("[move to Applications] not now, at update");
+        asked_no_more();
+        return not_moved();
+    }
+    if move_for_update(app.clone(), place).await {
+        Ok(())
+    } else {
+        asked_no_more();
+        not_moved()
+    }
+}
+
+/**
+Move to Applications chosen at update time, with OpenBot running: the copy first, so a copy that
+fails leaves everything running as it was, and says so. Then this copy quits through Quit itself,
+cleanup and all, and the moved app opens once it has and starts everything again.
+
+Not an update's stop, which leaves the local backend running for the version that restarts in the
+same place. Here the backend's own helpers were started by the command-line tool inside the disk
+image, and on the Mac box (2026-12-04) its sign-in worker went on running from the ejected image,
+holding the backend's port: the moved app's Start then failed with "No recorded local stack was
+found", and again with "Another app is using a network port". Quit stops the backend and its helpers
+as it always does, so nothing runs from the image when it is ejected. As LetsMove and Electron's
+move do, the app quits and the moved copy starts fresh. It offers the update again from there.
+Whether it moved: when it did, this copy is quitting.
+*/
+async fn move_for_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    place: app_location::Place,
+) -> bool {
+    let guard = match RuntimeUpdateGuard::begin(&app) {
+        Ok(guard) => guard,
+        Err(problem) => {
+            show_prompt(&app, app_update::install_failed(&problem.said), |_| {});
+            return false;
+        }
+    };
+    let moved = tauri::async_runtime::spawn_blocking(move || move_to_applications(&place))
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|moved| moved);
+    if let Err(error) = moved {
+        log::error!("[move to Applications] the move failed: {error}");
+        show_prompt(&app, app_location::move_failed(), |_| {});
+        return false;
+    }
+    drop(guard);
+    // Quit, as the menu's Quit does: its cleanup stops OpenBot and the local backend, then exits.
+    app.exit(0);
+    true
+}
+
 /// The setup window's update offer: the same answer the banner in OpenBot's page reads.
 #[tauri::command]
 async fn app_update_offer(app: tauri::AppHandle) -> app_update::Status {
@@ -3675,7 +3910,7 @@ async fn dismiss_app_update(app: tauri::AppHandle, version: String) -> Result<()
 
 #[tauri::command]
 async fn install_app_update(app: tauri::AppHandle) -> Result<(), Problem> {
-    install_app_update_now(app).await
+    update_or_move(app).await
 }
 
 #[tauri::command]
@@ -9223,9 +9458,22 @@ const APP_PAGE_NOTIFICATIONS: [&str; 3] = [
 ];
 
 /**
+A link the page opens outside the window: a `mailto:` or `tel:` link, a link meant for a new tab
+that the outside-links shim leaves alone (another address on this computer), and a link pressed
+with Control or Shift. The opener plugin's own script, which Tauri puts in every page, takes those
+clicks and asks `plugin:opener|open_url`; without this grant the page was refused ("Command
+plugin:opener|open_url not allowed by ACL") and the link did nothing.
+
+URLs only, and only `http:`, `https:`, `mailto:` and `tel:` (the plugin's `allow-default-urls`
+scope): never a path, a file, or another app's scheme.
+*/
+const APP_PAGE_LINKS: [&str; 2] = ["opener:allow-open-url", "opener:allow-default-urls"];
+
+/**
 Lets OpenBot's own page move and zoom the window from its drag handle, set the window's appearance
-to its own theme, use Settings → This computer (`desktop_page`), and show a Bot's notifications
-(`APP_PAGE_NOTIFICATIONS`), and nothing more.
+to its own theme, use Settings → This computer (`desktop_page`), show a Bot's notifications
+(`APP_PAGE_NOTIFICATIONS`), and open a link in the person's browser or mail app
+(`APP_PAGE_LINKS`), and nothing more.
 
 Only the origin this shell verified as its own OpenBot (`trust_owned_app`). A page on any other
 loopback port, which a link in a reply can open in this window, gets none of it: Settings → This
@@ -9251,6 +9499,7 @@ fn allow_app_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url
     for permission in desktop_page::PERMISSIONS
         .iter()
         .chain(&APP_PAGE_NOTIFICATIONS)
+        .chain(&APP_PAGE_LINKS)
     {
         capability = capability.permission(*permission);
     }
@@ -9363,7 +9612,8 @@ mod app_page_tests {
     /**
     A downloaded file's Show in Finder is the one thing the page needs to reveal a file, and Tauri's
     ACL lets OpenBot's own page ask it and nothing else. No shell or opener permission is granted for
-    it: the page can only name a number the window gave it (`downloads`).
+    it: the page can only name a number the window gave it (`downloads`). The page's one opener grant
+    opens a URL (`APP_PAGE_LINKS`), never a path.
     */
     #[test]
     fn only_openbots_own_page_can_show_a_file_it_downloaded() {
@@ -9383,6 +9633,116 @@ mod app_page_tests {
             .chain(&APP_PAGE_NOTIFICATIONS)
             .all(|permission| !permission.starts_with("opener:")
                 && !permission.starts_with("shell:")));
+        assert_eq!(
+            APP_PAGE_LINKS,
+            ["opener:allow-open-url", "opener:allow-default-urls"]
+        );
+    }
+
+    /// The opener plugin's `open_url`, as a stand-in under the plugin's own name, so Tauri's real
+    /// ACL and the real `opener:` permissions guard it. It answers with the URLs the page may open,
+    /// read from the command's and the plugin's scopes as the real command reads them
+    /// (tauri-plugin-opener, `commands.rs`), instead of opening a browser.
+    fn opener_stand_in() -> tauri::plugin::TauriPlugin<tauri::test::MockRuntime> {
+        use tauri::ipc::{CommandArg, CommandItem, CommandScope, GlobalScope};
+        type Entry = serde_json::Value;
+        tauri::plugin::Builder::<tauri::test::MockRuntime>::new("opener")
+            .invoke_handler(|invoke| {
+                let item = |key| CommandItem {
+                    plugin: Some("opener"),
+                    name: "open_url",
+                    key,
+                    message: &invoke.message,
+                    acl: &invoke.acl,
+                };
+                let command = CommandScope::<Entry>::from_command(item("commandScope")).unwrap();
+                let global = GlobalScope::<Entry>::from_command(item("globalScope")).unwrap();
+                let urls = |a: &Vec<std::sync::Arc<Entry>>, b: &Vec<std::sync::Arc<Entry>>| {
+                    let mut urls: Vec<String> = a
+                        .iter()
+                        .chain(b)
+                        .filter_map(|entry| entry.get("url")?.as_str().map(String::from))
+                        .collect();
+                    urls.sort();
+                    urls.dedup();
+                    urls
+                };
+                let answer = serde_json::json!({
+                    "allowed": urls(command.allows(), global.allows()),
+                    "denied": urls(command.denies(), global.denies()),
+                });
+                invoke.resolver.resolve(answer);
+                true
+            })
+            .build()
+    }
+
+    /**
+    PostHog, Dec 3 2026: OpenBot's page in the Desktop window threw "Command plugin:opener|open_url
+    not allowed by ACL", and before that, from Desktop releases that still carried the shell plugin,
+    "Command plugin:shell|open not allowed by ACL". Tauri puts the opener plugin's link script in
+    every page; it takes a click on a `mailto:` link, a new-tab link the outside-links shim leaves
+    alone, or a link pressed with Control or Shift, and asks `plugin:opener|open_url`. OpenBot's own
+    page (on this computer, or the relay's for OpenBot Cloud) was granted no opener permission, so the
+    click was swallowed and the link opened nothing.
+
+    OpenBot's own page may now open `http:`, `https:`, `mailto:` and `tel:` links; a page on another
+    loopback port still may not.
+    */
+    #[test]
+    fn openbots_own_page_can_open_a_link_and_another_page_cannot() {
+        const OPEN_URL: &str = "plugin:opener|open_url";
+        let app = tauri::test::mock_builder()
+            .plugin(opener_stand_in())
+            .manage(Shell::default())
+            .build(side_by_side(tauri::generate_context!(test = true)))
+            .unwrap();
+        know_app_page_grants(app.handle());
+        let window = app.get_webview_window("main").unwrap_or_else(|| {
+            tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+                .build()
+                .unwrap()
+        });
+        let open = |from: &str| {
+            tauri::test::get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: OPEN_URL.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: from.parse().unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(
+                        serde_json::json!({ "url": "mailto:support@open.bot" }),
+                    ),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+            .map(|body| body.deserialize::<serde_json::Value>().unwrap())
+        };
+
+        // A page on another loopback port, which a link in a reply can open in this window.
+        let foreign = "http://127.0.0.1:3011/";
+        allow_app_page(app.handle(), &foreign.parse().unwrap());
+        let refused = open(foreign).unwrap_err();
+        assert!(refused.to_string().contains("not allowed"), "{refused}");
+
+        // OpenBot on this computer, and OpenBot Cloud through the relay.
+        for (address, page) in [
+            ("http://127.0.0.1:3010", "http://127.0.0.1:3010/channel/c1"),
+            ("http://127.0.0.1:4410", "http://127.0.0.1:4410/settings"),
+        ] {
+            trust_owned_app(app.handle(), address);
+            allow_app_page(app.handle(), &page.parse().unwrap());
+            assert_eq!(
+                open(page),
+                Ok(serde_json::json!({
+                    "allowed":["http://*", "https://*", "mailto:*", "tel:*"],
+                    "denied": [],
+                })),
+                "{page}"
+            );
+        }
     }
 
     /// On Windows the tray said "Quit  Ctrl+Q" and Ctrl+Q in the window did nothing: a tray menu's
@@ -14462,12 +14822,22 @@ The build is the commit it was built from, marked `-dirty` when the tree had unc
 and when; see `build_identity` in build.rs. macOS shows the version and the build on one line and
 the credits under them; Windows and Linux show the comments. Where OpenBot runs goes first in both.
 */
-fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata<'static> {
+fn about_openbot(
+    version: String,
+    runs: &[String],
+    this_app: Option<&str>,
+) -> tauri::menu::AboutMetadata<'static> {
     let built = build_description(
         env!("OPENBOT_BUILD_COMMIT"),
         env!("OPENBOT_BUILD_BRANCH"),
         env!("OPENBOT_BUILD_TIME").parse().unwrap_or_default(),
     );
+    // Connected to an OpenBot elsewhere, the app's own version is named above its build, under
+    // the OpenBot's release (`desktop_about::this_app`).
+    let built = match this_app {
+        Some(this_app) => format!("{this_app}\n{built}"),
+        None => built,
+    };
     let said = if runs.is_empty() {
         built
     } else {
@@ -14487,7 +14857,9 @@ fn about_openbot(version: String, runs: &[String]) -> tauri::menu::AboutMetadata
 fn about_openbot_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> tauri::menu::AboutMetadata<'static> {
-    about_openbot(desktop_version(app), &desktop_about::lines_now(app))
+    let version = desktop_version(app);
+    let (runs, this_app) = desktop_about::lines_now(app, &version);
+    about_openbot(version, &runs, this_app.as_deref())
 }
 
 /// The first entry of each launch in the log file: which build, on what, where the log's UTC times
@@ -15601,6 +15973,9 @@ fn main() {
             _ => {}
         })
         .setup(move |app| {
+            // Open from its disk image or a translocated copy: asked to move to Applications
+            // before any window opens or anything starts, and quits here if it moves.
+            offer_move_at_launch(app.handle());
             build_main_window(app.handle())?;
             log_launch(app.handle(), local_offset);
             desktop_onepassword::start(app.handle());
@@ -16064,7 +16439,7 @@ mod check_for_updates_tests {
     #[test]
     fn the_update_answers_show_openbots_icon_on_the_mac() {
         let main = include_str!("main.rs");
-        let shown = &main[main.find("\nfn show_prompt(").unwrap()..];
+        let shown = &main[main.find("\nfn show_prompt<").unwrap()..];
         let shown = &shown[..shown.find("\n}\n").unwrap()];
         let mac = &shown[shown.find("#[cfg(target_os = \"macos\")]").unwrap()..];
         let mac = &mac[..mac.find("#[cfg(not(target_os = \"macos\"))]").unwrap()];
@@ -16856,6 +17231,7 @@ mod tests {
     include!("connected_ipc_tests.rs");
     include!("security_floor_ipc_tests.rs");
     include!("onepassword_ipc_tests.rs");
+    include!("update_or_move_ipc_tests.rs");
 
     // The release half (it starts the install thread) is the app's own launch; a test runs a debug build.
     #[cfg(debug_assertions)]
@@ -21695,9 +22071,9 @@ mod tests {
         // `held_back` first.
         let setup = &main[main.find(".setup(move |app| {\n").unwrap()..];
         assert!(
-            setup.starts_with(
-                ".setup(move |app| {\n            build_main_window(app.handle())?;\n            log_launch(app.handle(), local_offset);\n"
-            ),
+            setup.contains(
+                "offer_move_at_launch(app.handle());\n            build_main_window(app.handle())?;\n            log_launch(app.handle(), local_offset);\n"
+            ) && setup.starts_with(".setup(move |app| {\n            // Open from its disk image"),
             "{}",
             &setup[..400]
         );
@@ -22101,7 +22477,7 @@ mod tests {
             build_description("397d98a", "", 0),
             "Built 1970-01-01 00:00 UTC from 397d98a"
         );
-        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[]);
+        let about = about_openbot("0.3.4-internal.892.g0c140734ecf0".into(), &[], None);
         assert_eq!(
             about.short_version.as_deref(),
             Some("0.3.4-internal.892.g0c140734ecf0")
@@ -22161,7 +22537,11 @@ mod tests {
         .unwrap();
         let app = launched_at(&root, &config, "1.2.0");
         let credits = said(&app);
-        assert!(credits.starts_with("OpenBot Cloud\n\nBuilt "), "{credits}");
+        // Connected, the app's own version is named for what it is, above its build.
+        assert!(
+            credits.starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "),
+            "{credits}"
+        );
         assert!(!credits.contains("Self-Contained"));
 
         // Once it has said: the account too.
@@ -22169,24 +22549,30 @@ mod tests {
             app.handle(),
             "https://api.open.bot",
             "sam@example.com",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits.starts_with("OpenBot Cloud\nSigned in as sam@example.com\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
         // The sign-in ended: no account named.
         desktop_connected::session_ended(app.handle(), "api.open.bot");
-        assert!(said(&app).starts_with("OpenBot Cloud\n\nBuilt "));
+        assert!(said(&app).starts_with("OpenBot Cloud\n\nOpenBot Desktop v1.2.0\nBuilt "));
 
-        // An account from another address than the one on record is never named here.
+        // An account from another address than the one on record is never named here, nor the
+        // release it said.
         desktop_connected::remember_account(
             app.handle(),
             "https://openbot.example.com",
             "sam@example.com",
+            Some("9.9.9"),
         );
         assert!(!said(&app).contains("sam@example.com"));
+        assert!(!said(&app).contains("9.9.9"));
 
         // OpenBot Cloud's staging copy: said to be staging, with its account.
         choice::write(
@@ -22204,11 +22590,13 @@ mod tests {
             app.handle(),
             "https://api-staging.open.bot",
             "sam@copilotkit.ai",
+            None,
         );
         let credits = said(&app);
         assert!(
-            credits
-                .starts_with("OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nBuilt "),
+            credits.starts_with(
+                "OpenBot Cloud (staging)\nSigned in as sam@copilotkit.ai\n\nOpenBot Desktop v1.2.0\nBuilt "
+            ),
             "{credits}"
         );
 
@@ -22224,6 +22612,52 @@ mod tests {
         )
         .unwrap();
         assert!(said(&app).starts_with("OpenBot (Self-Contained)\n\nBuilt "));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /*
+    Reported from OpenBot Desktop 1.2.8 connected to OpenBot Cloud (2026-12-03): the page showed
+    Cloud's v1.2.10 and the app's banner offered OpenBot 1.2.9, which read as an update down to
+    1.2.9. About OpenBot now names both, each for what it is: the release OpenBot Cloud runs, as it
+    said with the account, and the app's own version.
+    */
+    #[test]
+    fn about_openbot_connected_names_clouds_release_and_the_apps_own() {
+        use openbot_desktop_lib::connected::choice;
+        let base = temp_root("about-openbot-versions");
+        let root = base.join("OpenBot");
+        let config = base.join("config");
+        choice::write(
+            &config,
+            &choice::Choice {
+                mode: choice::Mode::Connected,
+                address: Some("https://api.open.bot".into()),
+                organization_id: Some("org_mine".into()),
+                window: None,
+            },
+        )
+        .unwrap();
+        let app = launched_at(&root, &config, "1.2.8");
+        desktop_connected::remember_account(
+            app.handle(),
+            "https://api.open.bot",
+            "sam@example.com",
+            Some("1.2.10"),
+        );
+        let about = about_openbot_now(app.handle());
+        assert_eq!(about.short_version.as_deref(), Some("1.2.8"));
+        let credits = about.credits.unwrap();
+        assert!(
+            credits.starts_with(
+                "OpenBot Cloud v1.2.10\nSigned in as sam@example.com\n\nOpenBot Desktop v1.2.8\nBuilt "
+            ),
+            "{credits}"
+        );
+        assert_eq!(
+            Some(credits),
+            about.comments,
+            "macOS and Windows say the same"
+        );
         let _ = std::fs::remove_dir_all(base);
     }
 

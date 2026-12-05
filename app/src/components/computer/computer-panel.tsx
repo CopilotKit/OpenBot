@@ -4,12 +4,18 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   IconDeviceDesktop,
   IconDeviceDesktopOff,
+  IconLock,
   IconTerminal2,
 } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-parts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WindowsComputerView } from "@/components/windows-computer/windows-computer-page";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import {
+  COMPUTER_REFUSED_SAID,
+  COMPUTER_REFUSED_TITLE,
+  computerRefusedFor,
+} from "@/lib/computers/access";
 import {
   followedView,
   onComputerViewRequest,
@@ -71,7 +77,26 @@ export function ComputerViewPanel({
         </PageEmpty>
       </section>
     );
+  /*
+   * A BOT WHOSE COMPUTER THIS PERSON MAY NOT SEE SAYS SO, AND OPENS NOTHING. A teammate on a private Bot shared with
+   * them: the server answers every call about its computer 404 (lib/computers/access.ts). The panel used to read
+   * those as a computer still starting, a wheel still being checked and a terminal reconnecting, for ever. Nothing
+   * of the live panel is drawn here, so no screenshot, status, wheel or activity is read and no socket is opened.
+   */
+  if (computerRefusedFor(bot.data)) return <RefusedComputerPanel />;
   return <LiveComputerPanel agentId={agentId} name={name} />;
+}
+
+/** The panel where this person may not see the Bot's computer. */
+function RefusedComputerPanel() {
+  return (
+    // The empty state brings its own 16px above it, which is the panel's top padding.
+    <section aria-label="Computer sidebar" className="px-4 pb-4">
+      <PageEmpty icon={IconLock} title={COMPUTER_REFUSED_TITLE}>
+        {COMPUTER_REFUSED_SAID}
+      </PageEmpty>
+    </section>
+  );
 }
 
 /**
@@ -147,9 +172,15 @@ function LiveComputerPanel({
     "screen";
 
   // One wheel for the whole computer: whoever holds it holds the screen and the terminal both.
-  const { control, someoneElse } = useComputerControl(agentId);
+  const { control, someoneElse, refused } = useComputerControl(agentId);
   const youHaveIt =
     control?.holder === "human" && !control.transitioning && !someoneElse;
+
+  /*
+   * A server older than `Bot.computerAccess` says it only by refusing: the wheel's first read answers 404, and the
+   * panel then says what it says above, closing the screen and the terminal with their reads and sockets.
+   */
+  if (refused) return <RefusedComputerPanel />;
 
   return (
     <section aria-label="Computer sidebar" className="p-4">

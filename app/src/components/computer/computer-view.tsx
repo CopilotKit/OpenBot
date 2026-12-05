@@ -30,12 +30,17 @@ import {
 } from "@/lib/bot-browser/queries";
 import type { ClientError } from "@/lib/client";
 import {
+  COMPUTER_REFUSED_LINE,
+  isComputerRefusal,
+} from "@/lib/computers/access";
+import {
   botsReason,
   passkeyNotice,
   supplySecret,
   waitingReason,
 } from "@/lib/computers/control";
 import {
+  type ComputerFailure,
   type ComputerState,
   computerStatusQueryOptions,
 } from "@/lib/computers/queries";
@@ -151,8 +156,11 @@ function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A problem worth showing: what is wrong, as a heading, and the sentence that says why. */
-type ShownProblem = { title: string; said: string };
+/**
+ * A problem worth showing: what is wrong, as a heading, and the sentence that says why. `recoverable` false is a
+ * computer that would fail the same way if started again, drawn with no Try again.
+ */
+type ShownProblem = { title: string; said: string; recoverable?: boolean };
 
 /**
  * How long a computer may go without a frame before that is worth telling anybody.
@@ -247,6 +255,7 @@ function NothingToSee({
       <ComputerTrouble
         className="absolute inset-0"
         onRetry={onRetry}
+        recoverable={problem.recoverable ?? true}
         retrying={retrying}
         said={problem.said}
         title={problem.title}
@@ -470,6 +479,10 @@ export function ComputerView({
   const [problem, setProblem] = useState<string | null>(null);
   /** What the last poll said about a computer that is not ready, which it says without waking it. */
   const [polledState, setPolledState] = useState<ComputerState | null>(null);
+  /** What the last poll said about a computer that can't start: why, and whether trying again may work. */
+  const [polledFailure, setPolledFailure] = useState<ComputerFailure | null>(
+    null,
+  );
   /** Set once a computer has gone `startupGraceMs` without a frame. */
   const [stalled, setStalled] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -520,7 +533,10 @@ export function ComputerView({
     refresh: refreshControl,
     problem: controlProblem,
     someoneElse,
+    refused: controlRefused,
   } = useComputerControl(computerId, !settled);
+  /** The screenshot was refused: this person may not see the Bot's computer (lib/computers/access.ts). */
+  const [screenRefused, setScreenRefused] = useState(false);
   /** Held only until it is sent. Never lifted into a URL, a log, or anything that outlives this form. */
   const [secret, setSecret] = useState("");
   // The refusal kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
@@ -561,7 +577,9 @@ export function ComputerView({
     expanded &&
     !settled &&
     (driving || (shot !== null && !isBlankBrowser(shot)));
-  const polling = visualVisible && !liveStreamOpen;
+  // Never for a computer this person may not see: asking again gets the same refusal.
+  const polling =
+    visualVisible && !liveStreamOpen && !screenRefused && !controlRefused;
 
   /*
    * The frame this turn's page was showing, fetched once and then kept.
@@ -623,15 +641,38 @@ export function ComputerView({
     // Always fetch at least one frame; only repeated refreshes are conditional.
     const tick = async () => {
       try {
-        const { frame, error, notReady } = await readScreenshot(computerId);
+        const { frame, error, notReady, refused } =
+          await readScreenshot(computerId);
         if (generation.current !== mine) return;
 
+        if (refused) {
+          /*
+           * Not this person's to see. It used to be held as a failed screenshot, which a computer not known to be
+           * ready reads as one still coming up: "Starting the Bot's computer…" for ever. Asked again it says the
+           * same, so it is not asked again.
+           */
+          setScreenRefused(true);
+          setProblem(null);
+          setShot(null);
+          return;
+        }
         if (notReady) {
           /*
            * Asleep or starting, said by the server without waking the computer. Not a problem:
            * nothing has failed, so the last failure (if any) is no longer the news.
            */
           setPolledState(notReady.state);
+          setPolledFailure(
+            notReady.state === "failed"
+              ? {
+                  ...(notReady.reason ? { reason: notReady.reason } : {}),
+                  ...(notReady.reasonCode
+                    ? { reasonCode: notReady.reasonCode }
+                    : {}),
+                  recoverable: notReady.recoverable === true,
+                }
+              : null,
+          );
           setProblem(null);
           /*
            * A frame from before the computer went to sleep is not what it shows now, and keeping it
@@ -682,15 +723,45 @@ export function ComputerView({
    */
   const status = useQuery({
     ...computerStatusQueryOptions(computerId),
-    enabled: !settled && visualVisible && shot === null && polledState === null,
-    refetchInterval: STATUS_POLL_MS,
+    enabled:
+      !settled &&
+      visualVisible &&
+      shot === null &&
+      polledState === null &&
+      !screenRefused &&
+      !controlRefused,
+    refetchInterval: (query) =>
+      isComputerRefusal(query.state.error) ? false : STATUS_POLL_MS,
     retry: false,
   });
+  /**
+   * This person may not see the Bot's computer: any of the reads said so (lib/computers/access.ts). Nothing is read
+   * again, nothing is started, and the screen says so in place of a computer starting or a wheel being checked.
+   */
+  const refused =
+    !settled &&
+    (screenRefused || controlRefused || isComputerRefusal(status.error));
   /**
    * The fresher of the two answers: the poll that just ran, else the status read. A state a newer
    * server sends that this app doesn't know is none of the ones below: the screen waits for a frame.
    */
   const computerState: string | undefined = polledState ?? status.data?.state;
+  /**
+   * A computer that tried to start and can't (a crash it keeps repeating, a disk it can't write to, past its start deadline), as
+   * the server says it: why, and whether trying again may work. Not a computer on its way up, so nothing waits on it.
+   */
+  const failure: ComputerFailure | null =
+    computerState !== "failed"
+      ? null
+      : polledState === "failed"
+        ? (polledFailure ?? { recoverable: false })
+        : {
+            ...(status.data?.reason ? { reason: status.data.reason } : {}),
+            ...(status.data?.reasonCode
+              ? { reasonCode: status.data.reasonCode }
+              : {}),
+            recoverable: status.data?.recoverable === true,
+          };
   /*
    * OPENING THE SCREEN STARTS A COMPUTER THAT IS OFF. Once, for the state the screen was opened on.
    *
@@ -711,7 +782,7 @@ export function ComputerView({
   // A picture is a computer that is up, whatever the state reads have or have not said yet.
   const hasFrame = shot !== null;
   useEffect(() => {
-    if (toolCallId || settled || !visualVisible) return;
+    if (toolCallId || settled || !visualVisible || refused) return;
     if (!computerState && !hasFrame) return;
     if (openedOn.current === computerId) return;
     openedOn.current = computerId;
@@ -724,7 +795,15 @@ export function ComputerView({
       if (state === "starting" || state === "ready") setStartAsked(true);
       if (refused) setStartBlocked(refused);
     });
-  }, [computerId, computerState, hasFrame, settled, toolCallId, visualVisible]);
+  }, [
+    computerId,
+    computerState,
+    hasFrame,
+    refused,
+    settled,
+    toolCallId,
+    visualVisible,
+  ]);
   useEffect(() => {
     // Up, or on its way: what the server says is the news again, and a later "off" is one.
     if (computerState && computerState !== "absent") {
@@ -737,21 +816,43 @@ export function ComputerView({
    * is about to start, and one this screen has just asked for is on its way.
    */
   const asleep = computerState === "absent" && !toolCallId && !startAsked;
+  /**
+   * The wait for a first frame is over for good: a frame came, the computer is off, it can't start, or this is a record
+   * or a computer this person may not see. Not a screen that is out of sight for a moment.
+   */
+  const waitEnded =
+    settled || hasFrame || asleep || refused || failure !== null;
   /** Waiting for a first frame, for a reason that can end. A computer that is off waits for the Bot. */
-  const waitingForFrame = !settled && visualVisible && shot === null && !asleep;
+  const waitingForFrame = visualVisible && !waitEnded;
 
   /** Each Try again starts the wait for a first frame over. */
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
+  /**
+   * When this wait for a first frame began. ONE CLOCK PER START, not per look: the wait used to start over each time
+   * the screen went out of sight and back (another tab, another window, the tile scrolled away) or the state read
+   * changed, so a computer that never came up could keep a person on "Starting" for ever without the wait ever
+   * running out. Kept across all of those; set again only by Try again or once the wait has ended.
+   */
+  const waitStartedAt = useRef<number | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` restarts the wait.
   useEffect(() => {
-    if (!waitingForFrame) {
+    if (waitEnded) {
+      waitStartedAt.current = null;
       setStalled(false);
       return;
     }
-    const timer = setTimeout(() => setStalled(true), startupGraceMs);
+    // Out of sight: the clock keeps running, and is read again when the screen is back.
+    if (!waitingForFrame) return;
+    if (waitStartedAt.current === null) waitStartedAt.current = Date.now();
+    const left = startupGraceMs - (Date.now() - waitStartedAt.current);
+    if (left <= 0) {
+      setStalled(true);
+      return;
+    }
+    const timer = setTimeout(() => setStalled(true), left);
     return () => clearTimeout(timer);
-  }, [waitingForFrame, startupGraceMs, attempt]);
+  }, [waitEnded, waitingForFrame, startupGraceMs, attempt]);
   /*
    * TRY AGAIN, from a computer that can't be reached or has gone past the wait. The person pressed
    * it, so the computer is asked for once more (`startComputer`): one that is off starts, and one that
@@ -762,6 +863,7 @@ export function ComputerView({
     setRetrying(true);
     setProblem(null);
     setStalled(false);
+    waitStartedAt.current = null;
     setAttempt((n) => n + 1);
     void startComputer(computerId).then(({ state, refused }) => {
       setRetrying(false);
@@ -803,7 +905,7 @@ export function ComputerView({
   const botBrowser = useQuery({
     ...botBrowserStateQueryOptions(computerId),
     // Not for a computer refused a start, which has no browser to read.
-    enabled: expanded && !settled && !startBlocked,
+    enabled: expanded && !settled && !startBlocked && !refused,
   });
   /*
    * Read again the moment the wheel changes hands, rather than up to a second later: the bar and Record go live, or
@@ -834,8 +936,13 @@ export function ComputerView({
    * shown only once the wait has run past what a start can take, because before then a failed
    * screenshot is far more often a browser still launching than a broken computer.
    */
-  const shownProblem: ShownProblem | null =
-    computerState === "unreachable"
+  const shownProblem: ShownProblem | null = failure
+    ? {
+        title: `Can't start ${owner} computer`,
+        said: failure.reason ?? "It stopped each time it started.",
+        recoverable: failure.recoverable,
+      }
+    : computerState === "unreachable"
       ? {
           title: `Can't reach ${owner} computer`,
           said: "It isn't answering right now.",
@@ -1177,118 +1284,134 @@ export function ComputerView({
           thing a person watching may want to do, on the thing they are watching. A sibling of the picture's button
           rather than inside it, because a control cannot sit inside another control.
         */}
-        <div className="relative">
-          {/* Inline preview remains in transcript; click opens a readable full-size view. */}
-          <button
-            type="button"
-            onClick={openExpanded}
-            ref={expandButton}
-            /*
-             * Opens whether or not there is a picture in it. It used to be disabled without one, and
-             * the wheel is down there: a blank browser, a screen that had not arrived yet, or a
-             * computer that could not be reached left a person with no way to take control at all —
-             * the states where they most want it. With nothing to draw the full-size view shows these
-             * same words, and the wheel below them.
-             */
-            className="relative block w-full cursor-pointer bg-muted"
-            style={frameStyle}
-            aria-label="Open the Bot's screen full size"
-          >
-            {polledScreen}
+        {/*
+          A COMPUTER THIS PERSON MAY NOT SEE: the frame, at the screen's shape, and the one sentence that says so. No
+          picture to open full size, no wheel to take, nothing starting (lib/computers/access.ts).
+        */}
+        {refused ? (
+          <div className="relative bg-muted" style={frameStyle}>
+            <span
+              className="absolute inset-0 flex items-center justify-center p-4 text-center text-muted-foreground text-sm"
+              role="status"
+            >
+              {COMPUTER_REFUSED_LINE}
+            </span>
+          </div>
+        ) : (
+          <div className="relative">
+            {/* Inline preview remains in transcript; click opens a readable full-size view. */}
+            <button
+              type="button"
+              onClick={openExpanded}
+              ref={expandButton}
+              /*
+               * Opens whether or not there is a picture in it. It used to be disabled without one, and
+               * the wheel is down there: a blank browser, a screen that had not arrived yet, or a
+               * computer that could not be reached left a person with no way to take control at all —
+               * the states where they most want it. With nothing to draw the full-size view shows these
+               * same words, and the wheel below them.
+               */
+              className="relative block w-full cursor-pointer bg-muted"
+              style={frameStyle}
+              aria-label="Open the Bot's screen full size"
+            >
+              {polledScreen}
 
-            {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
-            {wheelHere ? (
-              <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
-                You have control
-              </span>
-            ) : null}
+              {/* Whose hands are on it, said on the picture itself. Whose computer it is, the frame above says. */}
+              {wheelHere ? (
+                <span className="absolute right-2 bottom-2 rounded-full border bg-popover px-2.5 py-1 font-medium text-popover-foreground text-xs shadow-sm">
+                  You have control
+                </span>
+              ) : null}
 
-            {showScreen ? null : (
-              <NothingToSee
-                blankBrowser={blankBrowser}
-                blocked={startBlocked}
-                inButton
-                onRetry={retry}
-                owner={owner}
-                page={knownPage}
-                problem={shownProblem}
-                settled={settled}
-                waiting={waiting}
-              />
-            )}
-          </button>
-          {/*
+              {showScreen ? null : (
+                <NothingToSee
+                  blankBrowser={blankBrowser}
+                  blocked={startBlocked}
+                  inButton
+                  onRetry={retry}
+                  owner={owner}
+                  page={knownPage}
+                  problem={shownProblem}
+                  settled={settled}
+                  waiting={waiting}
+                />
+              )}
+            </button>
+            {/*
             A computer on its way up: said over the tile, beside its button, so its status and bar reach a screen reader.
             It lets a press through to the button under it, which opens the full-size view, and sits clear of the wheel's
             strip at the tile's foot.
           */}
-          {!showScreen &&
-          !settled &&
-          !startBlocked &&
-          !shownProblem &&
-          waiting === "starting" ? (
-            <ComputerStarting
-              className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
-              owner={owner}
-            />
-          ) : null}
-          {/*
+            {!showScreen &&
+            !settled &&
+            !startBlocked &&
+            !shownProblem &&
+            waiting === "starting" ? (
+              <ComputerStarting
+                className={`pointer-events-none absolute inset-0 ${stripShown ? "pb-14" : ""}`}
+                owner={owner}
+              />
+            ) : null}
+            {/*
             A computer that can't be reached, or has gone past the wait: said over the tile with Try again, a button of its
             own, so beside the tile's button rather than in it. There is no screen to drive, so no wheel under it either.
           */}
-          {troubleShown && shownProblem ? (
-            <ComputerTrouble
-              className="absolute inset-0"
-              onRetry={retry}
-              retrying={retrying}
-              said={shownProblem.said}
-              title={shownProblem.title}
-            />
-          ) : null}
-          {/*
+            {troubleShown && shownProblem ? (
+              <ComputerTrouble
+                className="absolute inset-0"
+                onRetry={retry}
+                recoverable={shownProblem.recoverable ?? true}
+                retrying={retrying}
+                said={shownProblem.said}
+                title={shownProblem.title}
+              />
+            ) : null}
+            {/*
             A computer refused a start: said over the tile, beside its button rather than in it, so the admin's way to
             Computers is a link that can be pressed. Compact, so the whole sentence and the link fit the tile.
           */}
-          {!settled && startBlocked ? (
-            <ComputerBlocked
-              className="absolute inset-0 bg-background"
-              compact
-              refusal={startBlocked}
-              title={`Can't start ${owner} computer`}
-            />
-          ) : null}
-          {/* Nothing to take on a computer that was refused a start, or can't be reached: there is no screen to drive. */}
-          {stripShown ? (
-            // Solid, not frosted: a blur over a screen that keeps changing is redrawn with every frame of it.
-            <div
-              className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg"
-              data-slot="control-strip"
-            >
-              <span className="flex min-w-0 items-center gap-2 text-xs @sm:text-sm">
-                {control && !control.transitioning && !someoneElse ? (
-                  <span className="hidden shrink-0 @sm:flex">
-                    <ChannelAvatar participantIds={[computerId]} size={18} />
-                  </span>
-                ) : null}
-                <span className="min-w-0 truncate">
-                  {!control
-                    ? "Checking who has control…"
-                    : control.transitioning
-                      ? "Finishing the current action…"
-                      : someoneElse
-                        ? "Someone else has control."
-                        : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
-                          `${name ?? "The Bot"} has control`}
-                </span>
-              </span>
-              <ComputerControlButton
-                computerId={computerId}
-                onTakeControl={openExpanded}
-                prominent
+            {!settled && startBlocked ? (
+              <ComputerBlocked
+                className="absolute inset-0 bg-background"
+                compact
+                refusal={startBlocked}
+                title={`Can't start ${owner} computer`}
               />
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+            {/* Nothing to take on a computer that was refused a start, or can't be reached: there is no screen to drive. */}
+            {stripShown ? (
+              // Solid, not frosted: a blur over a screen that keeps changing is redrawn with every frame of it.
+              <div
+                className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border bg-popover py-1.5 pr-1.5 pl-3 text-popover-foreground shadow-lg"
+                data-slot="control-strip"
+              >
+                <span className="flex min-w-0 items-center gap-2 text-xs @sm:text-sm">
+                  {control && !control.transitioning && !someoneElse ? (
+                    <span className="hidden shrink-0 @sm:flex">
+                      <ChannelAvatar participantIds={[computerId]} size={18} />
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 truncate">
+                    {!control
+                      ? "Checking who has control…"
+                      : control.transitioning
+                        ? "Finishing the current action…"
+                        : someoneElse
+                          ? "Someone else has control."
+                          : // Who holds the wheel, which is always true; whether it is acting right now, the page shows.
+                            `${name ?? "The Bot"} has control`}
+                  </span>
+                </span>
+                <ComputerControlButton
+                  computerId={computerId}
+                  onTakeControl={openExpanded}
+                  prominent
+                />
+              </div>
+            ) : null}
+          </div>
+        )}
 
         {/* The request reason appears above the always-available ownership controls. */}
         {!driving && !settled && control?.requested ? (

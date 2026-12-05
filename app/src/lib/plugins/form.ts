@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parsesAsUrl } from "@/lib/older-browsers";
 
 /** An HTTP header's name: the characters a header name may hold, and nothing else. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -19,12 +20,12 @@ export const addServerFormSchema = z
       .trim()
       .min(1, "Enter the server's address.")
       .refine(
-        (value) => URL.canParse(value),
+        (value) => parsesAsUrl(value),
         "Enter the full address, starting with https://.",
       )
       .refine(
         (value) =>
-          !URL.canParse(value) || /^https?:$/.test(new URL(value).protocol),
+          !parsesAsUrl(value) || /^https?:$/.test(new URL(value).protocol),
         "Enter a web address that starts with https://.",
       ),
     token: z.string(),

@@ -12,6 +12,7 @@ name: Model lock
 on:
   pull_request:
     paths:
+      - "agent-*/requirements.in"
       - "agent-*/requirements.txt"
       - "agent-*/Dockerfile"
       - "agent-*/package.json"

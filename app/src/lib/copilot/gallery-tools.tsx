@@ -54,7 +54,7 @@ import {
 } from "@/lib/copilot/grant-store";
 import { settledArgs } from "@/lib/copilot/settled-args";
 import { drawnTooEarlyIn } from "@/lib/copilot/tool-steps";
-import { browserCallFailed } from "@/lib/plugins/tool-result";
+import { browserCallFailed, toolResultText } from "@/lib/plugins/tool-result";
 
 /**
  * Register compiled gallery components once per name. Which run is offered which is decided per run,
@@ -224,12 +224,14 @@ export function makeGalleryRender(spec: GalleryComponent, store: GrantStore) {
      * never had one: the server answered the call itself (`server/src/components/headless.ts`).
      * The result is what survives, so a call that drew nothing is drawn as the refusal it was.
      */
-    if (props.result?.startsWith(NOT_SHOWN)) {
+    // Read as text whatever it arrived as: a connected Bot's result can be a list of parts.
+    const stored = toolResultText(props.result);
+    if (stored?.startsWith(NOT_SHOWN)) {
       const lead = `${NOT_SHOWN}${spec.title}. `;
       const reason = (
-        props.result.startsWith(lead)
-          ? props.result.slice(lead.length)
-          : props.result.slice(NOT_SHOWN.length)
+        stored.startsWith(lead)
+          ? stored.slice(lead.length)
+          : stored.slice(NOT_SHOWN.length)
       ).replace(NOT_SHOWN_TAIL, "");
       return <RefusedCard reason={reason} title={spec.title} />;
     }

@@ -337,8 +337,21 @@ describe("screenPickedFiles", () => {
     expect(result.rejected[0].name).toBe("a.svg");
     expect(result.rejected[1].name).toBe("b.heic");
     expect(result.rejected[1].reason).toBe(
-      "'b.heic' isn't a supported image format.",
+      "'b.heic' isn't a supported image format. You can attach images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML files.",
     );
+  });
+
+  test("an HTML page OpenBot made is staged as text, beside pictures", () => {
+    // Found on 1.2.9: five .png and five .html files dragged in together, and every .html refused.
+    const page = file("slide_1_map.html", "text/html");
+    const picture = file("slide_1_map.png", "image/png");
+    const result = screenPickedFiles([picture, page], {
+      alreadyStaged: 0,
+      limits,
+    });
+
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual([picture, page]);
   });
 
   test("counts the cap after kind and size, against already-staged files", () => {

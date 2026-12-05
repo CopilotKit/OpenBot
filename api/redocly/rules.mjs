@@ -33,6 +33,9 @@ const OUTSIDE_AN_ORGANIZATION = [
   "/api/v2/artifact-invites/redeem",
   // An error the app hit before anyone is signed in to an organization (signing in): there is none to name.
   "/api/v2/app-errors",
+  // The OpenBot Desktop installation the caller signed in from: it is the person's, not an
+  // organization's, and the page that sends it has just signed in and names none.
+  "/api/v2/people/me/desktop-installations",
 ];
 const WRITE_METHODS = ["post", "put", "patch", "delete"];
 const METHODS = ["get", "head", "options", "trace", ...WRITE_METHODS];

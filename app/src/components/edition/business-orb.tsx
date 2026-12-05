@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { BotOrbArt } from "@/components/agents/bot-orb";
 import type { OrbLook } from "@/lib/orb-look";
-import { ORB_PALETTES } from "@/lib/orb-palette";
+import { OPENBOT_ORB, ORB_PALETTES } from "@/lib/orb-palette";
 
 /** A palette's orb as the designers drew it, its folds untilted. */
 const PALETTE_LOOKS: readonly OrbLook[] = ORB_PALETTES.map((palette) => ({
@@ -9,8 +9,8 @@ const PALETTE_LOOKS: readonly OrbLook[] = ORB_PALETTES.map((palette) => ({
   tilt: 0,
 }));
 
-/** The big orb: periwinkle, the nearest of the eight to OpenBot's own mark. */
-const ORB_LOOK = PALETTE_LOOKS[2];
+/** The big orb: OpenBot's own, as the designers drew it. */
+const ORB_LOOK: OrbLook = { ...OPENBOT_ORB, tilt: 0 };
 
 /** The field's tile, in px: the distance the field moves in one loop (styles.css). */
 const TILE = 288;

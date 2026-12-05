@@ -62,14 +62,17 @@ import {
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { ClientError } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
+import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
 const ORGANIZATION_SETTINGS = "/settings/organization";
+const ADMIN_COMPUTERS = "/admin/computers";
 const GENERAL_SETTINGS = "/settings";
 
 /**
@@ -166,6 +169,7 @@ export function DeleteAccountSection() {
 /** One organization that stops the account being deleted, and the one thing to do there. */
 function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
   const [leaving, setLeaving] = useState(false);
+  const adminThere = useAdminOf(blocker.organizationId);
   const organization = {
     id: blocker.organizationId,
     name: blocker.organizationName,
@@ -181,12 +185,26 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
         </ItemDescription>
       </ItemContent>
       {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them.
-          A blocker with nothing to do here (a Windows computer an admin settles) has no actions at all,
-          so its row keeps no empty line under the words. */}
+          A blocker with nothing to do here (a Windows computer, for somebody who isn't an admin there)
+          has no actions at all, so its row keeps no empty line under the words. */}
       {settledInItsSettings(blocker) ? (
         <ItemActions className="max-sm:basis-full">
-          <OpenOrganizationSettings organizationId={blocker.organizationId} />
+          <OpenInOrganization
+            label="Open its settings"
+            organizationId={blocker.organizationId}
+            to={ORGANIZATION_SETTINGS}
+          />
         </ItemActions>
+      ) : blocker.reason === "windows_computer" ? (
+        adminThere ? (
+          <ItemActions className="max-sm:basis-full">
+            <OpenInOrganization
+              label="Open Computers"
+              organizationId={blocker.organizationId}
+              to={ADMIN_COMPUTERS}
+            />
+          </ItemActions>
+        ) : null
       ) : settledByLeaving(blocker) ? (
         <ItemActions className="max-sm:basis-full">
           <Button onClick={() => setLeaving(true)} size="sm" variant="outline">
@@ -210,23 +228,42 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
 }
 
 /**
- * An organization's settings, where its owner makes someone else an owner or deletes it. The
- * settings are the one the person works in, so another one is switched to first, as the account
- * menu switches.
+ * Whether the person is an admin (or the owner) of an organization, as the list of their
+ * organizations says: Computers, where a Windows computer is removed or forgotten, is an admin's,
+ * and sends anybody else home. Where OpenBot keeps one organization and lists none, the one they
+ * work in, as they are signed in to it.
  */
-function OpenOrganizationSettings({
+function useAdminOf(organizationId: string): boolean {
+  const mine = useQuery(ownOrganizationsQueryOptions()).data;
+  const user = useQuery(currentUserQueryOptions()).data;
+  const current = useCurrentOrganizationId();
+  const listed = mine?.organizations.find((one) => one.id === organizationId);
+  if (listed) return isOrganizationAdmin(listed.role);
+  return organizationId === current && isOrganizationAdmin(user?.role);
+}
+
+/**
+ * A page of an organization: its settings, where its owner makes someone else an owner or deletes
+ * it, or Computers, where its admin removes or forgets a Windows computer. Both are the one the
+ * person works in, so another one is switched to first, as the account menu switches.
+ *
+ * The page is opened once the switch has finished, never as the switch's `leave`: that runs before
+ * the app changes over, so Admin's gate would read the person as they are in the organization being
+ * left, and send somebody who is only a member there home.
+ */
+function OpenInOrganization({
+  label,
   organizationId,
+  to,
 }: {
+  label: string;
   organizationId: string;
+  to: typeof ORGANIZATION_SETTINGS | typeof ADMIN_COMPUTERS;
 }) {
   const navigate = useNavigate();
   const current = useCurrentOrganizationId();
-  const open = () => navigate({ to: ORGANIZATION_SETTINGS });
-  const switching = useMutation(
-    switchOrganizationMutationOptions(queryClient, async () => {
-      await open();
-    }),
-  );
+  const open = () => navigate({ to });
+  const switching = useMutation(switchOrganizationMutationOptions(queryClient));
   return (
     <div className="flex flex-col items-end gap-1 max-sm:items-start">
       <Button
@@ -234,12 +271,14 @@ function OpenOrganizationSettings({
         onClick={() =>
           organizationId === current
             ? void open()
-            : switching.mutate(organizationId)
+            : void switching.mutateAsync(organizationId).then(open, () => {
+                // Said under the button, from the mutation's error.
+              })
         }
         size="sm"
         variant="outline"
       >
-        {switching.isPending ? "Opening…" : "Open its settings"}
+        {switching.isPending ? "Opening…" : label}
       </Button>
       {switching.error ? (
         <p className="text-destructive text-sm" role="alert">
