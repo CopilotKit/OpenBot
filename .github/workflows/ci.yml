@@ -620,7 +620,9 @@ jobs:
   # Bots panels saying Working for as long as its Bot works, through a read of every query and
   # while a task it handed out works on. And Return in the message box starting a new line on a
   # phone's touch keyboard while a computer's Enter still sends, never on the Enter that confirms
-  # a composed character. And a Bot's instructions at 5000 characters, held whole by its Setup
+  # a composed character. And every key typed in the message box landing where it was typed while a
+  # Bot's answer streams in, as it starts and ends, typed into the middle of the words, and in Home's
+  # box locked to a Bot, the box never drawn again under the keys. And a Bot's instructions at 5000 characters, held whole by its Setup
   # page and the New Bot sheet, and a 5001st refused in view. And push notifications in this
   # browser, turned on and off in Settings and saved through the API, a push shown by the service
   # worker and a click on it opening its conversation, and on an iPhone in Safari the Home Screen
@@ -808,6 +810,7 @@ jobs:
             app/tests/composer-keeps-draft-browser.test.tsx
             app/tests/composer-send-while-dictating.test.tsx
             app/tests/composer-touch-return.test.tsx
+            app/tests/composer-typing-while-streaming.test.tsx
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
             app/tests/connected-bot-mistakes-layout.test.tsx
