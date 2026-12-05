@@ -149,7 +149,7 @@ function openApp(start: string) {
 
 const origin = () => `http://127.0.0.1:${openbot.port}`;
 
-const SIGN_IN = "Sign in to OpenBot Cloud";
+const SIGN_IN = "Sign in or create an account";
 
 /** Anything that offers OpenBot on this computer, which OpenBot Cloud's screen never does. */
 const SELF_CONTAINED = /self-contained|install|this computer/i;
@@ -187,6 +187,9 @@ test("OpenBot Cloud's signed-out screen offers three choices: sign in, Self-host
   ).toEqual(["AWS", "Azure", "Google Cloud", "Kubernetes"]);
   // OpenBot Cloud is for business too, so the screen never labels only self-hosting as Business.
   expect(document.body.textContent).not.toContain("OpenBot for Business");
+  // Nor does it name OpenBot Cloud or the trial: Self-hosted beside the button says the
+  // difference, and the plan says the trial once somebody is in.
+  expect(document.body.textContent).not.toMatch(/OpenBot Cloud|trial/i);
   expect(view.queryByText(/Sign-in isn't set up yet/)).toBeNull();
   expect(document.body.textContent).not.toMatch(SELF_CONTAINED);
 

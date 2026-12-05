@@ -14,7 +14,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
 import {
   inDesktopCookieMode,
@@ -25,16 +24,17 @@ import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
 /**
- * The sign-in screen's heading on OpenBot Cloud: OpenBot, not OpenBot Cloud, since the screen's
- * choices are OpenBot Cloud, Self-hosted and a company's own OpenBot.
+ * The sign-in screen's heading on OpenBot Cloud: OpenBot, not OpenBot Cloud, since one of its
+ * choices is Self-hosted.
  */
 export const CLOUD_SIGN_IN_TITLE = "Sign in to OpenBot";
 
-/** The first choice, the one primary button: signing in to OpenBot Cloud, which also signs up. */
-export const CLOUD_SIGN_IN_ACTION = "Sign in to OpenBot Cloud";
-
-/** Under it: that a new account starts free. Never the number of runs. */
-export const CLOUD_TRIAL_LINE = "Free trial for new accounts.";
+/**
+ * The first choice, the one primary button. The hosted sign-in makes an account for an address it
+ * doesn't know, so the button says both. It names no OpenBot Cloud and no trial: Self-hosted beside
+ * it says the difference, and the plan says the trial once somebody is in.
+ */
+export const CLOUD_SIGN_IN_ACTION = "Sign in or create an account";
 
 /**
  * The second choice: OpenBot run by the company itself. Not "OpenBot for Business", since OpenBot
@@ -139,30 +139,20 @@ export function CloudSignIn({
       >
         {opening ? "Opening sign-in…" : CLOUD_SIGN_IN_ACTION}
       </a>
-      <p
-        className="mt-3 text-balance text-center text-muted-foreground text-xs"
-        data-testid="cloud-trial-line"
-      >
-        {CLOUD_TRIAL_LINE}
-      </p>
       {failed ? (
         <p className="mt-3 text-center text-sm text-destructive" role="alert">
           {failureSaid(failed)}
         </p>
       ) : null}
-      <div className="my-6 flex items-center gap-3">
-        <Separator className="flex-1" />
-        <span className="text-muted-foreground text-xs">or</span>
-        <Separator className="flex-1" />
-      </div>
       {/*
-       * Self-hosted: one card, its name and the marks of where it runs, and nothing else to read.
-       * The whole row opens the dialog, where booking a demo and setting it up yourself are. Its
-       * border and fill are the outline button's, as the sign-in screen's other choices are drawn:
-       * an outline row is borderless in dark mode by itself.
+       * Self-hosted: one card under the button, its name and the marks of where it runs, and
+       * nothing else to read. The filled button and the outline row say which comes first, with no
+       * divider between them. The whole row opens the dialog, where booking a demo and setting it
+       * up yourself are. Its border and fill are the outline button's, as the sign-in screen's
+       * other choices are drawn: an outline row is borderless in dark mode by itself.
        */}
       <Item
-        className="bg-background text-left hover:bg-muted"
+        className="mt-3 bg-background text-left hover:bg-muted"
         render={
           <button
             onClick={() => openTeamFeatures("sign_in", "self-hosted")}

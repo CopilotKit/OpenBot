@@ -301,20 +301,19 @@ describe.skipIf(!asked)("an organization's plan, where people see it", () => {
 });
 
 describe.skipIf(!asked)(
-  "the free trial, wide and on a phone, light and dark",
+  "OpenBot Cloud's sign-in, wide and on a phone, light and dark",
   () => {
     for (const theme of THEMES)
       for (const width of WINDOWS) {
         /*
-         * Found on the end-to-end run: the trial, added to the line under the heading, took it to
-         * three lines. The heading now stands alone, and the trial is one short line of its own
-         * under the button.
+         * The heading stands alone on one line, the button has one line, and nothing sits between
+         * the button and Self-hosted: no line about the trial, no divider.
          */
-        test(`OpenBot Cloud's sign-in says the trial tidily, ${theme}, ${width}px`, async () => {
+        test(`OpenBot Cloud's sign-in keeps its heading and button to a line each, ${theme}, ${width}px`, async () => {
           const page = await open("signin", STATES[5], {
             width,
             theme,
-            ready: "[data-testid=cloud-trial-line]",
+            ready: "[data-testid=self-hosted-marks]",
           });
           try {
             await shot(page, `signin-${theme}-${width}`);
@@ -329,21 +328,24 @@ describe.skipIf(!asked)(
                 );
               };
               const heading = document.querySelector("h1");
-              const trial = document.querySelector(
-                "[data-testid=cloud-trial-line]",
+              const signIn = document.querySelector(
+                "a[href*='hosted/sign-in']",
               );
+              const selfHosted = document
+                .querySelector("[data-testid=self-hosted-marks]")
+                ?.closest("button");
               return {
                 heading: lines(heading),
                 says: heading?.textContent,
-                trial: lines(trial),
-                trialSays: trial?.textContent,
+                button: signIn?.textContent,
+                selfHostedNext: signIn?.nextElementSibling === selfHosted,
               };
             });
             expect(laid).toEqual({
               heading: 1,
               says: "Sign in to OpenBot",
-              trial: 1,
-              trialSays: "Free trial for new accounts.",
+              button: "Sign in or create an account",
+              selfHostedNext: true,
             });
             expect(await sideways(page)).toBe(false);
           } finally {
