@@ -878,6 +878,21 @@ test("a framework that passes the role through as it ships is told nothing about
   expect(view.queryByText(TRUST_HINT)).toBeNull();
 });
 
+test("Claude Managed Agents links to the adapter setup from the address step", async () => {
+  const view = await addressStep(/^Claude Managed Agents/);
+  const link = view.getByRole("link", {
+    name: "Set up the Claude Managed Agents adapter",
+  });
+  expect(link.getAttribute("href")).toBe(
+    `${FRAMEWORKS_DOCS}#claude-managed-agents`,
+  );
+  expect(view.queryByText(TRUST_HINT)).toBeNull();
+  const guide = await Bun.file(
+    `${import.meta.dir}/../../docs/agent-frameworks.md`,
+  ).text();
+  expect(guide).toMatch(/^## Claude Managed Agents$/m);
+});
+
 test("the hint stays under an address the server couldn't reach", async () => {
   verdict = { ok: false, reason: "Nothing answered at that address." };
   const { view, user } = await connected();

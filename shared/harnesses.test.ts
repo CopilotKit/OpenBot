@@ -71,11 +71,11 @@ test("leads the web list with the partners people look for, keeping the rest in 
   ]);
 });
 
-test("the entries with no usable mark carry none", () => {
+test("the brands with no usable mark carry none", () => {
   const unmarked = HARNESSES.filter((h) => h.mark === null)
     .map((h) => h.id)
     .sort();
-  expect(unmarked).toEqual(["byo-url", "claude-managed-agents"]);
+  expect(unmarked).toEqual(["byo-url"]);
 });
 
 test("connects Claude Managed Agents at an external AG-UI address", () => {
@@ -83,6 +83,7 @@ test("connects Claude Managed Agents at an external AG-UI address", () => {
     WEB_HARNESSES.find((h) => h.id === "claude-managed-agents"),
   ).toMatchObject({
     name: "Claude Managed Agents",
+    mark: "claude-agent-sdk",
     image: null,
     port: null,
     healthPath: null,

@@ -144,7 +144,7 @@
     {
       "id": "claude-managed-agents",
       "name": "Claude Managed Agents",
-      "summary": "Connect through your agent's AG-UI address.",
+      "summary": "Connect to Anthropic-hosted agents through an AG-UI adapter you run.",
       "webSummary": null,
       "image": null,
       "port": null,
@@ -152,7 +152,7 @@
       "runPath": "",
       "credential": "their-endpoint",
       "maintainer": "community",
-      "mark": null,
+      "mark": "claude-agent-sdk",
       "webCreate": true
     },
     {
