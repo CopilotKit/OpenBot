@@ -8,13 +8,14 @@ import { test } from "./renderer-crash";
 
 /**
  * A table of links a Bot writes, downloaded from the table's own controls in a real browser, keeps
- * its links, and the table looks exactly as Streamdown's own table did.
+ * its links, and the table looks exactly as Streamdown's own table does in OpenBot's look.
  *
  * Seen on 2026-11-24 (1.2.0-rc.4): Download as Markdown saved `| Release | OpenBot release notes |`,
  * with no address, while the reply itself kept `[OpenBot release notes](<https://…>)`. OpenBot now
  * draws the table itself so its Copy and Download can write the links; this checks that the file
- * the browser saves has them, and that nothing a person sees changed: the table, its download and
- * copy menus, and its fullscreen view, pixel for pixel against Streamdown's.
+ * the browser saves has them, and that its table, download and copy menus, and fullscreen view are
+ * pixel for pixel Streamdown's, drawn in the look a conversation's reply gave Streamdown's table
+ * before that look moved into OpenBot's table (the fixture's `OPENBOT_LOOK`).
  *
  * And a table with one cell that wraps to many lines reads from the top of its row: the short cells
  * beside it start on its first line, in a reply, a card's text and a generated interface, on a phone

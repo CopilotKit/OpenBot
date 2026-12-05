@@ -531,7 +531,7 @@ function Fullscreen({
                   {showCopy ? <CopyMenu /> : null}
                   {showDownload ? <DownloadMenu /> : null}
                   <button
-                    className="rounded-md p-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="inline-grid min-h-7 min-w-7 place-items-center rounded-md p-1 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                     onClick={() => setOpen(false)}
                     ref={close}
                     title={words.exitFullscreen}
@@ -544,7 +544,9 @@ function Fullscreen({
                 <div className="relative flex-1 overflow-auto p-4 pt-0 [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10">
                   <table
                     className={cn(
-                      "w-full border-collapse border border-border",
+                      "w-full divide-y divide-border tabular-nums",
+                      FLUSH_EDGES,
+                      HEADINGS_WRAP,
                       CELLS_AT_TOP,
                     )}
                     data-streamdown="table"
