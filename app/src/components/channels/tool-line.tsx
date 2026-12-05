@@ -27,9 +27,25 @@ export const DrawnWhenOpened = createContext(false);
  */
 const opened = new Set<string>();
 
+/**
+ * The conversation turn lines the person opened or closed themselves, by turn (`TurnLine`), kept
+ * for this page only, as the lines above are.
+ */
+export const chosenTurnLines = new Map<string, boolean>();
+
+/**
+ * Inside a conversation's turn line (`TurnLine`), every row keeps the chevron's room, whether or not
+ * it opens yet: a step's row comes to open once its arguments are in, and the rows of one turn sit on
+ * one grid however they are grouped, so no row's words move when it, or a row beside it, can open. A
+ * line of its own drawn there (`ToolLine`) is one more row of that grid: the same room, no margin of
+ * its own, the same ink as the rows beside it.
+ */
+export const KeepChevronSlot = createContext(false);
+
 /** Forget every line opened on this page, as a reload does. For tests. */
 export function forgetOpenedLines(): void {
   opened.clear();
+  chosenTurnLines.clear();
 }
 
 /**
@@ -186,11 +202,14 @@ export function ToolLine({
   const contents = useDrawnOnceOpened(!folded);
   // Inside a fold that draws once opened, whatever this line holds is at rest too.
   const atRestAbove = useContext(DrawnWhenOpened);
+  const inTurnLine = useContext(KeepChevronSlot);
   const tone = refused
     ? "text-destructive"
     : failed
       ? "text-warning"
-      : "text-muted-foreground";
+      : inTurnLine
+        ? ""
+        : "text-muted-foreground";
 
   /*
    * A REFUSED OR FAILED STEP'S DETAIL IS THE REASON, AND A REASON CUT OFF SAYS NOTHING. Truncated,
@@ -259,7 +278,15 @@ export function ToolLine({
    * is done (a page read, then the pages it read) does not move. As a block, a line with an icon
    * taller than its words sat two or three pixels lower than the same line opening to something.
    */
-  if (!children) return <div className="my-1.5 flex min-w-0">{text}</div>;
+  if (!children)
+    return (
+      <div
+        className={inTurnLine ? "flex min-w-0 pl-5" : "my-1.5 flex min-w-0"}
+        data-slot="tool-line"
+      >
+        {text}
+      </div>
+    );
 
   const remember = (event: SyntheticEvent<HTMLDetailsElement>) => {
     const open = event.currentTarget.open;
@@ -272,7 +299,7 @@ export function ToolLine({
 
   const line = (
     <details
-      className={`tool-line min-w-0 ${live ? "mt-1.5" : "my-1.5"}`}
+      className={`tool-line min-w-0 ${inTurnLine ? "" : live ? "mt-1.5" : "my-1.5"}`}
       // Folded until the person opens it, and open again if it is drawn anew while they read it.
       open={key !== undefined && opened.has(key)}
       onToggle={remember}

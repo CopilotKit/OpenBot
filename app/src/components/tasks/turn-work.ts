@@ -9,13 +9,6 @@ import { isPersonSentMessage } from "@/components/channels/transcript-turns";
 import { readOutcome } from "@/lib/computers/activity";
 import { sentFileOf } from "@/lib/computers/sent-file";
 import { claudeCodeCall } from "@/lib/copilot/coding-calls";
-import {
-  asText,
-  cutOffStep,
-  refusalOf,
-  toolResultFailed,
-  unofferedTool,
-} from "@/lib/plugins/tool-result";
 
 /*
  * A task's thread, read the way dots reads one: what it was asked, one "Worked for 2m" row, and
@@ -40,11 +33,20 @@ export type TurnWork = {
   rows: { item: TranscriptItem; index: number }[];
   /** The turn is still under way. */
   running: boolean;
+  /**
+   * In a conversation, the row the turn's line is drawn after: the person's message it answers. The
+   * line is there from the moment they send, before the Bot has done anything (`TurnLine`).
+   */
+  afterId?: string;
+  /** The Bot's last words in the turn are outside the line, below it: what it came back with. */
+  answered?: boolean;
 };
 
 export type TurnWorkFolds = {
   /** Each fold, by the id of the first row it holds, which is where it is drawn. */
   at: Map<string, TurnWork>;
+  /** A conversation's turn lines, by the id of the person's row each is drawn after. */
+  after?: Map<string, TurnWork>;
   /** Every row inside a fold, drawn there and not on its own. */
   inside: Set<string>;
 };
@@ -63,6 +65,11 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
  */
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
+  return isWorkCall(item);
+}
+
+/** `isWorkStep`'s question about the call alone, answered or not. */
+function isWorkCall(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   const { name, arguments: args } = item.toolCall.function;
   if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
@@ -102,24 +109,6 @@ function isPersons(item: TranscriptItem): boolean {
   );
 }
 
-function hasVisibleOutcome(item: TranscriptItem): boolean {
-  const steps =
-    item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
-  return steps.some(({ result, toolCall }) => {
-    if (result === undefined) return false;
-    return (
-      cutOffStep(result) ||
-      refusalOf(asText(result)) !== undefined ||
-      unofferedTool(result) ||
-      toolResultFailed(result) ||
-      // A send that sent nothing reads the same whichever of the two tools tried it.
-      ((toolCall.function.name.startsWith("computer_") ||
-        isSendFileTool(toolCall.function.name)) &&
-        readOutcome(result)?.ok === false)
-    );
-  });
-}
-
 /**
  * The folds of a task thread's turns. `running` says the last turn is still under way: the person's
  * browser is streaming it, or the task reads Working. `waiting` is the tool calls held for the
@@ -130,6 +119,8 @@ export function foldTurnWork(
   running: boolean,
   waiting: ReadonlySet<string> = new Set(),
   scope: "task" | "conversation" = "task",
+  /** A conversation's turns watched while they ran on this page, by the person's message. */
+  watched: ReadonlySet<string> = new Set(),
 ): TurnWorkFolds {
   const folds: TurnWorkFolds = { at: new Map(), inside: new Set() };
   // Where each turn starts: just after what the person (or the brief) said.
@@ -148,6 +139,18 @@ export function foldTurnWork(
   starts.forEach((start, turn) => {
     const end = starts[turn + 1]?.at ?? items.length;
     const inFlight = running && turn === starts.length - 1;
+    if (scope === "conversation") {
+      foldConversationTurn(
+        items,
+        start,
+        end,
+        inFlight,
+        waiting,
+        folds,
+        watched.has(start.askId),
+      );
+      return;
+    }
     const said: number[] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
@@ -160,21 +163,16 @@ export function foldTurnWork(
         ? end - 1
         : -1
       : (said.at(-1) ?? -1);
-    // Every piece of a conversation reply stays visible, including text around a chart.
-    // Leave work visible while the turn is live or when the Bot never produced an answer.
-    if (scope === "conversation" && (inFlight || answer === -1)) return;
     const rows: TurnWork["rows"] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
       if (!item || index === answer) continue;
       // The plan stays in view while its turn runs: it is how the person sees how far along it is.
       if (inFlight && isPlanStep(item)) continue;
-      // Keep existing refusal and issue notices at their original place in conversation replies.
-      if (scope === "conversation" && hasVisibleOutcome(item)) continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" && isWorkStep(item)) ||
-        (scope === "task" && item.kind === "text" && item.role === "assistant")
+        (item.kind === "text" && item.role === "assistant")
       )
         rows.push({ item, index });
     }
@@ -189,7 +187,95 @@ export function foldTurnWork(
     folds.at.set(first.item.id, work);
     for (const row of rows) folds.inside.add(row.item.id);
   });
-  return folds.at.size ? folds : NO_TURN_WORK;
+  return folds.at.size || folds.after?.size ? folds : NO_TURN_WORK;
+}
+
+/**
+ * Whether a row of a conversation's turn goes in its line: a step of the work, or what the Bot said
+ * on the way (`fold`); a plan, which keeps its own place and changes nothing (`skip`); or something
+ * drawn for the person, a chart, a card, a question, which stays in view, and ends what the line
+ * holds there (`stop`): anything after it is drawn as it happened, below it, so nothing is ever
+ * drawn above something that happened before it.
+ */
+function inConversationLine(
+  item: TranscriptItem,
+  inFlight: boolean,
+  waiting: ReadonlySet<string>,
+): "fold" | "skip" | "stop" {
+  if (item.kind === "tools")
+    return waitsOnThePerson(item, inFlight, waiting) ? "stop" : "fold";
+  if (item.kind === "tool") {
+    if (isPlanStep(item)) return "skip";
+    if (waiting.has(item.toolCall.id) || asksThePerson(item.result))
+      return "stop";
+    // A step still under way is work while its turn runs: it is in the line from its first frame.
+    const work =
+      item.result === undefined
+        ? inFlight && isWorkCall(item)
+        : isWorkStep(item);
+    return work ? "fold" : "stop";
+  }
+  return item.kind === "text" && item.role === "assistant" ? "fold" : "stop";
+}
+
+/*
+ * A CONVERSATION'S TURN, ONE LINE FROM SEND TO DONE. Its line is made when the person sends, under
+ * their message, and is never moved or rebuilt: "Thinking…", then the step under way, then "Worked
+ * through 2 steps". While the turn runs it is open, and each step and each thing the Bot says on the
+ * way is added under it in order. The Bot's newest words stay out, below it, since they may be its
+ * answer; when a next step starts they join the line, where they already were. When the turn ends,
+ * the line folds up over what it holds, and the answer is what is left under it.
+ */
+function foldConversationTurn(
+  items: readonly TranscriptItem[],
+  start: { askId: string; from: number },
+  end: number,
+  inFlight: boolean,
+  waiting: ReadonlySet<string>,
+  folds: TurnWorkFolds,
+  /** Watched while it ran: a turn with no steps keeps its line a moment more, to fold it away. */
+  watched: boolean,
+): void {
+  const rows: TurnWork["rows"] = [];
+  let cut = end;
+  for (let index = start.from; index < end; index += 1) {
+    const item = items[index];
+    if (!item) continue;
+    const verdict = inConversationLine(item, inFlight, waiting);
+    if (verdict === "skip") continue;
+    if (verdict === "stop") {
+      cut = index;
+      break;
+    }
+    rows.push({ item, index });
+  }
+  // The Bot's words just before what stays in view, or its newest: its answer, or what introduces it.
+  const last = rows.at(-1);
+  const answered =
+    last !== undefined &&
+    last.index === cut - 1 &&
+    last.item.kind === "text" &&
+    last.item.role === "assistant";
+  if (answered) rows.pop();
+  const after = items[start.from - 1];
+  /*
+   * A FINISHED TURN WITH NO WORDS AFTER ITS WORK HAS NO LINE. Read back, its steps and what it said
+   * are drawn as they happened, each on its own, the issues among them in view: with no answer under
+   * it, a folded line would leave nothing to read, and an open one says nothing its rows don't.
+   */
+  if (!after || (!inFlight && (!answered || (!rows.length && !watched))))
+    return;
+  const work: TurnWork = {
+    id: `work:${start.askId}`,
+    askId: start.askId,
+    rows,
+    running: inFlight,
+    afterId: after.id,
+    answered,
+  };
+  folds.after ??= new Map();
+  folds.after.set(after.id, work);
+  for (const row of rows) folds.inside.add(row.item.id);
 }
 
 /** How many steps a fold holds: each tool call in it, a run of them counted call by call. */

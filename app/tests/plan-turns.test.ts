@@ -227,7 +227,7 @@ describe("the plan in a turn's fold", () => {
     expect(folds.inside.has("g1")).toBe(true);
   });
 
-  test("folds with the work once the answer is in, and is not counted as a step", () => {
+  test("keeps its own place beside a conversation's turn line, and is not counted as a step", () => {
     const items = latestPlanPerTurn([
       asked("u1"),
       plan("p1", ["completed", "completed"]),
@@ -235,8 +235,10 @@ describe("the plan in a turn's fold", () => {
       said("a1", "Four drafts are in Gmail."),
     ]);
     const folds = foldTurnWork(items, false, new Set(), "conversation");
-    expect(folds.inside.has("p1")).toBe(true);
-    const work = folds.at.get("p1");
+    // The turn's line holds the work, drawn after what the person asked; the plan is where it was.
+    expect(folds.inside.has("p1")).toBe(false);
+    expect(folds.inside.has("g1")).toBe(true);
+    const work = folds.after?.get("u1");
     expect(work && stepsIn(work)).toBe(1);
   });
 });

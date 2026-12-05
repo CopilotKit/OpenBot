@@ -35,6 +35,8 @@ import {
 } from "./ask-person-replay.fixture";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
+import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { openWorkedFor } from "./open-folds";
 import {
   ANSWER_TEXT,
   ANSWERED_EARLY,
@@ -42,7 +44,6 @@ import {
   lookupsReplayStart,
   lookupsStored,
 } from "./parallel-lookups.fixture";
-import { botComponentsPath, botComponentsResponse } from "./components-api";
 
 /*
  * Opening a conversation shows what it already holds without waiting for the join's replay.
@@ -431,6 +432,9 @@ for (const turn of turns) {
     const view = opened();
     await waitFor(() => expect(replayEnded).toBe(true), { timeout: 4000 });
     await sleep(500);
+    // What the Bot said on the way is in its turn's line, folded once the turn is done: opened, as a
+    // person opens it to read the turn back, every line is there once.
+    openWorkedFor(view.container);
 
     expect(shown(view.container, turn.user)).toBe(1);
     for (const reply of turn.replies)
@@ -574,6 +578,7 @@ test("a turn that ended just before opening is kept", async () => {
   const view = opened();
   await waitFor(() => expect(replayEnded).toBe(true), { timeout: 4000 });
   await sleep(500);
+  openWorkedFor(view.container);
 
   expect(shown(view.container, ASKED_TEXT)).toBe(1);
   expect(shown(view.container, ASKING_TEXT)).toBe(1);

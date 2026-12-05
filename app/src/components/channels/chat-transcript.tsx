@@ -225,6 +225,7 @@ import {
   type Turn,
   turnsOf,
 } from "./transcript-turns";
+import { TurnLine } from "./turn-line";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
@@ -2087,8 +2088,9 @@ const ToolRow = memo(function ToolRow({
         {steps.length === 1 &&
         only &&
         !isBrowserStep(only) &&
-        // Drawn open among a "Worked for" line's rows, a lone app call is a step as theirs are, not
-        // a muted line of its own beside them (`ToolActivity`).
+        // Drawn open among a turn line's rows, a lone app call is a step as theirs are, not a line of
+        // its own beside them (`ToolActivity`). Any other lone call keeps the line that says what it
+        // did in its own words, drawn there on the rows' grid (`KeepChevronSlot`).
         !(expanded && folds && appOfCall(only.toolCall.function.name)) &&
         // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
         only.toolCall.function.name !== SUBAGENT_TOOL ? (
@@ -2685,9 +2687,29 @@ export function ChatTranscript({
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
   const waiting = useWaitingToolCalls(queryClient);
+  /*
+   * A conversation's turn is one line from send to done (`TurnLine`): open while the Bot works,
+   * folded once it is done. A stopped turn is a turn that ended; its line stays open, since nothing
+   * outside it says what was done.
+   */
+  // The turns that ran while this conversation was open: a turn with no steps folds its line away.
+  const watchedRef = useRef(new Set<string>());
   const folds = taskThread
     ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
+    : foldTurnWork(items, busy, waiting, "conversation", watchedRef.current);
+  for (const work of folds.after?.values() ?? [])
+    if (work.running) watchedRef.current.add(work.askId);
+  /*
+   * Rows that have been part of a turn's line. One that comes out of it again (a step whose card
+   * the app came to draw only once it had loaded) has been on the page already: drawn on its own, it
+   * is at rest, not a row arriving, and does not fade in or type itself out a second time.
+   */
+  const wereInLineRef = useRef(new Set<string>());
+  for (const id of folds.inside) wereInLineRef.current.add(id);
+  // The newest turn's line says "Thinking…" itself, so the line of its own under the turn isn't drawn.
+  const turnLineLive = [...(folds.after?.values() ?? [])].some(
+    (work) => work.running,
+  );
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -3233,7 +3255,8 @@ export function ChatTranscript({
     if (taskWork.folds.inside.has(item.id)) return null;
     // A refused turn's notice, under the last row of the person's message it answered.
     const refusal = refusedUnder.get(item.id);
-    return (
+    const turnLine = taskWork.folds.after?.get(item.id);
+    const row = (
       <MessageScrollerItem
         key={item.id}
         messageId={item.id}
@@ -3245,7 +3268,13 @@ export function ChatTranscript({
         {...openingProps(item.id)}
         {...rowGuard}
       >
-        {rowContent(item, index)}
+        {wereInLineRef.current.has(item.id) ? (
+          <ArrivalsLiveContext.Provider value={AT_REST}>
+            {rowContent(item, index)}
+          </ArrivalsLiveContext.Provider>
+        ) : (
+          rowContent(item, index)
+        )}
         {/*
          * Inside the message's own row, not a row of its own: the scroller counts its rows by
          * position, and a row added beside a message would read as a new one arriving. The gap is
@@ -3261,6 +3290,46 @@ export function ChatTranscript({
         ) : null}
       </MessageScrollerItem>
     );
+    if (!turnLine) return row;
+    const opening = openingProps(turnLine.id);
+    return [
+      row,
+      /*
+       * A ROW OF ITS OWN, AFTER THE PERSON'S MESSAGE, FROM THE MOMENT THEY SEND. Keyed by the turn, so
+       * it is the same line from "Thinking…" to "Worked through 2 steps". The column's gap under it is
+       * taken back: the line keeps its own, twelve pixels, the gap between the rows inside it, so the
+       * Bot's words below it, once they join it, are where they were, and a line that folds away
+       * takes its gap with it.
+       */
+      <MessageScrollerItem
+        key={turnLine.id}
+        messageId={turnLine.id}
+        {...opening}
+        className={cn("-mb-6", opening.className)}
+        {...rowGuard}
+      >
+        <TurnLine
+          reconnecting={turnLine.running && reconnectingNow}
+          work={turnLine}
+        >
+          {turnLine.rows.map((inside) =>
+            inside.item.kind === "text" ? (
+              // What the Bot said on the way: muted, at the size it was said, in its place.
+              <div
+                className="text-muted-foreground [--color-foreground:var(--color-muted-foreground)]"
+                key={inside.item.id}
+              >
+                {rowContent(inside.item, inside.index, true)}
+              </div>
+            ) : (
+              <Fragment key={inside.item.id}>
+                {rowContent(inside.item, inside.index, true)}
+              </Fragment>
+            ),
+          )}
+        </TurnLine>
+      </MessageScrollerItem>,
+    ];
   };
 
   const hasConnector = visible.some(
@@ -3370,7 +3439,7 @@ export function ChatTranscript({
                     <ArrivalsLiveContext.Provider value={AT_REST}>
                       {items
                         .slice(pages.from, pages.split)
-                        .map((item, offset) =>
+                        .flatMap((item, offset) =>
                           renderRow(item, pages.from + offset),
                         )}
                     </ArrivalsLiveContext.Provider>
@@ -3384,7 +3453,8 @@ export function ChatTranscript({
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel || reconnectingNow ? (
+                      ) : (waitingOnTheModel || reconnectingNow) &&
+                        !turnLineLive ? (
                         <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}
@@ -3409,7 +3479,7 @@ export function ChatTranscript({
                     </div>
                     {items
                       .slice(pages.split)
-                      .map((item, offset) =>
+                      .flatMap((item, offset) =>
                         renderRow(item, pages.split + offset),
                       )}
                   </MessageScrollerContent>

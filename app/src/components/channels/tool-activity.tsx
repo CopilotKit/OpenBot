@@ -61,6 +61,7 @@ import {
 import {
   appVendorLogo,
   appVendorMark,
+  LOGO_TILE,
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
@@ -113,7 +114,7 @@ import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
 import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
-import { ToolLine, useDrawnOnceOpened } from "./tool-line";
+import { KeepChevronSlot, ToolLine, useDrawnOnceOpened } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
@@ -1239,7 +1240,9 @@ export function StepIcon({
         aria-hidden
         className={`flex ${size} shrink-0 items-center justify-center [&_img]:size-full`}
       >
-        {logo || !Brand ? (
+        {typeof logo === "string" && logo ? (
+          <StepLogo logo={logo} name={app?.title ?? connectorName(appId)} />
+        ) : logo || !Brand ? (
           <PluginLogo logo={logo} name={app?.title ?? connectorName(appId)} />
         ) : (
           <Brand className="size-full" />
@@ -1248,6 +1251,46 @@ export function StepIcon({
     );
   }
   return <Icon aria-hidden className={`${size} shrink-0`} stroke={2} />;
+}
+
+/*
+ * A STEP'S LOGO KEEPS ITS INITIAL UNTIL THE PICTURE IS IN. Filmed, an app's step showed its initial
+ * while the apps were looked up, then nothing while the logo loaded, then the logo: three marks in
+ * half a second where one was meant. The initial stays under the picture until it has loaded, in the
+ * same box, so the mark goes from initial to logo once. A logo already loaded shows at once.
+ */
+function StepLogo({ logo, name }: { logo: string; name: string }) {
+  const [shown, setShown] = useState<"loading" | "loaded" | "failed">(
+    "loading",
+  );
+  return (
+    <span className="relative flex size-full items-center justify-center">
+      {shown === "loaded" ? null : (
+        // Drawn, not written: the letter is no part of what the row says.
+        <span
+          aria-hidden
+          className="font-medium text-sm leading-none before:content-[attr(data-initial)]"
+          data-initial={name.trim().charAt(0).toUpperCase() || "?"}
+        />
+      )}
+      {shown === "failed" ? null : (
+        <img
+          alt=""
+          className={`absolute inset-0 size-full object-contain ${LOGO_TILE} ${
+            shown === "loaded" ? "" : "opacity-0"
+          }`}
+          loading="eager"
+          onError={() => setShown("failed")}
+          onLoad={() => setShown("loaded")}
+          ref={(image) => {
+            if (image?.complete && image.naturalWidth > 0) setShown("loaded");
+          }}
+          referrerPolicy="no-referrer"
+          src={logo}
+        />
+      )}
+    </span>
+  );
 }
 
 type ActivityApp = { id: string; title: string; logo: string | null };
@@ -1299,6 +1342,7 @@ export function ActivityAppMarks({
  */
 function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
   const appName = useAppName();
+  const inTurnLine = useContext(KeepChevronSlot);
   const icons = Array.from(
     new Map(marks.map((mark) => [mark.appId ?? mark.kind, mark])).values(),
   );
@@ -1306,6 +1350,8 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
     const [mark] = icons;
     if (mark?.appId)
       return <AppMark appId={mark.appId} name={appName(mark.appId)} />;
+    // In a turn line every row's mark is bare, as its steps' rows draw theirs (`StepMark`).
+    if (mark && inTurnLine) return <StepIcon kind={mark.kind} />;
   }
   /*
    * AN APP'S LOGO NAMES IT WHEREVER IT IS. A step's row named its app on hover (`AppMark`), but the
@@ -1424,6 +1470,8 @@ export function StepStatus({
  * they are told apart.
  */
 export const LineShowsApp = createContext<string | undefined>(undefined);
+
+export { KeepChevronSlot } from "./tool-line";
 
 /**
  * The one app the steps in `items` are on, leaving out steps on no app ("Looked for a tool"); none
@@ -1886,11 +1934,14 @@ export function ToolActivity({
   const live = running
     ? rows.filter((step) => step.pending && !step.interrupted)
     : [];
-  const chevronRoom = rows.some(stepOpens);
+  const keepChevronSlot = useContext(KeepChevronSlot);
+  const chevronRoom = keepChevronSlot || rows.some(stepOpens);
   const oneApp = appsOnly && apps.length === 1 ? rows[0]?.appId : undefined;
   // The app the line above these rows shows: their own line's, or, drawn open, the one around them.
   const shown = expanded ? lineShows : oneApp;
+  // In a turn line the mark always stands after the chevron's room, so it never moves into it.
   const markInChevron =
+    !keepChevronSlot &&
     chevronRoom &&
     !rows.some((step) => stepOpens(step) && drawsMark(step, shown));
   const rowsList = (

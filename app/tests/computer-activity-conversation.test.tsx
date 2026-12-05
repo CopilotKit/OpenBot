@@ -500,8 +500,11 @@ function transcriptLines(view: ReturnType<typeof render>): string[] {
   // Read with each finished turn's "Worked for" line opened: its rows are drawn once it is.
   openWorkedFor(view.container);
   return Array.from(
-    // A command is a terminal block (`section`); every other call is still a line.
-    view.container.querySelectorAll("details, div.my-1\\.5, section.my-1\\.5"),
+    // A command is a terminal block (`section`); every other call is still a line. A conversation's
+    // turn line (`TurnLine`) holds lines; it is not one.
+    view.container.querySelectorAll(
+      'details:not([data-slot="turn-line"]), [data-slot="tool-line"], section.my-1\\.5',
+    ),
   )
     .filter((line) => !pane.contains(line))
     .map((line) => line.textContent ?? "");
