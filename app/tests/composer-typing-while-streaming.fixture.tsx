@@ -22,7 +22,8 @@ import { queryClient } from "@/query-client";
  * a message in. `?layout=home` is Home's box locked to a Bot, as `index.tsx` draws it when a Bot is
  * pressed in the Bots panel, with the page rendering again as a Bot works elsewhere.
  *
- * `window.stream(true)` starts the answer and `window.stream(false)` ends it.
+ * `window.stream(true)` starts the answer and `window.stream(false)` ends it. `?token=<ms>` streams
+ * slower than a word every 16 ms, for watching it.
  */
 declare global {
   interface Window {
@@ -32,7 +33,7 @@ declare global {
 
 const params = new URLSearchParams(location.search);
 const RENDER_MS = 8;
-const TOKEN_MS = 16;
+const TOKEN_MS = Number(params.get("token") ?? 16);
 
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
@@ -46,7 +47,25 @@ queryClient.setQueryData(authKeys.currentUser(), {
 
 const PROFILES = [{ id: "design-bot", name: "Design Bot", title: "Design" }];
 
-/** The Bot's answer so far: a word per token, laid out for as long as a long answer takes. */
+/** What the Bot writes, a word at a time, from the start again once it runs out. */
+const ANSWER = (
+  "Here is a first pass at the landing page. The opening section leads with the promise in one " +
+  "line and a single button, so the page says what it is before it asks for anything. The second " +
+  "section walks through the three things a team does in its first week, each with a short " +
+  "example drawn from a real conversation, and a picture of the screen it happens on. The third " +
+  "section answers the questions people ask on a first call: where their data lives, what a Bot " +
+  "may touch, and how a person stays in charge of every change. The page closes on the same " +
+  "button it opened with, and a line about pricing for anyone still deciding. For the visuals, " +
+  "the screens are the product's own, cropped close enough to read, with nothing drawn on top of " +
+  "them. Each example names the team it came from and what they were trying to get done, in their " +
+  "words rather than ours. The tone stays plain: short sentences, no claims a reader cannot check, " +
+  "and every number on the page linked to where it came from. I kept the copy for the second " +
+  "section longest, because that is where a reader decides whether this is for them, but it can " +
+  "come down by a third without losing an example if you would rather the page scrolled less. " +
+  "Next I can draft the three examples in full, or mock up the opening section at a phone's width."
+).split(" ");
+
+/** The Bot's answer so far, laid out for as long as a long answer takes. */
 function Answer({ words }: { words: number }) {
   const until = performance.now() + RENDER_MS;
   while (performance.now() < until) {
@@ -54,7 +73,9 @@ function Answer({ words }: { words: number }) {
   }
   return (
     <p className="text-sm">
-      {Array.from({ length: words }, (_, i) => `word${i}`).join(" ")}
+      {Array.from({ length: words }, (_, i) => ANSWER[i % ANSWER.length]).join(
+        " ",
+      )}
     </p>
   );
 }
@@ -89,7 +110,7 @@ function Page() {
   }
   return (
     <div className="flex h-svh flex-col bg-background">
-      <div className="min-h-0 flex-1 overflow-hidden p-4">
+      <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden p-4">
         <Answer words={words} />
       </div>
       <div className="mx-auto w-full max-w-[calc(var(--container-3xl)+2rem)] shrink-0 px-4 pb-4">
