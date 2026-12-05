@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page, Request } from "playwright-core";
+import type {
+  Browser,
+  BrowserType,
+  Locator,
+  Page,
+  Request,
+} from "playwright-core";
 import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type {
@@ -1038,6 +1044,17 @@ async function measured(page: Page) {
 }
 
 const FINE = { sideways: false, cut: [] };
+
+/**
+ * The dialog's last step, connected to `provider`: the row naming it with its Connected check,
+ * whatever the step's title says.
+ */
+function connectedTo(dialog: Locator, provider: string): Locator {
+  return dialog
+    .getByRole("status")
+    .filter({ hasText: provider })
+    .getByRole("img", { name: "Connected" });
+}
 const primary = (page: Page) => page.locator("[data-onboarding-primary]");
 
 /**
@@ -2837,7 +2854,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           .getByRole("button", { name: "Finish", exact: true })
           .click();
         // Signed in, and connected at once, with nothing else pressed.
-        await dialog.getByText("Connected to Anthropic").waitFor();
+        await connectedTo(dialog, "Anthropic").waitFor();
         expect(server.signIns).toEqual([
           { provider: "anthropic" },
           { provider: "anthropic" },
