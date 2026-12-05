@@ -7,7 +7,7 @@ import {
 } from "./clock";
 
 /**
- * What a Bot's clock answers (`current_time`): the time now on the person's clock, as an ISO 8601
+ * What a Bot's clock answers (`openbot_current_time`): the time now on the person's clock, as an ISO 8601
  * time with its offset, checked against real zones where the offset is not a whole hour, where
  * daylight saving starts or ends around the instant, and where the day there is not the day in UTC.
  */
@@ -73,8 +73,9 @@ describe("the clock's answer", () => {
     expect(clockReading(at, "Mars/Olympus_Mons")).toBe(utc);
   });
 
-  test("the tool is named and described as Claude's is: no clock of its own, and when to call it", () => {
-    expect(CURRENT_TIME_TOOL).toBe("current_time");
+  test("the tool is described as Claude's is (no clock of its own, and when to call it), named in OpenBot's namespace", () => {
+    // Not the bare `current_time` the AG-UI Pydantic AI example agent has: that clash refused every run.
+    expect(CURRENT_TIME_TOOL).toBe("openbot_current_time");
     expect(CURRENT_TIME_TOOL_DESCRIPTION).toContain("no clock of your own");
     expect(CURRENT_TIME_TOOL_DESCRIPTION).toContain("'the last hour'");
     expect(CURRENT_TIME_TOOL_DESCRIPTION).toContain("On a long job");

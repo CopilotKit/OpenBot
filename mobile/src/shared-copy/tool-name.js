@@ -4921,7 +4921,7 @@ var ARTIFACT_TOOL_PARAMETERS = {
 
 var OFFER_CHECK_IN_TOOL = "offer_check_in";
 
-var CURRENT_TIME_TOOL = "current_time";
+var CURRENT_TIME_TOOL = "openbot_current_time";
 var CURRENT_TIME_TOOL_DESCRIPTION = [
   "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
   "You have no clock of your own, and the time in your instructions is when this run began, to the hour.",
@@ -5969,6 +5969,7 @@ var OWN_TOOLS = {
     done: "Noted a declined request"
   }
 };
+var OWN_TOOL_NAMES = Object.keys(OWN_TOOLS);
 function ownToolLabel(name, running = false) {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
   if (!own)

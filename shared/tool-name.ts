@@ -1505,6 +1505,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
   },
 };
 
+/**
+ * Every name the table above has words for: each tool OpenBot offers a Bot, and some names it reads
+ * that others offer. `shared/tests/own-tool-namespace.test.ts` holds a new one to OpenBot's own
+ * namespace.
+ */
+export const OWN_TOOL_NAMES: readonly string[] = Object.keys(OWN_TOOLS);
+
 /** One of OpenBot's own tools in words, or null for any other name. */
 export function ownToolLabel(name: string, running = false): string | null {
   const own = Object.hasOwn(OWN_TOOLS, name) ? OWN_TOOLS[name] : undefined;
