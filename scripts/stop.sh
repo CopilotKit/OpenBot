@@ -55,7 +55,7 @@ setting() {
     # finding nothing is an exit status of 1 that `pipefail` makes the pipeline's. The fallback on
     # the next line is what the second argument promises, and it must not depend on whether the key
     # happened to be written down.
-    value="$(grep -E "^$name=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true)"
+    value="$(grep -E "^$name=" "$ROOT/.env" | tail -1 | cut -d= -f2- | sed -e $'s/\r$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" || true)"
   fi
   printf '%s' "${value:-$fallback}"
 }
