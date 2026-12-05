@@ -857,6 +857,7 @@ async function prepare(harness: Harness, tag: string) {
 export const PYTHON_CLIENTS = [
   "claude-agent-sdk",
   "ag-ui-claude-sdk",
+  "ag-ui-crewai",
   "openai",
   "anthropic",
   "litellm",
