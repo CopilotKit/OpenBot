@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  LOOKED_ALREADY,
-  NO_STAND_IN,
-  onlyThePersonCanAnswer,
-} from "./asking-rule";
+import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import {
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
@@ -392,13 +388,10 @@ describe("how a Bot asks, and how an unattended run ends", () => {
    */
   test("what only the person can answer is asked, and never stood in for, on every Bot", () => {
     for (const guidance of [ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE]) {
-      expect(guidance).toContain(
-        `Only the person can answer: ${onlyThePersonCanAnswer()}.`,
-      );
-      expect(guidance).toContain(LOOKED_ALREADY);
-      expect(guidance).toContain(NO_STAND_IN);
       expect(flat(guidance)).toContain(
-        "a calendar event marked 'time to be confirmed' is such a stand-in",
+        flat(
+          `anything that reaches other people, is still asked once you have looked: ${NO_STAND_IN_CLAUSE}.`,
+        ),
       );
     }
   });

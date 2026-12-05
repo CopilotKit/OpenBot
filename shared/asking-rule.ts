@@ -41,8 +41,16 @@ export const ONLY_THE_PERSON_CAN_ANSWER: readonly string[] = [
 ];
 
 /**
- * What only the person knows is never stood in for. Said to a check and to a Bot alike: "the person"
- * is the one the Bot works for.
+ * The clause a Bot acts on, said to it in its asking guidance (`bot-prompt.ts`). Short, because every
+ * connected Bot is sent that section and its standing role has a byte budget; {@link NO_STAND_IN} is
+ * the same rule in full, for the checks.
+ */
+export const NO_STAND_IN_CLAUSE =
+  "never put a placeholder or a guess in its place in anything you save or send, such as an event marked 'time to be confirmed'";
+
+/**
+ * What only the person knows is never stood in for. Said to a check: "the person" is the one the Bot
+ * works for.
  */
 export const NO_STAND_IN =
   "What only the person knows is never stood in for by a placeholder or a guessed value in anything saved into their apps or sent: an event, a record, a row, a message, a setting. A calendar event marked 'time to be confirmed' is such a stand-in. Only something new that they will look over before anything goes out (a draft, a new document or file, an answer in the conversation) may carry it, as a marked gap for them to fill.";

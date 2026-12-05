@@ -11,11 +11,7 @@
 import { notRun } from "./approval-outcomes";
 import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
 import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
-import {
-  LOOKED_ALREADY,
-  NO_STAND_IN,
-  onlyThePersonCanAnswer,
-} from "./asking-rule";
+import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "./send-file";
@@ -690,10 +686,11 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
  * reaches other people, is still asked, and so is what only they know (the time of their dentist
  * appointment, which stays a question).
  *
- * THE LAST PARAGRAPH IS THE ONE RULE EVERY CHECK READS (`asking-rule.ts`): what only the person can
- * answer, when the looking is done, and that what only they know is never stood in for by a
- * placeholder in anything saved or sent. On staging a Bot whose question had been sent back put
- * "Dentist appointment [time TBD]" on a calendar; this is the line that says not to.
+ * THE LAST SENTENCE ENDS WITH THE RULE EVERY CHECK READS (`asking-rule.ts`): what only they know is
+ * never stood in for by a placeholder in anything saved or sent. On staging a Bot whose question had
+ * been sent back put "Dentist appointment [time TBD]" on a calendar; this is the line that says not
+ * to. The checks carry the whole rule; the Bot is told the clause it acts on, because every connected
+ * Bot is sent this section and its standing role has a byte budget.
  */
 const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "A choice that is easy to undo is yours to make, never a question. When the work only makes",
@@ -704,9 +701,7 @@ const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "switch with one message. A draft or document that needs a detail only they know is still",
   "written, with that detail left as a marked gap for them to fill. What only they know that a step",
   "needs to be right (the time of an appointment you are booking), and a change to something that",
-  "already exists or anything that reaches other people, is still asked.",
-  "",
-  `Only the person can answer: ${onlyThePersonCanAnswer()}. Look first where the answer could be, then ask what is left. ${LOOKED_ALREADY} ${NO_STAND_IN} When the step needs it, ask, and do everything that does not depend on the answer first.`,
+  `already exists or anything that reaches other people, is still asked once you have looked: ${NO_STAND_IN_CLAUSE}.`,
 ];
 
 /**
