@@ -111,6 +111,14 @@ function isCharacter(key: string): boolean {
   return [...key].length === 1;
 }
 
+/**
+ * The widest picture a live screen is sent, in device pixels: a Bot's browser page is 1280 by 800 of its own pixels,
+ * and its computer paints it at twice that, so a frame is at most 2560 wide however large the screen is drawn. A screen
+ * drawn wider than this over the display's pixel ratio stretches every frame, which blurs it; the windows that hold a
+ * live screen are never that wide (`sharpPageWidth`, `useFittedWidth`'s `sharpest`).
+ */
+export const SHARPEST_FRAME_WIDTH = 2560;
+
 /** What a page can ask of its live screen: to take the keyboard, as a click on the screen does. */
 export type LiveScreenHandle = { focus: () => void };
 
@@ -156,7 +164,17 @@ type FrameMessage = {
   data: string;
   width: number;
   height: number;
+  /** `png` on a still page sent lossless (`LOSSLESS`); a frame without it is a JPEG. */
+  format?: "png";
 };
+
+/**
+ * What the screen says once the computer's hello has said it listens for it: it draws PNG frames too, so a still page
+ * may come lossless. Every letter of a still page then reaches the screen as the Bot's browser painted it; a JPEG, even
+ * at the computer's still quality, keeps colour at half resolution and blurs coloured text (asked for 4 Dec 2026: "when
+ * the image is not moving, make it truly lossless").
+ */
+const LOSSLESS = '{"type":"lossless"}';
 
 export function LiveScreen({
   computerId,
@@ -232,7 +250,9 @@ export function LiveScreen({
        */
       try {
         const bitmap = await createImageBitmap(
-          new Blob([jpegBytes(frame.data)], { type: "image/jpeg" }),
+          new Blob([jpegBytes(frame.data)], {
+            type: frame.format === "png" ? "image/png" : "image/jpeg",
+          }),
         );
         if (
           closed ||
@@ -308,15 +328,27 @@ export function LiveScreen({
     let viewSize = false;
     let sentViewSize: string | null = null;
     let viewSizeTimer: ReturnType<typeof setTimeout> | null = null;
+    /**
+     * How many device pixels wide the screen is drawn, exactly, as the browser laid it out (its device-pixel content
+     * box), where the browser says. Its width on the page times the pixel ratio, rounded, was a pixel off it at some
+     * sizes (1074.18 CSS pixels at 2.2 is 2363.2, and the browser drew it 2364 wide, measured 4 Dec 2026), and a frame
+     * a pixel narrower than the screen is stretched by the browser, which blurs every letter of it.
+     */
+    let devicePixels: number | null = null;
     const tellViewSize = () => {
       if (viewSizeTimer !== null) clearTimeout(viewSizeTimer);
       viewSizeTimer = null;
       const socket = socketRef.current;
       const canvas = canvasRef.current;
       if (!viewSize || !canvas || socket?.readyState !== WebSocket.OPEN) return;
-      const width = Math.round(
-        canvas.getBoundingClientRect().width * window.devicePixelRatio,
-      );
+      const reckoned =
+        canvas.getBoundingClientRect().width * window.devicePixelRatio;
+      // Only when it is in device pixels: a browser emulating a pixel ratio (Playwright's Chromium) says its box in CSS
+      // pixels, which this check takes for what it is.
+      const width =
+        devicePixels !== null && Math.abs(devicePixels - reckoned) <= 2
+          ? devicePixels
+          : Math.round(reckoned);
       if (width <= 0) return;
       // Not the canvas's own height, which is the placeholder's shape until a frame arrives.
       const page = frameSize.current ?? { width: 1280, height: 800 };
@@ -334,8 +366,21 @@ export function LiveScreen({
     const resized =
       typeof ResizeObserver === "undefined"
         ? null
-        : new ResizeObserver(tellViewSizeSoon);
-    if (canvasRef.current) resized?.observe(canvasRef.current);
+        : new ResizeObserver((entries) => {
+            const box = entries[0]?.devicePixelContentBoxSize?.[0];
+            if (box) devicePixels = box.inlineSize;
+            tellViewSizeSoon();
+          });
+    if (canvasRef.current) {
+      try {
+        resized?.observe(canvasRef.current, {
+          box: "device-pixel-content-box",
+        });
+      } catch {
+        // A browser that can't say a box in device pixels (WebKit): its width on the page times the pixel ratio.
+        resized?.observe(canvasRef.current);
+      }
+    }
     /*
      * A window moved to a display of another density, or zoomed, changes the device pixels without
      * changing the screen's size on the page. A media query for the current ratio is the way a page
@@ -413,6 +458,8 @@ export function LiveScreen({
         viewSize = (message as { viewSize?: unknown }).viewSize === true;
         sentViewSize = null;
         tellViewSize();
+        if ((message as { lossless?: unknown }).lossless === true)
+          socketRef.current?.send(LOSSLESS);
         return;
       }
       if (message.type === "error") {
@@ -425,6 +472,9 @@ export function LiveScreen({
         return;
       }
       if (message.type !== "frame" || !message.data) return;
+      // A picture in a format this screen doesn't know is one it doesn't draw (`format`, the computer's frame).
+      const format = (message as { format?: unknown }).format;
+      if (format !== undefined && format !== "png") return;
       // Live-run JSON only checks `typeof type === "string"` upstream. Non-finite or negative
       // dimensions would poison frameSize and every coordinate scaled from it; a huge payload
       // would hit `atob` before any bound. Both are dropped as corrupt frames.
@@ -461,7 +511,14 @@ export function LiveScreen({
         height: message.height ?? 800,
       };
       if (reshaped) tellViewSizeSoon();
-      const frame = { data: message.data, width, height };
+      const frame: FrameMessage = {
+        data: message.data,
+        width,
+        height,
+        ...((message as { format?: unknown }).format === "png"
+          ? { format: "png" as const }
+          : {}),
+      };
       latestFrame.current = frame;
       const frameId = ++latestFrameId.current;
 

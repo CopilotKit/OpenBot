@@ -58,7 +58,11 @@ import { BotBrowserBar } from "./bot-browser";
 import { ComputerBlocked } from "./computer-blocked";
 import { ComputerControlButton } from "./computer-controls";
 import { ComputerStarting, ComputerTrouble } from "./computer-starting";
-import { LiveScreen, type LiveScreenHandle } from "./live-screen";
+import {
+  LiveScreen,
+  type LiveScreenHandle,
+  SHARPEST_FRAME_WIDTH,
+} from "./live-screen";
 import { useElementVisible, usePageVisible } from "./preview-visibility";
 
 /** Explicit blank-browser URLs use placeholder artwork; missing URL fields are treated as real pages. */
@@ -351,9 +355,14 @@ function BrowserWindow({
 }) {
   const space = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
-  const width = useFittedWidth(space, frame, aspectRatio, { shown: live });
+  // Never wider than its page draws the Bot's screen 1:1, so the browser stretches no frame (`SHARPEST_FRAME_WIDTH`).
+  const width = useFittedWidth(space, frame, aspectRatio, {
+    shown: live,
+    sharpest: SHARPEST_FRAME_WIDTH,
+  });
   const tallest = useFullWidthHeight(space, frame, aspectRatio, {
     shown: live,
+    sharpest: SHARPEST_FRAME_WIDTH,
   });
   if (!live) return children;
   return (
