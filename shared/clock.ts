@@ -1,5 +1,6 @@
 /**
- * The clock every Bot holds: `current_time`, the exact date and time now, on the person's clock.
+ * The clock every Bot holds: `openbot_current_time`, the exact date and time now, on the person's
+ * clock.
  *
  * A Bot is told the date and the hour once, as its run starts (`todayGuidance` in bot-prompt.ts),
  * and only to the hour so the prompt changes once an hour at most and stays cached. That is right
@@ -21,8 +22,16 @@
  *
  * HELD BY EVERY BOT, CONNECTED ONES INCLUDED: the server answers it, and a Bot at its own address is
  * offered it over AG-UI with OpenBot's other tools, so a stock AG-UI agent calls it like any tool.
+ *
+ * NAMED IN OPENBOT'S OWN NAMESPACE, `openbot_`, not Claude's bare `current_time`. FOUND BY THE STOCK
+ * SUITE: the AG-UI repository's own Pydantic AI example (`agentic_chat`) has a `current_time` tool,
+ * and Pydantic AI refuses a whole run whose client tools share a name with the agent's own ("The
+ * AG-UI frontend tools defines a tool whose name conflicts with existing tool from the agent"), so
+ * every run of a Bot built from it failed. Claude names its clock in a namespace too
+ * (`mcp__claude_ai__current_time`), as every MCP client prefixes a server's tools with the server.
+ * `own-tool-namespace.test.ts` holds every tool OpenBot adds from now on to the same prefix.
  */
-export const CURRENT_TIME_TOOL = "current_time";
+export const CURRENT_TIME_TOOL = "openbot_current_time";
 
 /** What the Bot is told on the tool itself: when to call it, as Claude's says, and why on a long run. */
 export const CURRENT_TIME_TOOL_DESCRIPTION = [
