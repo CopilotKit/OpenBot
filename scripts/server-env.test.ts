@@ -66,6 +66,15 @@ test("a model endpoint on this machine is written as the container reaches it", 
   ).toBe("OPENBOT_APP_URL='http://127.0.0.1:3010'\n");
 });
 
+test("a local model URL preserves a query without a path", () => {
+  expect(
+    serverEnvironment("ANTHROPIC_BASE_URL=http://LOCALHOST?region=us", {}, []),
+  ).toBe("ANTHROPIC_BASE_URL='http://host.docker.internal?region=us'\n");
+  expect(onThisMachine("http://localhost#section")).toBe(
+    "http://host.docker.internal#section",
+  );
+});
+
 test("values reach Compose literally, or are refused by name", () => {
   expect(envLine("A", 'x$HOME\\n"y"')).toBe("A='x$HOME\\n\"y\"'");
   expect(envLine("B", "it's")).toBe('B="it\'s"');
