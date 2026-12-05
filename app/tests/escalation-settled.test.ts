@@ -19,6 +19,24 @@ describe("a question settled instead of asked", () => {
     expect(settledInstead(JSON.stringify(notAsked))).toBe(true);
   });
 
+  /*
+   * FOUND ON STAGING (PX-12, 2026-12-05): the server sent a settled question as a refusal, and the
+   * conversation keeps it that way. This is the stored text, and the line was drawn "Blocked: Asked
+   * you". Encoded, and wrapped as the Claude Agent SDK harness wraps a failed result, it is the same.
+   */
+  test("is recognised as conversations from before 2026-12-05 keep it", () => {
+    const stored = `Refused. ${notAsked}`;
+    expect(settledInstead(stored)).toBe(true);
+    expect(settledInstead(JSON.stringify(stored))).toBe(true);
+    expect(
+      settledInstead(JSON.stringify({ error: true, content: stored })),
+    ).toBe(true);
+    // Any other refusal is still drawn as one.
+    expect(
+      settledInstead("Refused. This run no longer has permission."),
+    ).toBe(false);
+  });
+
   test("a question put to the person, a refusal and one still running are drawn as before", () => {
     expect(
       settledInstead(

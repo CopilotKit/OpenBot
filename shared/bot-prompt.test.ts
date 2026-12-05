@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  LOOKED_ALREADY,
+  NO_STAND_IN,
+  onlyThePersonCanAnswer,
+} from "./asking-rule";
+import {
   ASKING_GUIDANCE,
   BROUGHT_BOT_ASKING_GUIDANCE,
   COMPONENT_GUIDANCE,
@@ -376,6 +381,25 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       );
       // The which-one rule covers acting on it, never a draft before anything goes out.
       expect(said).not.toContain("before you act on any of them");
+    }
+  });
+
+  /*
+   * Staging (PX-12, 2026-12-05): a Bot whose question about its person's dentist appointment was sent
+   * back put "Dentist appointment [time TBD]" on their calendar. Every Bot, connected ones included,
+   * reads the one rule the checks read: what only the person can answer, when the looking is done,
+   * and no stand-in for it in anything saved or sent.
+   */
+  test("what only the person can answer is asked, and never stood in for, on every Bot", () => {
+    for (const guidance of [ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE]) {
+      expect(guidance).toContain(
+        `Only the person can answer: ${onlyThePersonCanAnswer()}.`,
+      );
+      expect(guidance).toContain(LOOKED_ALREADY);
+      expect(guidance).toContain(NO_STAND_IN);
+      expect(flat(guidance)).toContain(
+        "a calendar event marked 'time to be confirmed' is such a stand-in",
+      );
     }
   });
 

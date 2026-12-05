@@ -2,7 +2,12 @@ import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
 import { NOT_ASKED, PUT_TO } from "@/lib/copilot/markers";
-import { saidItWentAhead } from "@/lib/plugins/tool-result";
+import {
+  asText,
+  flaggedFailure,
+  refusalOf,
+  saidItWentAhead,
+} from "@/lib/plugins/tool-result";
 
 /**
  * How a Bot stopping to ask a person reads in the transcript.
@@ -45,7 +50,18 @@ function reached(result: unknown): boolean {
  * the person had missed, about a choice they were never meant to make.
  */
 export function settledInstead(result: unknown): boolean {
-  return result !== undefined && saidItWentAhead(result, NOT_ASKED);
+  if (result === undefined) return false;
+  if (saidItWentAhead(result, NOT_ASKED)) return true;
+  /*
+   * As the server sent it until 2026-12-05, and as conversations from then keep it: every Bot's
+   * question went through the one path connected Bots use, which marked anything but "Put to" a
+   * refusal, so a settled question arrived as "Refused. Not asked: ...", wrapped as a failure by the
+   * Claude Agent SDK harness. Drawn as "Asked you" and Blocked, it read as a question the platform
+   * had stopped (PX-12 on staging).
+   */
+  const text = asText(result);
+  const reason = refusalOf(flaggedFailure(text) ?? text);
+  return reason?.startsWith(NOT_ASKED.trim()) ?? false;
 }
 
 export function EscalationTool() {

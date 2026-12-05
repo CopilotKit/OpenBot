@@ -9,6 +9,11 @@
  * and then said it could not, never calling `computer_request_help` to have a person sign in.
  */
 import { notRun } from "./approval-outcomes";
+import {
+  LOOKED_ALREADY,
+  NO_STAND_IN,
+  onlyThePersonCanAnswer,
+} from "./asking-rule";
 import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
 import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
@@ -684,6 +689,11 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
  * something new for them to look over is chosen and said; a change to what exists, or anything that
  * reaches other people, is still asked, and so is what only they know (the time of their dentist
  * appointment, which stays a question).
+ *
+ * THE LAST PARAGRAPH IS THE ONE RULE EVERY CHECK READS (`asking-rule.ts`): what only the person can
+ * answer, when the looking is done, and that what only they know is never stood in for by a
+ * placeholder in anything saved or sent. On staging a Bot whose question had been sent back put
+ * "Dentist appointment [time TBD]" on a calendar; this is the line that says not to.
  */
 const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "A choice that is easy to undo is yours to make, never a question. When the work only makes",
@@ -695,6 +705,8 @@ const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "written, with that detail left as a marked gap for them to fill. What only they know that a step",
   "needs to be right (the time of an appointment you are booking), and a change to something that",
   "already exists or anything that reaches other people, is still asked.",
+  "",
+  `Only the person can answer: ${onlyThePersonCanAnswer()}. Look first where the answer could be, then ask what is left. ${LOOKED_ALREADY} ${NO_STAND_IN} When the step needs it, ask, and do everything that does not depend on the answer first.`,
 ];
 
 /**
