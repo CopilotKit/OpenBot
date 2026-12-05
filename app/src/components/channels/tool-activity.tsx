@@ -53,6 +53,7 @@ import {
   IconPlug,
   IconSearch,
   IconSend,
+  IconSparkles,
   IconSubtask,
   IconTerminal2,
   IconTool,
@@ -1399,11 +1400,16 @@ export function StepStatus({
   step: StepDetails;
   active: boolean;
 }) {
+  /*
+   * A step under way says so in its shimmer, and to a screen reader in words, as a line of its own
+   * does (`ToolLine`). Written beside it too, "In progress" was one more word that went away when the
+   * step was done, the row's last word changing under the person's eye.
+   */
+  if (active && step.pending)
+    return <span className="sr-only">In progress</span>;
   if (step.pending || step.stopped)
     return (
-      <span className="shrink-0 text-muted-foreground">
-        {active && step.pending ? "In progress" : "Not completed"}
-      </span>
+      <span className="shrink-0 text-muted-foreground">Not completed</span>
     );
   if (step.interrupted)
     return <span className="shrink-0 text-muted-foreground">Interrupted</span>;
@@ -1542,9 +1548,15 @@ export function StepRow({
   active,
   chevronRoom = false,
   markInChevron = false,
+  lead,
 }: {
   step: StepDetails;
   active: boolean;
+  /**
+   * What the row is about, said before what was done: the app, on the first of a conversation's
+   * steps on it (`ToolActivity`'s `flat`).
+   */
+  lead?: string;
   /**
    * Another row in its list opens (`stepOpens`): a row that doesn't keeps the chevron's room, so its
    * mark and words line up with theirs.
@@ -1574,6 +1586,7 @@ export function StepRow({
     // Spaced as a line of its own is (`ToolLine`), so a step and a lone call line up in one list.
     <span className="flex min-w-0 items-center gap-1.5">
       {mark}
+      {lead ? <span className="shrink-0 whitespace-nowrap">{lead}</span> : null}
       <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
         {step.label}
       </span>
@@ -1826,15 +1839,75 @@ export function stepsUnderWay(
   );
 }
 
+/**
+ * Whether a conversation lists a call as a row of its own (`ToolActivity`'s `flat`): an app's call,
+ * or one of OpenBot's own tools (a tool search), that nothing else draws. A command, a file, a page,
+ * a subtask, a search of the web keeps the card or line it has, which says more than a row can. So
+ * does a call refused, failed or cut off: its line says why in its own words ("Didn't draw an
+ * interface"), and a refusal draws the card that fixes it.
+ */
+export function listsFlat(
+  step: ToolItem,
+  isDrawn: (name: string) => boolean,
+): boolean {
+  if (isDrawn(step.toolCall.function.name)) return false;
+  const details = stepDetails(step);
+  if (details.failed || details.refused || details.interrupted) return false;
+  return details.kind === "connector" || details.kind === "tool";
+}
+
+/**
+ * How a conversation's steps are listed (`ToolActivity`'s `flat`), and its "Thinking" row with them:
+ * one size and one tone, so a row that turns into another is the same row with other words.
+ */
+export const FLAT_STEPS = "space-y-2 py-1 text-muted-foreground text-sm";
+
+/**
+ * The Bot's turn while it has nothing to show: a step's row, where its next step will be.
+ *
+ * ONE ROW FOR WAITING AND WORKING. "Thinking" was a line of its own, drawn under the turn and
+ * swapped for a step's line of another shape once a step began, so the first thing a person saw
+ * after sending jumped as the work started. Filmed through a real run: "Thinking", "Looking for a
+ * tool" in a tile, "Thinking" again, "List events" sliding in. Now waiting is a row like a step's,
+ * the chevron's room and a mark and the words where a step's are: when the step begins, only the
+ * mark and the words change.
+ */
+export function ThinkingStep({
+  reconnecting = false,
+}: {
+  reconnecting?: boolean;
+}) {
+  return (
+    <li className="min-w-0 pl-5">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <IconSparkles aria-hidden className="size-4 shrink-0" stroke={2} />
+        {/* `status`, not `alert`: progress, said as the shimmer shows it. */}
+        <span className="shrink-0 tool-line-running" role="status">
+          {reconnecting ? "Reconnecting…" : "Thinking"}
+        </span>
+      </span>
+    </li>
+  );
+}
+
 export function ToolActivity({
   group,
   active,
   expanded,
+  flat = false,
+  thinking = false,
 }: {
   group: ToolGroup;
   /** This is the newest row of a turn still in flight, so a step without a result is running. */
   active: boolean;
   expanded?: boolean;
+  /**
+   * A conversation's run of steps: listed open from its first step, one row each, never a line that
+   * folds them. See `NO_TURN_WORK`.
+   */
+  flat?: boolean;
+  /** Every step has its answer and the Bot is still on it: "Thinking" where its next step goes. */
+  thinking?: boolean;
 }) {
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
@@ -1919,6 +1992,40 @@ export function ToolActivity({
       toolCallIds={group.steps.map((step) => step.toolCall.id)}
     />
   );
+  /*
+   * A CONVERSATION'S STEPS ARE LISTED AS THEY HAPPEN, AND STAY THAT WAY. A run of app steps was a
+   * muted line for its first step and became "Using Gmail…" when a second joined it, then folded
+   * into "Used Gmail" when it finished: the row a person was watching changed shape twice. Here every
+   * step is a row from the first frame, every row keeps the chevron's room (a step comes to open
+   * once its call is sent, and its words must not move when it does), and a run on one app names it
+   * on its first row, beside its logo, as the steps arrive.
+   */
+  if (flat)
+    return (
+      <>
+        <ol aria-label="Tool steps" className={FLAT_STEPS}>
+          {rows.map((step, at) => {
+            const app = step.kind === "connector" ? step.appId : undefined;
+            const above = rows[at - 1];
+            const named =
+              app && !(above?.kind === "connector" && above.appId === app)
+                ? (step.connector ?? appName(app))
+                : undefined;
+            return (
+              <StepRow
+                key={step.id}
+                step={step}
+                active={active}
+                chevronRoom
+                {...(named ? { lead: named } : {})}
+              />
+            );
+          })}
+          {thinking ? <ThinkingStep /> : null}
+        </ol>
+        {approvals}
+      </>
+    );
   if (expanded) {
     return (
       <>

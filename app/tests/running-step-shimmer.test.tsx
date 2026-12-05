@@ -3,7 +3,7 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
@@ -140,34 +140,32 @@ function said(row: HTMLElement): string {
 test("the running app step shimmers, beside the steps already done, until it has an answer", async () => {
   const view = render(transcript(run(false), true));
 
-  // While it works, the group is its app's line, shimmering, folded until it is opened.
-  const line = await view.findByText("Using Gmail…");
-  expect(line.closest(`.${SHIMMER}`)).not.toBeNull();
-  expect(view.queryByText("Fetch thread messages")).toBeNull();
-  fireEvent.click(line);
-
+  // A conversation lists its steps as they happen, one row each, never folded (`NO_TURN_WORK`).
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
   const running = await view.findByText("Fetch thread messages");
   expect(running.classList.contains(SHIMMER)).toBe(true);
-  // Its row says what the finished rows say, in the same order, and that it is under way. The line
-  // above already shows Gmail, so the row doesn't draw its logo again.
+  expect(view.queryByText("Using Gmail…")).toBeNull();
+  // Its row says what the finished rows say, in the same order, and, to a screen reader, that it is
+  // under way: the shimmer says it to everybody else.
   const row = running.parentElement as HTMLElement;
   expect(said(row)).toBe("Fetch thread messagesIn progress");
-  expect(row.querySelector('[role="img"]')).toBeNull();
-  // The steps already answered look as they always have.
+  expect(row.querySelector(".sr-only")?.textContent).toBe("In progress");
+  // The steps already answered look as they always have. The run names Gmail once, on its first row.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);
   for (const step of finished) {
     expect(step.classList.contains(SHIMMER)).toBe(false);
     expect(step.parentElement?.className).toBe(row.className);
   }
+  expect(view.getAllByText("Gmail")).toHaveLength(1);
 
-  // Answered: the step stays in the group, which says what it did, and its progress indicator goes.
+  // Answered: the step stays where it was, and its progress indicator goes.
   view.rerender(transcript(run(true), true));
-  expect(await view.findByText("Used Gmail")).toBeTruthy();
-  expect(
-    view.getByText("Fetch thread messages").classList.contains(SHIMMER),
-  ).toBe(false);
+  await waitFor(() =>
+    expect(
+      view.getByText("Fetch thread messages").classList.contains(SHIMMER),
+    ).toBe(false),
+  );
   expect(view.queryByText("In progress")).toBeNull();
   expect(view.queryByRole("list", { name: "Working now" })).toBeNull();
 });
@@ -175,10 +173,15 @@ test("the running app step shimmers, beside the steps already done, until it has
 test("once every step has its answer and the model is still going, the transcript says it is thinking", async () => {
   const view = render(transcript(run(true), true));
 
-  expect(await view.findByText("Used Gmail")).toBeTruthy();
-  const thinking = view.getByText("Thinking");
-  expect(thinking.getAttribute("role")).toBe("status");
+  // In the run's own list, where its next step would go (`ThinkingStep`).
+  const thinking = await view.findByRole("status");
+  expect(thinking.textContent).toBe("Thinking");
   expect(thinking.classList.contains(SHIMMER)).toBe(true);
+  expect(
+    thinking
+      .closest('[aria-label="Tool steps"]')
+      ?.contains(view.getByText("Fetch thread messages")),
+  ).toBe(true);
 
   // The turn ends: nothing says it is still working.
   view.rerender(transcript(run(true), false));

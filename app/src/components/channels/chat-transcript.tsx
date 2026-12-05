@@ -78,7 +78,7 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork } from "@/components/tasks/turn-work";
+import { foldTurnWork, NO_TURN_WORK } from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -201,11 +201,14 @@ import {
   appOfCall,
   attachmentReadName,
   dropRepeatedAppCards,
+  FLAT_STEPS,
   groupToolSteps,
   LineShowsApp,
+  listsFlat,
   onlyApp,
   rowApps,
   ServerStepIcon,
+  ThinkingStep,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
@@ -457,7 +460,20 @@ export function RestoringTranscript() {
  * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
  * notice say so.
  */
-function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
+function Thinking({
+  reconnecting = false,
+  flat = false,
+}: {
+  reconnecting?: boolean;
+  /** In a conversation, drawn as a step's row is, where the turn's first step will be (`ThinkingStep`). */
+  flat?: boolean;
+}) {
+  if (flat)
+    return (
+      <ol aria-label="Working" className={FLAT_STEPS}>
+        <ThinkingStep reconnecting={reconnecting} />
+      </ol>
+    );
   return (
     <p
       className="tool-line-running text-muted-foreground text-sm"
@@ -1188,6 +1204,7 @@ const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
 
 const TranscriptMessage = memo(function TranscriptMessage({
+  aside = false,
   commandLabels = "",
   copy,
   newestReply = false,
@@ -1201,6 +1218,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   underItsCard = false,
   refused = false,
 }: {
+  /** The Bot said it before a step it went on to take, in a conversation: drawn muted. */
+  aside?: boolean;
   commandLabels?: string;
   /**
    * The words of the finished reply this message ends, when it ends one: the toolbar under it copies
@@ -1316,6 +1335,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
               className={cn(
                 "text-(length:--text-conversation)/(--text-conversation--line-height)",
                 !isUser && "w-full",
+                // The reply's type sets its own color (`.typeset`), so muting is said to it.
+                aside && "[&_.typeset]:text-muted-foreground",
               )}
             >
               {isUser ? (
@@ -2037,6 +2058,10 @@ type ToolRowProps = {
   expanded?: boolean;
   /** A run of calls drawn as plain lines (a `tools` group), which folds, even a run of one. */
   folds?: boolean;
+  /** A conversation's row: a run is listed open, one row per step (`ToolActivity`'s `flat`). */
+  flat?: boolean;
+  /** Its steps are answered and the Bot is still on it: "Thinking" where the next step goes. */
+  thinking?: boolean;
 };
 
 /**
@@ -2055,6 +2080,8 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.spokeAfter === b.spokeAfter &&
     a.expanded === b.expanded &&
     a.folds === b.folds &&
+    a.flat === b.flat &&
+    a.thinking === b.thinking &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
       const other = b.steps[index];
@@ -2078,9 +2105,28 @@ const ToolRow = memo(function ToolRow({
   spokeAfter,
   expanded,
   folds,
+  flat,
+  thinking,
 }: ToolRowProps) {
   const [only] = steps;
   useReportsDesktopActivity(steps, active);
+  const isDrawn = useDrawnTool();
+  /*
+   * A conversation's run of app steps is its rows from the first step, drawn at once where
+   * "Thinking" was: no entrance, since the row that was there turns into it (`ThinkingStep`). A
+   * command, a file or a page keeps its card (`listsFlat`).
+   */
+  if (flat && folds && steps.every((step) => listsFlat(step, isDrawn)))
+    return (
+      <TurnInFlightContext.Provider value={inFlight}>
+        <ToolActivity
+          active={active}
+          flat
+          group={{ kind: "tools", id, steps }}
+          thinking={thinking}
+        />
+      </TurnInFlightContext.Provider>
+    );
   return (
     <TurnInFlightContext.Provider value={inFlight}>
       <Arriving>
@@ -2680,14 +2726,12 @@ export function ChatTranscript({
     dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
-  // Task threads fold narration too. Regular conversation only folds completed tool work.
+  // A task's thread folds each turn's work into one line; a conversation's turn never folds.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
   const waiting = useWaitingToolCalls(queryClient);
-  const folds = taskThread
-    ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
+  const folds = taskThread ? foldTurnWork(items, busy, waiting) : NO_TURN_WORK;
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -2857,6 +2901,38 @@ export function ChatTranscript({
   const lastBotWords = items.findLastIndex(
     (item) => item.kind === "text" && item.role === "assistant",
   );
+  /*
+   * In a conversation, "Thinking" after a run whose steps all have their answers is that run's next
+   * row (`ThinkingStep`): a step that joins the run takes its place, where a line under the run would
+   * have stood a gap lower than the step that replaced it.
+   */
+  const thinkingInRun =
+    !taskThread &&
+    waitingOnTheModel &&
+    !reconnectingNow &&
+    lastItem?.kind === "tools" &&
+    lastItem.steps.every((step) => listsFlat(step, isDrawn));
+  /*
+   * WHAT A CONVERSATION'S BOT SAID BEFORE A STEP IT WENT ON TO TAKE IS MUTED, once that step is
+   * there, so the answer is the one line of its turn in the conversation's own color. Its color is
+   * all that changes: it stays where it was said.
+   */
+  const asides = new Set<string>();
+  if (!taskThread) {
+    let stepAfter = false;
+    for (let at = items.length - 1; at >= 0; at -= 1) {
+      const item = items[at];
+      if (!item) continue;
+      if (
+        (item.kind === "text" && item.role === "user") ||
+        item.kind === "attachments"
+      )
+        stepAfter = false;
+      else if (item.kind === "tools") stepAfter = true;
+      else if (item.kind === "text" && item.role === "assistant" && stepAfter)
+        asides.add(item.id);
+    }
+  }
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
@@ -3144,17 +3220,20 @@ export function ChatTranscript({
           active={busy && index === items.length - 1}
           expanded={expanded}
           folds={item.kind === "tools"}
+          flat={!taskThread}
           id={item.id}
           inFlight={busy && index >= turnStart}
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
+          thinking={thinkingInRun && index === items.length - 1}
         />
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
       <TranscriptActivity message={item.message} />
     ) : item.kind === "text" ? (
       <TranscriptMessage
+        aside={asides.has(item.id)}
         threadId={threadId}
         messageId={item.id}
         copy={replies.get(item.id)}
@@ -3384,8 +3463,12 @@ export function ChatTranscript({
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel || reconnectingNow ? (
-                        <Thinking reconnecting={reconnectingNow} />
+                      ) : (waitingOnTheModel && !thinkingInRun) ||
+                        reconnectingNow ? (
+                        <Thinking
+                          flat={!taskThread}
+                          reconnecting={reconnectingNow}
+                        />
                       ) : null}
                       {working}
                       {queued.map((message) => (

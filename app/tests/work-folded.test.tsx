@@ -169,7 +169,7 @@ function lineOf(fold: HTMLDetailsElement): string {
   return summary.textContent ?? "";
 }
 
-test("regular chat folds finished app calls and keeps all answer text outside", async () => {
+test("regular chat never folds its app calls, running or finished, and keeps all answer text outside", async () => {
   const [ask, ...steps] = conversation([
     {
       id: "notion-1",
@@ -200,30 +200,22 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
   expect(view.getByText("In progress")).toBeTruthy();
 
   view.rerender(transcript([ask, ...steps.slice(0, 3)], true));
-  // Two calls on Notion while the turn runs: Notion's line, shimmering, which opens to its steps.
-  fireEvent.click(await view.findByText("Using Notion…"));
+  // Two calls on Notion while the turn runs: a row each, listed as they happen, never one line.
+  expect(await view.findByText("Get page")).toBeTruthy();
+  expect(view.queryByText("Using Notion…")).toBeNull();
   const liveSteps = view.getByRole("list", { name: "Tool steps" });
-  expect(liveSteps.textContent).toContain("Get page");
+  expect(liveSteps.textContent).toContain("Search pages");
   expect(view.getAllByText("Get page")).toHaveLength(1);
 
+  // Finished, nothing folds: the same rows, where they were (`NO_TURN_WORK`).
   view.rerender(transcript(messages));
-  const fold = view.container.querySelector<HTMLDetailsElement>(
-    '[data-slot="worked-for"] details',
-  );
-  expect(fold?.open).toBe(false);
-  expect(fold?.querySelector("summary")?.textContent).toContain(
-    "Worked through 2 steps",
-  );
-  expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
-  fireEvent.click(fold?.querySelector("summary") as HTMLElement);
-  const completedSteps = view.getByRole("list", { name: "Tool steps" });
-  expect(completedSteps.textContent).toContain("Search pages");
-  expect(completedSteps.textContent).toContain("Get page");
+  expect(await view.findByText("The busiest day was Tuesday.")).toBeTruthy();
+  expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
+  expect(view.getByRole("list", { name: "Tool steps" })).toBe(liveSteps);
+  expect(liveSteps.textContent).toContain("Get page");
+  expect(view.getByText("Here are the figures.").closest("details")).toBeNull();
   expect(
-    (await view.findByText("Here are the figures.")).closest("details"),
-  ).toBeNull();
-  expect(
-    (await view.findByText("The busiest day was Tuesday.")).closest("details"),
+    view.getByText("The busiest day was Tuesday.").closest("details"),
   ).toBeNull();
 });
 
