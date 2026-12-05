@@ -1682,9 +1682,14 @@ export function delegatingGuidance(
  * Added to the description of an app tool its app marks destructive (MCP's `destructiveHint`, a
  * broker's destructive flag), where the Bot is offered it. OpenBot asks before one runs, so the Bot
  * is told so on the tool itself, in the words {@link ASKING_GUIDANCE} names.
+ *
+ * Except on what the Bot made in this conversation (docs/approvals.md, "What doesn't ask"): fixing
+ * its own new page or Doc is not a change to anything the person had, and asks nothing. The note says
+ * so, so a Bot doesn't hold back from finishing its own work, or tell the person a card is coming
+ * that never does.
  */
 export const DESTRUCTIVE_TOOL_NOTE =
-  "This tool deletes or overwrites something, so OpenBot asks the person before it runs. Don't ask them first.";
+  "This tool deletes or overwrites something, so OpenBot asks the person before it runs on anything that was already there. On what you made in this conversation it doesn't ask. Don't ask them first.";
 
 const WEEKDAYS = [
   "Sunday",
