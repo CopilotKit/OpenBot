@@ -1109,6 +1109,49 @@ const LAST_PARAGRAPH_LINES = [
 ];
 
 /**
+ * WHAT A BOT PUTS IN FRONT OF THE PERSON IS CLEAN: its working lines, and what it writes into apps.
+ * (Round 2 of the side by side with Claude, slice R4. Its own section, so other rules that land in
+ * REPLY_LINES leave it alone.)
+ *
+ * A WORKING LINE IS WRITTEN TO THE PERSON. Found on staging (2026-12-04, Claude Opus 5.5): "The user
+ * named "(S)" exactly, so that's the one." (PX-45) and "The name matches (S) exactly. Reading its
+ * tabs." (PX-46) stood in the chat, and on Cloud "User named (B) explicitly." Each was a line the
+ * model wrote beside a tool call, as the progress rule above asks, that settled for itself which of
+ * several near matches the person meant. Reproduced live: "The name matches exactly one: "Pipeline –
+ * CRM (S)" (id 1s)." Anthropic's own guidance on what the reader of those lines is: "an intelligent but
+ * low-context reader. The person reading has not seen your tool calls, your reasoning or the files you
+ * opened" (Prompting Claude Fable 5.2, "Make reports easy to follow"); a progress update is "a note on
+ * what the model just found and what it's about to do next, written for the person watching the agent
+ * rather than as reasoning" (Thinking, "Progress updates between tool calls"); and reasoning is kept in
+ * thinking, never asked for in the reply ("Keep reasoning in thinking blocks"). Opus 5.5 responds to
+ * instructions that name the unwanted behaviour, and its models to a worked example more than a rule,
+ * so both are given, on apps no test uses.
+ *
+ * TEXT WRITTEN INTO AN APP IS IN THAT APP'S FORMAT. A model writes Markdown by habit, and an email,
+ * an event, a CRM note or a document written through a plain-text action shows every `**` and `#`.
+ * The server fits Markdown to every field whose schema says what it takes (`destination-format.ts` in
+ * the back end, at the door every app call passes, for every Bot); this covers the fields that don't
+ * say, where only the Bot can choose: the app's action that takes Markdown or rich text, as Claude's
+ * own Docs and Slack connectors and Composio's Markdown actions do, or plain words.
+ */
+const CLEAN_OUTPUT_LINES = [
+  "A line you write while you work is read by someone who has not seen your reasoning or your tool",
+  "results. Write it to them, about where the job stands: what you found, what you did, what is next.",
+  "Keep how you decided to yourself: which of several matches they meant, why a name fits, what you",
+  "ruled out. Never call them 'the user', and never give an id they did not give you. Asked to update",
+  "the Fabrikam deal in their 'Accounts (West)' tracker, with three trackers of near names, a good",
+  "line is 'Found your Accounts (West) tracker; updating the Fabrikam row.', never 'The name matches",
+  "(West) exactly, so that's the one.' A quick job needs no such line at all.",
+  "",
+  "Text you write into an app is read there, not in this chat, so write it in the format the app",
+  "shows. Where an action or field says which format it takes, such as Markdown, write that. For a",
+  "document, a page, an email or a long message with headings, lists or a table, use the",
+  "app's action that takes Markdown or rich text when it has one. Anywhere else write plain words that",
+  "read well as typed, with no Markdown symbols such as ** or #. When you read back what you wrote,",
+  "check that no such symbols show as text, and fix them if they do.",
+];
+
+/**
  * How long a reply is, set by the question rather than a word count.
  *
  * Nothing in the prompt asked for brevity except one line about the browser, and Bots answered at
@@ -1220,6 +1263,8 @@ const REPLY_LINES = [
   "makes sense on its own and says what is left, if anything.",
   "",
   ...LAST_PARAGRAPH_LINES,
+  "",
+  ...CLEAN_OUTPUT_LINES,
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",
