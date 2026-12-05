@@ -3,9 +3,11 @@ name: CI watch
 # After every run of CI and Desktop: a job that failed and then passed on the same commit opens or
 # updates a `flaky-test` issue naming each test that failed. After a run on main or in the merge
 # queue, a job or a run whose median over its last runs there is over its budget in
-# .github/ci-budgets.json opens or keeps current a `ci-budget` issue and fails this job; after a run
-# on a pull request, so does starting more jobs than its workflow files allow (scripts/ci-watch.ts,
-# scripts/ci-budget.ts). It reads runs, jobs and logs through the API, and a pull request's own
+# .github/ci-budgets.json opens or keeps current a `ci-budget` issue and a warning, and stays green
+# so main is not marked red for Staging; after a run on a pull request, starting more jobs than its
+# workflow files allow opens one and fails this job (scripts/ci-watch.ts, scripts/ci-budget.ts). A
+# branch cut before the budget's limits is not counted. It reads runs, jobs and logs through the
+# API, and a pull request's own
 # .github folder as data to count its jobs; nothing here runs a pull request's code, and runs from
 # forks are left alone.
 on:

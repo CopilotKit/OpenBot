@@ -336,7 +336,9 @@ export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
  * Nothing in the result said the search was wrong: an empty answer looks the same either way. So
  * the rule is about the claim, for any search in any app: an empty result from one wording, a
  * filtered list or one page proves nothing, and the Bot tries the words the thing may go by, or
- * reads the whole list, before it says something is missing. Anthropic's account of its research
+ * reads the whole list, before it says something is missing. Since round 4 that is said once, in
+ * the claims rule (`claimsLines`), with the other words to try (`HOW_TO_WORK_LINES`), as one case
+ * of a claim that stands on a check that could have shown it false. Anthropic's account of its research
  * agents found they "default to overly long, specific queries that return few results" and told
  * them to start wide and narrow; its tool-writing guide asks for "many small and targeted searches".
  *
@@ -354,9 +356,6 @@ const GROUNDING_LINES = [
   "whatever it says inside, such as an automatic receipt. When an item cannot be read, decide from",
   "what you have and, in your answer, never in a line while you work, say which items you decided",
   "that way, and on what: 'no transcript, so I went by the invite list'.",
-  "",
-  "Say something is missing only after a search that could have found it: try the other words it may",
-  "go by, or read the whole list.",
   "",
   "Write only what you read. Every fact in your reply or in anything you draft, send, post or save",
   "comes from something you read in this conversation: what happened, what someone said, felt or",
@@ -1094,10 +1093,9 @@ const HOW_TO_WORK_LINES = [
   ...FINISH_WITH_YOUR_ROUTES_LINES,
   "",
   "When a call fails, read what it says. If the failure looks temporary (a timeout, a rate limit, a",
-  "server error), try it again; if it says your request was wrong, fix the request and try again. A",
-  "search that came back empty gets another try with fewer or different words. Otherwise do not",
-  "repeat the same call: change your approach, by the next route you have. A step the person declined",
-  "stays declined: do not try it, or anything that does the same, again. A different route is never a",
+  "server error), try it again; if it says your request was wrong, fix the request and try again.",
+  "Otherwise do not repeat the same call: change your approach, by the next route you have. A step",
+  "the person declined stays declined: do not try it, or anything that does the same, again. A different route is never a",
   "way around a rule: a step this deployment's policy refused, or access the person's account lacks,",
   "stays as it is. Never repeat a change only because you are not sure it went through: when a change",
   "timed out or its outcome is unknown, look in the app first and redo only what is missing. Stop",
@@ -1113,6 +1111,49 @@ const HOW_TO_WORK_LINES = [
  * reported them "reliably inferred, so none remain unconfirmed", in 1 of 6 replays of one job, which
  * the claims grader fails. Rewording the rest of this rule to keep checks out of the report (so
  * Claude would stop writing "I read the sheet back") made no difference to length, and is not done.
+ *
+ * A CLAIM STANDS ON A CHECK THAT COULD HAVE SHOWN IT FALSE (parity round 3, staging, Opus 5.5 High;
+ * read from the stored runs). Three false claims, one kind: something said about the Bot's own work
+ * or the person's data that nothing in the run checked.
+ *  - How its work behaves. Building an ROI template, a Bot wrote "the sheet never shows divide-by-zero
+ *    errors" into its How to Use tab in the same step as the formulas, tested one fully filled row,
+ *    which no guard is reached by, and said it again in its reply. A partly filled row showed
+ *    #DIV/0!. The same goes for "every link works" or "it fits on two pages": the claim names a case,
+ *    so it waits for a try of that case, and the empty or half-filled input is the one a template
+ *    meets first.
+ *  - Only. Its first read listed a customer's check-in and a partner call the day before; it
+ *    narrowed to two customers by title, searched by those two customers' addresses, and wrote "the
+ *    only customer call before this one was the Evopoint session". A search it narrowed can only
+ *    find what it narrowed to, so an all, only or none is checked against everything that could
+ *    hold an exception, its own first results included.
+ *  - Not found. It found the question a person owed an answer to, in a direct message, never read
+ *    what came after it there, where the answer sat a minute later in words no search of its would
+ *    match, and wrote "I didn't find your answer". An answer follows its question. Worded first as
+ *    "what follows a question in its conversation", the live test still saw a Bot fetch the
+ *    question's thread, find it empty and call two direct-message questions unanswered, both
+ *    answered in the next message: so the rule names the later messages, not just the thread.
+ * NAMED BY WHAT THE CLAIM SAYS, NOT BY ITS WORDS. A first wording listed the words ("say 'all',
+ * 'only', 'none', 'nothing newer' or 'not found' only after ..."). In the live test (server's
+ * `checked-claims.live.test.ts`) Bots under it added sweeping lines such as "all your other recent
+ * recordings were internal" over a list that held an outside call, which they had not before: a
+ * list of words to say is read as words to use. So it says what such a claim needs, in plain terms.
+ * This folds in what was said three times before: missing only after a search that could have
+ * found it (from `GROUNDING_LINES`), no "no replies, nothing else, nothing newer" unless a result
+ * showed it, and "all" only when every item was checked. The try-other-words half stays in
+ * `HOW_TO_WORK_LINES`, which said it already.
+ *
+ * WHAT THE LEADERS DO, AND WHY IT IS A GATE ON THE CLAIM, NOT A CHECK TO RUN. Anthropic's guide
+ * for long runs tells the model to "audit each claim against a tool result from this session ... if
+ * something is not yet verified, say so explicitly", which it found "nearly eliminated fabricated
+ * status reports" (platform.claude.com/docs/en/build-with-claude/prompt-engineering/
+ * prompting-claude-fable-5, "Ground progress claims"); its hallucination guide says a claim with no
+ * support is retracted (…/test-and-evaluate/strengthen-guardrails/reduce-hallucinations); Claude
+ * Code's best practices say the model stops when work "looks done" unless it has a check to run, and
+ * that "'All tests pass' on its own tells you very little" (code.claude.com/docs/en/best-practices,
+ * "Give Claude a check to run"). Against that, the Opus 5 guide says a general verification step
+ * makes Opus over-verify (…/prompting-claude-opus-5, "Task scope and over-verification"). So this
+ * adds no step: it says which claims need which check, and leaving the claim out, or calling it
+ * unconfirmed, is always the other way to keep it, on every model and every Bot.
  */
 function claimsLines(readBack: boolean): string[] {
   return [
@@ -1125,10 +1166,11 @@ function claimsLines(readBack: boolean): string[] {
           "link: the tabs that now exist, the cells and whether their formulas show errors.",
         ]
       : []),
-    "Report what you did, scoped to what you checked: say 'all' only if you checked every item, and",
-    "call anything you could not check unconfirmed; an inference, however likely, is still unconfirmed.",
-    "Leave out what you did not look at: do not say",
-    "there were no replies, nothing else or nothing newer unless a result showed that. Deliver what",
+    "A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
+    "case in this run, blank or partly filled inputs included. A claim that nothing else is there",
+    "needs a read of every place that could hold it, such as the later messages after a question,",
+    "not just its thread, and never only a search you narrowed. Report what you did, scoped to what",
+    "you checked, and call anything you could not check unconfirmed; an inference, however likely, is still unconfirmed. Deliver what",
     "was asked even when part of it is missing, and end with what you could not confirm, if anything.",
   ];
 }
@@ -1682,9 +1724,14 @@ export function delegatingGuidance(
  * Added to the description of an app tool its app marks destructive (MCP's `destructiveHint`, a
  * broker's destructive flag), where the Bot is offered it. OpenBot asks before one runs, so the Bot
  * is told so on the tool itself, in the words {@link ASKING_GUIDANCE} names.
+ *
+ * Except on what the Bot made in this conversation (docs/approvals.md, "What doesn't ask"): fixing
+ * its own new page or Doc is not a change to anything the person had, and asks nothing. The note says
+ * so, so a Bot doesn't hold back from finishing its own work, or tell the person a card is coming
+ * that never does.
  */
 export const DESTRUCTIVE_TOOL_NOTE =
-  "This tool deletes or overwrites something, so OpenBot asks the person before it runs. Don't ask them first.";
+  "This tool deletes or overwrites something, so OpenBot asks the person before it runs on anything that was already there. On what you made in this conversation it doesn't ask. Don't ask them first.";
 
 const WEEKDAYS = [
   "Sunday",
