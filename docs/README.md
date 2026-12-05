@@ -16,6 +16,7 @@ Start with [How OpenBot works](how-openbot-works.md): what a Bot has, and where 
 - [Routines](routines.md): the one list of routines, goals and check-ins, how the server fires them, and who they run as.
 - [Automatic Learning](automatic-learning.md): which Bots contribute conversations to a Learning container, and receive its published skills.
 - [Public-web research](web-research.md): search and page reading through Parallel, Exa or Firecrawl.
+- [Check extraction → spreadsheet](check-extraction.md): check photos to validated rows, human review, CSV/xlsx (optional local OCR sidecar).
 - Plugins, one connector per page — what an administrator registers, what each person consents to, and what the failures mean:
   - [Composio](plugins/composio.md): a broker, and so a catalogue of apps rather than a single connector.
   - [Arcade](plugins/arcade.md): the other broker, and the setup an Arcade project needs that Composio does not.
