@@ -419,6 +419,12 @@ export const ALLOWED: Allowed[] = [
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
   },
   {
+    file: "shared/model-pass.ts",
+    what: "/api/model-provider/",
+    rule: "machine-credential",
+    why: "the model gateway's root, where a TypeScript engine trades a run's refresh credential for a new pass (`/pass`)",
+  },
+  {
     file: "desktop/src-tauri/src/learning_model.rs",
     what: "/api/learning-model/v1",
     rule: "machine-credential",
