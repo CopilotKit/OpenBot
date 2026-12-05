@@ -1653,21 +1653,6 @@ Tests (Windows-only tests run in real Windows PowerShell on CI's Windows job):
 - **One set of colors, skins included.** OpenDuet, OpenFuse and OpenDots keep their own layout and
   wear OpenBot's colors, in light and in dark, so a customer's theme now reaches them too.
 
-### OpenBot Desktop
-
-- **The first setup screen's rows are Cloud, VPC / Self-Hosted and OpenBot (Self-Contained).** In a
-  build with OpenBot Cloud on, Cloud says "Get started in seconds.", VPC / Self-Hosted says "Own your
-  data.", and Self-Contained says it needs more memory, disk and CPU, for a single user. The page
-  beside them says the rest. Their order is unchanged.
-- **The page beside the first setup screen's rows is laid out again, and OpenBot for Business
-  offers its setup guide and its calendar.** Each page starts at the top, with no wide gaps. OpenBot
-  Cloud opens on a card with the orb, "Ready in seconds" and Sign in, then three short perks.
-  OpenBot for Business offers the setup guide a coding agent reads
-  ([open.bot/resources/enterprise-agent-guide](https://open.bot/resources/enterprise-agent-guide))
-  and, with Cloud on, Connect to it for a company's own OpenBot, which is no longer under the rows.
-  Book a demo's calendar is in the page, with no step to open it. Self-Contained shows its four
-  needs with their icons, and Install with how long setup takes beside it.
-
 ## 1.2.3
 
 **Before upgrading.**
