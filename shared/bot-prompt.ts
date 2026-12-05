@@ -1581,8 +1581,10 @@ export function promptSection(
  *   searched by the customer's name, which the reply never said. It reported the day before's
  *   "topics?" post as the latest. A help desk listed by when tickets were opened, and a page list by
  *   creation date, drop newer activity the same way. So the rule says what drops out (a list read
- *   from a start date or by when items were opened, a search by a name) and to read the shared place
- *   itself by its latest activity.
+ *   from a start date or by when items were opened, a search by a name) and to search the shared
+ *   place itself by date or last update, which finds replies too (a chat search with the channel and
+ *   a date, a help desk's updated-since): reading a busy channel's history page by page back to an
+ *   old thread is where a Bot gave up.
  *
  * No app or tool is named: the same holds for a tracker, a thread, a CRM record or a page, and for
  * a connected Bot as much as a built-in one. A time a result gives in UTC is turned into the
@@ -1605,9 +1607,10 @@ const DATES_AND_STATE_LINES = [
   "waiting on), read every source that could hold it through to its newest activity: messages,",
   "replies, comments, edits. A list read from a start date or by when items were opened misses new",
   "replies on older threads, tickets and pages, and a search for a name misses what never says it,",
-  "so also read the shared place itself by latest activity. What later activity settled (answered,",
-  "done, decided, cancelled, replaced) is not open: leave it out, or give it as settled, with when.",
-  "When what you report could have changed since, say when it is from, such as 'as of 12:17 today'.",
+  "so also search the shared place itself by date or last update, which finds replies too. What",
+  "later activity settled (answered, done, decided, cancelled, replaced) is not open: leave it out,",
+  "or give it as settled, with when. When what you report could have changed since, say when it is",
+  "from, such as 'as of 12:17 today'.",
 ];
 
 export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);

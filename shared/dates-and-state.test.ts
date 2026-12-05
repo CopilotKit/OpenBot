@@ -141,7 +141,9 @@ describe("how a Bot reads dates and reports the latest state", () => {
       "a list read from a start date or by when items were opened misses new replies on older threads",
     );
     expect(said).toContain("a search for a name misses what never says it");
-    expect(said).toContain("read the shared place itself by latest activity");
+    expect(said).toContain(
+      "search the shared place itself by date or last update, which finds replies too",
+    );
   });
 
   test("names no app and no tool, so it holds for every source", () => {
