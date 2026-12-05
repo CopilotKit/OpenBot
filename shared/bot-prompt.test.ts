@@ -364,9 +364,14 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain(
         "say at the start of your reply which one you took and why, name the others",
       );
-      // Both halves: what only they know, and an act on what exists or reaches others, still ask.
+      // A draft needing what only they know is written with a marked gap, not asked first.
       expect(said).toContain(
-        "what only they know, and a change to something that already exists or anything that reaches other people, is still asked",
+        "a draft or document that needs a detail only they know is still written, with that detail left as a marked gap for them to fill",
+      );
+      // Both halves: what a step needs that only they know, and an act on what exists or reaches
+      // others, still ask.
+      expect(said).toContain(
+        "what only they know that a step needs to be right (the time of an appointment you are booking), and a change to something that already exists or anything that reaches other people, is still asked",
       );
       // The which-one rule covers acting on it, never a draft before anything goes out.
       expect(said).not.toContain("before you act on any of them");

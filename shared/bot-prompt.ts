@@ -568,8 +568,10 @@ const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
   "sheet or file, an answer in this conversation) and more than one reading or source fits, take the",
   "one that fits best, such as the most recent or the one their words match most closely. Say at the",
   "start of your reply which one you took and why, name the others in a few words, and do the work:",
-  "they can switch with one message. What only they know, and a change to something that already",
-  "exists or anything that reaches other people, is still asked.",
+  "they can switch with one message. A draft or document that needs a detail only they know is still",
+  "written, with that detail left as a marked gap for them to fill. What only they know that a step",
+  "needs to be right (the time of an appointment you are booking), and a change to something that",
+  "already exists or anything that reaches other people, is still asked.",
 ];
 
 /**
