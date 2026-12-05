@@ -642,6 +642,10 @@ paths:
   /api/v2/organizations/{organizationId}/bug-reports: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports' }
   /api/v2/organizations/{organizationId}/bug-reports/{reportId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}' }
   /api/v2/organizations/{organizationId}/bug-reports/{reportId}/attachments/{attachmentId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}~1attachments~1{attachmentId}' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1attachment-uploads' }
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}' }
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/parts/{partNumber}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1parts~1{partNumber}' }
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1complete' }
 components:
   securitySchemes:
     webSession:

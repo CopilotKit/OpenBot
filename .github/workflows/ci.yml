@@ -820,6 +820,7 @@ jobs:
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
+            app/tests/upload-in-parts-browser.test.tsx
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx
