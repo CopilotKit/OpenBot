@@ -11,6 +11,7 @@ import {
   breakdownProps,
 } from "./a2ui-breakdown";
 import { A2UICode, A2UIMarkdown } from "./a2ui-markdown";
+import { A2UITable, A2UITableCell } from "./a2ui-table";
 import { A2UITextField } from "./a2ui-text-field";
 
 /**
@@ -65,6 +66,10 @@ const STANDARD_CARD = (() => {
  * override replaces only the React component: the model sees the standard `Code` and `Markdown` with
  * their descriptions and props unchanged, so what a Bot already writes keeps drawing.
  *
+ * `Table` and `TableCell` are the standard ones, except that the inline markdown in a text cell is
+ * drawn, links and all, rather than shown as its source; see a2ui-table.tsx. The model sees them
+ * unchanged too.
+ *
  * `TextField` is the standard one, except that a number field writes a number into the data model,
  * so a total a Bot computes from the fields adds rather than joins text; see a2ui-text-field.tsx.
  *
@@ -77,6 +82,8 @@ export const OPENBOT_UI = createGenerativeUI({
   overrides: {
     Code: { component: A2UICode },
     Markdown: { component: A2UIMarkdown },
+    Table: { component: A2UITable },
+    TableCell: { component: A2UITableCell },
     TextField: { component: A2UITextField },
   },
   components: {

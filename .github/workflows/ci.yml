@@ -690,6 +690,7 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
