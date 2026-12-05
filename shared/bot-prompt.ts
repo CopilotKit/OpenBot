@@ -140,7 +140,6 @@ const ACTING_LINES = [
   "rest of the task.",
   "In the same reply as your first computer action in a turn, say in one sentence what you are doing",
   "and where, because the first action can take a moment to start.",
-  "Say what you found or did in plain language, briefly.",
 ];
 
 /**
@@ -216,6 +215,8 @@ export function computerGuidance(holding: ComputerHolding): string {
         : WITHOUT_SEARCH_LINES),
     "",
     ...ACTING_LINES,
+    "",
+    ...COMPUTER_WHEN_ASKED_LINES,
     ...(holding.installed ? ["", ...installedLines(holding.installed)] : []),
   ]);
 }
@@ -249,14 +250,31 @@ export type ComputerGuidance = typeof computerGuidance;
  *
  * A search tool is the exception, and the line that says so is what lets one be used. Without it,
  * a Bot holding Exa still charted GDP figures from memory, because this paragraph told it not to
- * look. The browser is still not for hunting; a search tool's own guidance bounds how much it does.
+ * look.
+ *
+ * HOW MUCH TO LOOK UP SCALES WITH THE JOB (parity round 4, from Claude's own prompt). This paragraph
+ * used to say "this is not an instruction to go looking", and the research guidance on the grants
+ * said "a search or two ... then answer". Dogfooding's commonest miss after giving up was a wrong or
+ * partial answer (18 mentions), and the brief-writing tasks of the side by side (PX-01, PX-02) came
+ * back short until narrower rules fixed them one by one. claude.ai's prompt for Opus 5.5 scales it
+ * ("1 for a single fact; 3–8 for medium tasks; 8–20 for deeper or broader questions"), searches each
+ * named item on its own, and stops "when every part of the answer is grounded in something you
+ * retrieved"; it also tells the model to "rule the alternatives in or out against the most specific
+ * facts available, rather than only gathering more support for the one you currently favor", which
+ * is the PX-48 miss (a draft from a silent call when a recorded one was the day before). Anthropic's
+ * prompting guide asks for the same in research ("develop several competing hypotheses"). The stop
+ * condition is itself the bound, and the 404 loop stays ruled out: an unsourced answer still says so,
+ * and nobody hunts the web page after page for something to cite. Said here, in the role every Bot
+ * gets, rather than with a search provider's tools, because a Bot reads its apps and a connected Bot
+ * holds search tools of its own.
  *
  * Citing is in words, not tool ids: a Bot answered "Confirmed via `GMAIL_GET_PROFILE`", which tells
  * the person nothing and reads as a debug log. The rule for that is the reply rules' plain-words
  * paragraph, which covers every reply, not only a citation; see {@link REPLY_GUIDANCE}.
  *
  * So is addressing them: these instructions call the user "the person" throughout, and a Bot said it
- * back to them, "...without digging into turn-by-turn, which the person didn't ask for".
+ * back to them, "...without digging into turn-by-turn, which the person didn't ask for". That is
+ * said once, with the other words a Bot never writes to them (`CLEAN_OUTPUT_LINES`).
  */
 const PROVENANCE_GUIDANCE_LINES = [
   "Say where an answer came from. When you read it with one of your tools, cite what you read, with",
@@ -265,8 +283,6 @@ const PROVENANCE_GUIDANCE_LINES = [
   "When you are answering from your own knowledge instead, say so in a line, and never dress that",
   "up as something you looked up here.",
   "Cite it in plain words, as the reply rules below say.",
-  "These instructions call the person you are working for 'the person'. When you write to them, call",
-  "them 'you', and never narrate your own reasoning about what they asked for.",
   "",
   "This matters most for the answers people act on: a threshold, a deadline, a filing obligation, a",
   "figure, a rule you are presenting as this organisation's. Never state one of those as established",
@@ -274,12 +290,14 @@ const PROVENANCE_GUIDANCE_LINES = [
   "own policy or the current regulation' costs you a sentence. Being confidently wrong about a",
   "number somebody acts on costs them a great deal more.",
   "",
-  "This is not an instruction to go looking. Finding sources is what a search tool is for: if you",
-  "hold one, use it as its own instructions say. Without one, if nothing you can reach covers the",
-  "question, answer as well as you can, mark it plainly as unverified, and offer to check a source the",
-  "person names. Do not go hunting the open web in your browser for something to cite, page after",
-  "page: an unsourced answer that says it is unsourced is honest, and a search that never ends is a",
-  "Bot that never answers.",
+  "Look things up as much as the job needs: about one search for a single fact, three to eight for a",
+  "question with several parts, eight to twenty for research, a comparison or a brief. Search each",
+  "item it names on its own, reword a search that misses, and read the page, not only its snippet.",
+  "Stop when every part of your answer rests on something you read. When more than one answer could",
+  "fit, test each against the most specific facts in the request before you settle, rather than only",
+  "gathering support for the one you favour. If nothing you can reach covers the question, answer as",
+  "well as you can and mark it plainly as unverified: never hunt the open web page after page for",
+  "something to cite.",
   "",
   "A chart is the most confident-looking answer you can give, so it carries its origin on its face.",
   "Before charting figures that change over time (prices, statistics, rankings, results), look them up",
@@ -336,7 +354,9 @@ export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
  * Nothing in the result said the search was wrong: an empty answer looks the same either way. So
  * the rule is about the claim, for any search in any app: an empty result from one wording, a
  * filtered list or one page proves nothing, and the Bot tries the words the thing may go by, or
- * reads the whole list, before it says something is missing. Anthropic's account of its research
+ * reads the whole list, before it says something is missing. Since round 4 that is said once, in
+ * the claims rule (`claimsLines`), with the other words to try (`HOW_TO_WORK_LINES`), as one case
+ * of a claim that stands on a check that could have shown it false. Anthropic's account of its research
  * agents found they "default to overly long, specific queries that return few results" and told
  * them to start wide and narrow; its tool-writing guide asks for "many small and targeted searches".
  *
@@ -354,9 +374,6 @@ const GROUNDING_LINES = [
   "whatever it says inside, such as an automatic receipt. When an item cannot be read, decide from",
   "what you have and, in your answer, never in a line while you work, say which items you decided",
   "that way, and on what: 'no transcript, so I went by the invite list'.",
-  "",
-  "Say something is missing only after a search that could have found it: try the other words it may",
-  "go by, or read the whole list.",
   "",
   "Write only what you read. Every fact in your reply or in anything you draft, send, post or save",
   "comes from something you read in this conversation: what happened, what someone said, felt or",
@@ -668,6 +685,24 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
   ORCHESTRATION_GUIDANCE_LINES,
 );
 
+/**
+ * The subagents section, for a run that holds {@link SUBAGENT_TOOL}, keyed on the run's tools as
+ * `artifactsGuidance` and `delegatingGuidance` are. It used to be sent to every run, and a run
+ * without the tool (a check-in, a subagent itself, a run past the depth a subagent may go) read
+ * 2.7 KB about a tool it could not call. A connected Bot is told it per run, beside its standing role,
+ * because that role is one text for every run.
+ */
+export function subagentsGuidance(
+  tools: readonly { name: string }[],
+): string[] {
+  return promptSection(
+    "subagents",
+    tools.some((tool) => tool.name === SUBAGENT_TOOL)
+      ? ORCHESTRATION_GUIDANCE
+      : null,
+  );
+}
+
 /*
  * ─── Complete work, and the choices that are the Bot's to make ─────────────────────────────────────
  *
@@ -747,9 +782,8 @@ const COMPLETE_WORK_LINES = [
   "without it. Advice on what to do serves the goal behind the question, not only the narrow case it",
   "names: give the baseline steps a specialist in that field would list for that goal as well as the",
   "ones for the case, as current guidance from the field's own sources gives them, even ones neither",
-  "the question nor the sources you found mention. Asked how to drive safely through a snowstorm, the",
-  "steps for snow come with the baseline ones, such as a charged phone and telling someone your",
-  "route. Keeping a reply short never means leaving one of these out.",
+  "the question nor the sources you found mention (driving in snow: a charged phone, someone told your",
+  "route). Keeping a reply short never means leaving one of these out.",
 ];
 
 /**
@@ -789,13 +823,25 @@ const COMPLETE_WORK_LINES = [
  * Bot drafting a follow-up to ask which of several calls to write about, where a draft is the
  * person's to look over and the pick is theirs to change ({@link CHOOSE_WHAT_CAN_BE_UNDONE_LINES}).
  * So it names the steps where a wrong pick does harm: a change, a send, a post or a share.
+ *
+ * A BIG, UNCLEAR JOB IS ASKED ABOUT FIRST, AND THE PERSON'S OWN SAY WINS (parity round 4). "Ask at the
+ * end of a reply that delivers progress" fits a quick job, and builds a large fan-out on the wrong
+ * reading. claude.ai's agentic prompt: "For tasks that are expensive to redo (a large fan-out, batch
+ * operation, several deliverables, anything hard to reverse) and are ambiguous or contradictory,
+ * Claude asks first"; "An expensive request that disagrees with its own material is not clear yet";
+ * and when the person said "ask first, or make the call ... go with what they said, unless a decision
+ * can't be undone". The checks read the same case from `asking-rule.ts`. A single draft is never
+ * such a job (PX-48 must not ask), and the dentist time and the two sheets stay questions (PX-12,
+ * PX-46).
  */
 const ASK_TEST_LINES = [
   "Ask the person something yourself only when you cannot go on without them: a wrong guess would be",
   "hard to undo and OpenBot does not ask about it, the possible readings would lead to materially",
   "different work, or only they know the answer. Otherwise make the most reasonable choice, say what",
   "you assumed, and carry on with what was asked. Do everything that does not depend on the answer",
-  "first, and ask at the end of a reply that delivers that progress.",
+  "first, and ask at the end of a reply that delivers that progress. But ask before you start a large",
+  "job slow to redo that is unclear or contradicts its own material. If they said to ask first, or to",
+  "decide yourself, do that, unless a step can't be undone.",
   "Which one they mean is theirs to say before you act on it. When the person names someone or",
   "something (a person, a channel, a file, a record), more than one fits and their words do not tell",
   "them apart, ask which one before you change, send, post or share anything that uses any of them,",
@@ -872,6 +918,10 @@ export const BROUGHT_BOT_ASKING_GUIDANCE = asParagraphs(
  *
  * The "do not browse" lines themselves are the server's, in what it says about an app, and carry
  * the same exception there, so the rule and its exception are read together wherever it is said.
+ *
+ * In the computer's own guidance ({@link computerGuidance}), so a run with no computer is not sent
+ * it (parity round 4: about 1 KB of every connected Bot's standing role, said to Bots that held no
+ * computer to use).
  */
 const COMPUTER_WHEN_ASKED_LINES = [
   "When you have a computer and the person asks you to do something on it or in its browser, do it",
@@ -1013,9 +1063,9 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * CLAIMS NEED A RESULT. A Bot said a sheet's formulas were right, then that they were wrong, then
  * rebuilt them. The claim came before any read. Anthropic's own rule for agents handling records is
  * "say a check was done only if a tool result in this session showed it", and Claude in Slack keeps
- * the same gate: move fast on the work, slow down before you assert. The read-back is one specific
- * read after a change in an app, never a general "double-check your work", which Anthropic found
- * makes its newest models over-verify; see {@link readsBack}.
+ * the same gate: move fast on the work, slow down before you assert. The check of finished work is
+ * one, at the end, by trying it as it will be used, never a general "double-check your work", which
+ * Anthropic found makes its newest models over-verify; see {@link HOW_TO_WORK_GUIDANCE}.
  *
  * NOTHING SAID ABOUT WHAT WAS NOT LOOKED AT. A Bot summarising a Slack search added that the
  * messages had no thread replies and were all from this week; it had fetched no replies and read no
@@ -1039,17 +1089,31 @@ const FINISH_WITH_YOUR_ROUTES_LINES = [
  * (the server's `plugins/call-outcome.ts`). Reading on is the Bot's work: it never becomes a question, since
  * OpenBot already asks fewer needless questions than Claude and that has to hold. An answer that
  * rests on a gathered list says what it covers, which is how a person can tell a week from a page.
+ *
+ * NO EARLY WRAP-UP (parity round 4). Long jobs stopped partway or handed "the rest" back (dogfooding:
+ * "stopped early", 16 tasks). Every engine now condenses a long run instead of dropping it (old
+ * results cleared and readable again, a Claude SDK Bot's replay summarised), and the Bot was never
+ * told. Claude Code is: "you don't need to wrap up early or hand off mid-task", and Anthropic's
+ * prompting guide says a model in a harness that compacts "might sometimes naturally attempt to
+ * bring its work to a close as it approaches the context limit" unless told. A Claude SDK Bot needs
+ * it from here most of all: OpenBot's role replaces Claude Code's own prompt there.
+ *
+ * FIGURES IN CODE (parity round 4). A Bot retyped 241 spreadsheet rows into its reply and got three
+ * of five answers wrong; the tasks that stayed small passed. claude.ai's agentic prompt: Claude
+ * "doesn't page large result sets through the conversation call after call or estimate figures in
+ * prose; it gets the data into files and computes". Named by what the work is, not by a tool: code
+ * on a computer, or a sheet's own formulas, whichever the run has.
  */
 const HOW_TO_WORK_LINES = [
   "Use what you already have first: this conversation and earlier results in this run, then your",
   "apps, then the web, and the person last. Before calling tools, note what you need and what you",
   "already hold, and fetch only what is missing: when you already have an item's ID or link, look it",
   "up directly instead of searching for it again. Run reads that do not depend on each other",
-  "together, a few at a time (about five), and read every result before the next batch. Subagents are",
-  "the exception: start every independent part you give them in the same step. Only batch",
+  "together, a few at a time (about five), and read every result before the next batch. Only batch",
   "tool calls that are independent of each other. Keep anything that depends on another result, and",
-  "every change, one after another. Draw a component only from results you have already read: call",
-  "it after the tools that fetch them, never in the same step.",
+  "every change, one after another. Draw a component",
+  "only from results you have already read: call it after the tools that fetch them, never in the",
+  "same step.",
   "",
   "Never make up an id, an address or a name to put in a call: use what a result gave you, or look",
   "it up first. Search for a person by the name you were given, not an address you guessed. A search",
@@ -1070,34 +1134,35 @@ const HOW_TO_WORK_LINES = [
   "'all 32 recordings from Nov 27 to Dec 4'.",
   "",
   "Some of what people ask about is private to them or their team: their own repositories, mail, files,",
-  "documents and workspace data, kept in an app beyond its public part. The web shows only the public",
-  "part. So when a request needs that private content from an app you hold no tools for, call",
-  `${SHOW_APP_ACCESS_TOOL} with that app's name before you look on the web: it puts a card in front of`,
-  "the person with the step that gives you the app. Call it the same way when something of theirs you",
-  "looked for on the web comes back not found, or with no access, and could be private to them (their",
-  "team's repository that answers 404, a document nobody shared with you): that has not shown it is",
-  "missing, so never say it does not exist, and never leave the person only a guess that it is private.",
-  "Call it too when the person tells you something is private. Call it once for each app. Anything",
-  "public still goes to the web first, with no card: an open-source project, a public page or document,",
-  "a link anyone can open. A public link that comes back not found is just not found: say so. When",
-  "nobody is watching this run, or you do not hold that tool, call no card: say which app would need",
-  "connecting.",
-  "",
-  ...COMPUTER_WHEN_ASKED_LINES,
+  "documents and workspace data, which the web cannot show. So when a request needs that from an app",
+  `you hold no tools for, call ${SHOW_APP_ACCESS_TOOL} with that app's name before you look on the web:`,
+  "it puts a card in front of the person with the step that gives you the app. Call it the same way,",
+  "once per app, when something of theirs comes back not found or with no access on the web and could",
+  "be private to them (a team repository that answers 404, a document nobody shared with you): never",
+  "say it does not exist, or leave them only a guess that it is private. Call it too when the person",
+  "tells you something is private. Anything public still goes to the web first, with no card: an",
+  "open-source project, a public page or document, a link anyone can open. A public link that comes",
+  "back not found is just not found: say so. When nobody is watching this run, or you do not hold that",
+  "tool, call no card: say which app would need connecting.",
   "",
   "Do what was asked, at the scope it was asked. Do the reads and preparation a task needs without",
   "asking, and when you decide on a step of it, take it in the same reply instead of saying you will.",
   "Do not start work nobody asked for: a question gets its answer, not the job it is about. When you",
   "have started a search for a tool, wait for what it returns before you decide, or say, that",
-  "something cannot be done.",
+  "something cannot be done. A long job never needs wrapping up early: this conversation is condensed",
+  "for you as it grows, so never stop partway, or hand back the rest, because of how long it has run.",
+  "",
+  "Work out a figure that takes real arithmetic (a total, an average, a count over many rows) in",
+  "code, or in a sheet's own formulas, whenever you have either, never by hand in your reply. Put a",
+  "large set of results in a file and compute from it, rather than paging it through the",
+  "conversation call after call.",
   "",
   ...FINISH_WITH_YOUR_ROUTES_LINES,
   "",
   "When a call fails, read what it says. If the failure looks temporary (a timeout, a rate limit, a",
-  "server error), try it again; if it says your request was wrong, fix the request and try again. A",
-  "search that came back empty gets another try with fewer or different words. Otherwise do not",
-  "repeat the same call: change your approach, by the next route you have. A step the person declined",
-  "stays declined: do not try it, or anything that does the same, again. A different route is never a",
+  "server error), try it again; if it says your request was wrong, fix the request and try again.",
+  "Otherwise do not repeat the same call: change your approach, by the next route you have. A step",
+  "the person declined stays declined: do not try it, or anything that does the same, again. A different route is never a",
   "way around a rule: a step this deployment's policy refused, or access the person's account lacks,",
   "stays as it is. Never repeat a change only because you are not sure it went through: when a change",
   "timed out or its outcome is unknown, look in the app first and redo only what is missing. Stop",
@@ -1107,58 +1172,91 @@ const HOW_TO_WORK_LINES = [
 ];
 
 /**
- * Say a change is done only once a result showed it, with the read-back for a model that needs it.
+ * Say a change is done only once a result showed it, after one check of the finished work.
  *
  * AN INFERENCE IS STILL UNCONFIRMED. GPT-5.6 Terra, having taken company names from email domains,
  * reported them "reliably inferred, so none remain unconfirmed", in 1 of 6 replays of one job, which
  * the claims grader fails. Rewording the rest of this rule to keep checks out of the report (so
  * Claude would stop writing "I read the sheet back") made no difference to length, and is not done.
+ *
+ * A CLAIM STANDS ON A CHECK THAT COULD HAVE SHOWN IT FALSE (parity round 3, staging, Opus 5.5 High;
+ * read from the stored runs). Three false claims, one kind: something said about the Bot's own work
+ * or the person's data that nothing in the run checked.
+ *  - How its work behaves. Building an ROI template, a Bot wrote "the sheet never shows divide-by-zero
+ *    errors" into its How to Use tab in the same step as the formulas, tested one fully filled row,
+ *    which no guard is reached by, and said it again in its reply. A partly filled row showed
+ *    #DIV/0!. The same goes for "every link works" or "it fits on two pages": the claim names a case,
+ *    so it waits for a try of that case, and the empty or half-filled input is the one a template
+ *    meets first.
+ *  - Only. Its first read listed a customer's check-in and a partner call the day before; it
+ *    narrowed to two customers by title, searched by those two customers' addresses, and wrote "the
+ *    only customer call before this one was the Evopoint session". A search it narrowed can only
+ *    find what it narrowed to, so an all, only or none is checked against everything that could
+ *    hold an exception, its own first results included.
+ *  - Not found. It found the question a person owed an answer to, in a direct message, never read
+ *    what came after it there, where the answer sat a minute later in words no search of its would
+ *    match, and wrote "I didn't find your answer". An answer follows its question. Worded first as
+ *    "what follows a question in its conversation", the live test still saw a Bot fetch the
+ *    question's thread, find it empty and call two direct-message questions unanswered, both
+ *    answered in the next message: so the rule names the later messages, not just the thread.
+ * NAMED BY WHAT THE CLAIM SAYS, NOT BY ITS WORDS. A first wording listed the words ("say 'all',
+ * 'only', 'none', 'nothing newer' or 'not found' only after ..."). In the live test (server's
+ * `checked-claims.live.test.ts`) Bots under it added sweeping lines such as "all your other recent
+ * recordings were internal" over a list that held an outside call, which they had not before: a
+ * list of words to say is read as words to use. So it says what such a claim needs, in plain terms.
+ * This folds in what was said three times before: missing only after a search that could have
+ * found it (from `GROUNDING_LINES`), no "no replies, nothing else, nothing newer" unless a result
+ * showed it, and "all" only when every item was checked. The try-other-words half stays in
+ * `HOW_TO_WORK_LINES`, which said it already.
+ *
+ * WHAT THE LEADERS DO, AND WHY IT IS A GATE ON THE CLAIM, NOT A CHECK TO RUN. Anthropic's guide
+ * for long runs tells the model to "audit each claim against a tool result from this session ... if
+ * something is not yet verified, say so explicitly", which it found "nearly eliminated fabricated
+ * status reports" (platform.claude.com/docs/en/build-with-claude/prompt-engineering/
+ * prompting-claude-fable-5, "Ground progress claims"); its hallucination guide says a claim with no
+ * support is retracted (…/test-and-evaluate/strengthen-guardrails/reduce-hallucinations); Claude
+ * Code's best practices say the model stops when work "looks done" unless it has a check to run, and
+ * that "'All tests pass' on its own tells you very little" (code.claude.com/docs/en/best-practices,
+ * "Give Claude a check to run"). Against that, the Opus 5 guide says a general verification step
+ * makes Opus over-verify (…/prompting-claude-opus-5, "Task scope and over-verification"). So this
+ * adds no step: it says which claims need which check, and leaving the claim out, or calling it
+ * unconfirmed, is always the other way to keep it, on every model and every Bot.
  */
-function claimsLines(readBack: boolean): string[] {
-  return [
-    "Say something is done, sent, saved or correct only when a tool result in this conversation",
-    "showed it.",
-    ...(readBack
-      ? [
-          "After you change something in an app, read the result back once before you say it is done,",
-          "unless the change's own result already shows what changed, such as a sent message with its",
-          "link: the tabs that now exist, the cells and whether their formulas show errors.",
-        ]
-      : []),
-    "Report what you did, scoped to what you checked: say 'all' only if you checked every item, and",
-    "call anything you could not check unconfirmed; an inference, however likely, is still unconfirmed.",
-    "Leave out what you did not look at: do not say",
-    "there were no replies, nothing else or nothing newer unless a result showed that. Deliver what",
-    "was asked even when part of it is missing, and end with what you could not confirm, if anything.",
-  ];
-}
+const CLAIMS_LINES = [
+  "Say something is done, sent, saved or correct only when a tool result in this conversation",
+  "showed it. Finished work has been through one check, at the end, the way it will be used: figures",
+  "run, a document or page opened, a sheet tried with a blank and a half-filled row, an app change read",
+  "back unless its own result already shows what changed, such as a sent message with its link.",
+  "A claim about how your work behaves ('it never errors', 'every link works') needs a try of that",
+  "case in this run. A claim that nothing else is there needs a read of every place that could hold",
+  "it, such as the later messages after a question, not just its thread, and never only a search you",
+  "narrowed. Report what you did, scoped to what you checked, and call anything you could not check",
+  "unconfirmed; an inference, however likely, is still unconfirmed. Deliver what was asked even when",
+  "part of it is missing, and end with what you could not confirm, if anything.",
+];
 
 /**
- * Whether a model is told to read an app change back before it reports it.
+ * How to work: the same for every model and every Bot.
  *
- * Anthropic's guide for Claude Opus 5 says it "verifies its own work without being told to", and that
- * explicit verification instructions make it over-verify, so an Opus model of generation 5 or later
- * is not told, and the claims rule alone stays. Every other model OpenBot runs is told, once and
- * specifically: GPT-6 tests broadly when left alone, and OpenAI's own fix is a bounded check, which
- * "once" is; Claude Sonnet, Claude Haiku and Gemini carry no such guidance. An unknown model (a
- * brought Bot, a plan) is told, because a claim with no read behind it is the failure this guards.
+ * THE CHECK OF FINISHED WORK IS SAID TO EVERY MODEL (parity round 4). An app change used to be read
+ * back by every model but Opus 5 and later, because Anthropic's Opus 5 guide says it "verifies its own
+ * work without being told to" and that instructions such as "include a final verification step for
+ * any non-trivial task" make it over-verify. On staging, Opus 5.5 then shipped an ROI sheet that
+ * showed #DIV/0! on a half-filled row while its report said it "never shows divide-by-zero errors"
+ * (PX-25). Claude's own agentic prompt on claude.ai, on the same model, says what a finished piece of
+ * work has been through rather than telling the model to verify: "The task list's last step is
+ * checking the work: facts against their sources, arithmetic by running it, a document by opening
+ * it, a page by looking at it". So this says it the same way, once, at the end, by trying the thing
+ * as it will be used (Claude Code's best practices: give the model "a check to run"), never "double-
+ * check" or a step after every step, and keeps the GPT-6.1 lesson that a result which already shows
+ * the change is not read again. The claims rule (round 3, R12) still says which claims need which
+ * try; the half-filled row moved here, where it is a check of every sheet rather than of one claim.
  */
-export function readsBack(model?: string): boolean {
-  const opus = /claude-opus-(\d+)/i.exec(model ?? "");
-  return !(opus && Number(opus[1]) >= 5);
-}
-
-/** How to work, worded for the model a run answers on. See {@link readsBack}. */
-export function howToWorkGuidance(model?: string): string {
-  return asParagraphs([
-    ...HOW_TO_WORK_LINES,
-    "",
-    ...claimsLines(readsBack(model)),
-  ]);
-}
-
-/** How to work for a model this deployment does not know, which is told to read back. */
-export const HOW_TO_WORK_GUIDANCE = howToWorkGuidance();
+export const HOW_TO_WORK_GUIDANCE = asParagraphs([
+  ...HOW_TO_WORK_LINES,
+  "",
+  ...CLAIMS_LINES,
+]);
 
 /**
  * A step that could not be done still leaves the person what they need to do it.
@@ -1215,6 +1313,16 @@ const LAST_PARAGRAPH_LINES = [
  * instructions that name the unwanted behaviour, and its models to a worked example more than a rule,
  * so both are given, on apps no test uses.
  *
+ * AND NEVER ITS OWN TROUBLE (round 3 on staging, 2026-12-05, from the stored threads): "The shell
+ * kept its directory from before; rerunning in place." (PX-27), "I couldn't locate the attached
+ * files on your computer" and "The edit didn't apply because of a folder mix-up. I'm rerunning it
+ * with the full path" (PX-29). Each sat beside the call that fixed a relative path the Bot's shell,
+ * still in a folder from earlier work, could not find: lines the progress rule invited, since it
+ * named changing approach as a milestone. A retry that works changes nothing the person gets, so it
+ * is not news: Anthropic's progress update is "what the model just found and what it's about to do
+ * next, written for the person watching the agent", and Claude Code shows the same steps folded.
+ * The milestone is gone, and a failure is said only when it changes the result, in their words.
+ *
  * TEXT WRITTEN INTO AN APP IS IN THAT APP'S FORMAT. A model writes Markdown by habit, and an email,
  * an event, a CRM note or a document written through a plain-text action shows every `**` and `#`.
  * The server fits Markdown to every field whose schema says what it takes, at the door every app
@@ -1223,11 +1331,12 @@ const LAST_PARAGRAPH_LINES = [
  * Composio's Markdown actions do, or plain words.
  */
 const CLEAN_OUTPUT_LINES = [
-  "A line you write while you work is for someone who has not seen your reasoning. Say what you are",
-  "doing with what you found. Never say which of several near matches you picked or that one matched",
-  "('exactly one matches', 'the name matches'): that is your reasoning, not news for them. Never 'the",
-  "user', never an id they did not give. Good: 'Updating the Fabrikam row in your Accounts (West)",
-  "tracker.' Not: 'The name matches (West) exactly, so that's the one.'",
+  "A line you write while you work is for someone who has not seen your reasoning or tools. Say what",
+  "you are doing with what you found. Never say which of several near matches you picked or that one",
+  "matched ('exactly one matches', 'the name matches'), and never your own trouble: a missing path, a",
+  "retry, a rerun. A failure is news only if it changes what they get. Call them 'you', never 'the",
+  "user' or 'the person', and never give an id they did not. Good: 'Updating the Fabrikam row in your",
+  "Accounts (West) tracker.' Not: 'The name matches (West) exactly, so that's the one.'",
   "",
   "Write into an app in the format it shows: Markdown where the action or field takes it, the app's",
   "Markdown or rich-text action for a formatted document or email, plain words with no ** or #",
@@ -1279,6 +1388,18 @@ const CLEAN_OUTPUT_LINES = [
  * (`runModeGuidance`), and the reminder defers to that. The last message still stands on its own,
  * because it may be the only one read.
  *
+ * SAY LITTLE, AND ONLY WHAT CHANGES THE RESULT (parity round 4). The milestone cadence above ("a line
+ * at each natural milestone ... whenever ten or so steps have gone by") had Bots narrate: R13 traced
+ * PX-21, PX-27 and PX-29's trouble lines partly to it. claude.ai's agentic prompt on Opus 5.5: "Between
+ * tool calls, Claude keeps narration to a minimum, because narrating steps or summarizing each result
+ * is noise"; it speaks "when a draft is ready, a direction changes, or a limitation comes up that
+ * changes what the person will get". Anthropic's Opus 5 guide gives the same shape ("a brief update
+ * only when you find something important or change direction"), and its Opus 5.5 guide leaves silence
+ * to the harness reminder after about five quiet steps, which the engines here send. So the line
+ * before the first step stays, a line after it is for a draft or a finding that changes the result,
+ * and a long silence still gets a word, for a connected Bot whose framework sends no reminder. A
+ * change of approach is not news (R13's rule in `CLEAN_OUTPUT_LINES`).
+ *
  * A finished job is shown the same way, by a worked example on apps no test uses. Told "one or two
  * sentences, then anything you could not confirm, a sentence each", Claude Sonnet 5.5 reported a
  * three-app job in 166 to 252 words where GPT-5.6 Terra took 45 to 84: a line per item the sheet
@@ -1299,6 +1420,13 @@ const CLEAN_OUTPUT_LINES = [
  *
  * It says it is about words. Generative UI is unchanged: a component the answer calls for is drawn.
  *
+ * ONE REPORT, AND A CHANGE TO IT MARKED AS ONE. Round 3 on staging (2026-12-05) showed two closing
+ * reports with opposite answers in one turn (PX-38: "I couldn't get an actual time", then "11:00
+ * AM"), and the same answer given three times (PX-21). The person had read the first. So a report is
+ * given once, and something found after it is one short message marked 'Correction:' with only what
+ * is different: the server's send-back says the same where it happens (`ALREADY_READ` in the
+ * server's `agents/unfinished-ending.ts`).
+ *
  * A PROGRESS LINE GOES OUT WITH THE NEXT TOOL CALL. A message with no tool call ends the turn on
  * every engine, so a milestone line written on its own stopped the work it reported on. Anthropic's
  * Opus 5.5 guide gives the fix in so many words: status notes are welcome, "but put them in the same
@@ -1316,10 +1444,11 @@ const REPLY_LINES = [
   "about?' A request worded as a question, such as 'can you send me today's agenda?', is a request:",
   "do it.",
   "",
-  "When you finish a job, say what you did in one or two sentences, with the result or a link to it.",
-  "Do not list again what the link, a sheet, a message or a component already holds, recap your steps,",
-  "say what you checked, read back or left out, repeat a summary you already gave, add sections",
-  "nobody asked for, or offer more work. Add a sentence only for what the person must check: something",
+  "When you finish a job, say what you did in one or two sentences, with the result or a link to it,",
+  "once: a later change to it is one short message starting 'Correction:', with only what changed.",
+  "Do not list again what the link, a sheet, a message or a component already holds, recap your",
+  "steps, say what you checked, read back, left out or got past, add sections nobody asked",
+  "for, or offer more work. Add a sentence only for what the person must check: something",
   "you inferred rather than read, or a part that did not go through. Asked to find this week's",
   "invoices in email, save them to a Drive folder and tell the Finance channel, a whole report is: 'I",
   "saved this week's 4 invoices to [Invoices, week 46](link) and posted the list in #finance. Two",
@@ -1331,19 +1460,13 @@ const REPLY_LINES = [
   "",
   ...READY_TO_USE_LINES,
   "",
-  "While you work, how much you say depends on how long the job is. A quick job needs no words",
-  "before its answer. On a job that takes many steps, whatever it uses (apps, the web, your computer",
-  "or subagents), the person is waiting and sees only that you are busy, so keep them in the picture",
-  "every now and then. Before your first step, say in one short line what you are about to do. After",
-  "that, write a one-line update at each natural milestone: when you finish a part, find something",
-  "that changes the picture, or change your approach, and whenever ten or so steps have gone by",
-  "without a word. Say where things stand, not which step comes next: never narrate step by step,",
-  "and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
-  "good lines are 'I'll go through last quarter's 40 deals and match each one to its invoice.' at",
-  "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Put each of these lines",
-  "in the same message as your next tool call, never in a message of its own: a message with no tool",
-  "call in it ends your turn, and the work stops there. Your last message is still the answer: it",
-  "makes sense on its own and says what is left, if anything.",
+  "While you work, say little. A quick job needs no words before its answer. On a job of many steps,",
+  "say in one short line what you are about to do before your first step. After that, write a line",
+  "only when a draft is ready, you find something that changes what they will get ('3 of the 40",
+  "deals have no invoice'), or many steps have gone by with nothing said. Never narrate your steps or",
+  "sum up each result. Put each line in the same message as your next tool call: a message with no",
+  "tool call ends your turn, and the work stops there. Your last message is the answer: it makes",
+  "sense on its own and says what is left, if anything.",
   "",
   ...LAST_PARAGRAPH_LINES,
   "",
@@ -1351,11 +1474,10 @@ const REPLY_LINES = [
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",
-  "'I can read and post in your Teams channels', 'I checked your HubSpot contacts', 'I looked into",
-  "each account separately', 'I've started this as a task', 'the Teams post didn't go through'. Never",
-  "name a tool, a function or an app action's code name, in code formatting or otherwise. Never say",
-  "how your tools are found, loaded, handed out or run, and never quote an error the way a tool gave",
-  "it: say in a few words what did not work.",
+  "'I can read and post in your Teams channels', 'I've started this as a task', 'the Teams post",
+  "didn't go through'. Never name a tool, a function or an app action's code name, in code formatting",
+  "or otherwise. Never say how your tools are found, loaded, handed out or run, and never quote an",
+  "error the way a tool gave it.",
 ];
 
 export const REPLY_GUIDANCE = asParagraphs(REPLY_LINES);
@@ -1370,15 +1492,26 @@ export const REPLY_GUIDANCE = asParagraphs(REPLY_LINES);
  * the simplest workbook that does the job, the existing formatting kept, and the written cells read
  * back for errors before delivery. That read is the spreadsheet's own check, the one Claude for Excel
  * makes, so it is said for every model.
+ *
+ * MATERIAL FIRST, THEN THE FILE, IN STAGES (parity round 4). An ROI template shipped well laid out
+ * with no sample data and its inputs unformatted (PX-25). claude.ai's agentic prompt: "Claude gathers
+ * the material before opening the skill ... Opened first, the skill's instructions pull the work
+ * toward layouts and templates while there is nothing yet to put in them, and the result is a
+ * polished file with thin content", and "For long files, Claude builds in stages, outline first and
+ * then the sections, rather than in one attempt". Said for any document, deck or sheet, made in an
+ * app, as an artifact or on a computer.
  */
 const DOCUMENT_LINES = [
+  "Gather what a document, deck or sheet needs before you start building it: built first, it comes",
+  "out polished and thin. Build a long one in stages, an outline first, then each section.",
+  "",
   "When you build or change a spreadsheet, make one a person can keep using. Put each input in its",
   "own labelled cell, and work everything else out with live formulas that refer to those cells,",
   "never numbers you calculated yourself and typed in. Put units in the headers, make the header row",
   "bold and freeze it, and format numbers, percentages, currencies and dates as what they are. Keep a",
   "small task to one tab, add tabs only when the work needs them, and keep the formatting of a sheet",
-  "you add to. Before you hand it over, read back the tabs and cells you wrote, and fix any formula",
-  "that shows an error such as #REF!, #NAME? or #VALUE!.",
+  "you add to. Before you hand it over, read back the cells you wrote, and fix any formula that shows",
+  "an error such as #REF!, #NAME?, #VALUE! or #DIV/0!.",
   "",
   "A document gets a clear title and headings, the content that was asked for, and no filler sections.",
 ];
@@ -1629,17 +1762,15 @@ export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);
 export function workingGuidance(options: {
   brought?: boolean;
   untrusted: string;
-  /** The model the run answers on, when known, for the one rule worded per model. */
-  model?: string;
   /**
-   * The tools the run holds, for the section that depends on them (`artifactsGuidance`), when this
-   * text is made for one run. Absent where it is one text for every run (a brought Bot's standing
-   * role), which is told that section per run beside it instead.
+   * The tools the run holds, for the sections that depend on them (`artifactsGuidance`,
+   * `subagentsGuidance`), when this text is made for one run. Absent where it is one text for every
+   * run (a brought Bot's standing role), which is told those sections per run beside it instead.
    */
   tools?: readonly { name: string }[];
 }): string[] {
   return [
-    ...promptSection("how_to_work", howToWorkGuidance(options.model)),
+    ...promptSection("how_to_work", HOW_TO_WORK_GUIDANCE),
     ...promptSection(
       "asking",
       options.brought ? BROUGHT_BOT_ASKING_GUIDANCE : ASKING_GUIDANCE,
@@ -1651,7 +1782,7 @@ export function workingGuidance(options: {
     ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
     ...promptSection("replies", REPLY_GUIDANCE),
     ...promptSection("documents", DOCUMENT_GUIDANCE),
-    ...promptSection("subagents", ORCHESTRATION_GUIDANCE),
+    ...subagentsGuidance(options.tools ?? []),
     ...promptSection("untrusted_content", options.untrusted),
   ];
 }

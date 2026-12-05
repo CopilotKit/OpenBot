@@ -1371,6 +1371,21 @@ components:
             - string
             - "null"
           description: The Bot that wrote the newest message, or null when a person did.
+        lastTurnInitiator:
+          type:
+            - string
+            - "null"
+          x-extensible-enum:
+            - person
+            - routine
+            - task
+          description: >-
+            Who started the turn the newest message belongs to: the person
+            (person), a routine, check-in or goal (routine), or a task a Bot
+            handed the work to (task), as the conversation's lastTurnInitiator
+            in the list says it. Null when the server can't say. Absent from a
+            server older than this, and then the client knows nothing of who
+            started it.
         firstLine:
           type: string
           description: A Bot's reply, its first line as plain text. Only on a Bot's message.

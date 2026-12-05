@@ -137,6 +137,11 @@ export type ChannelActivityEvent = {
   lastMessageAt: string | null;
   lastMessageAgentId: string | null;
   /**
+   * Who started the turn the newest message belongs to, as the list's `lastTurnInitiator`. Absent
+   * from a server older than this, and then the row knows nothing of it (`applyChannelEvent`).
+   */
+  lastTurnInitiator?: string | null;
+  /**
    * A Bot's reply, its first line as plain text, for the notice a reply raises while OpenBot is out
    * of sight. `lastMessage` runs every line into one. Only on a Bot's message, and absent from a
    * server older than this.
@@ -294,7 +299,16 @@ export function applyChannelEvent(
 
   // Preserve object identity for unchanged rows so memoized rows do not re-render.
   const next = page.channels.slice();
-  next[index] = { ...previous, ...activity };
+  /*
+   * Who started the turn goes with the message it is about. An event that says nothing of it, from
+   * a server older than `lastTurnInitiator`, leaves the row saying nothing either: the old message's
+   * would be wrong for the new one.
+   */
+  const { lastTurnInitiator: _, ...unsaid } = previous;
+  next[index] = {
+    ...(activity.lastTurnInitiator === undefined ? unsaid : previous),
+    ...activity,
+  };
   next.sort(byRecency);
 
   // An event that changes nothing visible, a duplicate, or a report the server ignored as stale,

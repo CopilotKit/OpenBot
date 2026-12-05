@@ -198,7 +198,7 @@ test("where Bots are orbs, an unread conversation's orb wears the arcs and its r
   }
 });
 
-test("where there is no lone orb to wear the arcs, an unread row keeps its dot", () => {
+test("where there is no lone orb to wear the arcs, an unread row keeps its dot, but under its Bot the arcs are at its title's corner", () => {
   const group = compactRow(
     { unread: true, participantIds: ["bot-1", "bot-2"] },
     "orb",
@@ -210,14 +210,69 @@ test("where there is no lone orb to wear the arcs, an unread row keeps its dot",
     expect((each as HTMLElement).dataset.state).toBe("idle");
   group.unmount();
 
+  // Under its Bot: no dot, nor a place kept for one; the arcs hang from just before the title, at its
+  // first letter's upper-left corner, unseen by a screen reader as the dot was.
   const underItsBot = compactRow({ unread: true, avatar: false }, "orb");
   expect(
     underItsBot.container.querySelector("[data-slot=unread-dot]"),
-  ).not.toBeNull();
+  ).toBeNull();
+  const arcs = underItsBot.container.querySelector(
+    "[data-slot=unread-arcs]",
+  ) as HTMLElement;
+  expect(arcs.getAttribute("aria-hidden")).toBe("true");
+  expect(arcs.nextElementSibling?.textContent).toBe("Trip budget for Lisbon");
+  expect(arcs.querySelector(".waiting-arcs-left")).not.toBeNull();
+  expect(
+    underItsBot.container.querySelector("[aria-hidden=true].size-2"),
+  ).toBeNull();
   underItsBot.unmount();
+  const readUnderItsBot = compactRow({ unread: false, avatar: false }, "orb");
+  expect(
+    readUnderItsBot.container.querySelector("[data-slot=unread-arcs]"),
+  ).toBeNull();
+  readUnderItsBot.unmount();
 
   const face = compactRow({ unread: true }, "face");
   expect(face.container.querySelector("[data-slot=unread-dot]")).not.toBeNull();
+});
+
+/*
+ * A conversation a routine spoke in last has a small clock inside its Bot's orb, compact or
+ * detailed, beside the arcs when it is unread too. Like the arcs it needs a lone orb: a group, a face
+ * and a row under its Bot draw no clock.
+ */
+test("where Bots are orbs, a conversation a routine spoke in last has the routine's clock in its orb", () => {
+  for (const view of ["compact", "detailed"] as const) {
+    const both = compactRow({ routine: true, unread: true, view }, "orb");
+    const orb = both.container.querySelector(".bot-orb") as HTMLElement;
+    expect({
+      view,
+      startedBy: orb.dataset.startedBy,
+      state: orb.dataset.state,
+    }).toEqual({ view, startedBy: "routine", state: "waiting" });
+    both.unmount();
+
+    const own = compactRow({ routine: false, view }, "orb");
+    expect(
+      (own.container.querySelector(".bot-orb") as HTMLElement).dataset
+        .startedBy,
+    ).toBeUndefined();
+    own.unmount();
+  }
+});
+
+test("where there is no lone orb, a routine's conversation draws no clock", () => {
+  const group = compactRow(
+    { routine: true, participantIds: ["bot-1", "bot-2"] },
+    "orb",
+  );
+  expect(group.container.querySelector("[data-started-by]")).toBeNull();
+  group.unmount();
+  const face = compactRow({ routine: true }, "face");
+  expect(face.container.querySelector("[data-started-by]")).toBeNull();
+  face.unmount();
+  const underItsBot = compactRow({ routine: true, avatar: false }, "orb");
+  expect(underItsBot.container.querySelector("[data-started-by]")).toBeNull();
 });
 
 test("the view this browser remembers, Compact unless Detailed was chosen", () => {
