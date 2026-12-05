@@ -277,8 +277,8 @@ function SignScreen() {
         >
           {/*
            * OpenBot Cloud (`hostedSignIn`, true only where organizations come from OpenBot Cloud's
-           * own sign-in) has a screen of its own: sign in, or OpenBot for Business. Every other
-           * OpenBot keeps the ways in it was set up with, below.
+           * own sign-in) has a screen of its own: sign in, Self-hosted, or a company's own OpenBot.
+           * Every other OpenBot keeps the ways in it was set up with, below.
            */}
           {hosted ? (
             <CloudSignIn resumeUrl={resumeUrl} />

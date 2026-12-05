@@ -356,6 +356,72 @@ describe.skipIf(!asked)(
           }
         }, 60_000);
 
+        /*
+         * The Self-hosted choice in the sign-in column: its title and where it leads on one line,
+         * the line under it whole on one more, and the four marks inside the card.
+         */
+        test(`OpenBot Cloud's sign-in keeps Self-hosted to its lines, ${theme}, ${width}px`, async () => {
+          const page = await open("signin", STATES[5], {
+            width,
+            theme,
+            ready: "[data-testid=self-hosted-marks]",
+          });
+          try {
+            const laid = await page.evaluate(() => {
+              const card = [...document.querySelectorAll("button")].find(
+                (button) => button.textContent?.startsWith("Self-hosted"),
+              );
+              const title = card?.querySelector("[data-slot=item-title]");
+              const line = card?.querySelector("[data-slot=item-description]");
+              const marks = [
+                ...(card?.querySelectorAll("svg[role=img]") ?? []),
+              ];
+              const box = card?.getBoundingClientRect();
+              const within = (element: Element) => {
+                const r = element.getBoundingClientRect();
+                return (
+                  !!box &&
+                  r.left >= box.left &&
+                  r.right <= box.right &&
+                  r.top >= box.top &&
+                  r.bottom <= box.bottom
+                );
+              };
+              const lines = (element: Element | null | undefined) =>
+                element
+                  ? Math.round(
+                      element.getBoundingClientRect().height /
+                        Number.parseFloat(getComputedStyle(element).lineHeight),
+                    )
+                  : -1;
+              const action = title?.nextElementSibling;
+              return {
+                title: lines(title),
+                line: lines(line),
+                actionBesideTitle:
+                  !!title &&
+                  !!action &&
+                  Math.abs(
+                    action.getBoundingClientRect().top -
+                      title.getBoundingClientRect().top,
+                  ) < 4,
+                marks: marks.map((mark) => mark.getAttribute("aria-label")),
+                marksInside: marks.every(within),
+              };
+            });
+            expect(laid).toEqual({
+              title: 1,
+              line: 1,
+              actionBesideTitle: true,
+              marks: ["AWS", "Azure", "Google Cloud", "Kubernetes"],
+              marksInside: true,
+            });
+            expect(await sideways(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
         test(`the Plan row's bar, ${theme}, ${width}px`, async () => {
           const page = await open("settings", STATES[0], {
             width,

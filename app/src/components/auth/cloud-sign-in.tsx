@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Trademark } from "@/components/edition/brand-name";
+import { SelfHostedMarks } from "@/components/edition/self-hosted-marks";
 import {
   openTeamFeatures,
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
-import { IconBuilding, IconChevronRight } from "@/components/icons";
+import { IconChevronRight } from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Item,
-  ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
@@ -40,8 +38,14 @@ export const CLOUD_SIGN_IN_LINE =
 export const CLOUD_TRIAL_LINE =
   "New accounts start on a free usage-based trial.";
 
-/** OpenBot for Business, in the words OpenBot Desktop's first screen gives it. */
-export const BUSINESS_SUMMARY = "Your own cloud or on-prem. Book a demo.";
+/**
+ * The second choice: OpenBot run by the company itself. Not "OpenBot for Business", since OpenBot
+ * Cloud is for business too; the marks under the line say where it runs.
+ */
+export const SELF_HOSTED_TITLE = "Self-hosted";
+export const SELF_HOSTED_LINE = "Run it in your own cloud or on-prem.";
+/** Where the Self-hosted choice leads: the OpenBot for Business dialog, with its booking calendar. */
+export const SELF_HOSTED_ACTION = "Book a demo";
 
 /** The field for a company's own OpenBot, in words anybody can follow. */
 export const COMPANY_ADDRESS_LABEL = "Your company's OpenBot address";
@@ -86,14 +90,15 @@ export function companyOpenBotAddress(typed: string): URL | null {
 }
 
 /**
- * What OpenBot Cloud's signed-out screen offers, under its heading: signing in to OpenBot Cloud,
- * and OpenBot for Business for a company that runs OpenBot itself.
+ * What OpenBot Cloud's signed-out screen offers, under its heading, as three choices: signing in to
+ * OpenBot Cloud, running OpenBot yourself (Self-hosted), and going to the OpenBot your company
+ * already runs.
  *
  * Signing in is the hosted sign-in (`hostedSignInAddress`), which takes any email address and makes
- * an account for somebody new, so it is the one primary button. OpenBot for Business opens the app's
- * OpenBot for Business dialog, the same words and booking calendar OpenBot Desktop's first screen
- * shows (`shared/openbot-for-business`). Somebody whose company already runs OpenBot types its
- * address and the browser goes there, to sign in on that OpenBot.
+ * an account for somebody new, so it is the one primary button. Self-hosted is the one card: it opens
+ * the app's OpenBot for Business dialog, the same words and booking calendar OpenBot Desktop's first
+ * screen shows (`shared/openbot-for-business`). Somebody whose company already runs OpenBot follows
+ * the line under it, types its address, and the browser goes there, to sign in on that OpenBot.
  *
  * Only on OpenBot Cloud (`hostedSignIn`). An OpenBot a company runs itself keeps its own sign-in
  * screen, and nothing here mentions installing OpenBot on a computer.
@@ -174,9 +179,11 @@ export function CloudSignIn({
         <Separator className="flex-1" />
       </div>
       {/*
-       * The whole row opens the dialog. The element given to `render` has no children of its own.
-       * Its border, fill and hover are the outline button's, as the sign-in screen's other choices
-       * are drawn: an outline row is borderless in dark mode by itself.
+       * Self-hosted: the whole row opens the OpenBot for Business dialog, with its calendar. The
+       * element given to `render` has no children of its own. Its border, fill and hover are the
+       * outline button's, as the sign-in screen's other choices are drawn: an outline row is
+       * borderless in dark mode by itself. Where it leads sits on the title's line, so the line
+       * under it keeps the column's whole width.
        */}
       <Item
         className="bg-background text-left hover:bg-muted"
@@ -186,21 +193,17 @@ export function CloudSignIn({
         size="sm"
         variant="outline"
       >
-        <ItemMedia variant="icon">
-          <IconBuilding />
-        </ItemMedia>
         <ItemContent>
-          <ItemTitle>
-            <span>
-              OpenBot for Business
-              <Trademark />
+          <span className="flex items-center justify-between gap-2">
+            <ItemTitle>{SELF_HOSTED_TITLE}</ItemTitle>
+            <span className="flex shrink-0 items-center gap-0.5 text-muted-foreground group-hover/item:text-foreground">
+              {SELF_HOSTED_ACTION}
+              <IconChevronRight aria-hidden="true" className="size-4" />
             </span>
-          </ItemTitle>
-          <ItemDescription>{BUSINESS_SUMMARY}</ItemDescription>
+          </span>
+          <ItemDescription>{SELF_HOSTED_LINE}</ItemDescription>
+          <SelfHostedMarks className="mt-2 text-muted-foreground" />
         </ItemContent>
-        <ItemActions>
-          <IconChevronRight className="size-4 text-muted-foreground" />
-        </ItemActions>
       </Item>
       {goingElsewhere ? (
         <GoToCompanyOpenBot />
