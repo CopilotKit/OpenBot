@@ -16,6 +16,16 @@ A task started from a check-in asks before every change, whatever the above says
 
 ## Answering a card
 
+The card says what the Bot is about to do and where it goes: for an app's action, the recipients,
+channel or page it goes to, its subject or title, and the words it writes, read from the names of
+the action's arguments, so an app OpenBot has never seen reads the same way. Nothing is shown as
+JSON. The first answer is picked to start with; only a click, a number key or the arrow keys pick
+another, never the pointer passing over one, and a click lands on the answer it was aimed at even
+when a screen reader or find in page has just moved the conversation to show the card.
+
+Once you answer, the conversation goes on in front of you: the Bot's steps, its words and the next
+card show as they happen, with no reload, for any Bot.
+
 | Answer | What it does |
 | --- | --- |
 | **Allow once** | The Bot does it this time. The next one asks again. |
@@ -35,8 +45,8 @@ off always applies.
 
 | What the Bot is about to do | How it is recognized |
 | --- | --- |
-| Pay, buy or move money: a payment, a checkout, a refund, a transfer or payout, placing an order, paying an invoice, running payroll, a paid plan | Payment words anywhere in the action and its page. A transfer, payout, withdrawal, charge, order, purchase, paid invoice or order, payroll run, plan upgrade or change, or app subscription in an app's tool name. A button labelled Transfer, Withdraw, Pay, Buy, Place your order, Complete purchase, Upgrade, Downgrade, Change plan, or Send with an amount, and Subscribe when its label or page is about a paid plan. |
-| Change a password, two-factor setting or other credential, or security and sharing settings | Credential and security-setting words anywhere in the action and its page. For credentials the page is read by its address up to the path: a query string or fragment that carries a signature or a token (`X-Amz-Credential=`, `access_token=`) doesn't make an ordinary form a credentials page, while a password field, a Change password button or a `/security/2fa` page still does. |
+| Pay, buy or move money: a payment, a checkout, a refund, a transfer or payout, placing an order, paying an invoice, running payroll, a paid plan | Payment words in what the action is and the names of the fields it fills, and on its page, never in what it writes. A transfer, payout, withdrawal, charge, order, purchase, paid invoice or order, payroll run, plan upgrade or change, or app subscription in an app's tool name. A button labelled Transfer, Withdraw, Pay, Buy, Place your order, Complete purchase, Upgrade, Downgrade, Change plan, or Send with an amount, and Subscribe when its label or page is about a paid plan. |
+| Change a password, two-factor setting or other credential, or security and sharing settings | Credential and security-setting words in an app tool's name or in the names of the fields it fills (`UPDATE_USER_PASSWORD`, `CREATE_API_KEY`, a `new_password` field), never in what it writes: an email draft, a page or a post that mentions passwords or API keys is an ordinary change, or a send if it sends. In the browser, the field typed into, the button pressed and the page. For credentials the page is read by its address up to the path: a query string or fragment that carries a signature or a token (`X-Amz-Credential=`, `access_token=`) doesn't make an ordinary form a credentials page, while a password field, a Change password button or a `/security/2fa` page still does. |
 | Delete something | Delete, trash, destroy, erase, purge, wipe or discard in an app's tool name, or remove or archive as its action (removing a collaborator asks as sharing). Any app tool its app marks destructive, whatever it is called. A button labelled Delete, Move to trash, Empty trash, Discard, Erase or Destroy, or exactly Remove, Yes, remove or Remove permanently. |
 | Send something to other people | Send, reply, forward, respond, notify, broadcast, invite, comment, a new message or a scheduled send in an app's tool name, or an app call addressed to someone's email address (a calendar event with attendees, for example). A button labelled Send, or exactly Comment or Reply. Cmd+Enter or Ctrl+Enter in the browser, and Enter in a box for writing a message, a reply or a comment. |
 | Share something with other people | Share, sharing, a shared link, permissions, collaborators or granting access in an app's tool name. A button labelled Share, Invite or Add people. |

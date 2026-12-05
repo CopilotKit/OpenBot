@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
     anthropic_environment,
     check_gateway_keys,
+    check_pass_refresh,
     conversation,
     fake_provider,
     missing_from,
@@ -68,6 +69,8 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
         return importlib.reload(main).app
 
     check_gateway_keys(app_for, wire, token=TOKEN)
+    # A pass that runs out part way is renewed once and the call sent again.
+    check_pass_refresh(app_for, wire, token=TOKEN)
 
 
 @pytest.mark.parametrize("environment", [openai_environment, anthropic_environment])

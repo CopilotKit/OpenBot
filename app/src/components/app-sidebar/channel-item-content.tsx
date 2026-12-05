@@ -8,8 +8,12 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  *
  * `view` picks the row's shape. Detailed (the default here) is two lines: the Bot's name and its
  * marks, then the title. Compact is one line, as Claude's sidebar lists chats: a small avatar and
- * the title, then the unread dot and the pin at the right. It draws no Bot name, and says it to a
+ * the title, then the pin and the unread dot at the right. It draws no Bot name, and says it to a
  * screen reader.
+ *
+ * The unread dot has a place of its own at the row's end, kept empty on a row with nothing unread, so
+ * every row's dot is in one column, and the pin and the age line up before it. The pin used to come
+ * after the dot, and on a pinned row pushed it out of the column.
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
@@ -55,7 +59,9 @@ export function ChannelItemContent({
       className="size-2 shrink-0 rounded-full bg-primary"
       data-slot="unread-dot"
     />
-  ) : null;
+  ) : (
+    <span aria-hidden="true" className="size-2 shrink-0" />
+  );
   const pin = pinned ? (
     <IconPinFilled
       className="size-3 shrink-0 text-muted-foreground"
@@ -125,8 +131,8 @@ export function ChannelItemContent({
           {caret}
         </span>
         {time}
-        {unreadDot}
         {pin}
+        {unreadDot}
       </div>
     );
   }
@@ -152,8 +158,8 @@ export function ChannelItemContent({
             {name}
           </span>
           {time}
-          {unreadDot}
           {pin}
+          {unreadDot}
         </div>
         <div
           className={`mt-px truncate ${emphasis === "thread" ? primaryText : secondaryText}`}
