@@ -17,8 +17,9 @@ import { cn } from "@/lib/utils";
  * `size-full` opts the generated SVG out of ancestor icon selectors such as
  * `[&_svg:not([class*='size-'])]:size-4`.
  *
- * `typing` overlays a working indicator at the bottom-right — three bouncing dots, so a channel
- * whose agent is mid-turn reads as busy from the roster without moving the row's layout.
+ * `typing` says a channel's Bot is mid-turn. On a lone Bot's orb (`useOneOrb`) the orb says it
+ * itself (`BotOrb`'s `busy`); on a group's faces or a face, three bouncing dots at the bottom-right,
+ * so the row reads as busy without moving its layout. Either way a screen reader hears "Working".
  *
  * Where Bots are orbs (`useBotLook`), each is drawn from its `avatarSeed`, as `AbstractAvatar`
  * draws it, so a Bot is one color everywhere; a skin that has not opted in keeps the faces. The orbs
@@ -49,6 +50,7 @@ export const ChannelAvatar = memo(function ChannelAvatar({
     participantIds.length === 1 ? (
       orbs ? (
         <OrbFace
+          busy={typing}
           id={participantIds[0]}
           size={size}
           startedBy={routine ? "routine" : undefined}
@@ -69,7 +71,13 @@ export const ChannelAvatar = memo(function ChannelAvatar({
   return (
     <div className="relative flex" style={{ height: size, width: size }}>
       {avatar}
-      {typing ? <TypingBadge /> : null}
+      {typing ? (
+        orbs && participantIds.length === 1 ? (
+          <span className="sr-only">Working…</span>
+        ) : (
+          <TypingBadge />
+        )
+      ) : null}
     </div>
   );
 });
@@ -133,11 +141,13 @@ function OrbFace({
   size,
   state = "idle",
   startedBy,
+  busy = false,
 }: {
   id: string;
   size: number;
   state?: BotOrbState;
   startedBy?: BotOrbStartedBy;
+  busy?: boolean;
 }) {
   const { data: bot } = useQuery({
     ...agentListQueryOptions(),
@@ -148,6 +158,7 @@ function OrbFace({
       <BotOrb
         name={bot?.name ?? ""}
         seed={bot?.avatarSeed ?? id}
+        busy={busy}
         size={size}
         startedBy={startedBy}
         state={state}

@@ -297,8 +297,11 @@ export function orbColor({ silk: { from, to } }: OrbLook): string {
  * of its page and at the top of a conversation.
  *
  * Its `state` is drawn around it (`BotOrbState`), and what started what it said last inside it
- * (`startedBy`). The orb names the Bot alone: what either means in words is the caller's to say,
- * where it says the rest. Nothing moves under reduced motion.
+ * (`startedBy`). While a turn of its Bot's runs where the orb stands for it (`busy`: a conversation
+ * in the list being worked on), the orb says so itself (styles.css, `.bot-orb[data-busy]`), beside
+ * whatever its state and `startedBy` draw: a conversation can be working, unread and a routine's at
+ * once. The orb names the Bot alone: what any of it means in words is the caller's to say, where it
+ * says the rest. Nothing moves under reduced motion.
  */
 export function BotOrb({
   seed,
@@ -306,18 +309,21 @@ export function BotOrb({
   size = 32,
   state = "idle",
   startedBy,
+  busy = false,
 }: {
   seed: string;
   name: string;
   size?: number;
   state?: BotOrbState;
   startedBy?: BotOrbStartedBy;
+  busy?: boolean;
 }) {
   const look = orbLook(seed);
   return (
     <span
       aria-label={name}
       className="bot-orb inline-block shrink-0 rounded-full"
+      data-busy={busy ? "" : undefined}
       data-palette={look.name}
       data-started-by={startedBy}
       data-state={state}
@@ -334,6 +340,8 @@ export function BotOrb({
       }
     >
       <BotOrbArt look={look} size={size} />
+      {/* A layer of its own for the working sign, so it never takes the arcs' or the clock's. */}
+      {busy ? <span aria-hidden="true" className="bot-orb-busy" /> : null}
     </span>
   );
 }

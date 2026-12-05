@@ -26,9 +26,11 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
  * the person's own at a glance. Like the arcs it needs a lone orb, and draws nothing elsewhere.
  *
- * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
- * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
- * height when a Bot starts or stops and the rows under it don't move.
+ * While its Bot works, a row with a lone orb says so on the orb (`ChannelAvatar`'s `typing`, `BotOrb`'s
+ * `busy`), and in words at the right only what more there is to say (`status`: the Bot it waits on, a
+ * routine running), in place of the age and in the age's muted style. A row with no orb of its own
+ * (under its Bot, a group, a face) says "Working" there while `busy`, as before. No line is added,
+ * so a row keeps its height when a Bot starts or stops and the rows under it don't move.
  *
  * The age (the time since the conversation was last used) shows while the pointer is on the row or
  * the row has keyboard focus (`group/row` on the row's link). Where there is no hover, a touch
@@ -96,7 +98,8 @@ export function ChannelItemContent({
    * While the Bot works, its status takes the age's place, muted like the age and always shown. The
    * age is then only said, not drawn.
    */
-  const statusText = status ?? (busy ? "Working" : undefined);
+  // The orb says Working itself where there is one; words only for what more there is to say.
+  const statusText = status ?? (busy && !onOrb ? "Working" : undefined);
   const time = statusText ? (
     <>
       <span

@@ -152,15 +152,17 @@ export function isWorking(
 }
 
 /**
- * What a working conversation's row says in place of its age, from what the roster already knows: a turn
- * running says Working, a Bot it asked and waits on is named, a routine firing into it says so, and
- * work handed out to a task still under way says Working. Null while nothing is under way.
+ * What a working conversation's row says in words in place of its age, beyond that it works, from
+ * what the roster already knows: a Bot it asked and waits on is named, and a routine firing into it
+ * says so. Null for a turn running or work handed out to a task: plain working, which the row says
+ * on its orb, or as "Working" where it has none (`ChannelItemContent`). Null while nothing is under
+ * way, too.
  */
 export function workStatus(
   channel: ChannelSummary,
-  delegating: readonly string[],
+  _delegating: readonly string[],
 ): string | null {
-  if (channel.busy) return "Working";
+  if (channel.busy) return null;
   const waiting = channel.work?.[0];
   if (waiting?.kind === "handoff") {
     return waiting.botName
@@ -168,7 +170,7 @@ export function workStatus(
       : "Waiting on another Bot";
   }
   if (waiting?.kind === "routine") return "Running a routine";
-  return delegating.includes(channel.id) ? "Working" : null;
+  return null;
 }
 
 /** No conversation's work handed out and still working: the answer before the task list is read. */
