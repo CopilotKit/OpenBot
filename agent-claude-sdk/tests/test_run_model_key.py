@@ -28,7 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
     DEPLOYMENT_KEY,
+    FRESH_KEY,
+    REFRESH_KEY,
     RUN_KEY,
+    PassGate,
     fake_provider,
     gateway_environment,
     run_events,
@@ -56,10 +59,14 @@ def _serve(app, port):
     return server, thread
 
 
-def _run(port, thread, key=None):
+def _run(port, thread, key=None, *, refresh=None, finished=True):
     props = {"openbotSendOnce": True}
     if key:
-        props["openbotModelRoute"] = {"via": "anthropic", "token": key}
+        props["openbotModelRoute"] = {
+            "via": "anthropic",
+            "token": key,
+            **({"refresh": refresh} if refresh else {}),
+        }
         props["openbotOrganization"] = "contract-organization"
     response = httpx.post(
         f"http://127.0.0.1:{port}/",
@@ -77,14 +84,21 @@ def _run(port, thread, key=None):
     )
     assert response.status_code == 200
     events = run_events(response.text)
-    assert events[-1]["type"] == "RUN_FINISHED", events
+    if finished:
+        assert events[-1]["type"] == "RUN_FINISHED", events
     return events
 
 
 @pytest.fixture
-def harness(monkeypatch, tmp_path):
+def gate():
+    """No pass runs out, unless a test says which (`PassGate`)."""
+    return PassGate(expired=())
+
+
+@pytest.fixture
+def harness(monkeypatch, tmp_path, gate):
     keys: list[str] = []
-    with fake_provider(keys) as (base, bodies):
+    with fake_provider(keys, gate) as (base, bodies):
         for name, value in gateway_environment("anthropic")(base).items():
             monkeypatch.setenv(name, value)
         monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
@@ -238,3 +252,39 @@ def test_the_way_back_in_takes_nothing_it_does_not_know(harness):
     )
     assert response.status_code == 404
     assert keys == []
+
+
+@pytest.mark.parametrize("gate", [PassGate()])
+def test_a_query_whose_pass_runs_out_renews_it_once_and_keeps_it(harness, gate):
+    """A query that outlasts its pass renews it once, and the thread's calls carry the fresh one.
+
+    Found on staging: an unattended job ran past its ten-minute pass, its next model call got the
+    gateway's 401, and the run ended. The gateway now says a pass ran out (`x-openbot-pass:
+    expired`), and the harness renews it with the run's refresh credential and sends the call again.
+    """
+    from src import run_model_proxy
+
+    port, keys, bodies = harness
+    _run(port, "thread-renewed", RUN_KEY, refresh=REFRESH_KEY)
+    used = _messages_keys(keys, 0)
+    assert used and used[0] == RUN_KEY, keys
+    first_fresh = used.index(FRESH_KEY)
+    # Calls that ran out together waited on one renewal; every call after it carries the fresh pass.
+    assert set(used[:first_fresh]) == {RUN_KEY} and set(used[first_fresh:]) == {FRESH_KEY}, used
+    assert gate.passes == [REFRESH_KEY]
+    assert run_model_proxy._by_thread["thread-renewed"].key == FRESH_KEY
+    text = json.dumps(bodies)
+    assert REFRESH_KEY not in text and FRESH_KEY not in text
+
+
+@pytest.mark.parametrize("gate", [PassGate(refuse_pass=True), PassGate(flagged=False)])
+def test_a_pass_the_gateway_will_not_renew_reaches_claude_code_as_the_gateway_said(harness, gate):
+    """A renewal refused, or a 401 that is not a pass running out: Claude Code gets the 401 as it came."""
+    port, keys, _ = harness
+    events = _run(port, "thread-refused", RUN_KEY, refresh=REFRESH_KEY, finished=False)
+    used = _messages_keys(keys, 0)
+    assert used and set(used) == {RUN_KEY}, keys
+    assert set(gate.passes) <= {REFRESH_KEY}
+    assert bool(gate.passes) == gate.flagged
+    # The model never answered: the call was not sent again on a pass it does not hold.
+    assert not any(event.get("delta") == "ok" for event in events), events

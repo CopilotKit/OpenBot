@@ -1636,3 +1636,239 @@ describe("OpenBot Mastra progress reminder", () => {
     180_000,
   );
 });
+
+/**
+ * A PASS THAT RUNS OUT PART WAY. Found on staging: an unattended job ran past its run's ten-minute
+ * pass, its next model call got the gateway's 401, and the run ended. The server now sends the
+ * credential that renews the pass in the `OpenBot model route` entry (`"refresh"`), and the gateway
+ * says when it refused a pass because it ran out (`x-openbot-pass: expired`). The Bot renews it
+ * once, sends the call again, and every later call of the run carries the fresh pass
+ * (shared/model-pass.ts). The real Mastra Agent and AI SDK, against a gateway on loopback.
+ */
+describe("OpenBot Mastra renews a run's pass that ran out", () => {
+  const RUN = "obgw_run-token-ran-out";
+  const REFRESH = "obgr_refresh-credential";
+  const FRESH = "obgw_fresh-run-token";
+  const EXPIRED = {
+    anthropic: {
+      type: "error",
+      error: {
+        type: "authentication_error",
+        message: "OpenBot couldn't tell who sent this model request.",
+      },
+    },
+    openai: {
+      error: {
+        message: "OpenBot couldn't tell who sent this model request.",
+        type: "authentication_error",
+        code: "openbot_gateway_401",
+      },
+    },
+  } as const;
+
+  type Gate = {
+    /** Passes refused as run out; `flagged` false sends the 401 without the header. */
+    expired: string[];
+    flagged?: boolean;
+    refuse?: boolean;
+    delayMs?: number;
+  };
+
+  /**
+   * `calls` model calls of one run (`together` at once), its route carrying `refresh` when given.
+   * Answers what each call ended with, the pass each model request carried, and each renewal's
+   * credential.
+   */
+  async function passRun(
+    wire: "openai" | "anthropic",
+    gate: Gate,
+    { calls = 1, together = false, refresh = REFRESH } = {},
+  ) {
+    const keys: string[] = [];
+    const passes: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        const offered =
+          request.headers.get("x-api-key") ??
+          (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+        if (path === "/api/model-provider/pass") {
+          passes.push(offered);
+          if (gate.delayMs) await Bun.sleep(gate.delayMs);
+          if (gate.refuse || offered !== REFRESH)
+            return Response.json(EXPIRED.openai, { status: 401 });
+          return Response.json({ token: FRESH });
+        }
+        const body = await request.json();
+        keys.push(offered);
+        if (gate.expired.includes(offered))
+          return Response.json(EXPIRED[wire], {
+            status: 401,
+            headers:
+              gate.flagged === false ? {} : { "x-openbot-pass": "expired" },
+          });
+        if (wire === "anthropic")
+          return Response.json({
+            id: "msg",
+            type: "message",
+            role: "assistant",
+            model: body.model,
+            content: [{ type: "text", text: "hello" }],
+            stop_reason: "end_turn",
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          });
+        return Response.json({
+          id: "chat",
+          object: "chat.completion",
+          created: 0,
+          model: body.model,
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: { role: "assistant", content: "hello" },
+            },
+          ],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        });
+      },
+    });
+    const base = `${server.url.toString().replace(/\/+$/, "")}/api/model-provider${wire === "anthropic" ? "/anthropic" : "/v1"}`;
+    const route = JSON.stringify({
+      via: wire,
+      token: RUN,
+      ...(refresh ? { refresh } : {}),
+    });
+    try {
+      const { stdout, stderr, exitCode } = await runProbe(
+        [
+          Bun.argv[0],
+          "--no-env-file",
+          "-e",
+          [
+            'const { RequestContext } = await import(Bun.resolveSync("@mastra/core/request-context", process.cwd() + "/agent-mastra/src/mastra"));',
+            'const { mastra } = await import("./agent-mastra/src/mastra/index.ts");',
+            // One run: one request context, as Mastra's server builds one for each.
+            "const requestContext = new RequestContext();",
+            `requestContext.set("ag-ui", { context: [{ description: "OpenBot model route", value: ${JSON.stringify(route)} }] });`,
+            'const agent = mastra.getAgent("openbot");',
+            "const one = async () => {",
+            '  try { const result = await agent.generate("Say hello", { requestContext, maxRetries: 0 });',
+            "    return result.error ? { error: String(result.error?.message ?? result.error) } : { text: result.text }; }",
+            "  catch (error) { return { error: String(error?.message ?? error) }; }",
+            "};",
+            `const calls = ${calls};`,
+            `const outcomes = ${together} ? await Promise.all(Array.from({ length: calls }, one)) : [];`,
+            `if (!${together}) for (let i = 0; i < calls; i += 1) outcomes.push(await one());`,
+            "console.log(JSON.stringify({ outcomes }));",
+          ].join("\n"),
+        ],
+        {
+          PATH: process.env.PATH ?? "/opt/homebrew/bin:/usr/bin:/bin",
+          MASTRA_TELEMETRY_DISABLED: "true",
+          DO_NOT_TRACK: "1",
+          NODE_ENV: "test",
+          BOT_PROVIDER: wire,
+          BOT_MODEL: wire === "anthropic" ? "claude-sonnet-5-5" : "gpt-5.5",
+          ANTHROPIC_API_KEY:
+            wire === "anthropic" ? "deployment-gateway-token" : "",
+          OPENAI_API_KEY:
+            wire === "anthropic" ? "" : "deployment-gateway-token",
+          ANTHROPIC_BASE_URL: wire === "anthropic" ? base : "",
+          OPENAI_BASE_URL: wire === "anthropic" ? "" : base,
+        },
+        15_000,
+      );
+      if (exitCode !== 0)
+        throw new Error(`pass probe exited ${exitCode}\n${stdout}\n${stderr}`);
+      const line = stdout
+        .trim()
+        .split("\n")
+        .reverse()
+        .find((candidate: string) => candidate.startsWith("{"));
+      if (!line) throw new Error(`pass probe produced no JSON:\n${stdout}`);
+      const { outcomes } = JSON.parse(line) as {
+        outcomes: { text?: string; error?: string }[];
+      };
+      for (const secret of [RUN, REFRESH, FRESH])
+        expect(`${stdout}${stderr}`).not.toContain(secret);
+      return { outcomes, keys, passes };
+    } finally {
+      await server.stop(true);
+    }
+  }
+
+  const refused = (outcome: { text?: string; error?: string }) => {
+    expect(outcome.text).toBeUndefined();
+    expect(outcome.error).toContain(
+      "OpenBot couldn't tell who sent this model request.",
+    );
+  };
+
+  for (const wire of ["openai", "anthropic"] as const) {
+    test(`${wire}: renewed once, the call sent again, and the run's next call on the fresh pass`, async () => {
+      const { outcomes, keys, passes } = await passRun(
+        wire,
+        { expired: [RUN] },
+        { calls: 2 },
+      );
+      expect(outcomes).toEqual([{ text: "hello" }, { text: "hello" }]);
+      expect(passes).toEqual([REFRESH]);
+      expect(keys).toEqual([RUN, FRESH, FRESH]);
+    }, 20_000);
+
+    test(`${wire}: calls that run out together wait on one renewal`, async () => {
+      const { outcomes, keys, passes } = await passRun(
+        wire,
+        { expired: [RUN], delayMs: 200 },
+        { calls: 2, together: true },
+      );
+      expect(outcomes).toEqual([{ text: "hello" }, { text: "hello" }]);
+      expect(passes).toEqual([REFRESH]);
+      expect(keys).toEqual([RUN, RUN, FRESH, FRESH]);
+    }, 20_000);
+
+    test(`${wire}: a 401 that is not a pass running out is handed back as it is`, async () => {
+      const { outcomes, keys, passes } = await passRun(wire, {
+        expired: [RUN],
+        flagged: false,
+      });
+      refused(outcomes[0]!);
+      expect(passes).toEqual([]);
+      expect(keys).toEqual([RUN]);
+    }, 20_000);
+
+    test(`${wire}: a renewal the gateway refuses hands back the original 401`, async () => {
+      const { outcomes, keys, passes } = await passRun(wire, {
+        expired: [RUN],
+        refuse: true,
+      });
+      refused(outcomes[0]!);
+      expect(passes).toEqual([REFRESH]);
+      expect(keys).toEqual([RUN]);
+    }, 20_000);
+
+    test(`${wire}: a run with no refresh credential is as before`, async () => {
+      const { outcomes, keys, passes } = await passRun(
+        wire,
+        { expired: [RUN] },
+        { refresh: "" },
+      );
+      refused(outcomes[0]!);
+      expect(passes).toEqual([]);
+      expect(keys).toEqual([RUN]);
+    }, 20_000);
+
+    test(`${wire}: a fresh pass refused as run out too is not renewed again`, async () => {
+      const { outcomes, keys, passes } = await passRun(wire, {
+        expired: [RUN, FRESH],
+      });
+      refused(outcomes[0]!);
+      expect(passes).toEqual([REFRESH]);
+      expect(keys).toEqual([RUN, FRESH]);
+    }, 20_000);
+  }
+});

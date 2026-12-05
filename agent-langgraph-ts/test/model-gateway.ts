@@ -45,7 +45,42 @@ export type Gateway = {
   connect: (provider: Provider) => void;
   /** Mint a run token the gateway accepts. */
   mint: (token: string) => void;
+  /**
+   * The pass `token` ran out: a call on it is refused with the gateway's 401 for that
+   * (`x-openbot-pass: expired`), or a bare 401 when not `flagged`, as a provider's own refusal of its
+   * key comes through.
+   */
+  expire: (token: string, flagged?: boolean) => void;
+  /**
+   * `POST /api/model-provider/pass` with `refresh` as its bearer mints `fresh` and answers it, after
+   * `delayMs`; with `refuse`, it answers 401.
+   */
+  renews: (
+    refresh: string,
+    fresh: string,
+    options?: { refuse?: boolean; delayMs?: number },
+  ) => void;
+  /** The credential each `POST /pass` was offered, in order. */
+  passes: string[];
   close: () => Promise<void>;
+};
+
+/** The gateway's own 401 for a pass that ran out, on each wire. */
+export const EXPIRED_BODIES: Record<Provider, unknown> = {
+  anthropic: {
+    type: "error",
+    error: {
+      type: "authentication_error",
+      message: "OpenBot couldn't tell who sent this model request.",
+    },
+  },
+  openai: {
+    error: {
+      message: "OpenBot couldn't tell who sent this model request.",
+      type: "authentication_error",
+      code: "openbot_gateway_401",
+    },
+  },
 };
 
 const ROOT = "/api/model-provider";
@@ -99,12 +134,33 @@ export async function modelGateway(
   let connection: Provider = first;
   const tokens = new Set<string>();
   const requests: GatewayRequest[] = [];
+  const expired = new Map<string, boolean>();
+  const renewals = new Map<
+    string,
+    { fresh: string; refuse?: boolean; delayMs?: number }
+  >();
+  const passes: string[] = [];
 
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const raw = Buffer.concat(chunks);
     const path = new URL(request.url ?? "/", "http://gateway").pathname;
+    if (path === `${ROOT}/pass` && request.method === "POST") {
+      const offered = offeredToken(request.headers)?.token ?? "";
+      passes.push(offered);
+      const renewal = renewals.get(offered);
+      if (renewal?.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, renewal.delayMs));
+      response.writeHead(renewal && !renewal.refuse ? 200 : 401, {
+        "content-type": "application/json",
+      });
+      if (renewal && !renewal.refuse) {
+        tokens.add(renewal.fresh);
+        response.end(JSON.stringify({ token: renewal.fresh }));
+      } else response.end(JSON.stringify(EXPIRED_BODIES.openai));
+      return;
+    }
     const route = path.startsWith(ROOT)
       ? ROUTES[path.slice(ROOT.length)]
       : undefined;
@@ -131,6 +187,16 @@ export async function modelGateway(
         errorBody("openai", "Not a model gateway route.", "not_found_error"),
       );
     const auth = offeredToken(request.headers);
+    if (auth && expired.has(auth.token)) {
+      recorded.auth = auth;
+      recorded.status = 401;
+      response.writeHead(401, {
+        "content-type": "application/json",
+        ...(expired.get(auth.token) ? { "x-openbot-pass": "expired" } : {}),
+      });
+      response.end(JSON.stringify(EXPIRED_BODIES[route.wire]));
+      return;
+    }
     if (!auth || !tokens.has(auth.token))
       return answer(
         401,
@@ -229,6 +295,13 @@ export async function modelGateway(
     mint: (token) => {
       tokens.add(token);
     },
+    expire: (token, flagged = true) => {
+      expired.set(token, flagged);
+    },
+    renews: (refresh, fresh, options = {}) => {
+      renewals.set(refresh, { fresh, ...options });
+    },
+    passes,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
