@@ -156,6 +156,7 @@ describe("artifacts first", () => {
         "sources",
         "answer_format",
         "artifacts",
+        "dates_and_state",
         "replies",
         "documents",
         "subagents",

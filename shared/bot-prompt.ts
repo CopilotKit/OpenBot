@@ -1468,8 +1468,8 @@ export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);
 
 /**
  * The working rules every Bot gets, in their fixed order, after its role: how to work, when to ask,
- * where answers come from, how to answer, how it reads dates against now, how it delivers substantial work (for a run that holds the
- * artifact tools), how long a reply is, what a spreadsheet or document looks like, when to use
+ * where answers come from, how to answer, how it delivers substantial work (for a run that holds the
+ * artifact tools), how it reads dates against now, how long a reply is, what a spreadsheet or document looks like, when to use
  * subagents, and what untrusted content is.
  *
  * One list for both kinds of Bot, so a Bot behaves the same whatever framework runs it. A Bot OpenBot
@@ -1497,8 +1497,8 @@ export function workingGuidance(options: {
     ),
     ...promptSection("sources", PROVENANCE_GUIDANCE),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
-    ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
     ...artifactsGuidance(options.tools ?? []),
+    ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
     ...promptSection("replies", REPLY_GUIDANCE),
     ...promptSection("documents", DOCUMENT_GUIDANCE),
     ...promptSection("subagents", ORCHESTRATION_GUIDANCE),
