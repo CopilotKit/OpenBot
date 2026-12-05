@@ -202,6 +202,41 @@ test("a failed answer preserves values and retries without duplicate submissions
   await waitFor(() => expect(view.getByText("Submitted")).toBeTruthy());
   expect(view.queryByRole("button")).toBeNull();
 });
+test("a choice left empty is the field focused, and is sent once picked", async () => {
+  const answers: unknown[] = [];
+  const view = render(
+    <FormCard
+      status="executing"
+      args={{
+        title: "When",
+        fields: [
+          {
+            id: "when",
+            label: "When",
+            type: "select",
+            options: ["Today", "Tomorrow"],
+            required: true,
+          },
+        ],
+      }}
+      respond={async (answer: unknown) => {
+        answers.push(answer);
+      }}
+    />,
+  );
+  const choice = view.getByRole("combobox", { name: "When" });
+  await user.click(view.getByRole("button", { name: "Submit answers" }));
+  expect(view.getByText("When is required.")).toBeTruthy();
+  expect(document.activeElement).toBe(choice);
+  expect(choice.getAttribute("aria-invalid")).toBe("true");
+  await user.click(choice);
+  await user.click(await view.findByRole("option", { name: "Tomorrow" }));
+  await user.click(view.getByRole("button", { name: "Submit answers" }));
+  await waitFor(() => expect(view.getByText("Submitted")).toBeTruthy());
+  expect(answers).toEqual([
+    { status: "submitted", values: { when: "Tomorrow" } },
+  ]);
+});
 test("completed SDK results show saved values and never offer another submission", () => {
   const view = render(
     <FormCard
