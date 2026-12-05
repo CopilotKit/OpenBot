@@ -68,7 +68,7 @@ import { queryClient } from "@/query-client";
  *
  * Shown over the app as a window of its own, the browser carries the window's own controls in its frame: whose
  * browser it is at the start of the tabs' row (`start`), the way out at its end (`end`), Take control after Record
- * (`actions`), and a line under the toolbar while there is something to say about the wheel (`notice`).
+ * (`actions`), and a line under the toolbar when there is something to say that the toolbar doesn't (`notice`).
  *
  * Until the Bot's browser has first answered (`state` undefined) there are no tabs or address, only a plain top row
  * with those controls over the screen: and the screen keeps its place in the tree when the bar arrives, so its live
@@ -96,7 +96,7 @@ export function BotBrowserBar({
   end?: ReactNode;
   /** After Record in the toolbar: Take control. */
   actions?: ReactNode;
-  /** A line under the toolbar: who has the wheel, when it is worth saying. */
+  /** A line under the toolbar: what the Bot asked for, or why the wheel can't be had, when there is one. */
   notice?: ReactNode;
   children: ReactNode;
 }) {
@@ -393,7 +393,13 @@ function BotToolbar({
               Someone is recording
             </span>
           ) : (
-            <RecordingBar recording={recording} words={TEACH_WORDS}>
+            // Quiet beside the wheel's button, the action this toolbar is for: two solid buttons side by side, Record
+            // and Hand back, were the loudest thing over the Bot's page.
+            <RecordingBar
+              recording={recording}
+              variant="ghost"
+              words={TEACH_WORDS}
+            >
               {/*
                 Narration is always offered where Record is, with the wheel or without: the switch only keeps the
                 person's choice. Their microphone opens only while their own recording runs, which takes the wheel.
@@ -471,7 +477,7 @@ function RecordRefused({ reason }: { reason: string }) {
   return (
     <Popover>
       <PopoverTrigger
-        className={buttonVariants({ size: "sm", variant: "outline" })}
+        className={buttonVariants({ size: "sm", variant: "ghost" })}
       >
         Record
       </PopoverTrigger>
