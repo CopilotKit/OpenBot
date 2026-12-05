@@ -131,8 +131,7 @@ export function SubtaskStep({
     return (
       <li className="min-w-0">
         <a
-          aria-current={opens.openId === toolCallId ? "true" : undefined}
-          className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           href={opens.hrefOf(toolCallId)}
           onClick={(event) => {
             // A new tab or window is the browser's, as for any link.

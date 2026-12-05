@@ -10,8 +10,6 @@ export type OpenSubtask = {
   hrefOf: (toolCallId: string) => string;
   /** Open it here. */
   open: (toolCallId: string) => void;
-  /** The subtask open now, if one is: its row says so. */
-  openId?: string | undefined;
 };
 
 export const OpenSubtaskContext = createContext<OpenSubtask | null>(null);
