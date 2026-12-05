@@ -11,12 +11,16 @@ import {
   readableBunEnv,
 } from "./flaky-tests";
 import {
+  GitHub,
   type Issue,
+  LEAVE_FOR_OTHERS,
+  MAX_REQUESTS,
   ownerOf,
   plan,
   type RunNotes,
   readState,
   renderBody,
+  watchRun,
 } from "./flaky-tests-watch";
 
 /**
@@ -58,12 +62,35 @@ let server: ReturnType<typeof Bun.serve>;
 let summaryDir: string;
 /** Every request the fake GitHub was sent. */
 let requests = 0;
+/** When set, the fake answers as GitHub does once the token's hour is spent. */
+let rateLimited = false;
 
 beforeAll(() => {
   server = Bun.serve({
     port: 0,
     fetch(request) {
       requests += 1;
+      if (rateLimited) {
+        // GitHub's answer to a token past its primary rate limit.
+        return Response.json(
+          {
+            message:
+              "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID.",
+            documentation_url:
+              "https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting",
+            status: "403",
+          },
+          {
+            status: 403,
+            headers: {
+              "x-ratelimit-limit": "1000",
+              "x-ratelimit-remaining": "0",
+              "x-ratelimit-used": "1000",
+              "x-ratelimit-resource": "core",
+            },
+          },
+        );
+      }
       const url = new URL(request.url);
       if (
         url.pathname !== `/repos/${REPOSITORY}/issues` ||
@@ -322,9 +349,11 @@ describe("the token stays out of the test steps", () => {
       jobs: Record<
         string,
         {
+          needs?: string | string[];
           steps?: {
             uses?: string;
             run?: string;
+            with?: Record<string, unknown>;
             env?: Record<string, unknown>;
           }[];
         }
@@ -334,6 +363,14 @@ describe("the token stays out of the test steps", () => {
     const jobs = Object.entries(workflow.jobs).filter(([, job]) =>
       (job.steps ?? []).some((step) => runsTests.test(step.run ?? "")),
     );
+    // Regression, 5 December: each test job read the issues itself, a request a job, and with the
+    // watch the repository's token ran out. `changes` reads them once a run, for every job.
+    const reads = Object.entries(workflow.jobs).filter(([, job]) =>
+      (job.steps ?? []).some((step) =>
+        /flaky-tests\.ts quarantine/.test(step.run ?? ""),
+      ),
+    );
+    expect(reads.map(([id]) => id)).toEqual(["changes"]);
     expect(jobs.map(([id]) => id).sort()).toEqual([
       "app-browser",
       "app-browser-desktop",
@@ -347,9 +384,16 @@ describe("the token stays out of the test steps", () => {
         (step) => step.uses === "$/.github/actions/flaky-tests-quarantine",
       );
       const first = steps.findIndex((step) => runsTests.test(step.run ?? ""));
-      expect({ id, listFirst: list >= 0 && list < first }).toEqual({
+      expect({
+        id,
+        listFirst: list >= 0 && list < first,
+        from: steps[list]?.with?.list,
+        needs: [job.needs ?? []].flat().includes("changes"),
+      }).toEqual({
         id,
         listFirst: true,
+        from: `${"$"}{{ needs.changes.outputs.flaky_tests }}`,
+        needs: true,
       });
       for (const step of steps) {
         if (!runsTests.test(step.run ?? "")) continue;
@@ -362,20 +406,34 @@ describe("the token stays out of the test steps", () => {
   });
 });
 
-test("the watch reads the notes of every job that runs tests, and of no other", () => {
+test("the watch reads the notes of every job that runs tests, and of no other, after a queue or main run, one at a time", () => {
   // Reading every job's annotations took the backend's first sweep past its time; the watch reads
   // only the jobs JOBS names, so it must name each one a note can come from.
   const watch = Bun.YAML.parse(
     readFileSync(join(ROOT, ".github/workflows/flaky-tests.yml"), "utf8"),
   ) as {
     on: Record<string, unknown>;
-    jobs: { watch: { steps: { env?: Record<string, string> }[] } };
+    jobs: {
+      watch: {
+        if: string;
+        concurrency: { group: string; "cancel-in-progress": boolean };
+        steps: { env?: Record<string, string> }[];
+      };
+    };
   };
-  // On a timer, not after every run: one sweep per run used the token's requests over and over.
+  // Woken by one finished run, which is all it reads; never a scan of past runs on a timer.
   expect(Object.keys(watch.on).sort()).toEqual([
-    "schedule",
     "workflow_dispatch",
+    "workflow_run",
   ]);
+  expect(watch.jobs.watch.if).not.toContain("pull_request");
+  expect(watch.jobs.watch.if).toContain(
+    "github.event.workflow_run.event == 'merge_group'",
+  );
+  expect(watch.jobs.watch.concurrency).toEqual({
+    group: "flaky-tests",
+    "cancel-in-progress": false,
+  });
   const pattern = watch.jobs.watch.steps.find((step) => step.env?.JOBS)?.env
     ?.JOBS;
   expect(pattern).toBeDefined();
@@ -391,6 +449,241 @@ test("the watch reads the notes of every job that runs tests, and of no other", 
     );
     expect({ id, named }).toEqual({ id, named: tests });
   }
+});
+
+describe("the repository's token is shared: a rate limit never fails CI", () => {
+  test("a read of the tests set aside that GitHub refuses for its rate limit sets nothing aside, warns, and the step passes", async () => {
+    // Regression, 5 December: the token's hour ran out and held up a deploy. The read must cost one
+    // request, and a refusal must cost the test steps nothing.
+    openIssues = [watched(101, "a flaky group > passes every time")];
+    rateLimited = true;
+    try {
+      const list = join(summaryDir, `${crypto.randomUUID()}.json`);
+      const before = requests;
+      const read = Bun.spawn(
+        ["bun", "scripts/flaky-tests.ts", "quarantine", list],
+        {
+          cwd: ROOT,
+          env: childEnv({
+            GITHUB_REPOSITORY: REPOSITORY,
+            GH_TOKEN: "test-token",
+          }),
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const said = await new Response(read.stdout).text();
+      expect(await read.exited).toBe(0);
+      expect(requests - before).toBe(1);
+      expect(said).toContain("::warning title=Tests set aside::");
+      expect(said).toContain("HTTP 403 (rate limit)");
+      expect(JSON.parse(readFileSync(list, "utf8"))).toEqual({
+        tests: {},
+        error: "GitHub answered HTTP 403 (rate limit)",
+      });
+      // The test step, with that list: nothing set aside, and a run that passes still passes.
+      const run = await wrapped(["flaky.fixture.ts"], false);
+      expect(run.exitCode).toBe(0);
+    } finally {
+      rateLimited = false;
+    }
+  }, 60_000);
+});
+
+describe("the watch of one finished run makes a bounded number of requests", () => {
+  /** A fake GitHub for one run of CI: its jobs, their notes, the issues, and every write. */
+  const FAKE_REPOSITORY = "CopilotKit/OpenBot";
+  let fake: ReturnType<typeof Bun.serve>;
+  let calls: string[] = [];
+  let jobs = 0;
+  let notes = 0;
+  let warnings = false;
+  let remaining = 4000;
+
+  beforeAll(() => {
+    fake = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        calls.push(`${request.method} ${url.pathname}`);
+        const headers = { "x-ratelimit-remaining": String(remaining) };
+        if (remaining === 0) {
+          return Response.json(
+            { message: "API rate limit exceeded for installation." },
+            { status: 403, headers },
+          );
+        }
+        const path = url.pathname.replace(`/repos/${FAKE_REPOSITORY}`, "");
+        if (path === "/check-suites/7/check-runs") {
+          // The check runs API's shape: a page of a run's jobs, a hundred at most.
+          const page = Number(url.searchParams.get("page") ?? 1);
+          // Every third job runs tests; each job that ran a test set aside carries the note, and
+          // when `warnings`, every job carries a warning of its own as well.
+          const all = Array.from({ length: jobs }, (_, index) => ({
+            id: 1000 + index,
+            name:
+              index % 3 === 0
+                ? `tests (shard ${index} of ${jobs})`
+                : `component dockerfile (agent-${index})`,
+            output: {
+              annotations_count:
+                (index % 3 === 0 && index < notes * 3 ? 1 : 0) +
+                (warnings ? 1 : 0),
+            },
+          }));
+          return Response.json(
+            {
+              total_count: all.length,
+              check_runs: all.slice((page - 1) * 100, page * 100),
+            },
+            { headers },
+          );
+        }
+        const annotations = /^\/check-runs\/(\d+)\/annotations$/.exec(path);
+        if (annotations) {
+          const id = Number(annotations[1]);
+          return Response.json(
+            [
+              {
+                title: "Node.js 20 is deprecated",
+                annotation_level: "warning",
+                message: "…",
+              },
+              ...(id - 1000 < notes * 3
+                ? [
+                    {
+                      title: "Flaky tests",
+                      annotation_level: "notice",
+                      message: `Set aside, passed: test ${id} (in app/tests/t${id}.test.tsx)`,
+                    },
+                  ]
+                : []),
+            ],
+            { headers },
+          );
+        }
+        if (path === "/issues" && request.method === "GET") {
+          return Response.json(
+            Array.from({ length: notes }, (_, index) => ({
+              number: 10 + index,
+              title: `Flaky test: test ${1000 + index * 3}`,
+              state: "open",
+              created_at: "2026-12-01T00:00:00Z",
+              body: renderBody({
+                v: 1,
+                review: "2026-12-30",
+                since: "2026-12-01",
+                streak: 1,
+                failures: 1,
+                runs: [1],
+              }),
+            })),
+            { headers },
+          );
+        }
+        if (/^\/issues\/\d+(\/comments)?$/.test(path)) {
+          return Response.json({ number: 1 }, { headers });
+        }
+        return Response.json(
+          { message: "Not Found" },
+          { status: 404, headers },
+        );
+      },
+    });
+  });
+  afterAll(() => fake.stop(true));
+
+  const run = {
+    id: 5,
+    html_url: "https://github.com/CopilotKit/OpenBot/actions/runs/5",
+    check_suite_id: 7,
+    event: "merge_group",
+  };
+  const watch = async () => {
+    calls = [];
+    const github = new GitHub(`http://127.0.0.1:${fake.port}`, "t");
+    const said = await watchRun(github, FAKE_REPOSITORY, run, {
+      jobs: /^tests \(/,
+      dryRun: false,
+      now: new Date("2026-12-05T00:00:00Z"),
+    }).catch((error: Error) => [`Stopped: ${error.message}`]);
+    return { github, said };
+  };
+
+  test("a run that left no note costs one request", async () => {
+    jobs = 45;
+    notes = 0;
+    warnings = false;
+    const { github, said } = await watch();
+    // The jobs' list, and nothing else: no job that runs tests carries an annotation.
+    expect(calls).toEqual([
+      "GET /repos/CopilotKit/OpenBot/check-suites/7/check-runs",
+    ]);
+    expect(github.requests).toBe(1);
+    expect(said.join("\n")).toContain("left no note");
+  });
+
+  test(`a run of 150 jobs, every one annotated and every test job with notes, stays within ${MAX_REQUESTS} requests`, async () => {
+    jobs = 150;
+    notes = 50;
+    warnings = true;
+    const { github, said } = await watch();
+    expect(calls.length).toBe(github.requests);
+    expect(calls.length).toBeLessThanOrEqual(MAX_REQUESTS);
+    // Two pages of jobs, at most 12 jobs' notes, the issues once, and then the writes until the
+    // budget is spent, which ends the watch with a warning rather than more requests.
+    expect(calls.filter((call) => call.endsWith("/check-runs")).length).toBe(2);
+    expect(
+      calls.filter((call) => call.endsWith("/annotations")).length,
+    ).toBeLessThanOrEqual(12);
+    expect(
+      calls.filter((call) => call === "GET /repos/CopilotKit/OpenBot/issues"),
+    ).toHaveLength(1);
+    expect(said.join("\n")).toContain(
+      `the ${MAX_REQUESTS} requests one watch may`,
+    );
+  });
+
+  test(`a token with fewer than ${LEAVE_FOR_OTHERS} requests left this hour stops the watch at its first`, async () => {
+    jobs = 45;
+    notes = 5;
+    remaining = LEAVE_FOR_OTHERS - 1;
+    try {
+      const { said } = await watch();
+      expect(calls).toHaveLength(1);
+      expect(said.join("\n")).toContain("kept for other workflows");
+    } finally {
+      remaining = 4000;
+    }
+  });
+
+  test("the watch never fails: a rate limit is a warning, and it exits 0", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "flaky-watch-"));
+    const event = join(dir, "event.json");
+    await Bun.write(event, JSON.stringify({ workflow_run: run }));
+    remaining = 0;
+    try {
+      const proc = Bun.spawn(["bun", "scripts/flaky-tests-watch.ts"], {
+        cwd: ROOT,
+        env: {
+          ...childEnv(),
+          GITHUB_API_URL: `http://127.0.0.1:${fake.port}`,
+          GITHUB_REPOSITORY: FAKE_REPOSITORY,
+          GITHUB_EVENT_PATH: event,
+          GH_TOKEN: "t",
+          JOBS: "^tests \\(",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const said = await new Response(proc.stdout).text();
+      expect(await proc.exited).toBe(0);
+      expect(said).toContain("::warning title=Flaky tests watch::Stopped:");
+    } finally {
+      remaining = 4000;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("reading bun's output", () => {

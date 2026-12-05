@@ -7,6 +7,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
+import { BotLookProvider } from "@/components/agents/bot-look";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -27,9 +28,13 @@ import { queryClient } from "@/query-client";
  * Bots panel and the shell are the app's own, as `AppFrame` in `routes/_authed/_app.tsx` draws them.
  * OpenBot's API is the test's routes, and the page is only its heading, which says where the app is
  * and which Bot a new conversation is for (home's box locked to a Bot, `/?bot=`, or
- * `/channel/new?agent=`). `?path=` is the page it opens on.
+ * `/channel/new?agent=`). `?path=` is the page it opens on. `?look=orb` draws Bots as orbs
+ * everywhere, as a skin that opts in does (`botLook`); without it they are faces where the skin
+ * decides, as with no skin.
  */
-const path = new URLSearchParams(location.search).get("path") ?? "/bots";
+const query = new URLSearchParams(location.search);
+const path = query.get("path") ?? "/bots";
+const look = query.get("look") === "orb" ? "orb" : "face";
 
 setCurrentOrganization("default");
 
@@ -91,8 +96,10 @@ const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <RouterProvider router={router as never} />
-      </TooltipProvider>
+      <BotLookProvider value={look}>
+        <TooltipProvider>
+          <RouterProvider router={router as never} />
+        </TooltipProvider>
+      </BotLookProvider>
     </QueryClientProvider>,
   );

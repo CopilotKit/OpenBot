@@ -17,10 +17,14 @@
  * that median by nothing, a job that has crept moves it over. The last runs' times live in the
  * workflow's `CI budget record` issue, which each run adds its own to, so a run reads only its own
  * jobs (the Actions token has 1,000 API requests an hour for the whole repository). A job or a run
- * over budget opens a `ci-budget` issue and fails this job, until it is back under, when its issue
- * is closed. Should GitHub's API fail or refuse (a rate limit), this warns and stops, green. After a run on a pull request, the jobs it started are held to the most
- * its workflow files say a pull request can start, which a matrix known only at run time could
- * outgrow. scripts/ci-budgets.test.ts holds every job to having a budget.
+ * over budget opens a `ci-budget` issue and a warning, until it is back under, when its issue is
+ * closed. It does not fail this job: that would mark main not green, and Staging deploys only green
+ * main. Should GitHub's API fail or refuse (a rate limit), this warns and stops, green.
+ *
+ * After a run on a pull request, the jobs it started are held to the most its workflow files say a
+ * pull request can start, which a matrix known only at run time could outgrow; a branch cut before
+ * the budget had its `limits` is not counted. scripts/ci-budgets.test.ts holds every job to having
+ * a budget, and fails a pull request over the limits.
  *
  * Runs from forks are left alone: their logs are not ours to turn into issue titles.
  *
@@ -32,6 +36,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type BudgetFile,
   type Budgets,
   budgetFor,
   fold,
@@ -346,7 +351,7 @@ const FLAKY_BODY =
 const FLAKY_JOB_BODY =
   "A job that failed and then passed on the same commit, with no change to the code, and whose log names no failing test: a runner, a download or a service the job waits on. Each comment below is one time it happened, with the errors from its log.";
 const BUDGET_BODY =
-  "A CI job, or a whole run, is over its budget in .github/ci-budgets.json: its median over its last runs on main and in the merge queue, where timings are steady, is longer than the budget. One slow run does not do that; a job that has grown slower does. CI watch fails on every such run until it is back under, and then closes this. Make it fast again, or raise the budget in a pull request that says why.";
+  "A CI job, or a whole run, is over its budget in .github/ci-budgets.json: its median over its last runs on main and in the merge queue, where timings are steady, is longer than the budget. One slow run does not do that; a job that has grown slower does. CI watch warns on every such run until it is back under, and then closes this. Make it fast again, or raise the budget in a pull request that says why.";
 const COUNT_BODY =
   "A push to a pull request started more jobs than its workflow files allow (.github/ci-budgets.json, `pull request jobs` and `matrix legs`): a matrix known only once the run starts gave it more legs than its cap. Each comment below is one run that did. Start fewer, or raise the cap in a pull request that says why.";
 
@@ -379,6 +384,16 @@ export function recordBody(
       return `| ${quiet(job, 120)} | ${m ? m.median.toFixed(1) : "–"} | ${budget ?? "–"} | ${list.map((s) => s.minutes.toFixed(1)).join(", ")} |`;
     });
   return `${RECORD_BODY}\n\n| Job | Median | Budget | Last runs, newest first |\n|---|---|---|---|\n${rows.join("\n")}\n\n${writeLedger(ledger)}`;
+}
+
+/**
+ * A run's own budget file, when it has the repository's `limits`: a branch cut before they existed
+ * (or with no budget file at all) has none, and its job count cannot be checked against them.
+ */
+export function budgetsWithLimits(root: string): BudgetFile | undefined {
+  if (!existsSync(join(root, ".github/ci-budgets.json"))) return undefined;
+  const file = readBudgets(root);
+  return file.limits && typeof file.limits === "object" ? file : undefined;
 }
 
 /** At most this many stale issues closed in one run, two requests each. */
@@ -551,7 +566,12 @@ async function main() {
         say(
           `${filed} (median ${m.median.toFixed(1)} minutes over ${m.samples.length} runs, budget ${m.budget})`,
         );
-        failed = true;
+        // Reported, not failed: a red CI watch on main marks main not green, and Staging (and any
+        // other pick of green main) would skip every commit until the job is fast again, though
+        // every real check passed. The issue tracks it; a pull request's own budget check fails.
+        console.log(
+          `::warning title=CI over budget::${quiet(`${run.name} / ${m.job}: median ${m.median.toFixed(1)} minutes, budget ${m.budget}`, 300)}`,
+        );
       }
       // Every other open issue of this workflow's: its job is back under budget, or, once the
       // record has seen enough runs, never runs where times are held (a pull request's own job).
@@ -595,14 +615,21 @@ async function main() {
         treeArgument > 0 && existsSync(process.argv[treeArgument + 1] ?? "")
           ? (process.argv[treeArgument + 1] as string)
           : ROOT;
-      const count = pullRequestJobs(
-        join(tree, ".github/workflows"),
-        repository,
-        readBudgets(tree),
-      );
-      const most = total(count, run.name);
+      const treeBudgets = budgetsWithLimits(tree);
+      const count = treeBudgets
+        ? pullRequestJobs(
+            join(tree, ".github/workflows"),
+            repository,
+            treeBudgets,
+          )
+        : undefined;
+      const most = count ? total(count, run.name) : 0;
       const ran = started(jobs);
-      if (most > 0 && ran > most) {
+      if (!count) {
+        say(
+          "This pull request's branch has no budget limits in its .github/ci-budgets.json (it predates them), so its job count is not checked.",
+        );
+      } else if (most > 0 && ran > most) {
         say(
           upsertIssue(
             repository,

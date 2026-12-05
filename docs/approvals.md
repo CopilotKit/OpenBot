@@ -80,7 +80,8 @@ too. Each change is on the audit trail.
 You are asked once. A Bot OpenBot runs is told that OpenBot asks before these, so it doesn't put
 its own approval card in front of OpenBot's (`ASKING_GUIDANCE` in `shared/bot-prompt.ts`). A tool
 its app marks destructive can be called anything, so its description, as the Bot is offered it, also
-says that OpenBot asks before it runs (`DESTRUCTIVE_TOOL_NOTE`). A remote Bot is told the same for
+says that OpenBot asks before it runs on anything that was already there, and not on what the Bot
+made in this conversation (`DESTRUCTIVE_TOOL_NOTE`). A remote Bot is told the same for
 the apps and tools OpenBot gives it, and told to ask you itself before one of its own tools does
 something that cannot be undone, because its own tools don't go through this policy
 (`BROUGHT_BOT_ASKING_GUIDANCE`).
@@ -109,6 +110,23 @@ change, which asks only when Extra vigilant or a rule says so.
 With Extra vigilant off, a Bot reads and makes ordinary changes without asking: drafting
 an email, editing your documents, creating a calendar event for yourself, labelling mail, saving a
 page, writing a file on its own computer.
+
+**What a Bot made in this conversation is its own new work.** When a Bot makes a page, a document, a
+sheet, a file, an event, a draft, a record or a folder in one of your apps, then changes or deletes
+it later in the same conversation (fixing a heading, fitting a document on two pages, colouring a
+sheet's rows, removing a draft it no longer needs), that doesn't ask: nothing you had is changed.
+It holds for every app and every Bot, connected Bots included, in a conversation you are watching and
+in a routine or task nobody is watching, whether the Bot names the thing by its id or by its address.
+What the Bot made is known from what the app answered when it made it, never from what the Bot says.
+The thing it was made in (a folder, a parent page, a calendar) stays yours.
+
+It stops being the Bot's own once it reaches other people: sending, sharing or posting it asks as
+always, and after that, deleting it asks too. A change that also names something of yours asks. In
+another conversation it asks as before. Paying and account settings ask whatever the thing is. A
+kind an admin closed, a rule that asks, Auto-review and Extra vigilant still apply to it. This is
+how Claude Code treats what it made in a session: its auto mode deletes "the exact jobs Claude
+created earlier in the same session" and blocks destroying files "that existed before the session"
+([permission modes](https://code.claude.com/docs/en/permission-modes)).
 
 A Bot's own computer is its scratch space. Writing, reading and deleting files there, and the
 commands it runs there, are not account actions and don't ask unless Extra vigilant,
