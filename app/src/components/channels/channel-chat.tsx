@@ -56,6 +56,7 @@ import {
   answerPersonQuestionMutationOptions,
   approvalQueueOptions,
   approvalsWaiting,
+  finishedInConversation,
   type LeftCall,
   leftAnswers,
   leftInConversation,
@@ -131,10 +132,10 @@ import {
 } from "@/lib/copilot/kept-transcripts";
 import {
   askRunEnding,
-  endedWhole,
   askRunGoing,
   askRunLiveness,
   askTimes,
+  endedWhole,
   finishedRunId,
   lastRunFailure,
   type QuietEnding,
@@ -2041,6 +2042,25 @@ export function ChannelChat({
     if (wasCarryingOn.current && !carryingOn) pullHistoryRef.current?.();
     wasCarryingOn.current = carryingOn;
   }, [carryingOn]);
+  /*
+   * AND WHEN ONE FINISHED WITHOUT THIS TAB SEEING IT CARRIED ON. A short carried-on turn can be over
+   * before the queue is next read, so "carrying on" above never turns true and never turns back:
+   * the conversation kept the step it stopped on, with neither the card the Bot asked next nor its
+   * reply, until a reload (PX-45). Any request of this conversation newly `completed` reads it
+   * again. Not on the first read, which only says what had finished before this tab opened.
+   */
+  const finished =
+    useQuery({
+      ...approvalQueueOptions(),
+      select: (queue) => finishedInConversation(queue, channel.threadId),
+    }).data ?? null;
+  const lastFinished = useRef<string | null>(null);
+  useEffect(() => {
+    if (finished === null) return;
+    if (lastFinished.current !== null && lastFinished.current !== finished)
+      pullHistoryRef.current?.();
+    lastFinished.current = finished;
+  }, [finished]);
   /*
    * THE SERVER GAVE THE TURN UP. It did what the person decided, and could not carry the
    * conversation on after it (the conversation's lock held by another run, or the platform down, for
