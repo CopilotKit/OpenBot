@@ -224,7 +224,7 @@ describe.skipIf(!asked)(
         for (const width of WIDTHS) {
           const name = `${engine}-${theme}-${width}`;
 
-          test(`made good a moment later, is a quiet folded line above the file, never a failure, in ${engine}, ${theme}, at ${width}px`, async () => {
+          test(`made good a moment later, is a row of the turn's folded line above the file, never a failure, in ${engine}, ${theme}, at ${width}px`, async () => {
             const page = await open(engine, theme, width, "mended");
             try {
               await shoot(page, `failed-send-alone-mended-${name}`);
@@ -235,25 +235,25 @@ describe.skipIf(!asked)(
               // Nothing on the page says it went wrong.
               expect(await page.getByText(NOT_SENT).count()).toBe(0);
               expect(await page.getByText(DECK_MISSING).count()).toBe(0);
-              // The miss is one folded line between the Bot's words and the deck.
-              const line = page.getByText(TRIED, { exact: true });
-              expect(await line.count()).toBe(1);
-              expect(await line.isVisible()).toBe(true);
-              const words = (await page.locator("body").innerText()).replace(
-                /\s+/g,
-                " ",
-              );
-              // WebKit leaves out of the page's words a count squeezed to nothing at a phone's width.
-              expect(words).toMatch(
-                new RegExp(
-                  `as a Google Slides deck\\. ${TRIED}( 1 issue)? ${DECK_FILE.name}`,
-                ),
-              );
+              // The miss is a row of the turn's line, which folds as a turn's does, counting it as
+              // one issue; the deck is under it, not in it (`TurnLine`).
+              const turn = page.locator('details[data-slot="turn-line"]');
+              await turn.waitFor();
+              expect(
+                await turn.evaluate((line) => line.hasAttribute("open")),
+              ).toBe(false);
+              const summary = turn.locator(":scope > summary");
+              expect(await summary.textContent()).toContain("1 issue");
+              expect(
+                await deck.evaluate((card) => card.closest("details") === null),
+              ).toBe(true);
               expect(await overflows(page)).toBe(false);
 
               // Opened, it says what was tried and why nothing arrived, inside the column.
-              await line.click();
-              const steps = page.getByRole("list", { name: "Tool steps" });
+              await summary.click();
+              const steps = turn
+                .getByRole("list", { name: "Tool steps" })
+                .filter({ hasText: "Send a file" });
               await steps.waitFor();
               expect(await steps.getByText("Send a file").count()).toBe(1);
               expect(await steps.getByText(DECK_MISSING).isVisible()).toBe(
