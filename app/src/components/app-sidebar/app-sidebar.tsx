@@ -53,7 +53,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   return (
     <Sidebar
-      // A slab on the window, the window showing at its edges and in the seam beside the page.
+      // A slab on the window, the window showing at its edges and between its corners and the page's.
       className={cn("overflow-hidden", SIDEBAR_SLAB)}
       collapsible="icon"
       variant="inset"

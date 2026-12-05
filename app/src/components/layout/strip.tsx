@@ -86,13 +86,13 @@ export const stripItemClassName = cn(
 
 /**
  * The look of one section on the strip: its icon in a circle that half fills on hover, as far as a
- * row of the panel does on its way to being chosen. The open section's icon is in the text's color,
- * the others muted, and a notch marks the sidebar's edge beside it (`OpenNotch`). The button is as
- * wide as the strip, so the notch at the strip's edge is part of it.
+ * row of the panel does on its way to being chosen. Every section's icon is in the text's color, as
+ * the design draws them; the open section's is filled where it has a filled face (`openIcon`), and a
+ * notch marks the sidebar's edge beside it (`OpenNotch`). The button is as wide as the strip, so the
+ * notch at the strip's edge is part of it.
  */
 const stripSectionClassName = cn(
-  "group/strip-item relative flex h-10 w-full shrink-0 items-center justify-center text-muted-foreground outline-hidden transition-colors",
-  "hover:text-sidebar-foreground data-active:text-sidebar-foreground",
+  "group/strip-item relative flex h-10 w-full shrink-0 items-center justify-center text-sidebar-foreground outline-hidden transition-colors",
 );
 
 /**
@@ -121,13 +121,16 @@ function OpenNotch() {
  * button's name. A link when its section is a page (`render={<Link … />}`), a button otherwise. An
  * open section's link is the current page, and an open section's button is pressed.
  *
- * `end` is drawn on the icon's circle, top right: a count waiting on the person, a recording's dot.
+ * `openIcon` is the icon's filled face, drawn while the section is open; a section without one keeps
+ * its outline. `end` is drawn on the icon's circle, top right: a count waiting on the person, a
+ * recording's dot.
  * Its own words are read after the section's name. `tooltip` is what there is to say beyond the
  * name (a recording in progress), written under the name in the same tooltip.
  */
 export function StripItem({
   label,
   icon: ItemIcon,
+  openIcon: OpenIcon,
   active = false,
   end,
   tooltip,
@@ -138,12 +141,15 @@ export function StripItem({
   React.ComponentProps<"button"> & {
     label: string;
     icon: Icon;
+    /** The icon's filled face, for the open section. */
+    openIcon?: Icon;
     active?: boolean;
     end?: ReactNode;
     /** What the tooltip says under the name, when there is more to say (a recording in progress). */
     tooltip?: ReactNode;
   }) {
   const isButton = render === undefined;
+  const Glyph = active && OpenIcon ? OpenIcon : ItemIcon;
   const item = useRender({
     defaultTagName: "button",
     render: <TooltipTrigger render={render} />,
@@ -160,7 +166,7 @@ export function StripItem({
               className="flex size-10 items-center justify-center rounded-full ring-sidebar-ring transition-colors group-hover/strip-item:bg-sidebar-accent/50 group-focus-visible/strip-item:ring-2 [&_svg]:size-4.5 [&_svg]:shrink-0"
               data-slot="strip-icon"
             >
-              <ItemIcon aria-hidden="true" />
+              <Glyph aria-hidden="true" />
             </span>
             <span className="sr-only" data-slot="strip-label">
               {label}

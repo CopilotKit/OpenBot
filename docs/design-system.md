@@ -45,7 +45,7 @@ A screen is a few surfaces, one on another. Each level has its token, and the to
 
 | Level | Token | What it is | Edge and shadow |
 | --- | --- | --- | --- |
-| Window | `window` | What the sidebar and the page lie on, with its dots: the window's edges and the seam between the two. The darkest in light; in dark lifted above the slabs, as the design draws it. | None |
+| Window | `window` | What the sidebar and the page lie on, with its dots: the window's edges, and the dip between their corners where the two meet. The darkest in light; in dark lifted above the slabs, as the design draws it. | None |
 | Frame | `sidebar` | The sidebar's slab: the strip, and the row of the window's buttons. | None |
 | Panel | `background` | What the page sits in. | None |
 | Card | `card` | A group on the panel: a form, a table, one thing such as a Bot's tile. The lightest. | A hairline border, no shadow |
@@ -146,7 +146,10 @@ icons a screen draws with. What it leaves to this page:
 - **One typeface and one icon set, in every app.** Figtree and Hugeicons' free set today, in the
   web app, OpenBot Desktop and the extension. Changing either is a change for all three at once,
   agreed first. It never lands in one app. Figtree covers Latin only: Cyrillic, Greek and other
-  scripts are drawn in the system's face, and nothing loads a second face for them.
+  scripts are drawn in the system's face, and nothing loads a second face for them. The one
+  exception is the sidebar strip's five section icons (Conversations, Bots, Routines, Skills and
+  Apps): the design's own drawings, an outline and a filled face for the open section, in
+  `components/icons/strip.tsx`. No other icon joins them.
 - **Draw with tokens, not with pictures.** A picture has one set of colors: it can't follow dark
   mode, a skin or a customer's theme. Draw interface parts in CSS or as an SVG that takes
   `currentColor`. A picture that is content, such as a screenshot or a photo, is a dependency like
@@ -207,7 +210,7 @@ A change to a token or a primitive changes every screen, so it lands differently
 | [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) | No corner, shadow, text size, `dark:` color or hand-drawn card of a screen's own. |
 | [`app/tests/ui-primitives-look.test.ts`](../app/tests/ui-primitives-look.test.ts) | Every primitive keeps the look's corner and shadow steps, a copied shadcn one included. |
 | [`app/tests/ui-look-theme.test.ts`](../app/tests/ui-look-theme.test.ts) | The one radius, the icons' line, and every line at one strength. |
-| [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module. |
+| [`app/tests/icon-set.test.ts`](../app/tests/icon-set.test.ts) | One icon set in the web app, the extension and OpenBot Desktop, taken from its module, and the strip's five drawings the only glyphs beside it. |
 | [`tokens/tests/slate.test.ts`](../tokens/tests/slate.test.ts) | The grays are one family, in light and in dark. |
 | [`tokens/tests/contrast.test.ts`](../tokens/tests/contrast.test.ts) | Text reads on the surfaces it is set on (4.5:1) and the focus ring shows (3:1), in light and in dark. |
 | [`app/tests/skins.test.ts`](../app/tests/skins.test.ts) | A skin sets every light token for dark too, sets none of the scheme's colors and no radius of its own, and draws each state apart from, and stronger than, the one before. |

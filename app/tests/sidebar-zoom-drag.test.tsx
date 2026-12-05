@@ -396,10 +396,10 @@ describe.skipIf(!asked)("the sidebar's edge at any zoom", () => {
       for (const [engine, browser] of engines) {
         const page = await open(browser, shape, ZOOMED);
         try {
-          // 312px by default, which fits in two-fifths of the zoomed window (dragged out, below, it
+          // 308px by default, which fits in two-fifths of the zoomed window (dragged out, below, it
           // stops at two-fifths).
           expect(await measured(page)).toMatchObject({
-            width: Math.min(312, ZOOMED_MOST),
+            width: Math.min(308, ZOOMED_MOST),
             window: ZOOMED.width,
           });
           await shot(page, `${engine}-${shape.name}-zoomed`);

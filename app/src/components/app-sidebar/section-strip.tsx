@@ -1,9 +1,16 @@
+import { type Icon, IconArrowsExchange, IconLogout } from "@/components/icons";
 import {
-  type Icon,
-  IconArrowsExchange,
-  IconLogout,
-  IconMessages,
-} from "@/components/icons";
+  IconStripApps,
+  IconStripAppsOpen,
+  IconStripBots,
+  IconStripBotsOpen,
+  IconStripConversations,
+  IconStripConversationsOpen,
+  IconStripRoutines,
+  IconStripRoutinesOpen,
+  IconStripSkills,
+  IconStripSkillsOpen,
+} from "@/components/icons/strip";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -52,6 +59,21 @@ import {
 import { HelpMenu } from "./help-menu";
 import { useSignOut } from "./use-sign-out";
 
+/**
+ * The design's own drawings for five sections, an outline and a filled face for the open one
+ * (components/icons/strip.tsx). The other sections keep the icon the menu gives them.
+ */
+const DRAWN: Partial<Record<SectionId, { icon: Icon; openIcon: Icon }>> = {
+  [CONVERSATIONS]: {
+    icon: IconStripConversations,
+    openIcon: IconStripConversationsOpen,
+  },
+  bots: { icon: IconStripBots, openIcon: IconStripBotsOpen },
+  routines: { icon: IconStripRoutines, openIcon: IconStripRoutinesOpen },
+  skills: { icon: IconStripSkills, openIcon: IconStripSkillsOpen },
+  connections: { icon: IconStripApps, openIcon: IconStripAppsOpen },
+};
+
 /** OpenBot's orb at the top of the strip. It goes home, as the product's name did. */
 function HomeOrb() {
   return (
@@ -89,8 +111,9 @@ function PanelItem({
     <StripItem
       active={current}
       end={end}
-      icon={icon}
+      icon={DRAWN[id]?.icon ?? icon}
       label={label}
+      openIcon={DRAWN[id]?.openIcon}
       onClick={() => {
         // A narrow window's sheet shows the strip and the panel together: nothing to fold.
         if (!isMobile) setOpen(current ? !open : true);
@@ -120,8 +143,9 @@ function PageItem({ item }: { item: NavigationLink }) {
       // Kept open for a page no section owns, it is not that page: shown open, not said current.
       aria-current={page === item.id ? "page" : undefined}
       end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
-      icon={item.icon}
+      icon={DRAWN[item.id]?.icon ?? item.icon}
       label={item.label}
+      openIcon={DRAWN[item.id]?.openIcon}
       /*
        * Already on its page, the link goes nowhere, so the page cannot hand the strip back: a
        * panel opened over it (Bots on Routines) kept its icon lit and Routines could not be chosen.
@@ -271,7 +295,11 @@ export function SectionStrip() {
       }
       header={<HomeOrb />}
     >
-      <PanelItem icon={IconMessages} id={CONVERSATIONS} label="Conversations" />
+      <PanelItem
+        icon={IconStripConversations}
+        id={CONVERSATIONS}
+        label="Conversations"
+      />
       {navigation
         .filter(isNavigationLink)
         .filter((item) => item.section === "primary")

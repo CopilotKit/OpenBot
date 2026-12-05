@@ -39,11 +39,12 @@ const WINDOW = "has-data-[variant=inset]:bg-window window-pattern";
 
 /**
  * A sidebar laid on the window as a slab of its own, for each shell's `Sidebar` (`variant="inset"`):
- * the window's 8px at its edges and half that beside the page, the seam between the two, and the
- * slab's own corners, which round the panel inside it too.
+ * the window's 8px at its edges, none beside the page, which it touches, and the slab's own corners,
+ * which round the panel inside it too. Where it meets the page, `.window-pattern` in styles.css cuts
+ * the design's corners into both.
  */
 export const SIDEBAR_SLAB =
-  "pr-1 *:data-[slot=sidebar-inner]:overflow-hidden *:data-[slot=sidebar-inner]:rounded-lg";
+  "sidebar-slab pr-0 *:data-[slot=sidebar-inner]:overflow-hidden *:data-[slot=sidebar-inner]:rounded-lg";
 
 const PanelAvailableContext = createContext(true);
 

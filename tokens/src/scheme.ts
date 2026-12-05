@@ -44,9 +44,8 @@ export const MEANING = {
   "chart-5": "A chart's fifth series.",
   "empty-pattern-color": "The pattern behind an empty state.",
   window:
-    "The window the sidebar and the page lie on: its edges, and the seam between the two.",
-  "window-foreground":
-    "What is drawn on the window: its dots, and the bar in the notch that marks what is open.",
+    "The window the sidebar and the page lie on: its edges, and the dip between their corners.",
+  "window-foreground": "What is drawn on the window: its dots.",
   sidebar:
     "The frame: the sidebar, the strip and the row of the window's buttons.",
   "sidebar-foreground": "Text in the sidebar.",
