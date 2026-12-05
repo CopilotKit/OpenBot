@@ -12,6 +12,7 @@ import { ChannelAvatar } from "@/components/channels/avatar";
 import { GroupChat } from "@/components/channels/group-chat";
 import { GroupPeopleButton } from "@/components/channels/group-people";
 import { DetailPanel } from "@/components/layout/detail-panel";
+import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
@@ -93,6 +94,7 @@ function GroupBody({
         data-slot="conversation-header"
       >
         <SidebarToggle />
+        <ShellBackButton />
         <ChannelAvatar participantIds={agentIds} size={22} />
         <span className="min-w-0 truncate text-sm tracking-tight">
           {name ?? "Group"}

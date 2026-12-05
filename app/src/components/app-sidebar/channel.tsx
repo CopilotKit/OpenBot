@@ -46,6 +46,7 @@ export const Channel = memo(function Channel({
   emphasis,
   view = "detailed",
   avatar = true,
+  layout = "sidebar",
   "data-slot": slot,
 }: {
   channelId: string;
@@ -68,6 +69,11 @@ export const Channel = memo(function Channel({
   view?: ConversationView;
   /** False under its Bot in the Bots panel: see `ChannelItemContent`. */
   avatar?: boolean;
+  /**
+   * `sidebar`: a rounded row in a panel. `page`: a row of a flat list (`PageRows`), as on the
+   * Conversations page: taller, on the column's edge, with a divider between it and the next.
+   */
+  layout?: "sidebar" | "page";
   /** Names the row's link for tests, as under its Bot in the Bots panel. Draws nothing. */
   "data-slot"?: string;
 }) {
@@ -112,10 +118,14 @@ export const Channel = memo(function Channel({
             type="button"
             className={cn(
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
-              view === "compact"
-                ? "py-1.5 [contain-intrinsic-size:auto_2rem]"
-                : "py-2 [contain-intrinsic-size:auto_3.25rem]",
+              "group/row flex flex-row gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 [content-visibility:auto]",
+              layout === "page"
+                ? // In `PageRows`, which reaches 8px past the column: 8px back in puts the row on
+                  // the column's edge, under the title, with a rounded hover like its other rows.
+                  "min-h-14 rounded-md px-2 py-3 [contain-intrinsic-size:auto_3.5rem]"
+                : view === "compact"
+                  ? "px-2.5 rounded-lg py-1.5 [contain-intrinsic-size:auto_2rem]"
+                  : "px-2.5 rounded-lg py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{
               className: "bg-sidebar-accent text-sidebar-accent-foreground",
