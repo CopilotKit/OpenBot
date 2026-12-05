@@ -395,7 +395,7 @@ const workLine = (page: Page) =>
   page
     .locator("details.tool-line > summary", {
       // After the app's mark (Google's "G" here), so not anchored to the start.
-      hasText: /Worked through \d+ steps?/,
+      hasText: /[Ww]orked through \d+ steps?/,
     })
     .locator("..");
 

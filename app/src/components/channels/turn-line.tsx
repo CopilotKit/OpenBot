@@ -239,6 +239,8 @@ export function TurnLine({
       ? "Worked on it"
       : `Worked through ${steps} ${steps === 1 ? "step" : "steps"}`;
   const lead = !running && apps.length === 1 ? appName(apps[0] ?? "") : null;
+  // After the app's name, what was done goes on in lower case: "Google Calendar  worked through 2 steps".
+  const said = lead ? label.charAt(0).toLowerCase() + label.slice(1) : label;
   const [firstStep] = items.flatMap((item) =>
     item.kind === "tools"
       ? item.steps.map(stepDetails)
@@ -325,7 +327,7 @@ export function TurnLine({
              * as the "Thinking" line of its own did (`role="status"`: progress, not an interruption).
              */}
             <span className="shrink-0 whitespace-nowrap" role="status">
-              {label}
+              {said}
             </span>
             {issues ? (
               <span className="truncate">

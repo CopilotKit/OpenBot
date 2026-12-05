@@ -1146,7 +1146,8 @@ describe.skipIf(!asked)("an ordinary conversation, opened again", () => {
         const result = messages.getByText(SHORT_RESULT_WORDS).first();
         await shoot(page, `ordinary-folded-${engine}`);
         await expect(steps.isVisible()).resolves.toBe(false);
-        await messages.getByText("Worked through 2 steps").click();
+        // "Fireflies  worked through 2 steps": after the app's name, in lower case.
+        await messages.getByText(/[Ww]orked through 2 steps/).click();
         // Opened, each step's line, and nothing a step got back until it is opened.
         await steps.waitFor({ timeout: 5_000 });
         // Drawn at rest, as history: not faded or slid in as a row arriving live does.
@@ -1154,7 +1155,7 @@ describe.skipIf(!asked)("an ordinary conversation, opened again", () => {
           page.evaluate(() => {
             const rows = [
               ...document.querySelectorAll(
-                "[data-slot=worked-for] [data-slot=message-arriving]",
+                "[data-slot=worked-for] [data-slot=message-arriving], [data-slot=turn-line] [data-slot=message-arriving]",
               ),
             ];
             return (

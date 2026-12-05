@@ -17,7 +17,7 @@ import { test } from "./renderer-crash";
  *
  * The real transcript is drawn in a real browser, stage by stage as the run sends it (the fixture
  * beside this file), with the app's stylesheet: the turn's line stands where it stood when the
- * person sent from "Thinking…" to "Worked through 2 steps"; what the Bot says on the way is where it
+ * person sent from "Thinking…" to "Google Calendar  worked through 2 steps"; what the Bot says on the way is where it
  * was when a next step makes it part of the line; and when the turn ends the line folds over its
  * rows and the answer is what is left under it. Light and dark, a phone's width and a laptop's.
  *
@@ -236,6 +236,49 @@ function wordsTop(page: Page, begins: string) {
   }, begins);
 }
 
+/**
+ * How a step's row in the turn's line looks, by its words: where they start, their size and ink, the
+ * mark before them, the row's height, and whether anything on it sits in a circle.
+ */
+function rowLook(page: Page, words: string) {
+  return page.evaluate((words) => {
+    const line = document.querySelector('[data-slot="turn-line"]');
+    const label = [...(line?.querySelectorAll("span") ?? [])].find(
+      (span) => span.childElementCount === 0 && span.textContent === words,
+    );
+    if (!label) throw new Error(`no row reading "${words}"`);
+    const row =
+      label.closest("summary") ??
+      label.closest('[data-slot="tool-line"]') ??
+      label.closest("li");
+    if (!row) throw new Error(`"${words}" is not on a row`);
+    // The mark is what stands just before the words: an icon, or an app's logo.
+    const mark = label.previousElementSibling?.getBoundingClientRect();
+    const style = getComputedStyle(label);
+    return {
+      left: label.getBoundingClientRect().left,
+      fontSize: style.fontSize,
+      colour: style.color,
+      markWidth: mark ? Math.round(mark.width) : null,
+      height: Math.round(row.getBoundingClientRect().height),
+      circled: row.querySelector(".rounded-full") !== null,
+    };
+  }, words);
+}
+
+/** "Looked for a tool" is one more row of the list, as "List events" is: the same in every way. */
+async function oneList(page: Page) {
+  const looked = await rowLook(page, "Looked for a tool");
+  const listed = await rowLook(page, "List events");
+  expect(Math.abs(looked.left - listed.left)).toBeLessThan(0.5);
+  expect(looked.fontSize).toBe(listed.fontSize);
+  expect(looked.colour).toBe(listed.colour);
+  expect(looked.markWidth).toBe(16);
+  expect(listed.markWidth).toBe(16);
+  expect(looked.height).toBe(listed.height);
+  expect(looked.circled).toBe(false);
+}
+
 describe.skipIf(!asked)("a conversation's turn, from send to done", () => {
   for (const engine of engines)
     for (const theme of THEMES)
@@ -251,8 +294,11 @@ describe.skipIf(!asked)("a conversation's turn, from send to done", () => {
             for (let at = 0; at < stages; at += 1) {
               await stage(page, at);
               lines.push(await turnLine(page));
-              if (at >= 3)
+              // From when it is said until the turn ends and the line folds over it.
+              if (at >= 3 && at < stages - 1)
                 saidOnTheWay.push(await wordsTop(page, "Tomorrow is Sunday"));
+              // Both steps done, the turn still running: the list as it is watched.
+              if (at === 5) await oneList(page);
             }
             const [first] = lines;
             if (!first) throw new Error("no stages");
@@ -267,12 +313,19 @@ describe.skipIf(!asked)("a conversation's turn, from send to done", () => {
             for (const line of lines.slice(1, -1)) expect(line.open).toBe(true);
             const done = lines.at(-1);
             expect(done?.open).toBe(false);
-            expect(done?.text).toContain("Worked through 2 steps");
+            // After the app's name, what was done goes on in lower case.
+            expect(done?.text).toContain("worked through 2 steps");
             // What the Bot said on the way, below the line, is where it was once a step makes it part
             // of the line, and stays there while the turn runs.
             const [whenSaid] = saidOnTheWay;
-            for (const top of saidOnTheWay.slice(0, -1))
+            for (const top of saidOnTheWay)
               expect(Math.abs(top - (whenSaid ?? 0))).toBeLessThan(0.5);
+            // Opened again, it is the same list.
+            await page.locator('[data-slot="turn-line"] > summary').click();
+            await still(page);
+            await oneList(page);
+            await page.locator('[data-slot="turn-line"] > summary').click();
+            await still(page);
             // The answer is what is left under the folded line: the gap between the line's rows.
             const answerTop = await wordsTop(page, "Tomorrow you have");
             expect(Math.round(answerTop - (done?.bottom ?? 0))).toBeGreaterThan(

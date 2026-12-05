@@ -26,7 +26,7 @@ import { settleReactWork } from "./settle-react-work";
  * was still going.
  *
  * So in a conversation each step is a row of its turn's line (`TurnLine`), which says "Using Google
- * Calendar…" while a step runs and "Google Calendar  Worked through 3 steps" once the turn is done:
+ * Calendar…" while a step runs and "Google Calendar  worked through 3 steps" once the turn is done:
  * one row saying what was done, the same row running or done, drawing its app's logo from its first
  * frame, which names the app on hover and to a screen reader.
  */
@@ -412,7 +412,7 @@ test("app steps the Bot spoke between are rows of the turn's one line, its words
   // Read back, folded, naming the one app its logo shows, before what was done.
   expect(line.open).toBe(false);
   const label = await waitFor(() =>
-    within(summary).getByText("Worked through 3 steps"),
+    within(summary).getByText("worked through 3 steps"),
   );
   await waitFor(() =>
     expect(label.previousElementSibling?.textContent).toBe(APP.title),
@@ -503,7 +503,7 @@ test("a turn that also took a step on no app is still its one app's line, and ev
   const summary = line.querySelector("summary") as HTMLElement;
   await waitFor(() =>
     expect(
-      within(summary).getByText("Worked through 2 steps").previousElementSibling
+      within(summary).getByText("worked through 2 steps").previousElementSibling
         ?.textContent,
     ).toBe(APP.title),
   );

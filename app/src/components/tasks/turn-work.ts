@@ -251,12 +251,19 @@ function foldConversationTurn(
   }
   // The Bot's words just before what stays in view, or its newest: its answer, or what introduces it.
   const last = rows.at(-1);
-  const answered =
+  const trailing =
     last !== undefined &&
     last.index === cut - 1 &&
     last.item.kind === "text" &&
     last.item.role === "assistant";
-  if (answered) rows.pop();
+  if (trailing) rows.pop();
+  // Its answer is outside the line: its newest words, or words after what stays in view (a file it
+  // sent, then "Here it is"), so the line folds over the work and leaves the card and the words.
+  const answered =
+    trailing ||
+    items
+      .slice(cut, end)
+      .some((item) => item.kind === "text" && item.role === "assistant");
   const after = items[start.from - 1];
   /*
    * A FINISHED TURN WITH NO WORDS AFTER ITS WORK HAS NO LINE. Read back, its steps and what it said

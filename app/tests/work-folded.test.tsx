@@ -216,7 +216,7 @@ test("regular chat is one line per turn: open while it works, folded once the an
   // Done: the same line, folded, saying what was done on which app; the answer under it.
   await waitFor(() => expect(line()?.open).toBe(false));
   expect(lineOf(line() as HTMLDetailsElement)).toContain(
-    "Worked through 2 steps",
+    "worked through 2 steps",
   );
   expect(
     line()?.querySelector('summary img[src*="notion.svg"]'),

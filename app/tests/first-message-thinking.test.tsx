@@ -617,7 +617,7 @@ async function watchFrames(page: Page, by: By) {
         if (watch.sent === null || watch.laidOut !== null) return;
         const thinking = [...document.querySelectorAll('[role="status"]')].some(
           (line) =>
-            line.textContent?.trim() === "Thinking" &&
+            /^Thinking…?$/.test(line.textContent?.trim() ?? "") &&
             line.getClientRects().length > 0,
         );
         if (!thinking) return;
@@ -652,7 +652,7 @@ async function watchFrames(page: Page, by: By) {
         const at = performance.now();
         const thinking = [...document.querySelectorAll('[role="status"]')].some(
           (line) =>
-            line.textContent?.trim() === "Thinking" &&
+            /^Thinking…?$/.test(line.textContent?.trim() ?? "") &&
             line.getClientRects().length > 0,
         );
         // A conversation with one Bot writes its words into its log; a group, into the Bot's line.
@@ -679,7 +679,7 @@ async function busyOnceThinking(page: Page, ms: number) {
   await page.evaluate((ms) => {
     const observer = new MutationObserver(() => {
       const thinking = [...document.querySelectorAll('[role="status"]')].some(
-        (line) => line.textContent?.trim() === "Thinking",
+        (line) => /^Thinking…?$/.test(line.textContent?.trim() ?? ""),
       );
       if (!thinking) return;
       observer.disconnect();

@@ -12,7 +12,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -94,35 +94,40 @@ const MISSING =
 const OUTSIDE =
   "/app/out/purple_kite.png isn't a file in the workspace. Nothing was sent.";
 
-test("two sends that sent nothing fold into the Bot's one line of work as issues, and only the file that arrived is in view, now and on reload", async () => {
+/** The turn's line (`TurnLine`), once it is drawn. */
+async function turnLineOf(view: ReturnType<typeof draw>) {
+  return waitFor(() => {
+    const line = view.container.querySelector<HTMLDetailsElement>(
+      'details[data-slot="turn-line"]',
+    );
+    if (!line) throw new Error("Expected the turn's line");
+    return line;
+  });
+}
+
+test("two sends that sent nothing are rows of the Bot's one line of work, counted as issues, and only the file that arrived is in view, now and on reload", async () => {
   // A reload draws from the stored thread, which is this same list: drawn twice, from scratch.
   for (let pass = 0; pass < 2; pass += 1) {
     const view = draw(KITE_TURN);
-    // The file that arrived is the card, as before.
-    expect(
-      await view.findByRole("figure", {
-        name: "File from the Bot: purple_kite.png",
-      }),
-    ).toBeTruthy();
-    // No miss stands on its own between the commands and the file.
+    // The file that arrived is the card, as before, outside the line.
+    const card = await view.findByRole("figure", {
+      name: "File from the Bot: purple_kite.png",
+    });
+    expect(card.closest("details")).toBeNull();
+    // One line holds all of the work and counts the misses with the failed command; with issues
+    // in it, it stays open, so what went wrong is in view.
+    const line = await turnLineOf(view);
+    expect(line.open).toBe(true);
+    const summary = line.querySelector("summary")?.textContent ?? "";
+    expect(summary).toContain("Worked through 6 steps");
+    expect(summary).toContain("3 issues");
+    // No miss stands on its own outside it: each is a row of the line saying what was tried and why
+    // nothing arrived.
     expect(view.queryByText("Didn't send a file")).toBeNull();
     expect(view.queryByText("Blocked: Send a file")).toBeNull();
-    expect(view.queryByText(MISSING)).toBeNull();
-    expect(view.queryByText(OUTSIDE)).toBeNull();
-    // One line holds all of the work, and counts the misses with the failed command.
-    const line = view.getByText(
-      "Read 1 file, ran 3 commands and tried to send 2 files",
+    const steps = within(
+      within(line).getByRole("list", { name: "Tool steps" }),
     );
-    expect(view.getByText("3 issues")).toBeTruthy();
-    expect(view.queryAllByText(/^Ran (a|\d) command/)).toHaveLength(0);
-    // Between the Bot's first words and the file, that line and nothing else.
-    expect(view.container.textContent).toContain(
-      "I'll draw this myself as an illustration.Read 1 file, ran 3 commands and tried to send 2 files3 issuespurple_kite.png",
-    );
-
-    // Opened, each miss is a row saying what was tried and why nothing arrived.
-    fireEvent.click(line);
-    const steps = within(await view.findByRole("list", { name: "Tool steps" }));
     expect(steps.getByText(MISSING)).toBeTruthy();
     expect(steps.getByText(OUTSIDE)).toBeTruthy();
     expect(steps.getAllByText("Send a file")).toHaveLength(2);
@@ -130,6 +135,14 @@ test("two sends that sent nothing fold into the Bot's one line of work as issues
     // turned away.
     expect(steps.getAllByText("Didn't work")).toHaveLength(2);
     expect(steps.getAllByText("Blocked")).toHaveLength(1);
+    // In order: the line, what the Bot said first inside it, then the file under it.
+    const read = view.container.textContent ?? "";
+    expect(read.indexOf("Worked through 6 steps")).toBeLessThan(
+      read.indexOf("I'll draw this myself as an illustration."),
+    );
+    expect(
+      read.indexOf("I'll draw this myself as an illustration."),
+    ).toBeLessThan(read.indexOf("purple_kite.png"));
     cleanup();
     forgetOpenedLines();
   }
@@ -152,11 +165,9 @@ test("a file sent with its contents that was refused is a row of the same work, 
   ).toBeTruthy();
   expect(view.queryByText("Blocked: Send a file")).toBeNull();
   // The same one line of work as a send from the computer, its misses counted with the command.
-  fireEvent.click(
-    view.getByText("Read 1 file, ran 3 commands and tried to send 2 files"),
-  );
-  expect(view.getByText("3 issues")).toBeTruthy();
-  const steps = within(await view.findByRole("list", { name: "Tool steps" }));
+  const line = await turnLineOf(view);
+  expect(line.querySelector("summary")?.textContent).toContain("3 issues");
+  const steps = within(within(line).getByRole("list", { name: "Tool steps" }));
   expect(steps.getAllByText("Send a file")).toHaveLength(2);
   expect(
     steps.getByText(
