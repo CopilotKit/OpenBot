@@ -179,19 +179,23 @@ function BotConversations({ botId }: { botId: string }) {
   );
 }
 
-/** The squares on the open Bot's row: the gear for its page, and the caret that closes it. */
+/**
+ * The squares on the open Bot's row: the gear for its page, and the caret that closes it. Positioned,
+ * so they sit above the Bot's press, which covers the rest of the row.
+ */
 const BOT_ROW_SQUARE =
-  "flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
+  "relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
 
 /**
  * One Bot: its orb and name; while it is open, a gear to its page and the caret that closes it; and
  * at the row's end a dot when something waits on the person from it. The dot keeps its place, open or
  * closed.
  *
- * PRESSING A BOT STARTS A CONVERSATION WITH IT, open or closed. It opens under its row, closing
- * whichever Bot was open, and the New conversation row under it is selected: home's message box, with
- * the Bot in it for good (`/?bot=`). The Bot's page (`/bots/$agentId`) is the gear on its row while it
- * is open, and Manage in the menu that right-clicking it opens.
+ * PRESSING A CLOSED BOT STARTS A CONVERSATION WITH IT. It opens under its row, closing whichever Bot
+ * was open, and the New conversation row under it is selected: home's message box, with the Bot in it
+ * for good (`/?bot=`). PRESSING THE OPEN BOT CLOSES IT, anywhere on its row but the gear, and the page
+ * stays where it is. The Bot's page (`/bots/$agentId`) is the gear on its row while it is open, and
+ * Manage in the menu that right-clicking it opens.
  */
 function BotRow({
   bot,
@@ -213,18 +217,36 @@ function BotRow({
       {/*
        * One hover for the whole row, so the dot sits at its end, outside the Bot's link, and never
        * moves. The gear and the caret have hovers of their own inside it, as the squares in Guido's
-       * sketch did.
+       * sketch did. The Bot's press covers the whole row (its `after:`), the dot and the space around
+       * it included; only the gear and the caret sit above it.
        */}
       <div
-        className="flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
+        className="relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
         data-slot="bot-row"
       >
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
+            {/*
+             * One link, open or closed, so the keyboard stays on it as it opens and closes. Open, a
+             * plain press closes the Bot instead of going to its new conversation; a press for a new
+             * tab still opens one there.
+             */}
             <Link
               aria-expanded={expanded}
-              className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pl-2.5 text-sm outline-hidden ring-sidebar-ring focus-visible:ring-2"
-              onClick={onOpen}
+              className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pl-2.5 text-sm outline-hidden ring-sidebar-ring after:absolute after:inset-0 after:rounded-lg focus-visible:ring-2"
+              onClick={(event) => {
+                if (!expanded) return onOpen();
+                if (
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                event.preventDefault();
+                onClose();
+              }}
               search={{ bot: bot.id }}
               to="/"
             >
@@ -279,14 +301,17 @@ function BotRow({
       {expanded ? (
         // The line stops short of the next Bot's orb, which sits right under it otherwise.
         <div className="mb-2 ml-5 border-sidebar-border border-l pl-1.5">
-          {/* Where pressing the Bot went: a new conversation with it, selected while it is the page. */}
+          {/*
+           * Where pressing the Bot went: a new conversation with it, selected while it is the page, as a
+           * conversation's row is while it is open (channel.tsx), hovered or not.
+           */}
           <Link
             activeOptions={{ exact: true, includeSearch: true }}
-            activeProps={{ className: "bg-foreground/5 text-foreground" }}
             aria-label={`New conversation with ${bot.name}`}
             className={cn(
               buttonVariants({ size: "sm", variant: "ghost" }),
               BOT_LIST_ACTION_ROW,
+              "data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
             )}
             search={{ bot: bot.id }}
             to="/"

@@ -47,9 +47,9 @@ import { settleReactWork } from "./settle-react-work";
 
 /*
  * The Bots section's panel: every Bot, newest conversation first, all closed and one open at a time,
- * with its latest conversations read from the server by Bot. Pressing a Bot, closed or open, starts a
- * conversation with it; the open Bot's gear opens its page and its caret closes it. Show more reads
- * the next five; the search narrows Bots by name.
+ * with its latest conversations read from the server by Bot. Pressing a closed Bot starts a
+ * conversation with it; pressing the open Bot, or its caret, closes it, and its gear opens its page.
+ * Show more reads the next five; the search narrows Bots by name.
  */
 
 class OfflineWebSocket extends EventTarget {
@@ -631,10 +631,10 @@ test("an open Bot has New conversation first, selected while it is the page", as
 });
 
 /*
- * Atai's #2845 opened the Bot's page when the open Bot was pressed again, so pressing a Bot did two
- * things. Pressing it now does one, open or closed; its page is the gear.
+ * Atai's #2845 opened the Bot's page when the open Bot was pressed again. Pressing the open Bot now
+ * closes it, anywhere on its row but the gear, and leaves the page where it is; its page is the gear.
  */
-test("pressing the open Bot again starts a conversation with it too, never its page", async () => {
+test("pressing the open Bot closes it, and the page stays where it is", async () => {
   served.invoice = () =>
     Response.json(
       conversationPage([conversation("i1", ["invoice"], "Open Acme invoices")]),
@@ -645,30 +645,24 @@ test("pressing the open Bot again starts a conversation with it too, never its p
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/channel/i1"),
   );
-  const fresh = view.getByRole("link", {
-    name: "New conversation with Invoice Review",
-  });
-  await waitFor(() =>
-    expect(fresh.getAttribute("data-status")).not.toBe("active"),
-  );
 
   await openBot(view, user, "Invoice Review");
-  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-  expect(router.state.location.search).toEqual({ bot: "invoice" });
-  await waitFor(() => expect(fresh.getAttribute("data-status")).toBe("active"));
-  // Still open, with its conversations under it.
+  await waitFor(() =>
+    expect(view.queryByText("Open Acme invoices")).toBeNull(),
+  );
   expect(
     view
       .getByRole("link", { name: botLink("Invoice Review") })
       .getAttribute("aria-expanded"),
-  ).toBe("true");
-  expect(view.getByText("Open Acme invoices")).toBeTruthy();
+  ).toBe("false");
+  expect(router.state.location.pathname).toBe("/channel/i1");
+  expect(view.queryAllByRole("link", { name: / settings$/ })).toEqual([]);
 
-  // And again, where it already is: nothing changes.
+  // Pressed again, closed: a new conversation with it, as ever.
   await openBot(view, user, "Invoice Review");
-  expect(router.state.location.pathname).toBe("/");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   expect(router.state.location.search).toEqual({ bot: "invoice" });
-  expect(view.getByText("Open Acme invoices")).toBeTruthy();
+  expect(await view.findByText("Open Acme invoices")).toBeTruthy();
 });
 
 test("only the open Bot has a gear, on its row before the caret, and the gear opens the Bot's page", async () => {

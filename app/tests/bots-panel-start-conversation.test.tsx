@@ -17,8 +17,8 @@ import { test } from "./renderer-crash";
  * said "No conversations with this Bot yet." with nothing to click; the only way in was the Bot's
  * name, its page, and Message there. Now pressing the Bot itself opens home's message box with the
  * Bot in it for good (`/?bot=`), and opens the Bot in the panel, the only one open, with its New
- * conversation row first under it and selected. Pressing the open Bot again does the same; its page
- * is the gear on its row.
+ * conversation row first under it and selected, as a conversation's row is while it is open.
+ * Pressing the open Bot again closes it; its page is the gear on its row.
  *
  * Rendered in a real browser, because what was wrong is what a person sees and clicks. The strip,
  * the panel and the shell are the app's own, with the app's stylesheet
@@ -290,7 +290,7 @@ async function where(page: Page) {
 }
 
 describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
-  test("pressing a Bot opens home's box for it and opens it, New conversation selected; pressing it again, open, does the same", async () => {
+  test("pressing a Bot opens home's box for it and opens it, New conversation selected as a conversation is; pressing it again closes it", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);
       try {
@@ -329,27 +329,45 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
           selected: await fresh.getAttribute("data-status"),
         }).toEqual({ engine, selected: "active" });
 
-        // Away to its page by the gear, then the open Bot pressed again: a new conversation again.
+        // Selected as a conversation's row is while it is open: the same fill and the same words' colour.
+        const look = (row: Locator) =>
+          row.evaluate((element) => {
+            const style = getComputedStyle(element);
+            return { fill: style.backgroundColor, words: style.color };
+          });
+        const freshLook = await look(fresh);
+        const conversation = chief.locator(
+          '[data-slot="bot-conversation-row"]',
+        );
+        await conversation.click();
+        await page.locator('[data-page="/channel/c-1"]').waitFor();
+        await page.mouse.move(900, 600);
+        expect({ engine, look: freshLook }).toEqual({
+          engine,
+          look: await look(conversation),
+        });
+
+        // Pressed again, open, anywhere on its row but the gear: it closes, and the page stays.
+        const row = chief.locator('[data-slot="bot-row"]');
+        const box = await row.boundingBox();
+        await page.mouse.click(
+          (box?.x ?? 0) + (box?.width ?? 0) - 4,
+          (box?.y ?? 0) + (box?.height ?? 0) / 2,
+        );
         await chief
-          .getByRole("link", { name: "Chief of Staff settings" })
-          .click();
-        await page.locator('[data-page="/bots/chief-of-staff"]').waitFor();
-        await botLink(page, "Chief of Staff").click();
-        await page.locator('[data-page="/"]').waitFor();
-        await chief.getByText("Weekly priorities").waitFor();
+          .getByText("Weekly priorities")
+          .waitFor({ state: "detached" });
         expect({
           engine,
           ...(await where(page)),
-          selected: await fresh.getAttribute("data-status"),
           open: await botLink(page, "Chief of Staff").getAttribute(
             "aria-expanded",
           ),
         }).toEqual({
           engine,
-          page: "/",
-          agent: "chief-of-staff",
-          selected: "active",
-          open: "true",
+          page: "/channel/c-1",
+          agent: "",
+          open: "false",
         });
       } finally {
         await page.close();
