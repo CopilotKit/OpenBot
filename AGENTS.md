@@ -48,15 +48,16 @@ whoever gave you the task.
   Broken layout, spacing, alignment, overflow or copy is a bug, even when everything works. Fix it
   and look again.
 
-**Fix bugs the way the leaders do, never by guessing**
+**Fix bugs the proven way, never by guessing**
 
 - Find the cause before you design the fix, and fix the general problem the report points to, not
   only the one symptom.
-- Before designing a fix or choosing an approach, search the web for how the leading products
-  handle the same thing today (for example Claude, ChatGPT, Gemini, Claude Code, Cursor), from their
-  published docs and widely used references. Never rely on what you remember.
-- Default to what most of them do. Differ only for a reason you state, and bring that reason to the
-  person you're working for first. Cite what you found, with sources, in the pull request.
+- Before designing a fix or choosing an approach, search the web for how the other major AI
+  assistants and coding agents handle the same thing today, from their published docs and widely
+  used references. Never rely on what you remember.
+- Default to the approach most of them share. Differ only for a reason you state, and bring that
+  reason to the person you're working for first. Cite what you found, with sources, in the pull
+  request.
 
 **Use open source, don't build it**
 
