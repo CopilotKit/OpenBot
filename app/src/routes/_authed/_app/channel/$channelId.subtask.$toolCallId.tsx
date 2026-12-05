@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
+  Navigate,
   useLocation,
   useRouter,
 } from "@tanstack/react-router";
@@ -30,6 +31,13 @@ declare module "@tanstack/react-router" {
 export const Route = createFileRoute(
   "/_authed/_app/channel/$channelId/subtask/$toolCallId",
 )({
+  /*
+   * THE CONVERSATION'S ARRIVAL, SO THE CONVERSATION UNDER IT STAYS. The page is keyed by its leaf
+   * route (`PageArrival`), and a key of its own remounted the whole conversation under the subtask:
+   * its history read again, its scroll lost, and, while that read was out, the subtask it had handed
+   * over gone, so the page went blank (found against OpenBot Cloud).
+   */
+  staticData: { arrival: "conversation" },
   component: SubtaskRoute,
 });
 
@@ -46,6 +54,9 @@ function SubtaskRoute() {
     ...agentQueryOptions(botId ?? ""),
     enabled: botId !== undefined,
   });
+  // A conversation that can't be opened says so itself, under the page: it gives way to it.
+  if (channel.error)
+    return <Navigate params={{ channelId }} replace to="/channel/$channelId" />;
   return (
     <SubtaskPage
       conversation={channel.data?.name}

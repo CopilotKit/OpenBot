@@ -56,7 +56,7 @@ function signature(subtasks: readonly ThreadSubtask[]): string {
   );
 }
 
-/** Say which subtasks a thread's transcript draws now. */
+/** Say which subtasks a thread's transcript draws now, once its history is drawn. */
 export function publishThreadSubtasks(
   threadId: string,
   next: readonly ThreadSubtask[],
@@ -75,19 +75,18 @@ function subscribe(listener: () => void) {
   };
 }
 
-const NONE: readonly ThreadSubtask[] = [];
-
 /**
  * One subtask of a conversation, kept current while its transcript is drawn. Undefined until the
- * transcript has drawn it: while the conversation's history is still on its way, say.
+ * transcript has drawn the conversation's history (its read can take seconds, on a page opened at
+ * the subtask's own address), and null once it has, if the subtask isn't in it.
  */
 export function useThreadSubtask(
   threadId: string | undefined,
   toolCallId: string,
-): ThreadSubtask | undefined {
-  const subtasks = useSyncExternalStore(
-    subscribe,
-    () => (threadId ? published.get(threadId) : undefined) ?? NONE,
+): ThreadSubtask | null | undefined {
+  const subtasks = useSyncExternalStore(subscribe, () =>
+    threadId ? published.get(threadId) : undefined,
   );
-  return subtasks.find((one) => one.call.toolCall.id === toolCallId);
+  if (subtasks === undefined) return undefined;
+  return subtasks.find((one) => one.call.toolCall.id === toolCallId) ?? null;
 }

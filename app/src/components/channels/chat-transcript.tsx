@@ -2802,9 +2802,14 @@ export function ChatTranscript({
     if (taskThread && threadId)
       publishThreadWork(threadId, threadWorkOf(visible));
   });
-  // Its subtasks, for the view that opens one of them (`thread-subtasks.ts`).
+  /*
+   * Its subtasks, for the view that opens one of them (`thread-subtasks.ts`), once it draws the live
+   * conversation: not while its history is on its way, nor while it draws a copy of it (what was
+   * kept from last time, or the history the join replays), which may not hold every turn yet.
+   */
   useEffect(() => {
-    if (threadId) publishThreadSubtasks(threadId, subtasksOf(visible, busy));
+    if (threadId && !restoring && !readOnly && !kept)
+      publishThreadSubtasks(threadId, subtasksOf(visible, busy));
   });
   const taskWork = {
     folds,

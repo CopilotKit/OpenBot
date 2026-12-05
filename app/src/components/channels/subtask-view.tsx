@@ -14,7 +14,9 @@ import {
 import { channelAgentId } from "@/lib/copilot/active-bot";
 import { subagentStepsQueryOptions } from "@/lib/subagents/queries";
 import { useThreadSubtask } from "@/lib/subagents/thread-subtasks";
-import { ChatTranscript } from "./chat-transcript";
+import { cn } from "@/lib/utils";
+import { ChatTranscript, RestoringTranscript } from "./chat-transcript";
+import { transcriptColumn } from "./conversation-columns";
 import { SubtaskAskContext } from "./subtask-ask";
 import { HandedBack, SUBTASK_LINE_EVERY_MS } from "./subtask-step";
 import { stepDetails } from "./tool-activity";
@@ -66,7 +68,7 @@ export function SubtaskView({
   });
   const thread = useQuery({
     ...options,
-    enabled: subtask !== undefined && options.enabled !== false,
+    enabled: Boolean(subtask) && options.enabled !== false,
   });
   const threadId = useSubagentThreadId(
     parentThreadId,
@@ -97,6 +99,7 @@ export function SubtaskView({
       ];
     return [asked, ...work];
   }, [ask, stored, result, toolCallId]);
+  const givenUp = useAfter(MISSING_AFTER_MS, subtask === null);
   const handedBack =
     result && "handedBack" in result ? result.handedBack : null;
   const error =
@@ -104,6 +107,24 @@ export function SubtaskView({
       ? { message: result.error }
       : undefined;
 
+  /*
+   * Opened at its own address, the conversation is still reading its history, which names it. A
+   * reload draws it in steps (what was kept from last time, then the history the join replays, then
+   * the live conversation), and a step may not hold this turn yet: the subtask is said to be missing
+   * only once the conversation has had a moment to draw it all.
+   */
+  if (!subtask && !(subtask === null && givenUp))
+    return (
+      <div className={cn("py-6", transcriptColumn)} data-slot="subtask-view">
+        <RestoringTranscript />
+      </div>
+    );
+  if (!subtask)
+    return (
+      <p className={cn("py-6 text-muted-foreground text-sm", transcriptColumn)}>
+        This subtask isn't in this conversation.
+      </p>
+    );
   return (
     <div className="flex h-full min-h-0 flex-1" data-slot="subtask-view">
       <CopilotChatConfigurationProvider agentId={agentId} threadId={threadId}>
@@ -114,7 +135,6 @@ export function SubtaskView({
             busy={running}
             messages={messages}
             readOnly
-            restoring={subtask === undefined}
             threadId={threadId}
             {...(error ? { stopped: error } : {})}
             {...(handedBack
@@ -218,6 +238,21 @@ function escapeIsOurs(event: KeyboardEvent): boolean {
   return !document.querySelector(
     "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]",
   );
+}
+
+/** How long a subtask the conversation hasn't drawn may take before it is said to be missing. */
+const MISSING_AFTER_MS = 5_000;
+
+/** True once `when` has held for `ms` without a break. */
+function useAfter(ms: number, when: boolean): boolean {
+  const [after, setAfter] = useState(false);
+  useEffect(() => {
+    setAfter(false);
+    if (!when) return;
+    const timer = setTimeout(() => setAfter(true), ms);
+    return () => clearTimeout(timer);
+  }, [ms, when]);
+  return after;
 }
 
 /** The id of the message that carries the task: the same for the subtask's whole life. */
