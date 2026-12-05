@@ -130,3 +130,12 @@ test("each orb draws with its own gradients, never another orb's", () => {
     expect(refs.filter((ref) => !own.has(ref))).toEqual([]);
   }
 });
+
+test("the orb clips to its box with a pixel's margin, so a fractional place never shaves its edge", () => {
+  // A browser snaps an svg's clip to whole device pixels and draws inside it at the exact place: in
+  // a zoomed window, rows whose orb sat past half a pixel had the circle's bottom row cut flat.
+  const view = render(<BotOrb name="Knowledge" seed="knowledge" size={24} />);
+  const art = view.getByRole("img").querySelector("svg");
+  expect(art?.getAttribute("style")).toContain("overflow: clip");
+  expect(art?.getAttribute("style")).toContain("overflow-clip-margin: 1px");
+});

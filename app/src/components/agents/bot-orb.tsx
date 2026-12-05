@@ -157,6 +157,11 @@ export function BotOrbArt({
       aria-hidden="true"
       className={cn("block", className)}
       height="100%"
+      // It clips to its box, so the orb draws nothing past it, with a pixel's margin: a browser snaps
+      // an svg's clip to whole device pixels but draws inside it at the exact place, so at a
+      // fractional place (a zoomed window, a row 36.99px tall) the clip shaved the circle's bottom
+      // row flat, its pale rim a hard line. The circle's own clip keeps the drawing inside the box.
+      style={{ overflow: "clip", overflowClipMargin: "1px" }}
       viewBox="0 0 100 100"
       width="100%"
       {...svg}
