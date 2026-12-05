@@ -252,12 +252,15 @@ async function shoot(page: Page, name: string) {
 }
 
 describe.skipIf(!asked)("a select with less room than its options", () => {
-  inChromium("is cut off at first, so the case is the one Sam saw", async () => {
-    const page = await opened();
-    expect(await showing(page, "Everything")).toBe(true);
-    expect(await showing(page, "Nothing")).toBe(false);
-    await page.close();
-  });
+  inChromium(
+    "is cut off at first, so the case is the one Sam saw",
+    async () => {
+      const page = await opened();
+      expect(await showing(page, "Everything")).toBe(true);
+      expect(await showing(page, "Nothing")).toBe(false);
+      await page.close();
+    },
+  );
 
   inChromium("its scroll-down arrow reaches the last option", async () => {
     const page = await opened();
@@ -270,42 +273,51 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     await page.close();
   });
 
-  inChromium("the wheel or trackpad reaches the last option, and pressing it chooses it", async () => {
-    const page = await opened();
-    await page.getByRole("option", { name: "Everything" }).hover();
-    await page.mouse.wheel(0, 200);
-    await scrolledTo(page, "Nothing");
-    expect(await showing(page, "Nothing")).toBe(true);
-    await page.getByRole("option", { name: "Nothing" }).click();
-    await page.waitForFunction(() => document.body.dataset.chosen);
-    expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
-      "nothing",
-    );
-    await page.close();
-  });
+  inChromium(
+    "the wheel or trackpad reaches the last option, and pressing it chooses it",
+    async () => {
+      const page = await opened();
+      await page.getByRole("option", { name: "Everything" }).hover();
+      await page.mouse.wheel(0, 200);
+      await scrolledTo(page, "Nothing");
+      expect(await showing(page, "Nothing")).toBe(true);
+      await page.getByRole("option", { name: "Nothing" }).click();
+      await page.waitForFunction(() => document.body.dataset.chosen);
+      expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
+        "nothing",
+      );
+      await page.close();
+    },
+  );
 
-  inChromium("the keyboard reaches the last option, shows it, and chooses it", async () => {
-    const page = await opened();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
-    await scrolledTo(page, "Nothing");
-    expect(await showing(page, "Nothing")).toBe(true);
-    await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.body.dataset.chosen);
-    expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
-      "nothing",
-    );
-    await page.close();
-  });
+  inChromium(
+    "the keyboard reaches the last option, shows it, and chooses it",
+    async () => {
+      const page = await opened();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await scrolledTo(page, "Nothing");
+      expect(await showing(page, "Nothing")).toBe(true);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.body.dataset.chosen);
+      expect(await page.evaluate(() => document.body.dataset.chosen)).toBe(
+        "nothing",
+      );
+      await page.close();
+    },
+  );
 
-  inChromium("drawn over its control, it still scrolls to the last option", async () => {
-    const page = await opened({ align: "trigger" });
-    await page.getByRole("option", { name: "Everything" }).hover();
-    await page.mouse.wheel(0, 200);
-    await scrolledTo(page, "Nothing");
-    expect(await showing(page, "Nothing")).toBe(true);
-    await page.close();
-  });
+  inChromium(
+    "drawn over its control, it still scrolls to the last option",
+    async () => {
+      const page = await opened({ align: "trigger" });
+      await page.getByRole("option", { name: "Everything" }).hover();
+      await page.mouse.wheel(0, 200);
+      await scrolledTo(page, "Nothing");
+      expect(await showing(page, "Nothing")).toBe(true);
+      await page.close();
+    },
+  );
 
   // The arrow and the keyboard are two tests, each with its own page: together, with WebKit's first
   // launch inside the first, they ran past the per-test time on a busy runner.
@@ -349,51 +361,57 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
 
   for (const skin of SKINS)
     for (const theme of ["light", "dark"] as const)
-      inChromium(`under the ${skin} skin, ${theme}, the arrow reaches the last option on the popup's own color`, async () => {
-        const page = await opened({ skin, theme });
-        expect(
-          await page.evaluate(() => document.documentElement.dataset.skin),
-        ).toBe(skin);
-        const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-        await arrow.waitFor({ state: "visible", timeout: 3_000 });
-        const colors = await page.evaluate(() => {
-          const popup = document.querySelector(
-            '[data-slot="select-content"]',
-          ) as HTMLElement;
-          const down = popup.querySelector(
-            '[data-slot="select-scroll-down-button"]',
-          ) as HTMLElement;
-          return [
-            getComputedStyle(popup).backgroundColor,
-            getComputedStyle(down).backgroundColor,
-          ];
-        });
-        expect(colors[1]).toBe(colors[0]);
-        await arrow.hover();
-        await scrolledTo(page, "Nothing");
-        expect(await showing(page, "Nothing")).toBe(true);
-        await shoot(page, `arrow-${skin}-${theme}`);
-        await page.close();
-      });
+      inChromium(
+        `under the ${skin} skin, ${theme}, the arrow reaches the last option on the popup's own color`,
+        async () => {
+          const page = await opened({ skin, theme });
+          expect(
+            await page.evaluate(() => document.documentElement.dataset.skin),
+          ).toBe(skin);
+          const arrow = page.locator('[data-slot="select-scroll-down-button"]');
+          await arrow.waitFor({ state: "visible", timeout: 3_000 });
+          const colors = await page.evaluate(() => {
+            const popup = document.querySelector(
+              '[data-slot="select-content"]',
+            ) as HTMLElement;
+            const down = popup.querySelector(
+              '[data-slot="select-scroll-down-button"]',
+            ) as HTMLElement;
+            return [
+              getComputedStyle(popup).backgroundColor,
+              getComputedStyle(down).backgroundColor,
+            ];
+          });
+          expect(colors[1]).toBe(colors[0]);
+          await arrow.hover();
+          await scrolledTo(page, "Nothing");
+          expect(await showing(page, "Nothing")).toBe(true);
+          await shoot(page, `arrow-${skin}-${theme}`);
+          await page.close();
+        },
+      );
 
-  inChromium("in dark mode it looks the same, with its arrow on the popup's own color", async () => {
-    const page = await opened({ theme: "dark" });
-    const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-    await arrow.waitFor({ state: "visible", timeout: 3_000 });
-    const colors = await page.evaluate(() => {
-      const popup = document.querySelector(
-        '[data-slot="select-content"]',
-      ) as HTMLElement;
-      const arrow = popup.querySelector(
-        '[data-slot="select-scroll-down-button"]',
-      ) as HTMLElement;
-      return [
-        getComputedStyle(popup).backgroundColor,
-        getComputedStyle(arrow).backgroundColor,
-      ];
-    });
-    expect(colors[1]).toBe(colors[0]);
-    await shoot(page, "arrow-dark");
-    await page.close();
-  });
+  inChromium(
+    "in dark mode it looks the same, with its arrow on the popup's own color",
+    async () => {
+      const page = await opened({ theme: "dark" });
+      const arrow = page.locator('[data-slot="select-scroll-down-button"]');
+      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      const colors = await page.evaluate(() => {
+        const popup = document.querySelector(
+          '[data-slot="select-content"]',
+        ) as HTMLElement;
+        const arrow = popup.querySelector(
+          '[data-slot="select-scroll-down-button"]',
+        ) as HTMLElement;
+        return [
+          getComputedStyle(popup).backgroundColor,
+          getComputedStyle(arrow).backgroundColor,
+        ];
+      });
+      expect(colors[1]).toBe(colors[0]);
+      await shoot(page, "arrow-dark");
+      await page.close();
+    },
+  );
 });

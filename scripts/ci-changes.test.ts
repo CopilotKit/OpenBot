@@ -107,6 +107,8 @@ const UNREAD_DOCS = [
 
 /** The suite's tests that name any of these paths, found the way ci-changes.ts finds them. */
 function realMentions(paths: string[]): string[] {
+  // As ci-changes.ts does: with no path, git would take the first pathspec for the pattern.
+  if (paths.length === 0) return [];
   const out = Bun.spawnSync(
     [
       "git",
@@ -633,6 +635,21 @@ describe("a pull request push", () => {
     };
     const cases = [
       [job, true],
+      // Shards cut by the engine's recorded durations still add up to the whole list.
+      [
+        {
+          ...job,
+          steps: [
+            {
+              run: run.replace(
+                '--shard="$TEST_SHARD"',
+                '--shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings',
+              ),
+            },
+          ],
+        },
+        true,
+      ],
       [
         {
           ...job,
@@ -755,6 +772,29 @@ describe("a pull request push", () => {
       [array.replace("bun test", "bun test --test-name-pattern=one"), false],
       [array.replace("--parallel", "--parallel --shard=1/2"), false],
       [array.replace("--parallel", "--parallel --unknown"), false],
+      // Recorded durations every shard of an engine reads alike only move files between shards.
+      [
+        array.replace(
+          "--parallel",
+          '--parallel --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings',
+        ),
+        true,
+      ],
+      [
+        array.replace(
+          "--parallel",
+          "--parallel --timings=scripts/browser-timings/chromium.json",
+        ),
+        true,
+      ],
+      // A record that differs from shard to shard can deal a file to none of them.
+      [
+        array.replace(
+          "--parallel",
+          '--parallel --timings="$RUNNER_TEMP/$TEST_SHARD.json"',
+        ),
+        false,
+      ],
       [array.replace(file, "$FILE"), false],
       [`# ${file}\nbun test app/tests/another.browser.test.ts`, false],
     ] as const) {
@@ -3116,7 +3156,9 @@ describe("the rules name the jobs the workflows run", () => {
       "matrix.engine == 'WebKit' && matrix.shard == 1",
     );
     const full = job.steps.find((step) => step.run?.includes(`"\${files[@]}"`));
-    expect(full?.run).toContain(`--shard="$TEST_SHARD" "\${files[@]}"`);
+    expect(full?.run).toContain(
+      `--shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "\${files[@]}"`,
+    );
     expect(full?.run).toContain('OPENBOT_APP_ENGINES="$BROWSER_ENGINE"');
   });
   test("ci.yml: every check a rule waits on is a job, and the shards are the matrix's", () => {

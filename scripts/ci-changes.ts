@@ -890,18 +890,21 @@ function fullBrowserFiles(
               words[0] === "bun" &&
               words[1] === "test" &&
               words.at(-1) === `"\${files[@]}"` &&
-              words
-                .slice(2, -1)
-                .every(
-                  (flag) =>
-                    /^--parallel(?:=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*"))?$/.test(
-                      flag,
-                    ) ||
-                    /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(
-                      flag,
-                    ) ||
-                    (completeShards && flag === '--shard="$TEST_SHARD"'),
-                )
+              words.slice(2, -1).every(
+                (flag) =>
+                  /^--parallel(?:=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*"))?$/.test(
+                    flag,
+                  ) ||
+                  /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag) ||
+                  (completeShards && flag === '--shard="$TEST_SHARD"') ||
+                  // Recorded durations move a file between shards, never out of them, as long
+                  // as every shard of an engine reads the same record: a fixed path, or one named
+                  // by the engine alone. The run writes its own durations over it after.
+                  /^--timings=(?:[\w./-]+|"[\w./-]*\$BROWSER_ENGINE[\w./-]*")$/.test(
+                    flag,
+                  ) ||
+                  flag === "--update-timings",
+              )
             );
           })
         )
