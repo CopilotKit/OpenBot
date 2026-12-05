@@ -349,6 +349,13 @@ test("no run of backticks in the code, and nothing in the language, can close th
   expect(codeFence("x")).toBe("```\nx\n```");
 });
 
+test("a large generated file with many backtick runs stays inside one code fence", () => {
+  const longest = "````";
+  const code = `${"`x ".repeat(1_000_000)}${longest}`;
+  const fence = "`````";
+  expect(codeFence(code, "text")).toBe(`${fence}text\n${code}\n${fence}`);
+});
+
 /**
  * CopilotKit's standard stylesheet is in no cascade layer, so in a browser it outranks Tailwind's
  * utilities, which are, whatever their specificity. Every property it sets on a heading or a button
