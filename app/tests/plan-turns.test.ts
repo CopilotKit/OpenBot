@@ -234,7 +234,7 @@ describe("the plan in a turn's fold", () => {
       gmail("g1"),
       said("a1", "Four drafts are in Gmail."),
     ]);
-    const folds = foldTurnWork(items, false, new Set(), "conversation");
+    const folds = foldTurnWork(items, false);
     expect(folds.inside.has("p1")).toBe(true);
     const work = folds.at.get("p1");
     expect(work && stepsIn(work)).toBe(1);

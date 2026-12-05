@@ -169,7 +169,7 @@ function lineOf(fold: HTMLDetailsElement): string {
   return summary.textContent ?? "";
 }
 
-test("regular chat folds finished app calls and keeps all answer text outside", async () => {
+test("regular chat never folds its app calls, running or finished, and keeps all answer text outside", async () => {
   const [ask, ...steps] = conversation([
     {
       id: "notion-1",
@@ -194,33 +194,28 @@ test("regular chat folds finished app calls and keeps all answer text outside", 
   const view = render(transcript([ask, ...steps.slice(0, 1)], true));
   expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
   expect(view.container.querySelector('img[src*="notion.svg"]')).not.toBeNull();
-  expect(view.getByText("Notion")).toBeTruthy();
+  // The app is its logo, which says its name (to a screen reader, and on hover).
+  expect(view.getByRole("img", { name: "Notion" })).toBeTruthy();
   expect(view.getByText("Search pages")).toBeTruthy();
   expect(view.getByText("In progress")).toBeTruthy();
 
   view.rerender(transcript([ask, ...steps.slice(0, 3)], true));
+  // Two calls on Notion while the turn runs: a row each, listed as they happen, never one line.
+  expect(await view.findByText("Get page")).toBeTruthy();
+  expect(view.queryByText("Using Notion…")).toBeNull();
   const liveSteps = view.getByRole("list", { name: "Tool steps" });
-  expect(liveSteps.textContent).toContain("Get page");
+  expect(liveSteps.textContent).toContain("Search pages");
   expect(view.getAllByText("Get page")).toHaveLength(1);
 
+  // Finished, nothing folds: the same rows, where they were (`NO_TURN_WORK`).
   view.rerender(transcript(messages));
-  const fold = view.container.querySelector<HTMLDetailsElement>(
-    '[data-slot="worked-for"] details',
-  );
-  expect(fold?.open).toBe(false);
-  expect(fold?.querySelector("summary")?.textContent).toContain(
-    "Worked through 2 steps",
-  );
-  expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
-  fireEvent.click(fold?.querySelector("summary") as HTMLElement);
-  const completedSteps = view.getByRole("list", { name: "Tool steps" });
-  expect(completedSteps.textContent).toContain("Search pages");
-  expect(completedSteps.textContent).toContain("Get page");
+  expect(await view.findByText("The busiest day was Tuesday.")).toBeTruthy();
+  expect(view.container.querySelector('[data-slot="worked-for"]')).toBeNull();
+  expect(view.getByRole("list", { name: "Tool steps" })).toBe(liveSteps);
+  expect(liveSteps.textContent).toContain("Get page");
+  expect(view.getByText("Here are the figures.").closest("details")).toBeNull();
   expect(
-    (await view.findByText("Here are the figures.")).closest("details"),
-  ).toBeNull();
-  expect(
-    (await view.findByText("The busiest day was Tuesday.")).closest("details"),
+    view.getByText("The busiest day was Tuesday.").closest("details"),
   ).toBeNull();
 });
 
@@ -267,7 +262,8 @@ test("a command still running shimmers on its line, and goes still when it is do
   const view = render(transcript(conversation([ranCommand("run-3")]), true));
   const running = await foldOf(view, "Ran a command");
   expect(running.open).toBe(false);
-  expect(lineOf(running)).toBe(`Running a command${COMMAND}`);
+  // A screen reader, which hears no shimmer, is told it is under way.
+  expect(lineOf(running)).toBe(`Running a command${COMMAND}In progress`);
   expect(
     running.querySelector("summary .tool-line-running")?.textContent,
   ).toContain("Running a command");

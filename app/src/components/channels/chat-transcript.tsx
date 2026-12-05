@@ -28,7 +28,7 @@ import {
   ownToolSubject,
   readToolName,
 } from "@openbot/shared/tool-name";
-import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
+import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -78,7 +78,7 @@ import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork } from "@/components/tasks/turn-work";
+import { foldTurnWork, NO_TURN_WORK } from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -202,14 +202,20 @@ import {
 } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
+  AppMark,
   attachmentReadName,
   dropRepeatedAppCards,
+  FLAT_STEPS,
+  foundToolsInWords,
   groupToolSteps,
-  LiveConnectorStep,
+  listsFlat,
+  rowApps,
   ServerStepIcon,
+  ThinkingStep,
   ToolActivity,
   type ToolGroup,
   type TranscriptItem,
+  useAppName,
   useDrawnTool,
   useReportsDesktopActivity,
 } from "./tool-activity";
@@ -464,7 +470,20 @@ export function RestoringTranscript() {
  * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
  * notice say so.
  */
-function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
+function Thinking({
+  reconnecting = false,
+  flat = false,
+}: {
+  reconnecting?: boolean;
+  /** In a conversation, drawn as a step's row is, where the turn's first step will be (`ThinkingStep`). */
+  flat?: boolean;
+}) {
+  if (flat)
+    return (
+      <ol aria-label="Working" className={FLAT_STEPS}>
+        <ThinkingStep reconnecting={reconnecting} />
+      </ol>
+    );
   return (
     <p
       className="tool-line-running text-muted-foreground text-sm"
@@ -965,10 +984,11 @@ const AT_REST: React.RefObject<number | null> = { current: null };
 
 function ArrivalsLive({
   children,
-  hasConnector,
+  needsApps,
 }: {
   children: React.ReactNode;
-  hasConnector: boolean;
+  /** The apps added here are looked up, for their names and logos (`ActivityAppMarks`). */
+  needsApps: boolean;
 }) {
   const live = useRef<number | null>(null);
   useEffect(() => {
@@ -976,7 +996,7 @@ function ArrivalsLive({
   }, []);
   return (
     <ArrivalsLiveContext.Provider value={live}>
-      <ActivityAppMarks needed={hasConnector}>{children}</ActivityAppMarks>
+      <ActivityAppMarks needed={needsApps}>{children}</ActivityAppMarks>
     </ArrivalsLiveContext.Provider>
   );
 }
@@ -1195,6 +1215,7 @@ const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
 
 const TranscriptMessage = memo(function TranscriptMessage({
+  aside = false,
   commandLabels = "",
   copy,
   newestReply = false,
@@ -1208,6 +1229,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
   underItsCard = false,
   refused = false,
 }: {
+  /** The Bot said it before a step it went on to take, in a conversation: drawn muted. */
+  aside?: boolean;
   commandLabels?: string;
   /**
    * The words of the finished reply this message ends, when it ends one: the toolbar under it copies
@@ -1323,6 +1346,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
               className={cn(
                 "text-(length:--text-conversation)/(--text-conversation--line-height)",
                 !isUser && "w-full",
+                // The reply's type sets its own color (`.typeset`), so muting is said to it.
+                aside && "[&_.typeset]:text-muted-foreground",
               )}
             >
               {isUser ? (
@@ -1949,7 +1974,6 @@ const ToolCallBody = memo(function ToolCallBody({
   result,
   latest,
   spokeAfter,
-  liveConnector,
 }: {
   toolCallId: string;
   name: string;
@@ -1959,7 +1983,6 @@ const ToolCallBody = memo(function ToolCallBody({
   latest: boolean;
   /** The Bot said something after this call in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
-  liveConnector?: boolean;
 }) {
   const renderToolCall = useRenderToolCall();
   const toolCall = useMemo(
@@ -2029,7 +2052,6 @@ const ToolCallBody = memo(function ToolCallBody({
               ) : (
                 <ServerToolLine
                   args={args}
-                  liveConnector={liveConnector}
                   name={name}
                   place={{ toolCallId, latest }}
                   result={result}
@@ -2083,8 +2105,13 @@ type ToolRowProps = {
   latest: boolean;
   /** The Bot said something after this row in its turn. See `ToolPlace`. */
   spokeAfter: boolean;
-  conversation?: boolean;
   expanded?: boolean;
+  /** A run of calls drawn as plain lines (a `tools` group), which folds, even a run of one. */
+  folds?: boolean;
+  /** A conversation's row: a run is listed open, one row per step (`ToolActivity`'s `flat`). */
+  flat?: boolean;
+  /** Its steps are answered and the Bot is still on it: "Thinking" where the next step goes. */
+  thinking?: boolean;
   /**
    * A lone step drawn as the folded line of work rather than as its own line: a send that delivered
    * nothing and that its reply made good (`mendedSends`).
@@ -2106,8 +2133,10 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
     a.inFlight === b.inFlight &&
     a.latest === b.latest &&
     a.spokeAfter === b.spokeAfter &&
-    a.conversation === b.conversation &&
     a.expanded === b.expanded &&
+    a.folds === b.folds &&
+    a.flat === b.flat &&
+    a.thinking === b.thinking &&
     a.workAlone === b.workAlone &&
     a.steps.length === b.steps.length &&
     a.steps.every((step, index) => {
@@ -2123,6 +2152,28 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
   );
 }
 
+/**
+ * Whether a row of calls is drawn as steps (`ToolActivity`), not as a lone call's own line or card
+ * (`ToolCallBody`). A run is steps, and so is a lone browser step, and a subtask, which is drawn as
+ * work even alone, so a second call joining it does not change its shape.
+ *
+ * `openAmongRows`: drawn open among a conversation's "Worked for" line's rows, where a lone call the
+ * server ran is a step as theirs are. "Looked for a tool" was a muted line in a gray circle, a gap
+ * above "Find free slots"; it is one more entry in the list, with its own mark. A call the app draws
+ * itself (a command and its terminal) keeps its own card there.
+ */
+function drawnAsSteps(
+  steps: ToolGroup["steps"],
+  isDrawn: (name: string) => boolean,
+  openAmongRows: boolean,
+): boolean {
+  const [only] = steps;
+  if (steps.length !== 1 || !only || isBrowserStep(only)) return true;
+  const name = only.toolCall.function.name;
+  if (name === SUBAGENT_TOOL) return true;
+  return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
+}
+
 const ToolRow = memo(function ToolRow({
   id,
   steps,
@@ -2130,26 +2181,41 @@ const ToolRow = memo(function ToolRow({
   inFlight,
   latest,
   spokeAfter,
-  conversation,
   expanded,
+  folds,
+  flat,
+  thinking,
   workAlone,
 }: ToolRowProps) {
   const [only] = steps;
+  const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
+  /*
+   * A conversation's run of app steps is its rows from the first step, drawn at once where
+   * "Thinking" was: no entrance, since the row that was there turns into it (`ThinkingStep`). A
+   * command, a file or a page keeps its card (`listsFlat`).
+   */
+  if (flat && folds && steps.every((step) => listsFlat(step, isDrawn)))
+    return (
+      <TurnInFlightContext.Provider value={inFlight}>
+        <ToolActivity
+          active={active}
+          flat
+          group={{ kind: "tools", id, steps }}
+          thinking={thinking}
+        />
+      </TurnInFlightContext.Provider>
+    );
   return (
     <TurnInFlightContext.Provider value={inFlight}>
       <Arriving>
-        {steps.length === 1 &&
-        only &&
+        {only &&
         !workAlone &&
-        !isBrowserStep(only) &&
-        // A subtask is drawn as work even alone, so a second call joining it does not change its shape.
-        only.toolCall.function.name !== SUBAGENT_TOOL ? (
+        !drawnAsSteps(steps, isDrawn, Boolean(expanded && folds)) ? (
           <ArgumentsArrivingContext.Provider value={active}>
             <ToolCallBody
               args={only.toolCall.function.arguments}
               latest={latest}
-              liveConnector={conversation && inFlight}
               name={only.toolCall.function.name}
               result={only.result}
               spokeAfter={spokeAfter}
@@ -2159,7 +2225,6 @@ const ToolRow = memo(function ToolRow({
         ) : (
           <ToolActivity
             active={active}
-            conversation={conversation}
             expanded={expanded}
             group={{ kind: "tools", id, steps }}
           />
@@ -2182,7 +2247,6 @@ export function ServerToolLine({
   args,
   result,
   place,
-  liveConnector,
 }: {
   name: string;
   /** What the call was given, as the model wrote it. Read only for what a step acted on. */
@@ -2190,7 +2254,6 @@ export function ServerToolLine({
   result?: string;
   /** Where this call sits in the conversation, for an app card that may carry the task on. */
   place?: CardPlace;
-  liveConnector?: boolean;
 }) {
   const running = result === undefined;
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
@@ -2200,10 +2263,14 @@ export function ServerToolLine({
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
+  const appName = useAppName();
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
-  // on the person's computer names the folder too ("todo.txt in share").
+  // on the person's computer names the folder too ("todo.txt in share"). An app's step doesn't say
+  // its app's name: its logo does, and names it on hover (`AppMark`).
   const detail =
-    (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
+    (appId && (named.detail === appId || named.detail === connectorName(appId))
+      ? undefined
+      : named.detail) ??
     folderStepSubject(name, args, folders) ??
     ownToolSubject(name, args) ??
     // The attached file a read was of, by the name its answer carries.
@@ -2262,12 +2329,6 @@ export function ServerToolLine({
       ? readAnotherAccountPrompt(answer)
       : null;
   if (another) return <AnotherAccountCard prompt={another} />;
-  if (running && liveConnector && appId)
-    return (
-      <div className="my-1.5">
-        <LiveConnectorStep appId={appId} label={label} />
-      </div>
-    );
   /*
    * THAT TOOL'S OTHER ANSWERS ARE FOR THE MODEL. An app nobody can name comes back as plain text
    * telling the Bot to say so plainly and not to browse to it — an instruction, which read by the
@@ -2334,7 +2395,13 @@ export function ServerToolLine({
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
-      icon={<ServerStepIcon name={name} />}
+      icon={
+        appId ? (
+          <AppMark appId={appId} name={appName(appId)} />
+        ) : (
+          <ServerStepIcon name={name} />
+        )
+      }
       label={label}
       refused={refused}
       failed={failed}
@@ -2348,22 +2415,6 @@ export function ServerToolLine({
       ) : null}
     </ToolLine>
   );
-}
-
-/**
- * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail"). The
- * search answers the model, naming each tool by the id it is offered under
- * (`mcp__composio-gmail__GMAIL_SEND_EMAIL`), and the step opened to that answer as it was.
- */
-function foundToolsInWords(answer: string | undefined): string | undefined {
-  const names = answer ? toolsFound(answer) : [];
-  if (names.length === 0) return undefined;
-  return names
-    .map((name) => {
-      const { label, detail } = readToolName(name);
-      return `- ${detail ? `${label} on ${detail}` : label}`;
-    })
-    .join("\n");
 }
 
 /*
@@ -2671,6 +2722,21 @@ function TranscriptRenderersWatch({
   );
 }
 
+/**
+ * How far a row of app steps is drawn up under one drawn like it, so the two sit as two steps of one
+ * list do, 8px apart: a "Worked for" line's rows are 12px apart, and an open list of steps keeps 4px
+ * above and below it, a call on a line of its own 6px.
+ */
+const JOINED = { list: "-mt-3", line: "-mt-4" } as const;
+
+/**
+ * Whether a row with an app's steps is drawn as an open list of them or as one call's line: in a
+ * "Worked for" line, a run of them is a list, a lone one in a run included (`ToolRow`).
+ */
+function stepsShape(item: TranscriptItem): "list" | "line" {
+  return item.kind === "tools" ? "list" : "line";
+}
+
 export function ChatTranscript({
   threadId,
   busy = false,
@@ -2717,14 +2783,12 @@ export function ChatTranscript({
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
   const mended = mendedSends(visible);
-  // Task threads fold narration too. Regular conversation only folds completed tool work.
+  // A task's thread folds each turn's work into one line; a conversation's turn never folds.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
   // What waits on the person's approval stays out of the fold, its card with it.
   const waiting = useWaitingToolCalls(queryClient);
-  const folds = taskThread
-    ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
+  const folds = taskThread ? foldTurnWork(items, busy, waiting) : NO_TURN_WORK;
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -2902,6 +2966,38 @@ export function ChatTranscript({
   const lastBotWords = items.findLastIndex(
     (item) => item.kind === "text" && item.role === "assistant",
   );
+  /*
+   * In a conversation, "Thinking" after a run whose steps all have their answers is that run's next
+   * row (`ThinkingStep`): a step that joins the run takes its place, where a line under the run would
+   * have stood a gap lower than the step that replaced it.
+   */
+  const thinkingInRun =
+    !taskThread &&
+    waitingOnTheModel &&
+    !reconnectingNow &&
+    lastItem?.kind === "tools" &&
+    lastItem.steps.every((step) => listsFlat(step, isDrawn));
+  /*
+   * WHAT A CONVERSATION'S BOT SAID BEFORE A STEP IT WENT ON TO TAKE IS MUTED, once that step is
+   * there, so the answer is the one line of its turn in the conversation's own color. Its color is
+   * all that changes: it stays where it was said.
+   */
+  const asides = new Set<string>();
+  if (!taskThread) {
+    let stepAfter = false;
+    for (let at = items.length - 1; at >= 0; at -= 1) {
+      const item = items[at];
+      if (!item) continue;
+      if (
+        (item.kind === "text" && item.role === "user") ||
+        item.kind === "attachments"
+      )
+        stepAfter = false;
+      else if (item.kind === "tools") stepAfter = true;
+      else if (item.kind === "text" && item.role === "assistant" && stepAfter)
+        asides.add(item.id);
+    }
+  }
 
   /* One rule for both kinds of row — see `anchorRowIds`, which is where it is written down. */
   const anchorRows = anchorRowIds(items);
@@ -3187,13 +3283,15 @@ export function ChatTranscript({
       >
         <ToolRow
           active={busy && index === items.length - 1}
-          conversation={!taskThread}
           expanded={expanded}
+          folds={item.kind === "tools"}
+          flat={!taskThread}
           id={item.id}
           inFlight={busy && index >= turnStart}
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
+          thinking={thinkingInRun && index === items.length - 1}
           workAlone={mended.has(
             item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
           )}
@@ -3203,6 +3301,7 @@ export function ChatTranscript({
       <TranscriptActivity message={item.message} />
     ) : item.kind === "text" ? (
       <TranscriptMessage
+        aside={asides.has(item.id)}
         threadId={threadId}
         messageId={item.id}
         copy={replies.get(item.id)}
@@ -3249,11 +3348,30 @@ export function ChatTranscript({
             threadId={taskThread ? threadId : undefined}
             work={work}
           >
-            {work.rows.map((row) => (
-              <Fragment key={row.item.id}>
-                {rowContent(row.item, row.index, !taskThread)}
-              </Fragment>
-            ))}
+            {work.rows.map((row, at) => {
+              // Steps the Bot's words had split into rows of their own sit as one list: its words
+              // are drawn outside this line, and the gap they left says nothing in here. Only rows
+              // drawn alike: a card is not a step. In a conversation every run of steps is drawn
+              // open, as a list (`drawnAsSteps`); in a task's thread, only an app's are joined.
+              const above = work.rows[at - 1];
+              const listOfSteps = (item: TranscriptItem) =>
+                item.kind === "tools" &&
+                drawnAsSteps(item.steps, isDrawn, true);
+              const shape = taskThread ? stepsShape(row.item) : "list";
+              const joins =
+                above !== undefined &&
+                (taskThread
+                  ? stepsShape(above.item) === shape &&
+                    rowApps(above.item).last !== undefined &&
+                    rowApps(row.item).first !== undefined
+                  : listOfSteps(above.item) && listOfSteps(row.item));
+              const drawn = rowContent(row.item, row.index, !taskThread);
+              return (
+                <Fragment key={row.item.id}>
+                  {joins ? <div className={JOINED[shape]}>{drawn}</div> : drawn}
+                </Fragment>
+              );
+            })}
           </WorkedFor>
         </MessageScrollerItem>
       );
@@ -3319,8 +3437,14 @@ export function ChatTranscript({
     (item) =>
       item.kind === "tool" && item.toolCall.function.name.startsWith("mcp__"),
   );
+  /*
+   * LOOKED UP AS SOON AS THE BOT IS ON IT, not once an app's step is there. Looked up only then, a
+   * turn's first app step was drawn for a beat by its key ("Googlecalendar") and a letter for its
+   * logo, then again as "Google Calendar" beside its logo: filmed through a real run, the row's words
+   * changed under the person's eye. Asked for while the Bot thinks, the names are in before its step.
+   */
   return (
-    <ArrivalsLive hasConnector={hasConnector}>
+    <ArrivalsLive needsApps={hasConnector || busy}>
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
       ) : null}
@@ -3436,8 +3560,12 @@ export function ChatTranscript({
                             reason={stopped}
                           />
                         )
-                      ) : waitingOnTheModel || reconnectingNow ? (
-                        <Thinking reconnecting={reconnectingNow} />
+                      ) : (waitingOnTheModel && !thinkingInRun) ||
+                        reconnectingNow ? (
+                        <Thinking
+                          flat={!taskThread}
+                          reconnecting={reconnectingNow}
+                        />
                       ) : null}
                       {working}
                       {queued.map((message) => (

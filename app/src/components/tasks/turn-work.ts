@@ -9,13 +9,6 @@ import { isPersonSentMessage } from "@/components/channels/transcript-turns";
 import { readOutcome } from "@/lib/computers/activity";
 import { sentFileOf } from "@/lib/computers/sent-file";
 import { claudeCodeCall } from "@/lib/copilot/coding-calls";
-import {
-  asText,
-  cutOffStep,
-  refusalOf,
-  toolResultFailed,
-  unofferedTool,
-} from "@/lib/plugins/tool-result";
 
 /*
  * A task's thread, read the way dots reads one: what it was asked, one "Worked for 2m" row, and
@@ -49,7 +42,16 @@ export type TurnWorkFolds = {
   inside: Set<string>;
 };
 
-/** No folds: a thread that is not a task's. */
+/**
+ * No folds: a thread that is not a task's.
+ *
+ * A CONVERSATION'S TURN NEVER FOLDS. It used to fold once it was over: the steps the person had
+ * just watched appear one by one were rebuilt, as the answer arrived, into one "Worked through 2
+ * steps" line drawn where the first step was, and a step the Bot took after saying something
+ * jumped above those words. Filmed through a real run, every frame looked fine and the turn read as
+ * two different drawings of one answer. What a conversation's turn shows while it runs is what it
+ * keeps: its steps, in order, with what the Bot said between them.
+ */
 export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
 
 /**
@@ -102,24 +104,6 @@ function isPersons(item: TranscriptItem): boolean {
   );
 }
 
-function hasVisibleOutcome(item: TranscriptItem): boolean {
-  const steps =
-    item.kind === "tools" ? item.steps : item.kind === "tool" ? [item] : [];
-  return steps.some(({ result, toolCall }) => {
-    if (result === undefined) return false;
-    return (
-      cutOffStep(result) ||
-      refusalOf(asText(result)) !== undefined ||
-      unofferedTool(result) ||
-      toolResultFailed(result) ||
-      // A send that sent nothing reads the same whichever of the two tools tried it.
-      ((toolCall.function.name.startsWith("computer_") ||
-        isSendFileTool(toolCall.function.name)) &&
-        readOutcome(result)?.ok === false)
-    );
-  });
-}
-
 /**
  * The folds of a task thread's turns. `running` says the last turn is still under way: the person's
  * browser is streaming it, or the task reads Working. `waiting` is the tool calls held for the
@@ -129,7 +113,6 @@ export function foldTurnWork(
   items: readonly TranscriptItem[],
   running: boolean,
   waiting: ReadonlySet<string> = new Set(),
-  scope: "task" | "conversation" = "task",
 ): TurnWorkFolds {
   const folds: TurnWorkFolds = { at: new Map(), inside: new Set() };
   // Where each turn starts: just after what the person (or the brief) said.
@@ -160,21 +143,16 @@ export function foldTurnWork(
         ? end - 1
         : -1
       : (said.at(-1) ?? -1);
-    // Every piece of a conversation reply stays visible, including text around a chart.
-    // Leave work visible while the turn is live or when the Bot never produced an answer.
-    if (scope === "conversation" && (inFlight || answer === -1)) return;
     const rows: TurnWork["rows"] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
       if (!item || index === answer) continue;
       // The plan stays in view while its turn runs: it is how the person sees how far along it is.
       if (inFlight && isPlanStep(item)) continue;
-      // Keep existing refusal and issue notices at their original place in conversation replies.
-      if (scope === "conversation" && hasVisibleOutcome(item)) continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" && isWorkStep(item)) ||
-        (scope === "task" && item.kind === "text" && item.role === "assistant")
+        (item.kind === "text" && item.role === "assistant")
       )
         rows.push({ item, index });
     }

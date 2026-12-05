@@ -14,6 +14,7 @@ import {
   StepOutput,
   StepRow,
   stepDetails,
+  stepOpens,
 } from "./tool-activity";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
@@ -134,9 +135,14 @@ export function SubtaskStep({
           {handedBack ? <HandedBack {...handedBack} /> : null}
           {step.output ? <StepOutput output={step.output} /> : null}
           {steps.length ? (
-            <ol className="space-y-2">
-              {foldRereads(steps).map((inner) => (
-                <StepRow active={running} key={inner.id} step={inner} />
+            <ol className="space-y-2 text-sm">
+              {foldRereads(steps).map((inner, _, rows) => (
+                <StepRow
+                  active={running}
+                  chevronRoom={rows.some(stepOpens)}
+                  key={inner.id}
+                  step={inner}
+                />
               ))}
             </ol>
           ) : null}

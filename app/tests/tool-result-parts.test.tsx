@@ -3,7 +3,7 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { toVisibleChatItems } from "@/components/channels/chat-messages";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { dropRepeatedAppCards } from "@/components/channels/tool-activity";
@@ -125,8 +125,7 @@ test("a stored Read of a picture opens, and draws the Read step and the reply", 
 
   const view = draw(read.messages);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
-  // The finished turn's work is folded; opened, as a person does, it shows the Read step.
-  fireEvent.click(view.getByText("Worked through 1 step"));
+  // A conversation's turn never folds: the Read step is in view where it happened.
   expect(await view.findByText("model2.png")).toBeTruthy();
   expect(view.getByText("Read")).toBeTruthy();
   expect(view.getByText("Returned an image.")).toBeTruthy();
@@ -141,8 +140,8 @@ test("a result in several text parts reads as those parts, a paragraph each", as
 
   const view = draw(read.messages);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
-  fireEvent.click(view.getByText("Worked through 1 step"));
-  expect(await view.findByText("Search")).toBeTruthy();
+  // An app's step is a row that opens to its answer, as a person opens it.
+  fireEvent.click(await view.findByText("Search"));
   // Each part its own paragraph: run together, they read "Found 2 pages Ribbon diagrams …".
   expect(view.getByText("Found 2 pages").tagName).toBe("P");
   expect(view.getByText("Ribbon diagrams Protein folds").tagName).toBe("P");
@@ -158,9 +157,11 @@ test("a live result that is a JSON object is drawn as JSON", async () => {
 
   const view = draw(live);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
-  fireEvent.click(view.getByText("Worked through 1 step"));
-  expect(await view.findByText("Lookup rows")).toBeTruthy();
-  expect(view.container.textContent).toContain('"rows": 2');
+  // Its row opens to what came back, as a person opens it.
+  fireEvent.click(await view.findByText("Lookup rows"));
+  await waitFor(() =>
+    expect(view.container.textContent).toContain('"rows": 2'),
+  );
 });
 
 test("the result readers take a list of parts as text", () => {
