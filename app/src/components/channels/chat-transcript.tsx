@@ -35,7 +35,6 @@ import {
   type ComponentProps,
   type CSSProperties,
   createContext,
-  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -197,9 +196,12 @@ import { TeamBotConsentCard } from "./team-bot-consent";
 import { ReplyToolbar } from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
+  AppAbove,
+  AppLead,
   attachmentReadName,
   dropRepeatedAppCards,
   groupToolSteps,
+  rowApps,
   ServerStepIcon,
   ToolActivity,
   type ToolGroup,
@@ -2136,6 +2138,8 @@ export function ServerToolLine({
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
   const folders = useContext(FolderNamesContext);
   const appName = useAppName();
+  // Among a "Worked for" line's rows, the app the row above ends on: a run on it goes on unnamed.
+  const appAbove = useContext(AppAbove);
   // The file a file step read or saved, as a computer's own file steps name it; a step on a folder
   // on the person's computer names the folder too ("todo.txt in share"). An app's step names the
   // app as it was added here, "Google Calendar", as its steps folded together do (`useAppName`).
@@ -2256,18 +2260,22 @@ export function ServerToolLine({
         />
       </ToolLine>
     );
-  return (
+  /*
+   * An app's call leads with the app, and says what was done under it, as a run of an app's steps
+   * does (`AppRun`): the app is not said again beside the action.
+   */
+  const app = appId ? appName(appId) : undefined;
+  const said = folderRefusal ?? (app && detail === app ? undefined : detail);
+  const line = (
     <ToolLine
-      {...((folderRefusal ?? detail)
-        ? { detail: folderRefusal ?? detail }
-        : {})}
+      {...(said ? { detail: said } : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       // And one that did not work, where its label would say it happened: "Didn't draw an interface".
       {...(failed && ownToolFailedLabel(name)
         ? { failedLabel: ownToolFailedLabel(name) ?? undefined }
         : {})}
-      icon={<ServerStepIcon name={name} />}
+      {...(appId ? {} : { icon: <ServerStepIcon name={name} /> })}
       label={label}
       refused={refused}
       failed={failed}
@@ -2280,6 +2288,13 @@ export function ServerToolLine({
         </BotMarkdown>
       ) : null}
     </ToolLine>
+  );
+  if (!appId || !app) return line;
+  return (
+    <div className="my-1.5 min-w-0">
+      {appAbove === appId ? null : <AppLead appId={appId} name={app} />}
+      <div className="pl-6">{line}</div>
+    </div>
   );
 }
 
@@ -3168,11 +3183,22 @@ export function ChatTranscript({
             threadId={taskThread ? threadId : undefined}
             work={work}
           >
-            {work.rows.map((row) => (
-              <Fragment key={row.item.id}>
-                {rowContent(row.item, row.index, !taskThread)}
-              </Fragment>
-            ))}
+            {work.rows.map((row, at) => {
+              /*
+               * The Bot's words that split its steps are drawn outside the fold, so a run on one
+               * app goes on from the row above: under the same name, as close as its own steps.
+               */
+              const above = work.rows[at - 1];
+              const app = above ? rowApps(above.item).last : undefined;
+              const goesOn =
+                app !== undefined && rowApps(row.item).first === app;
+              const drawn = rowContent(row.item, row.index, !taskThread);
+              return (
+                <AppAbove.Provider key={row.item.id} value={app}>
+                  {goesOn ? <div className="-mt-3">{drawn}</div> : drawn}
+                </AppAbove.Provider>
+              );
+            })}
           </WorkedFor>
         </MessageScrollerItem>
       );

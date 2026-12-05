@@ -143,9 +143,13 @@ test("the running app step shimmers, beside the steps already done, until it has
   // Named as the app's page names it, not in its stored order ("Fetch message by thread id").
   const running = await view.findByText("Fetch thread messages");
   expect(running.classList.contains(SHIMMER)).toBe(true);
-  // Its row says what the finished rows say, in the same order, and that it is under way.
+  // Its row says what the finished rows say, in the same order, and that it is under way, under
+  // the app's name with them.
   const row = running.parentElement as HTMLElement;
-  expect(said(row)).toBe("Fetch thread messagesGmailIn progress");
+  expect(said(row)).toBe("Fetch thread messagesIn progress");
+  expect(view.getByRole("list", { name: "Steps on Gmail" }).contains(row)).toBe(
+    true,
+  );
   // The steps already answered look as they always have.
   const finished = view.getAllByText("Fetch emails");
   expect(finished).toHaveLength(4);

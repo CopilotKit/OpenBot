@@ -119,13 +119,19 @@ function openSteps(view: ReturnType<typeof drawRow>) {
 
 /** Each step's own line, as it reads with nothing opened. */
 function lines(view: ReturnType<typeof drawRow>): (string | null)[] {
-  return [...view.container.querySelectorAll("ol > li")].map((row) => {
-    const line = (row.querySelector("summary") ?? row).cloneNode(
-      true,
-    ) as Element;
+  return [...view.container.querySelectorAll("ol > li")].flatMap((row) => {
+    // A run of an app's steps: its own line is the app's name, where it leads; its steps follow.
+    const run = row.querySelector(":scope > ol");
+    const shown = run
+      ? run === row.firstElementChild
+        ? null
+        : row.firstElementChild
+      : (row.querySelector("summary") ?? row);
+    if (!shown) return [];
+    const line = shown.cloneNode(true) as Element;
     for (const decoration of line.querySelectorAll("[aria-hidden]"))
       decoration.remove();
-    return line.textContent;
+    return [line.textContent];
   });
 }
 
@@ -170,10 +176,11 @@ for (const [who, tool] of [
     expect(shown).not.toContain("fireflies__fireflies_get_transcript");
     // The folded line counts the reads as the app's: they are its answer, read on.
     expect(view.getByText("Used Fireflies")).toBeDefined();
-    // Each read says, in words, which answer it read on in and which part.
+    // Each read says, in words, which answer it read on in and which part, under the line that
+    // names the app.
     expect(lines(view)).toEqual([
-      "Get transcriptFireflies",
-      "Read the next part of an answerGet transcript on Fireflies, part 2 of 3",
-      "Read the next part of an answerGet transcript on Fireflies, part 3 of 3",
+      "Get transcript",
+      "Read the next part of an answerGet transcript, part 2 of 3",
+      "Read the next part of an answerGet transcript, part 3 of 3",
     ]);
   });

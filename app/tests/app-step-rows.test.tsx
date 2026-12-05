@@ -3,7 +3,13 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
@@ -11,14 +17,14 @@ import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * An app's steps are drawn one way, running or done, and name the app as it was added.
+ * An app's steps are drawn one way, running or done, under the app's name as it was added.
  *
  * Reported from the web app, on a Bot listing a person's events: three Google Calendar steps in a
  * row, drawn three ways. The two finished ones read "List events" beside "Googlecalendar", the app's
  * key, while the one still running sat in a box of its own, the app first, "Google Calendar · List
  * events", with a spinner. The box said nothing the row does not: the action, the app, and that it
- * was still going. So every step is one row, the action and then the app, by the name the person
- * added it under, and a running one differs from a finished one only in that it is running.
+ * was still going. So the app is named once, by the name the person added it under and beside its
+ * logo, and its steps are listed under it, one row each, the same row whether it is running or done.
  */
 
 const originalFetch = globalThis.fetch;
@@ -155,13 +161,18 @@ function shapeOf(line: Element) {
   };
 }
 
-test("an app's step still running is drawn as its finished steps are: the action, then the app by its name", async () => {
+test("an app's step still running is drawn as its finished steps are, all under the app's name", async () => {
   const view = render(transcript(turn(false), true));
 
-  // The steps under way are listed, one row each, while the turn runs.
+  // The steps under way are listed while the turn runs: the app once, its steps under it.
   const steps = await view.findByRole("list", { name: "Tool steps" });
-  await waitFor(() => expect(steps.textContent).toContain("Google Calendar"));
-  const rows = [...steps.querySelectorAll(":scope > li")];
+  const run = await within(steps).findByRole("list", {
+    name: "Steps on Google Calendar",
+  });
+  const lead = run.previousElementSibling as Element;
+  expect(lead.textContent).toBe("Google Calendar");
+  expect(lead.querySelector("img")?.getAttribute("src")).toBe(APP.logo);
+  const rows = [...run.querySelectorAll(":scope > li")];
   expect(rows).toHaveLength(3);
   const lines = rows.map(
     (row) => row.querySelector("summary > span:last-child") as Element,
@@ -169,12 +180,12 @@ test("an app's step still running is drawn as its finished steps are: the action
   const [listed, partRead, running] = lines;
   if (!listed || !partRead || !running) throw new Error("Expected 3 lines");
 
-  // The action first and the app after it, finished or running, the app by its added name.
-  expect(listed.textContent).toBe("List eventsGoogle Calendar");
+  // Under its app, a step says what was done, finished or running, and not the app again.
+  expect(listed.textContent).toBe("List events");
   expect(partRead.textContent).toBe(
-    "Read the next part of an answerList events on Google Calendar, part 2 of 3",
+    "Read the next part of an answerList events, part 2 of 3",
   );
-  expect(running.textContent).toBe("List eventsGoogle CalendarIn progress");
+  expect(running.textContent).toBe("List eventsIn progress");
 
   // One shape: no box, no app before the action, the same parts in the same order.
   const done = shapeOf(listed);
@@ -184,16 +195,8 @@ test("an app's step still running is drawn as its finished steps are: the action
     "List events",
   );
   expect(listed.querySelector(".tool-line-running")).toBeNull();
-  // The app's own logo, once for the run of its steps: the rows under it keep its room, empty.
-  expect(listed.querySelector("img")?.getAttribute("src")).toBe(APP.logo);
-  for (const line of [partRead, running]) {
-    expect(line.querySelector("img")).toBeNull();
-    const room = line.firstElementChild;
-    expect(room?.getAttribute("aria-hidden")).toBe("true");
-    expect(room?.className).toContain("size-4");
-    expect(room?.childElementCount).toBe(0);
-  }
-  expect(listed.firstElementChild?.className).toContain("size-4");
+  // The app's logo is drawn once, beside its name: the rows under it draw none.
+  for (const line of lines) expect(line.querySelector("img")).toBeNull();
 
   // The app's key is never shown as its name.
   expect(view.container.textContent).not.toContain("Googlecalendar");
@@ -202,10 +205,11 @@ test("an app's step still running is drawn as its finished steps are: the action
 
 test("answered, the step stops running and nothing else about it changes", async () => {
   const view = render(transcript(turn(false), true));
-  const steps = await view.findByRole("list", { name: "Tool steps" });
-  await waitFor(() => expect(steps.textContent).toContain("Google Calendar"));
+  const run = await view.findByRole("list", {
+    name: "Steps on Google Calendar",
+  });
   const before = shapeOf(
-    steps.querySelector(
+    run.querySelector(
       ":scope > li:last-child summary > span:last-child",
     ) as Element,
   );
@@ -214,12 +218,15 @@ test("answered, the step stops running and nothing else about it changes", async
   view.rerender(transcript(turn(true), true));
   const fold = await view.findByText("Used Google Calendar");
   fireEvent.click(fold);
-  const after = view.getByRole("list", { name: "Tool steps" });
+  // Opened, the steps sit under the line that names the app, which is not named again over them.
+  const after = view.getByRole("list", { name: "Steps on Google Calendar" });
+  expect(after.previousElementSibling).toBeNull();
+  expect(view.queryByText("Google Calendar")).toBeNull();
   expect(after.querySelector(".tool-line-running")).toBeNull();
   const last = after.querySelector(
     ":scope > li:last-child summary > span:last-child",
   ) as Element;
-  expect(last.textContent).toBe("List eventsGoogle Calendar");
+  expect(last.textContent).toBe("List events");
   expect(shapeOf(last)).toEqual({
     ...before,
     parts: before.parts.slice(0, -1),
@@ -240,9 +247,16 @@ test("an app's call on a line of its own reads the same way, running or done", a
   const view = render(transcript(one(false), true));
   const line = (await view.findByText("List events"))
     .parentElement as HTMLElement;
-  await waitFor(() => expect(line.textContent).toContain("Google Calendar"));
-  // The action, the app by its name, and "In progress" for a screen reader, which hears no shimmer.
-  expect(line.textContent).toBe("List eventsGoogle CalendarIn progress");
+  // The app leads, by its name and beside its logo, and the call is the line under it.
+  const lead = await view.findByText("Google Calendar");
+  expect(lead.parentElement?.querySelector("img")?.getAttribute("src")).toBe(
+    APP.logo,
+  );
+  expect(
+    lead.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // The action, and "In progress" for a screen reader, which hears no shimmer.
+  expect(line.textContent).toBe("List eventsIn progress");
   expect(line.classList.contains("tool-line-running")).toBe(true);
   expect(line.querySelector(".sr-only")?.textContent).toBe("In progress");
   expect(view.container.textContent).not.toContain("Googlecalendar");
@@ -256,7 +270,8 @@ test("an app's call on a line of its own reads the same way, running or done", a
     ).toBe(false),
   );
   const done = view.getByText("List events").parentElement;
-  expect(done?.textContent).toBe("List eventsGoogle Calendar");
+  expect(done?.textContent).toBe("List events");
+  expect(view.getAllByText("Google Calendar")).toHaveLength(1);
   // Drawn as it was while running, less the running.
   const running = new Set(["tool-line-running", "tabular-nums"]);
   expect([...(done?.classList ?? [])]).toEqual(
