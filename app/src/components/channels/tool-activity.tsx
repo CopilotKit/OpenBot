@@ -1475,14 +1475,21 @@ export function AppMark({ appId, name }: { appId: string; name: string }) {
   );
 }
 
+/** Whether a step's row draws a mark: every step does, but one on the app its line shows (`shown`). */
+export function drawsMark(
+  step: StepDetails,
+  shown: string | undefined,
+): boolean {
+  return !(step.kind === "connector" && step.appId && step.appId === shown);
+}
+
 /**
  * A step's mark: an app's logo named on hover (`AppMark`), or the icon for its kind of step. None for
  * a step on the app the line above it already shows (`LineShowsApp`).
  */
 function StepMark({ step }: { step: StepDetails }) {
   const shown = useContext(LineShowsApp);
-  if (step.kind === "connector" && step.appId && step.appId === shown)
-    return null;
+  if (!drawsMark(step, shown)) return null;
   return step.kind === "connector" && step.appId ? (
     <AppMark
       appId={step.appId}
@@ -1534,6 +1541,7 @@ export function StepRow({
   step,
   active,
   chevronRoom = false,
+  markInChevron = false,
 }: {
   step: StepDetails;
   active: boolean;
@@ -1542,7 +1550,13 @@ export function StepRow({
    * mark and words line up with theirs.
    */
   chevronRoom?: boolean;
+  /**
+   * The rows in its list that open draw no mark (their app is the line's): a row that doesn't open
+   * draws its mark where their chevron is, so its words start where theirs do.
+   */
+  markInChevron?: boolean;
 }) {
+  const shown = useContext(LineShowsApp);
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
   /*
@@ -1556,10 +1570,10 @@ export function StepRow({
    * row, shimmering, with "In progress" where "Blocked" or "Didn't work" would be.
    */
   const running = active && step.pending;
-  const line = (
+  const lineWith = (mark: ReactNode) => (
     // Spaced as a line of its own is (`ToolLine`), so a step and a lone call line up in one list.
     <span className="flex min-w-0 items-center gap-1.5">
-      <StepMark step={step} />
+      {mark}
       <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
         {step.label}
       </span>
@@ -1578,6 +1592,7 @@ export function StepRow({
       <StepStatus step={step} active={active} />
     </span>
   );
+  const line = lineWith(<StepMark step={step} />);
   const reason =
     step.failed && step.kind === "browser" ? (
       <p className="mt-0.5 pl-6 text-destructive">
@@ -1595,13 +1610,28 @@ export function StepRow({
     );
   // A browser step says everything it has in its line. Anything else opens to what it was given
   // and what came back, which no other place in the transcript shows.
-  if (!stepOpens(step))
+  if (!stepOpens(step)) {
+    /*
+     * THE MARK IN THE CHEVRON'S COLUMN. Under "Google Calendar  Worked through 2 steps", "List
+     * events" is its chevron and its words, no logo; "Looked for a tool" kept the chevron's room and
+     * drew its wrench after it, so its words started a mark further in. Where the rows that open
+     * draw no mark, this one's stands where their chevron does, as wide, and its words start where
+     * theirs do.
+     */
+    const inChevron = markInChevron && drawsMark(step, shown);
     return (
-      <li className={chevronRoom ? "min-w-0 pl-5" : "min-w-0"}>
-        {line}
+      <li className={chevronRoom && !inChevron ? "min-w-0 pl-5" : "min-w-0"}>
+        {inChevron
+          ? lineWith(
+              <span className="flex w-3.5 shrink-0 justify-center">
+                <StepMark step={step} />
+              </span>,
+            )
+          : line}
         {reason}
       </li>
     );
+  }
   return (
     <li className="min-w-0">
       <StepFold line={line}>
@@ -1809,6 +1839,7 @@ export function ToolActivity({
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
   const inFlight = useContext(TurnInFlightContext);
+  const lineShows = useContext(LineShowsApp);
   const appName = useAppName();
   const steps = group.steps.map(
     stepDetailsIn(folders, active || inFlight, appName),
@@ -1857,6 +1888,11 @@ export function ToolActivity({
     : [];
   const chevronRoom = rows.some(stepOpens);
   const oneApp = appsOnly && apps.length === 1 ? rows[0]?.appId : undefined;
+  // The app the line above these rows shows: their own line's, or, drawn open, the one around them.
+  const shown = expanded ? lineShows : oneApp;
+  const markInChevron =
+    chevronRoom &&
+    !rows.some((step) => stepOpens(step) && drawsMark(step, shown));
   const rowsList = (
     // One size wherever it is opened: a folded line's own body is drawn smaller, a "Worked for"
     // line's isn't, and the same steps read at two sizes in one conversation.
@@ -1867,6 +1903,7 @@ export function ToolActivity({
           step={step}
           active={active}
           chevronRoom={chevronRoom}
+          markInChevron={markInChevron}
         />
       ))}
     </ol>

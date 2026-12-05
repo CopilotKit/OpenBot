@@ -47,13 +47,15 @@ const WINDOWS = [
   { width: 1440, height: 900 },
 ];
 type Theme = (typeof THEMES)[number];
-type State = "running" | "done";
+type State = "running" | "done" | "tool-then-app";
 
 /** The folded line of the search and the two pages read beside it. */
 const FOLDED = "Searched the web and read 2 pages";
 const COMPLETED = "Worked through 3 steps";
 /** The page read on its own. */
 const SINGLE = "Read web pages";
+/** The turn that looked for a tool, then listed events on Google Calendar. */
+const ON_ONE_APP = "Worked through 2 steps";
 
 function singleLine(page: Page) {
   return page
@@ -174,12 +176,15 @@ async function open(
     // The single line itself, beside the Bot's narration.
     await singleLine(page).waitFor();
   } else {
-    await page.getByText(COMPLETED, { exact: true }).waitFor();
+    await page
+      .getByText(state === "done" ? COMPLETED : ON_ONE_APP, { exact: true })
+      .waitFor();
   }
-  await page
-    .getByText("press release", { exact: false })
-    .first()
-    .waitFor({ timeout: 15_000 });
+  if (state !== "tool-then-app")
+    await page
+      .getByText("press release", { exact: false })
+      .first()
+      .waitFor({ timeout: 15_000 });
   await style(page);
   await page.evaluate(() => document.fonts.ready);
   await still(page);
@@ -364,6 +369,55 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
           } finally {
             await running.close();
             await done.close();
+          }
+        }, 60_000);
+
+        test(`a step that doesn't open draws its mark where the chevrons of the rows that open are, and its words start where theirs do, ${where}`, async () => {
+          const page = await open(engine, theme, window, "tool-then-app");
+          try {
+            await page
+              .locator('[data-slot="worked-for"] summary')
+              .filter({ hasText: ON_ONE_APP })
+              .click();
+            await page.getByText("List events", { exact: true }).waitFor();
+            await style(page);
+            await still(page);
+            const placed = await page.evaluate(() => {
+              const rows = [
+                ...document.querySelectorAll(
+                  '[data-slot="worked-for"] ol[aria-label="Tool steps"] > li',
+                ),
+              ];
+              const row = (words: string) => {
+                const li = rows.find((one) => one.textContent?.includes(words));
+                const label = [...(li?.querySelectorAll("span") ?? [])].find(
+                  (span) =>
+                    span.childElementCount === 0 && span.textContent === words,
+                );
+                return { li, label };
+              };
+              const looked = row("Looked for a tool");
+              const listed = row("List events");
+              const mark = looked.li?.querySelector("svg");
+              const chevron = listed.li?.querySelector(".tool-line-chevron");
+              if (!mark || !chevron || !looked.label || !listed.label)
+                throw new Error("no wrench, chevron or words");
+              const centre = (element: Element) => {
+                const box = element.getBoundingClientRect();
+                return box.left + box.width / 2;
+              };
+              return {
+                markOffChevron: Math.abs(centre(mark) - centre(chevron)),
+                wordsApart: Math.abs(
+                  looked.label.getBoundingClientRect().left -
+                    listed.label.getBoundingClientRect().left,
+                ),
+              };
+            });
+            expect(placed.markOffChevron).toBeLessThan(1);
+            expect(placed.wordsApart).toBeLessThan(1);
+          } finally {
+            await page.close();
           }
         }, 60_000);
       }

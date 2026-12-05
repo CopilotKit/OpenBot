@@ -503,8 +503,8 @@ test("a turn that also took a step on no app is still its one app's line, and th
     transcript(
       [
         ASKED,
-        ...call("search", "search_tools", { query: "calendar" }, "[]"),
-        { id: "between", role: "assistant", content: BETWEEN },
+        // Given nothing and answered with nothing: a step that opens to nothing.
+        ...call("search", "search_tools", {}, ""),
         ...call("list-1", LIST_EVENTS, { timeMin: "2026-12-01" }, EVENTS),
         {
           id: "answer",
@@ -530,8 +530,17 @@ test("a turn that also took a step on no app is still its one app's line, and th
     ).toBe(APP.title),
   );
   fireEvent.click(summary);
-  expect(within(fold).getByText("Looked for a tool")).toBeTruthy();
   const listed = within(fold).getByText("List events").parentElement as Element;
   expect(said(listed)).toBe("List events");
   expect(markOf(listed).name).toBeUndefined();
+  // "List events" is a chevron and its words: the step that doesn't open draws its wrench in the
+  // chevron's column, as wide (14px), not after the chevron's room.
+  const looked = within(fold)
+    .getByText("Looked for a tool")
+    .closest("li") as Element;
+  expect(looked.querySelector("summary")).toBeNull();
+  expect(looked.className).not.toContain("pl-5");
+  expect(looked.querySelector("svg")?.parentElement?.className).toContain(
+    "w-3.5",
+  );
 });
