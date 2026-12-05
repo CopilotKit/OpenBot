@@ -17,7 +17,7 @@ import { test } from "./renderer-crash";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
- * orb's own color at its upper right, like a phone ringing. It was an orange dot at the end of the
+ * orb's own color at its upper left, like a phone ringing. It was an orange dot at the end of the
  * Bot's row. In the Conversations panel a conversation with something new in it says so the same
  * way, on its Bot's smaller orb, where it was a dot too.
  *
@@ -338,16 +338,18 @@ const MARGIN = 7;
 /**
  * Where on a 24px orb to look, as an angle clockwise from twelve o'clock and a distance from the
  * orb's middle, in CSS pixels. The orb's edge is 12 out; the near arc's line runs from 14.25 to
- * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at half past one (45°).
+ * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at about twenty past ten
+ * (310°). Where they were, at half past one (45°), and the orb's other sides are bare.
  */
 const POINTS = {
-  near: [45, 14.75],
-  far: [45, 17.5],
-  gap: [45, 13.1],
-  between: [45, 16.25],
-  left: [270, 14.75],
+  near: [310, 14.75],
+  far: [310, 17.5],
+  gap: [310, 13.1],
+  between: [310, 16.25],
+  upperRight: [45, 14.75],
+  right: [90, 14.75],
   below: [180, 14.75],
-  lowerLeft: [225, 14.75],
+  lowerRight: [135, 14.75],
   surface: [270, 18.5],
 } as const;
 
@@ -462,10 +464,11 @@ async function calling(
       !bareAt(seen.far, seen.surface) &&
       contrast(seen.far, seen.surface) < contrast(seen.near, seen.surface),
     clear: bareAt(seen.gap, seen.surface) && bareAt(seen.between, seen.surface),
-    upperRight:
-      bareAt(seen.left, seen.surface) &&
+    upperLeft:
+      bareAt(seen.upperRight, seen.surface) &&
+      bareAt(seen.right, seen.surface) &&
       bareAt(seen.below, seen.surface) &&
-      bareAt(seen.lowerLeft, seen.surface),
+      bareAt(seen.lowerRight, seen.surface),
     standsOut: contrast(seen.near, seen.surface) >= STANDS_OUT,
   };
 }
@@ -496,7 +499,7 @@ const THEMES = ["light", "dark"] as const;
 describe.skipIf(!asked)(
   "a Bot waiting on the person, in the Bots panel",
   () => {
-    test("its orb wears two arcs of its own color at its upper right, clear of the orb, that stand out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
+    test("its orb wears two arcs of its own color at its upper left, clear of the orb, that stand out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -523,7 +526,7 @@ describe.skipIf(!asked)(
                 near: true,
                 far: true,
                 clear: true,
-                upperRight: true,
+                upperLeft: true,
                 standsOut: true,
               });
             }
@@ -559,11 +562,11 @@ describe.skipIf(!asked)(
     /*
      * Opening a Bot answers nothing that waits on the person, so its arcs stay while it is open. Its
      * conversations under it have no orb of their own, so the unread one says it with the same arcs,
-     * mirrored, coming out of its title at the first letter's upper-left corner, in the dot's color:
+     * coming out of its title at the first letter's upper-left corner, in the dot's color:
      * clear of the letter (a W, square at its top-left, the closest a letter comes), of the Bot's
      * guide line and of the row above, and standing out from the surface.
      */
-    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has mirrored arcs at its title's corner", async () => {
+    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has the arcs at its title's corner", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -589,7 +592,7 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperRight: true,
+              upperLeft: true,
               standsOut: true,
             });
             const rows = panel(page).locator(
@@ -732,7 +735,7 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperRight: true,
+              upperLeft: true,
               standsOut: true,
             });
           } finally {
@@ -787,7 +790,7 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperRight: true,
+              upperLeft: true,
               standsOut: true,
             });
             expect({
