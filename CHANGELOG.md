@@ -1653,6 +1653,10 @@ Tests (Windows-only tests run in real Windows PowerShell on CI's Windows job):
 - **One set of colors, skins included.** OpenDuet, OpenFuse and OpenDots keep their own layout and
   wear OpenBot's colors, in light and in dark, so a customer's theme now reaches them too.
 
+- The Audit page's filter menus say a failed read at once, instead of trying once more in silence
+  and saying it only if that try failed too. The choices are asked again whenever a menu opens, so
+  nothing else changed.
+
 ## 1.2.3
 
 **Before upgrading.**

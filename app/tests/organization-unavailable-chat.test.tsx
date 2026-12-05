@@ -106,6 +106,8 @@ class ChatServer extends FakeServer {
   runTooMany = false;
   /** How the audit log's filter choices are answered while Northwind is reachable. */
   choicesFail = false;
+  /** How many times the audit log's filter choices were asked for. */
+  vocabularyAsked = 0;
 
   private held(): boolean {
     return Date.now() < this.movingUntil;
@@ -122,7 +124,8 @@ class ChatServer extends FakeServer {
       if (rest === "/bots/general-assistant") return ok({ bot: BOT });
       if (/^\/conversations\/[^/]+\/voice-sessions$/.test(rest))
         return ok({ sessions: [], nextCursor: null });
-      if (rest === "/audit-events/vocabulary")
+      if (rest === "/audit-events/vocabulary") {
+        this.vocabularyAsked++;
         return this.choicesFail
           ? {
               status: 500,
@@ -134,6 +137,7 @@ class ChatServer extends FakeServer {
               contentType: "application/problem+json",
             }
           : ok({ bots: [], people: [], apps: [], tools: [], rules: [] });
+      }
       if (rest === "/audit-events")
         return ok({ auditEvents: [], nextCursor: null });
     }
@@ -525,6 +529,7 @@ describe.skipIf(!asked)(
             seen.auditFilters = {
               ...(await drawn(page, CHOICES_FAILED)),
               open: await botChoicesOpen(page),
+              asks: server.vocabularyAsked,
             };
           } finally {
             await page.close();
@@ -539,6 +544,8 @@ describe.skipIf(!asked)(
             boxedInRed: false,
             redIcon: false,
             open: true,
+            // Said at once, from the one refusal: the read is not asked again by itself.
+            asks: 1,
           },
         });
       }, 120_000);
