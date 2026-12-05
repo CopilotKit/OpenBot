@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BrandName } from "@/components/edition/brand-name";
 import { SelfHostedMarks } from "@/components/edition/self-hosted-marks";
 import {
   openTeamFeatures,
@@ -36,6 +37,17 @@ export const CLOUD_SIGN_IN_ACTION = "Sign in or start a free trial";
  * Cloud is for business too; the marks beside it say where it runs.
  */
 export const SELF_HOSTED_TITLE = "Self-hosted";
+
+/**
+ * Under the ways in, apart from them: OpenBot for Business, where it runs, and its one action. The
+ * line says both ways it runs, run by us or by the company itself, and leaves booking to the
+ * button, where OpenBot Desktop's tile says "Your own cloud or on-prem. Book a demo.". "Our cloud",
+ * not OpenBot Cloud, since the screen names no OpenBot Cloud; short enough to stay one line beside
+ * the button on a phone.
+ */
+export const BUSINESS_TITLE = "OpenBot for Business";
+export const BUSINESS_LINE = "On our cloud or self-hosted.";
+export const BOOK_A_DEMO = "Book a demo";
 
 /** The field for a company's own OpenBot, in words anybody can follow. */
 export const COMPANY_ADDRESS_LABEL = "Your company's OpenBot address";
@@ -174,6 +186,31 @@ export function CloudSignIn({
           .
         </p>
       )}
+      {/*
+       * OpenBot for Business, under the ways in and set apart from them, for a company weighing
+       * OpenBot: Book a demo opens the dialog's OpenBot for Business page beside its booking
+       * calendar. The calendar stays in the dialog, so the sign-in screen loads no scheduler for
+       * the many who only came to sign in.
+       */}
+      <section
+        aria-labelledby="sign-in-business"
+        className="mt-20 flex items-center justify-between gap-3 border-t pt-8"
+      >
+        <div className="flex flex-col gap-0.5">
+          <h2 className="font-medium text-sm" id="sign-in-business">
+            <BrandName>{BUSINESS_TITLE}</BrandName>
+          </h2>
+          <p className="text-muted-foreground text-sm">{BUSINESS_LINE}</p>
+        </div>
+        <Button
+          onClick={() => openTeamFeatures("sign_in")}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {BOOK_A_DEMO}
+        </Button>
+      </section>
       <TeamFeaturesDialog />
     </div>
   );

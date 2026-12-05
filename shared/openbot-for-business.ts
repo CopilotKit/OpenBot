@@ -13,13 +13,13 @@
 export const BUSINESS_URL = "https://open.bot/business";
 
 /**
- * Setting OpenBot up yourself, in your own cloud or on-prem: the deployment guide on open.bot, with
- * the Helm reference and the step-by-step install guide. The website's own Deploy links for AWS,
- * Azure, Google Cloud and Kubernetes (open.bot/business#self-hosting) go here too; there is no docs
- * site of its own to send somebody to.
+ * Setting OpenBot up yourself, in your own cloud or on-prem: open.bot's install guide ("OpenBot on
+ * your cloud"), step by step from the questions to ask to a running cluster. Its own page, rather
+ * than the deployment section of open.bot/resources that leads to it; there is no docs site of its
+ * own to send somebody to.
  */
 export const SELF_HOSTED_GUIDE_URL =
-  "https://open.bot/resources#deployment-guide";
+  "https://open.bot/resources/enterprise-agent-guide";
 
 /**
  * The OpenBot for Business booking event on Calendly: the same calls the page above books. The

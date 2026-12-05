@@ -255,7 +255,7 @@ describe("the team features dialog", () => {
     const setUp = view.getByRole("link", { name: "Set it up yourself" });
     expect(view.getAllByRole("link")).toEqual([setUp]);
     expect(setUp.getAttribute("href")).toBe(
-      "https://open.bot/resources#deployment-guide",
+      "https://open.bot/resources/enterprise-agent-guide",
     );
     expect(setUp.getAttribute("target")).toBe("_blank");
     expect(setUp.getAttribute("rel")).toBe("noopener noreferrer");

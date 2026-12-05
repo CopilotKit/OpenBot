@@ -421,6 +421,81 @@ describe.skipIf(!asked)(
           }
         }, 60_000);
 
+        /*
+         * OpenBot for Business under the ways in: its name and its line a line each, Book a demo on
+         * the same row, the name at the column's left edge and the button at its right, as wide as
+         * the buttons above, and well apart from the ways in above it.
+         */
+        test(`OpenBot Cloud's sign-in sets OpenBot for Business and Book a demo on one row, well under the ways in, ${theme}, ${width}px`, async () => {
+          const page = await open("signin", STATES[5], {
+            width,
+            theme,
+            ready: "#sign-in-business",
+          });
+          try {
+            const laid = await page.evaluate(() => {
+              const heading = document.querySelector("#sign-in-business");
+              const line = heading?.nextElementSibling;
+              const button = heading
+                ?.closest("section")
+                ?.querySelector("button");
+              const signIn = document
+                .querySelector("a[href*='hosted/sign-in']")
+                ?.getBoundingClientRect();
+              const goToIt = [...document.querySelectorAll("p")]
+                .find((p) => p.textContent?.startsWith("Already have OpenBot"))
+                ?.getBoundingClientRect();
+              const block = heading?.parentElement?.getBoundingClientRect();
+              const name = heading?.getBoundingClientRect();
+              const book = button?.getBoundingClientRect();
+              const oneLine = (element: Element | null | undefined) => {
+                if (!element) return false;
+                const height = Number.parseFloat(
+                  getComputedStyle(element).lineHeight,
+                );
+                return (
+                  Math.round(
+                    element.getBoundingClientRect().height / height,
+                  ) === 1
+                );
+              };
+              const middle = (r: DOMRect | undefined) =>
+                r ? r.top + r.height / 2 : Number.NaN;
+              return {
+                says: [
+                  heading?.textContent,
+                  line?.textContent,
+                  button?.textContent,
+                ],
+                nameOneLine: oneLine(heading),
+                lineOneLine: oneLine(line),
+                oneRow: Math.abs(middle(block) - middle(book)) < 2,
+                apart: !!goToIt && !!name && name.top - goToIt.bottom >= 96,
+                leftEdge:
+                  !!name && !!signIn && Math.abs(name.left - signIn.left) < 1,
+                rightEdge:
+                  !!book && !!signIn && Math.abs(book.right - signIn.right) < 1,
+              };
+            });
+            expect(laid).toEqual({
+              says: [
+                "OpenBot for Business™",
+                "On our cloud or self-hosted.",
+                "Book a demo",
+              ],
+              nameOneLine: true,
+              lineOneLine: true,
+              oneRow: true,
+              apart: true,
+              leftEdge: true,
+              rightEdge: true,
+            });
+            expect(await sideways(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
         test(`the Plan row's bar, ${theme}, ${width}px`, async () => {
           const page = await open("settings", STATES[0], {
             width,
