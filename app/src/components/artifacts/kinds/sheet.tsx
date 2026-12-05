@@ -155,7 +155,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
           <thead>
             <tr>
               <th
-                className="sticky top-0 left-0 z-30 border-r border-b border-border bg-muted"
+                className="sticky top-0 left-0 z-30 border-r border-b border-border bg-background"
                 scope="col"
               >
                 <span className="sr-only">Row</span>
@@ -173,7 +173,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                         : undefined
                     }
                     className={cn(
-                      "sticky top-0 border-r border-b border-border bg-muted p-0 text-xs font-medium text-muted-foreground",
+                      "sticky top-0 border-r border-b border-border bg-background p-0 text-xs font-medium text-muted-foreground",
                       index < frozen ? "z-30" : "z-20",
                     )}
                     key={column.key}
@@ -182,7 +182,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                   >
                     <button
                       className={cn(
-                        "flex h-9 w-full items-center gap-1.5 px-2 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        "group/sort flex h-9 w-full items-center gap-1.5 px-2 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                         align === "right" && "flex-row-reverse",
                         align === "center" && "justify-center",
                       )}
@@ -202,7 +202,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
             {rows.slice(0, shown).map((row, rowIndex, visible) => (
               <tr key={row.position}>
                 <th
-                  className="sticky left-0 z-10 border-r border-b border-border bg-muted px-2 text-right text-xs font-normal tabular-nums text-muted-foreground"
+                  className="sticky left-0 z-10 border-r border-b border-border bg-background px-2 text-right text-xs font-normal tabular-nums text-muted-foreground"
                   scope="row"
                 >
                   {row.position + 2}
@@ -332,7 +332,7 @@ export function SheetView({
               <tr>
                 {first.columns.slice(0, 6).map((column) => (
                   <th
-                    className="border-r border-b border-border bg-muted px-2 py-1.5 text-left text-xs font-medium text-muted-foreground"
+                    className="border-r border-b border-border bg-background px-2 py-1.5 text-left text-xs font-medium text-muted-foreground"
                     key={column.key}
                   >
                     {column.label}

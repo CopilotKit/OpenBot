@@ -10,15 +10,9 @@ import { GalleryStreamingContext } from "./streaming";
 const TITLE = "Data table";
 const PLACEHOLDER_ROWS = [0, 1, 2];
 
-function PlaceholderRow({
-  columns,
-  heading = false,
-}: {
-  columns: number;
-  heading?: boolean;
-}) {
+function PlaceholderRow({ columns }: { columns: number }) {
   return (
-    <tr aria-hidden className={heading ? "bg-muted/50" : "even:bg-muted/20"}>
+    <tr aria-hidden>
       {byPosition(
         Array.from({ length: columns }, (_, position) => position),
       ).map(({ item: position, key }) => (
@@ -112,20 +106,16 @@ export function DataTable(props: Record<string, unknown>) {
       >
         <div role="status">
           <span className="sr-only">Drawing the table…</span>
-          <div
-            aria-hidden
-            className="overflow-hidden rounded-lg border border-border"
-          >
+          <div aria-hidden className="overflow-hidden">
             <table className="w-full table-fixed">
               <tbody className="divide-y divide-border">
-                <PlaceholderRow columns={columns} heading />
+                <PlaceholderRow columns={columns} />
                 {PLACEHOLDER_ROWS.map((row) => (
                   <PlaceholderRow columns={columns} key={row} />
                 ))}
               </tbody>
             </table>
           </div>
-          <div aria-hidden className="mt-2 h-4" />
         </div>
       </GalleryFrame>
     );
@@ -168,17 +158,17 @@ export function DataTable(props: Record<string, unknown>) {
         </span>
       )}
       <section
-        className="overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"
+        className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
         aria-busy={streaming || undefined}
         aria-label={`${title} table, scroll for more columns`}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Overflow regions need keyboard focus to scroll in Safari; the region has an accessible name.
         tabIndex={0}
       >
-        <table className="w-full border-collapse text-left text-sm">
+        <table className="w-full border-collapse text-left text-sm [&_td:first-child]:pl-0 [&_th:first-child>button]:pl-0 [&_th:last-child>button]:pr-0 [&_td:last-child]:pr-0">
           <caption className="sr-only">
             {title}. Select a column heading to sort.
           </caption>
-          <thead className="bg-muted/50 text-xs text-muted-foreground">
+          <thead className="text-xs text-muted-foreground">
             <tr>
               {byPosition(columns).map(({ item: column, key }, index) => (
                 <th
@@ -195,7 +185,7 @@ export function DataTable(props: Record<string, unknown>) {
                 >
                   <button
                     type="button"
-                    className="flex w-full items-center justify-between gap-3 whitespace-nowrap px-3 py-2.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    className="group/sort flex w-full items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-left hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     onClick={() =>
                       setSort({
                         column: index,
@@ -207,7 +197,11 @@ export function DataTable(props: Record<string, unknown>) {
                     {column}
                     <span
                       aria-hidden="true"
-                      className="text-muted-foreground/70"
+                      className={
+                        sort?.column === index
+                          ? undefined
+                          : "opacity-0 transition-opacity group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100"
+                      }
                     >
                       {sort?.column === index
                         ? sort.ascending
@@ -222,10 +216,7 @@ export function DataTable(props: Record<string, unknown>) {
           </thead>
           <tbody className="divide-y divide-border">
             {ordered.map((row) => (
-              <tr
-                key={row.position}
-                className="even:bg-muted/20 hover:bg-muted/40"
-              >
+              <tr key={row.position}>
                 {byPosition(columns).map(({ key }, index) => (
                   <td
                     key={key}
@@ -267,13 +258,12 @@ export function DataTable(props: Record<string, unknown>) {
         </table>
       </section>
       {rows.length > 1 ? (
-        <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+        // Said to a screen reader; on screen the arrow shows the sort.
+        <p className="sr-only" aria-live="polite">
           {sort
             ? `Sorted by ${columns[sort.column]}, ${sort.ascending ? "ascending" : "descending"}.`
             : "Select a column heading to sort."}
         </p>
-      ) : streaming ? (
-        <div aria-hidden className="mt-2 h-4" />
       ) : null}
     </GalleryFrame>
   );
