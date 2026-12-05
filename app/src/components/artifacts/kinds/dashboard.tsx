@@ -265,7 +265,7 @@ export function DashboardView({
 
   const grid = (
     <div
-      className="grid grid-cols-12 gap-x-10 gap-y-12"
+      className="grid grid-cols-12 gap-x-4 gap-y-8 @3xl:gap-x-10 @3xl:gap-y-12"
       data-slot="dashboard-grid"
     >
       {widgets.map((widget) => {
