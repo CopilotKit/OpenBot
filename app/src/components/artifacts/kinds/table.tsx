@@ -1,7 +1,7 @@
 import { compareKeys, sortKey } from "@openbot/shared/artifacts/format";
 import type { CellValue, Column } from "@openbot/shared/artifacts/kinds";
-import { useState } from "react";
-import { GalleryFrame } from "@/components/gallery/frame";
+import { useContext, useState } from "react";
+import { GalleryFrame, UnboxedFrames } from "@/components/gallery/frame";
 import { IconArrowDown, IconArrowsSort, IconArrowUp } from "@/components/icons";
 import {
   Table,
@@ -92,6 +92,7 @@ export function ArtifactTable({
 }) {
   const [sort, setSort] = useState<SortState>(null);
   const onPaper = useArtifactMedium() === "print";
+  const unboxed = useContext(UnboxedFrames);
   const ordered = sortRows(
     rows.map((cells, position) => ({ cells, position })),
     columns,
@@ -104,7 +105,11 @@ export function ArtifactTable({
         "flex flex-col overflow-hidden",
         // In its card the table runs to the card's edges, its heading row a strip across it.
         framed &&
+          !unboxed &&
           "-mx-4 -mb-3 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child>*]:pl-4 [&_th:last-child>*]:pr-4",
+        // Unboxed, it is drawn as a document's table: no strip, its first column in line with the title.
+        unboxed &&
+          "[&_td:first-child]:pl-0 [&_td:last-child]:pr-0 [&_th:first-child>*]:pl-0 [&_th:last-child>*]:pr-0",
         !framed && className,
       )}
       data-slot="artifact-table"
@@ -115,7 +120,7 @@ export function ArtifactTable({
         className={size === "large" ? "text-lg" : undefined}
         containerClassName="min-h-0 flex-1"
       >
-        <TableHeader>
+        <TableHeader className={unboxed ? "bg-card" : undefined}>
           <TableRow className="hover:bg-transparent">
             {columns.map((column, index) => {
               const align = alignOf(column);

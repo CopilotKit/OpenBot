@@ -7,6 +7,7 @@ import {
 } from "@openbot/shared/artifacts/kinds";
 import type { ReactNode } from "react";
 import { MetricsCard, NoticeCard } from "@/components/gallery/cards";
+import { UnboxedFrames } from "@/components/gallery/frame";
 import { QuoteCard } from "@/components/gallery/quote";
 import { IconAlertTriangle } from "@/components/icons";
 import { cn } from "@/lib/utils";
@@ -170,10 +171,9 @@ export function DocumentView({
   }
   return (
     <ArtifactThemeScope
-      // A document is a page: OpenBot's is paper, the card level, on the panel; a theme with a
-      // background of its own is drawn on that.
-      className="mx-auto w-full max-w-4xl rounded-xl px-6 py-8 sm:px-16 sm:py-12"
-      paperClassName="border border-border bg-card"
+      // A document is drawn on the viewer's own page; a theme with a background of its own is drawn
+      // on that.
+      className="mx-auto w-full max-w-4xl rounded-xl px-2 py-4 sm:px-8 sm:py-8"
       surfaceClassName="bg-background"
       theme={merged}
     >
@@ -185,7 +185,9 @@ export function DocumentView({
         data-kind="document"
         data-mode="view"
       >
-        <DocumentBody content={content} />
+        <UnboxedFrames.Provider value>
+          <DocumentBody content={content} />
+        </UnboxedFrames.Provider>
       </article>
     </ArtifactThemeScope>
   );

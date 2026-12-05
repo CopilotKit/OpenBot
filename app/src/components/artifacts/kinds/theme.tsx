@@ -108,7 +108,6 @@ export function ArtifactThemeScope({
   theme,
   className,
   surfaceClassName,
-  paperClassName,
   children,
   style,
 }: {
@@ -119,10 +118,6 @@ export function ArtifactThemeScope({
    * dashboard or a document then sits on its own ground, not the app's.
    */
   surfaceClassName?: string;
-  /**
-   * Classes for when it doesn't: the ground OpenBot gives it, such as a document's paper.
-   */
-  paperClassName?: string;
   children: ReactNode;
   style?: CSSProperties;
 }) {
@@ -135,7 +130,7 @@ export function ArtifactThemeScope({
     <div
       className={cn(
         "text-foreground",
-        ownSurface ? surfaceClassName : paperClassName,
+        ownSurface && surfaceClassName,
         className,
       )}
       data-own-surface={ownSurface ? "" : undefined}
