@@ -362,7 +362,7 @@ describe("how a Bot asks, and how an unattended run ends", () => {
         "when the work only makes something new for the person to look over before anything goes out (a draft, a new document, sheet or file, an answer in this conversation)",
       );
       expect(said).toContain(
-        "say at the start of your reply which one you took and why, name the others",
+        "start your reply by saying which one you took, name the others",
       );
       // A draft needing what only they know is written with a marked gap, not asked first.
       expect(said).toContain(
