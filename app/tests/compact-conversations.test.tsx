@@ -198,7 +198,7 @@ test("where Bots are orbs, an unread conversation's orb wears the arcs and its r
   }
 });
 
-test("where there is no lone orb to wear the arcs, an unread row keeps its dot, but under its Bot the arcs are at its title's corner", () => {
+test("where there is no lone orb to wear the arcs, an unread row keeps its dot, but under its Bot the arcs are at its title's end", () => {
   const group = compactRow(
     { unread: true, participantIds: ["bot-1", "bot-2"] },
     "orb",
@@ -210,8 +210,9 @@ test("where there is no lone orb to wear the arcs, an unread row keeps its dot, 
     expect((each as HTMLElement).dataset.state).toBe("idle");
   group.unmount();
 
-  // Under its Bot: no dot, nor a place kept for one; the arcs hang from just before the title, at its
-  // first letter's upper-left corner, unseen by a screen reader as the dot was.
+  // Under its Bot: no dot, nor a place kept for one; the arcs hang from just after the title, which is
+  // only as wide as its text, at its last letter's upper-right corner, unseen by a screen reader as
+  // the dot was.
   const underItsBot = compactRow({ unread: true, avatar: false }, "orb");
   expect(
     underItsBot.container.querySelector("[data-slot=unread-dot]"),
@@ -220,8 +221,11 @@ test("where there is no lone orb to wear the arcs, an unread row keeps its dot, 
     "[data-slot=unread-arcs]",
   ) as HTMLElement;
   expect(arcs.getAttribute("aria-hidden")).toBe("true");
-  expect(arcs.nextElementSibling?.textContent).toBe("Trip budget for Lisbon");
-  expect(arcs.querySelector(".waiting-arcs-left")).not.toBeNull();
+  expect(arcs.previousElementSibling?.textContent).toBe(
+    "Trip budget for Lisbon",
+  );
+  expect(arcs.previousElementSibling?.classList.contains("flex-1")).toBe(false);
+  expect(arcs.querySelector(".waiting-arcs-right")).not.toBeNull();
   expect(
     underItsBot.container.querySelector("[aria-hidden=true].size-2"),
   ).toBeNull();

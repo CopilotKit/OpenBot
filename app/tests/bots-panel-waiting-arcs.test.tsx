@@ -17,7 +17,7 @@ import { test } from "./renderer-crash";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
- * orb's own color at its upper left, like a phone ringing. It was an orange dot at the end of the
+ * orb's own color at its upper right, like a phone ringing. It was an orange dot at the end of the
  * Bot's row. In the Conversations panel a conversation with something new in it says so the same
  * way, on its Bot's smaller orb, where it was a dot too. And one a routine spoke in last has a small
  * clock drawn inside its orb, and nothing outside it.
@@ -353,18 +353,18 @@ const MARGIN = 7;
 /**
  * Where on a 24px orb to look, as an angle clockwise from twelve o'clock and a distance from the
  * orb's middle, in CSS pixels. The orb's edge is 12 out; the near arc's line runs from 14.25 to
- * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at about twenty past ten
- * (310°). Where they were, at half past one (45°), and the orb's other sides are bare.
+ * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at about twenty to two
+ * (50°). The orb's upper left and other sides are bare.
  */
 const POINTS = {
-  near: [310, 14.75],
-  far: [310, 17.5],
-  gap: [310, 13.1],
-  between: [310, 16.25],
-  upperRight: [45, 14.75],
-  right: [90, 14.75],
+  near: [50, 14.75],
+  far: [50, 17.5],
+  gap: [50, 13.1],
+  between: [50, 16.25],
+  upperLeft: [315, 14.75],
+  left: [270, 14.75],
   below: [180, 14.75],
-  lowerRight: [135, 14.75],
+  lowerLeft: [225, 14.75],
   surface: [270, 18.5],
 } as const;
 
@@ -479,11 +479,11 @@ async function calling(
       !bareAt(seen.far, seen.surface) &&
       contrast(seen.far, seen.surface) < contrast(seen.near, seen.surface),
     clear: bareAt(seen.gap, seen.surface) && bareAt(seen.between, seen.surface),
-    upperLeft:
-      bareAt(seen.upperRight, seen.surface) &&
-      bareAt(seen.right, seen.surface) &&
+    upperRight:
+      bareAt(seen.upperLeft, seen.surface) &&
+      bareAt(seen.left, seen.surface) &&
       bareAt(seen.below, seen.surface) &&
-      bareAt(seen.lowerRight, seen.surface),
+      bareAt(seen.lowerLeft, seen.surface),
     standsOut: contrast(seen.near, seen.surface) >= STANDS_OUT,
   };
 }
@@ -514,7 +514,7 @@ const THEMES = ["light", "dark"] as const;
 describe.skipIf(!asked)(
   "a Bot waiting on the person, in the Bots panel",
   () => {
-    test("its orb wears two arcs of its own color at its upper left, clear of the orb, that stand out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
+    test("its orb wears two arcs of its own color at its upper right, clear of the orb, that stand out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -541,7 +541,7 @@ describe.skipIf(!asked)(
                 near: true,
                 far: true,
                 clear: true,
-                upperLeft: true,
+                upperRight: true,
                 standsOut: true,
               });
             }
@@ -577,11 +577,11 @@ describe.skipIf(!asked)(
     /*
      * Opening a Bot answers nothing that waits on the person, so its arcs stay while it is open. Its
      * conversations under it have no orb of their own, so the unread one says it with the same arcs,
-     * coming out of its title at the first letter's upper-left corner, in the dot's color:
-     * clear of the letter (a W, square at its top-left, the closest a letter comes), of the Bot's
-     * guide line and of the row above, and standing out from the surface.
+     * coming out of the end of its title at the last letter's upper-right corner, in the dot's
+     * color: at the end of the text, clear of its letters, inside the row and clear of the row above,
+     * and standing out from the surface.
      */
-    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has the arcs at its title's corner", async () => {
+    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has the arcs at its title's end", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -607,37 +607,40 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperLeft: true,
+              upperRight: true,
               standsOut: true,
             });
             const rows = panel(page).locator(
               '[data-slot="bot-conversation-row"]',
             );
             const row = rows.filter({ hasText: "Which vendors to shortlist" });
-            // From the guide line to past the title's first letters, and from a little above the row
-            // to the title's foot, in CSS pixels.
+            // From a little before the end of the title's text to the row's end, and from a little
+            // above the row to the title's foot, in CSS pixels. The title is only as wide as its text.
             const where = await row.evaluate((row) => {
-              const title = row.querySelector("[data-slot=unread-arcs] + span");
-              const guide = row.closest(".border-l");
-              if (!title || !guide) return null;
+              const title = row.querySelector(
+                "[data-slot=unread-arcs]",
+              )?.previousElementSibling;
+              if (!title) return null;
               const t = title.getBoundingClientRect();
+              const r = row.getBoundingClientRect();
               return {
-                titleLeft: t.left,
-                guideLeft: guide.getBoundingClientRect().left,
-                rowTop: row.getBoundingClientRect().top,
+                textEnd: t.right,
+                rowRight: r.right,
+                rowTop: r.top,
                 bottom: t.bottom,
               };
             });
             if (!where) throw new Error("no row");
             const ABOVE = 4;
+            const BEFORE = 16;
             const clip = {
-              x: where.guideLeft + 1,
+              x: where.textEnd - BEFORE,
               y: where.rowTop - ABOVE,
-              width: where.titleLeft + 16 - (where.guideLeft + 1),
+              width: where.rowRight - (where.textEnd - BEFORE),
               height: where.bottom - (where.rowTop - ABOVE),
             };
             // The arcs' ink is what changes when they are hidden; the title's is what is left.
-            const arcs = row.locator(".waiting-arcs-left");
+            const arcs = row.locator(".waiting-arcs-right");
             const drawn = await page.screenshot({ clip });
             await arcs.evaluate((each) => {
               (each as HTMLElement).style.visibility = "hidden";
@@ -692,10 +695,12 @@ describe.skipIf(!asked)(
                     if (Math.abs(without - surface) >= 40) text.push([x, y]);
                   }
                 let first = Infinity;
+                let last = -Infinity;
                 let top = Infinity;
                 let nearest = Infinity;
                 for (const [x, y] of arcs) {
                   first = Math.min(first, x / scale);
+                  last = Math.max(last, (x + 1) / scale);
                   top = Math.min(top, y / scale);
                   for (const [u, v] of text)
                     nearest = Math.min(
@@ -703,7 +708,7 @@ describe.skipIf(!asked)(
                       Math.hypot(x - u, y - v) / scale,
                     );
                 }
-                return { count: arcs.length, first, top, nearest, best };
+                return { count: arcs.length, first, last, top, nearest, best };
               },
               {
                 shots: [drawn, bare].map((shot) => shot.toString("base64")),
@@ -717,8 +722,8 @@ describe.skipIf(!asked)(
               dots: await rows.locator('[data-slot="unread-dot"]').count(),
               arcs: await rows.locator('[data-slot="unread-arcs"]').count(),
               drawn: ink.count > 0,
-              clearOfGuide: ink.first >= 1,
-              inItsRow: ink.top >= ABOVE,
+              atTheEnd: ink.first >= BEFORE - 4,
+              inItsRow: ink.top >= ABOVE && ink.last <= clip.width - 1,
               clearOfTitle: ink.nearest >= 1,
               inked: theme === "light" ? ink.best < 90 : ink.best > 165,
             }).toEqual({
@@ -727,7 +732,7 @@ describe.skipIf(!asked)(
               dots: 0,
               arcs: 1,
               drawn: true,
-              clearOfGuide: true,
+              atTheEnd: true,
               inItsRow: true,
               clearOfTitle: true,
               inked: true,
@@ -750,7 +755,7 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperLeft: true,
+              upperRight: true,
               standsOut: true,
             });
           } finally {
@@ -805,7 +810,7 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperLeft: true,
+              upperRight: true,
               standsOut: true,
             });
             expect({

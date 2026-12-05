@@ -262,7 +262,7 @@ export function BotOrbArt({
  * - `idle`: still.
  * - `working`: live, it breathes.
  * - `waiting`: something from it waits on the person, the next move theirs: still, with two short
- *   arcs of its own color (`orbColor`) at its upper left, like a phone ringing, the Bot calling for
+ *   arcs of its own color (`orbColor`) at its upper right, like a phone ringing, the Bot calling for
  *   them. They stand clear of the orb, so they read on an orb of any color.
  *
  * A new state is one more name here and one more rule there.
