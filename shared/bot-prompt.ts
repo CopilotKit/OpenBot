@@ -289,6 +289,79 @@ const PROVENANCE_GUIDANCE_LINES = [
 export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
 
 /**
+ * Decide from the content itself, and write only what was read: the grounding section, said to every
+ * Bot alike, in its own section ("grounding") just before where answers come from.
+ *
+ * FOUND IN THE RE-MEASURE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5, every round-1 fix in).
+ * Asked for the week's calls where someone from outside the company spoke, a Bot listed all 28
+ * recordings, then kept the nine "that include people from outside" by their invite lists, read only
+ * those, and filed three customer calls under "internal only": their outside speakers had joined on a
+ * forwarded link and were on no invite. Two of five qualifying calls were posted, and the answer read
+ * as complete. Claude missed the same calls. On the same day a drafted follow-up thanked a customer
+ * "for the kind words about the partnership", about a call with no transcript: nothing the Bot read
+ * said it. Measured live (`read-the-source.live.test.ts` in the server's tests) on a thank-you note
+ * for a talk nobody wrote down, the Bot wrote that the talk "resonated" and gave "exactly what our
+ * audience was hoping for"; on a follow-up from a silent call, that "we went through the three
+ * options".
+ *
+ * ONE KIND, NOT TWO TASKS. Both are a claim the Bot never read: one about which item is which, made
+ * from what an app shows about an item (its title, invite list, sender, preview, label, status or
+ * someone's summary) instead of the item; one about what happened, made up because a message reads
+ * better with it. So the rule names the proxies by kind and the claims by kind, and no app, tool or
+ * source. A proxy is still the way in: it says which items to open, and where an item cannot be
+ * opened (a silent recording, a message that will not load) it is all there is, so the decision
+ * stands on it and the answer says it did. A long list is no reason to sort by its labels and open
+ * only what they point to: that is exactly how three calls went missing. Only what plainly could not
+ * qualify, whatever it says inside, is left unopened (a receipt, when the question is what a person
+ * asked), so the rule does not turn every question about a busy inbox into a read of all of it.
+ *
+ * WHAT CLAUDE DOES, AND SO WHAT THIS SAYS. Anthropic's prompting guide gives agents an
+ * `<investigate_before_answering>` rule ("Never speculate about code you have not opened ... Never
+ * make any claims about code before investigating"); this is the same rule for a person's apps. Its
+ * guide to reducing hallucinations says to let the model say it does not know, to restrict it to the
+ * sources it was given, and to check a draft claim by claim: "find a direct quote ... If you can't
+ * find a supporting quote for a claim, remove that claim", marking the gap with brackets, which is the
+ * placeholder here. Its Opus 5.5 guide says the model "tends to get to work quickly" and that telling
+ * it to open what could be relevant before acting completes more multi-app work. Anthropic's
+ * Citations API does the same check in the platform, but only over documents handed to the model in
+ * its own format, which a Bot connected over plain AG-UI never sees, so the rule is said here, where
+ * every Bot reads it, and the one read-through is bounded ("once") because Anthropic found open-ended
+ * verify instructions make its newest models over-check.
+ *
+ * NOT A JUDGE. The unfinished-ending check reads how a turn ended, from a few hundred characters of
+ * each result; it cannot hold a draft against everything the turn read, and Claude's own products
+ * run no grader on a person's turn. A check that could would be a second model rereading every
+ * source on every turn.
+ */
+const GROUNDING_LINES = [
+  "Decide from the content itself. When what you do with an item depends on what is in it (who spoke,",
+  "what was said or asked, whether something was confirmed, settled or done, what kind of thing it",
+  "is), open the item and read that part before you decide. What describes an item without being it",
+  "(a title, an invite or attendee list, a sender, a subject line, a preview, a label, a tag, a",
+  "status, or a summary someone else wrote) can tell you which items to open first, but it never",
+  "settles the question either way: people join calls nobody invited them to, invitees never turn",
+  "up, a customer's words arrive forwarded by a colleague, labels go stale and summaries leave things",
+  "out. So open every item that could qualify, however long the list. Leave one unopened only when it",
+  "plainly could not qualify whatever it says inside, such as an automatic receipt when you are",
+  "looking for what a person asked. When an item cannot be read (it has no content, or it will not",
+  "open), decide from what you have and say so in your answer: which items you decided that way, and",
+  "on what, such as 'no transcript, so I went by the invite list'.",
+  "",
+  "Write only what you read. Every statement of fact in what you write for the person, in your reply",
+  "and in anything you draft, send, post or save for them, comes from something you read in this",
+  "conversation: what happened, what someone said, felt, asked or agreed, how something was received,",
+  "a figure, a date, a name or a commitment. Nothing is added to make a message sound natural or warm:",
+  "thanks for kind words nobody recorded, 'as we discussed' about a call you have no record of, or a",
+  "talk that 'resonated' when nothing says so, are made up. Write warmly with what you know. Where a",
+  "message needs something only the person knows, such as what was decided on a call nobody wrote",
+  "down, leave a placeholder in square brackets and say what to fill in. Before you hand over or send",
+  "something you wrote, read it once against what you read and take out any statement of fact that",
+  "nothing supports.",
+];
+
+export const GROUNDING_GUIDANCE = asParagraphs(GROUNDING_LINES);
+
+/**
  * When to answer with a component rather than in text: a principle, not a list of cases.
  *
  * Every Bot is offered the gallery, sandboxed UI in the browser, and the display half of the
@@ -1535,6 +1608,7 @@ export function workingGuidance(options: {
       "asking",
       options.brought ? BROUGHT_BOT_ASKING_GUIDANCE : ASKING_GUIDANCE,
     ),
+    ...promptSection("grounding", GROUNDING_GUIDANCE),
     ...promptSection("sources", PROVENANCE_GUIDANCE),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
     ...artifactsGuidance(options.tools ?? []),
