@@ -254,7 +254,7 @@ def test_the_way_back_in_takes_nothing_it_does_not_know(harness):
     assert keys == []
 
 
-@pytest.mark.parametrize("gate", [PassGate()])
+@pytest.mark.parametrize("gate", [PassGate(engine=TOKEN)])
 def test_a_query_whose_pass_runs_out_renews_it_once_and_keeps_it(harness, gate):
     """A query that outlasts its pass renews it once, and the thread's calls carry the fresh one.
 
@@ -272,12 +272,22 @@ def test_a_query_whose_pass_runs_out_renews_it_once_and_keeps_it(harness, gate):
     # Calls that ran out together waited on one renewal; every call after it carries the fresh pass.
     assert set(used[:first_fresh]) == {RUN_KEY} and set(used[first_fresh:]) == {FRESH_KEY}, used
     assert gate.passes == [REFRESH_KEY]
+    # The renewal carried the engine's own secret (`MANAGED_AGENT_TOKEN`); no model call did.
+    assert gate.engines == [TOKEN] and gate.leaked == [], (gate.engines, gate.leaked)
     assert run_model_proxy._by_thread["thread-renewed"].key == FRESH_KEY
     text = json.dumps(bodies)
     assert REFRESH_KEY not in text and FRESH_KEY not in text
 
 
-@pytest.mark.parametrize("gate", [PassGate(refuse_pass=True), PassGate(flagged=False)])
+@pytest.mark.parametrize(
+    "gate",
+    [
+        PassGate(engine=TOKEN, refuse_pass=True),
+        PassGate(engine=TOKEN, flagged=False),
+        # The gateway refuses a renewal that does not carry this engine's own secret.
+        PassGate(engine="another-engines-token"),
+    ],
+)
 def test_a_pass_the_gateway_will_not_renew_reaches_claude_code_as_the_gateway_said(harness, gate):
     """A renewal refused, or a 401 that is not a pass running out: Claude Code gets the 401 as it came."""
     port, keys, _ = harness

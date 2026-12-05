@@ -183,8 +183,11 @@ class PassGate:
     A model call on a pass in `expired` is refused with the gateway's 401 for a pass that ran out
     (`x-openbot-pass: expired`, unless not `flagged`: then a bare 401, as a provider's own refusal
     of a key passes through). `POST /api/model-provider/pass` with `refresh` as its bearer answers
-    `fresh`, unless `refuse_pass`; every credential it was offered is in `passes`. `renew_delay`
-    holds each renewal that long, so calls that ran out together are seen to wait on one.
+    `fresh`, unless `refuse_pass`; every credential it was offered is in `passes`. As the server
+    does, it renews only for the engine that holds the pass: the request must also carry `engine`,
+    the engine's `MANAGED_AGENT_TOKEN`, as `x-openbot-agent-token` (each one offered is in
+    `engines`); a model call that carries it is in `leaked`. `renew_delay` holds each renewal that
+    long, so calls that ran out together are seen to wait on one.
     """
 
     def __init__(
@@ -193,6 +196,7 @@ class PassGate:
         expired: tuple[str, ...] = (RUN_KEY,),
         refresh: str = REFRESH_KEY,
         fresh: str = FRESH_KEY,
+        engine: str = "contract-token",
         flagged: bool = True,
         refuse_pass: bool = False,
         renew_delay: float = 0.0,
@@ -200,20 +204,24 @@ class PassGate:
         self.expired = set(expired)
         self.refresh = refresh
         self.fresh = fresh
+        self.engine = engine
         self.flagged = flagged
         self.refuse_pass = refuse_pass
         self.renew_delay = renew_delay
         self.passes: list[str] = []
+        self.engines: list[str | None] = []
+        self.leaked: list[str] = []
 
-    async def renew(self, bearer: str):
+    async def renew(self, bearer: str, engine: str | None):
         import asyncio
 
         from fastapi.responses import JSONResponse
 
         self.passes.append(bearer)
+        self.engines.append(engine)
         if self.renew_delay:
             await asyncio.sleep(self.renew_delay)
-        if self.refuse_pass or bearer != self.refresh:
+        if self.refuse_pass or bearer != self.refresh or engine != self.engine:
             return JSONResponse(EXPIRED_BODIES["openai"], status_code=401)
         return JSONResponse({"token": self.fresh})
 
@@ -237,7 +245,7 @@ def check_pass_refresh(app_for, wire: str, *, path: str = "/", token: str = "con
     from fastapi.testclient import TestClient
 
     keys: list[str] = []
-    gate = PassGate()
+    gate = PassGate(engine=token)
     with fake_provider(keys, gate) as (base, bodies):
         with TestClient(app_for(gateway_environment(wire)(base))) as client:
             started = len(keys)
@@ -251,6 +259,8 @@ def check_pass_refresh(app_for, wire: str, *, path: str = "/", token: str = "con
             assert "RUN_FINISHED" in types and "RUN_ERROR" not in types, response.text
     ran = keys[started:]
     assert gate.passes == [REFRESH_KEY], gate.passes
+    # The renewal, and only the renewal, carried the engine's own secret.
+    assert gate.engines == [token] and gate.leaked == [], (gate.engines, gate.leaked)
     assert ran[:1] == [RUN_KEY], ran
     assert ran[1:] and set(ran[1:]) == {FRESH_KEY}, ran
     assert bodies, "the model was never answered"
@@ -327,8 +337,11 @@ def fake_provider(
                 if bearer.startswith("Bearer ")
                 else request.headers.get("x-api-key", "")
             )
+            engine = request.headers.get("x-openbot-agent-token")
             if gate is not None and request.url.path == "/pass":
-                return await gate.renew(key)
+                return await gate.renew(key, engine)
+            if gate is not None and engine is not None:
+                gate.leaked.append(request.url.path)
             if keys is not None:
                 keys.append(key)
             refused = gate.refusal(key, request.url.path) if gate is not None else None

@@ -108,6 +108,13 @@ def _run(gate: PassGate, mode: str, calls: int, *, refresh: str | None = REFRESH
 
 OK = {"text": "ok"}
 REFUSED = {"status": 401, "pass": "expired", "body": EXPIRED_BODIES["anthropic"]}
+# The engine's own secret, which the gateway requires on a renewal (`PassGate`'s default).
+ENGINE = "contract-token"
+
+
+@pytest.fixture(autouse=True)
+def engine_token(monkeypatch):
+    monkeypatch.setenv("MANAGED_AGENT_TOKEN", f"  {ENGINE}  ")
 
 
 @pytest.mark.parametrize("mode", ["async", "sync"])
@@ -116,8 +123,25 @@ def test_a_pass_that_ran_out_is_renewed_once_and_kept_for_the_run(mode):
     outcomes, keys, _ = _run(gate, mode, 2)
     assert outcomes == [OK, OK]
     assert gate.passes == [REFRESH_KEY]
+    # The renewal carried the engine's own secret, trimmed; no model call did.
+    assert gate.engines == [ENGINE] and gate.leaked == []
     # Refused, sent again on the fresh pass, and the run's next call on the fresh pass from the start.
     assert keys == [RUN_KEY, FRESH_KEY, FRESH_KEY]
+
+
+@pytest.mark.parametrize("mode", ["async", "sync"])
+@pytest.mark.parametrize("configured", [None, "   "])
+def test_an_engine_without_its_own_secret_does_not_renew(mode, configured, monkeypatch):
+    """A refresh credential alone renews nothing (RFC 6749 §6): the 401, and no renewal asked."""
+    if configured is None:
+        monkeypatch.delenv("MANAGED_AGENT_TOKEN")
+    else:
+        monkeypatch.setenv("MANAGED_AGENT_TOKEN", configured)
+    gate = PassGate()
+    outcomes, keys, _ = _run(gate, mode, 1)
+    assert outcomes == [REFUSED]
+    assert gate.passes == []
+    assert keys == [RUN_KEY]
 
 
 @pytest.mark.parametrize("mode", ["async", "sync"])
@@ -149,7 +173,7 @@ def test_a_renewal_the_gateway_refuses_hands_back_the_original_401(mode, caplog)
     assert keys == [RUN_KEY]
     # Said in the log, without a credential.
     assert "did not renew" in caplog.text
-    for secret in (RUN_KEY, REFRESH_KEY, FRESH_KEY):
+    for secret in (RUN_KEY, REFRESH_KEY, FRESH_KEY, ENGINE):
         assert secret not in caplog.text
 
 
@@ -181,17 +205,24 @@ def test_a_renewal_that_cannot_reach_the_gateway_hands_back_the_original_401():
             401, headers={"x-openbot-pass": "expired"}, json=EXPIRED_BODIES["openai"], request=request
         )
 
-    def ask(_request):
+    asked = []
+
+    def ask(renewal):
+        asked.append(dict(renewal.headers))
         raise httpx.ConnectError("gateway unreachable")
 
     request = httpx.Request(
         "POST", "http://openbot:4000/api/model-provider/v1/chat/completions", content=b"{}"
     )
-    holder = RunPass(RUN_KEY, REFRESH_KEY)
+    holder = RunPass(RUN_KEY, REFRESH_KEY, ENGINE)
     response = send_on_pass(holder, request, send, ask)
     assert response.status_code == 401 and response.json() == EXPIRED_BODIES["openai"]
     assert holder.token == RUN_KEY
-    assert REFRESH_KEY not in repr(holder) and RUN_KEY not in repr(holder)
+    assert [(h["authorization"], h["x-openbot-agent-token"]) for h in asked] == [
+        (f"Bearer {REFRESH_KEY}", ENGINE)
+    ]
+    for secret in (RUN_KEY, REFRESH_KEY, ENGINE):
+        assert secret not in repr(holder)
 
 
 def test_the_renewal_goes_to_the_gateway_root():

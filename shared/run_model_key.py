@@ -33,6 +33,13 @@ https://www.rfc-editor.org/rfc/rfc6750.html), and what google-auth does on a 401
 (https://raw.githubusercontent.com/googleapis/google-auth-library-python/main/google/auth/transport/requests.py)
 and Claude Code with its OAuth token (https://code.claude.com/docs/en/authentication,
 https://github.com/anthropics/claude-code/issues/54443): refresh, then retry the call once.
+
+THE ENGINE AUTHENTICATES ITS RENEWAL. A confidential client authenticates when it refreshes a
+token (RFC 6749 §6 and §10.4, https://www.rfc-editor.org/rfc/rfc6749.html; RFC 9700 §4.14,
+https://www.rfc-editor.org/rfc/rfc9700.html), so a refresh credential that leaked is no use alone.
+This engine's own secret is `MANAGED_AGENT_TOKEN`, the token it checks on the server's runs: the
+renewal, and only the renewal, carries it as `x-openbot-agent-token`. An engine without one does
+not renew, and its caller gets the gateway's 401.
 """
 
 from __future__ import annotations
@@ -40,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
 from concurrent.futures import Future
 from contextvars import ContextVar
@@ -52,6 +60,9 @@ PASS_EXPIRED = "expired"
 # How long a renewal may take, and how long a call waits on another's.
 PASS_TIMEOUT = {"connect": 10.0, "read": 20.0, "write": 10.0, "pool": 10.0}
 PASS_WAIT_SECONDS = 30.0
+# The engine's own secret, which authenticates a renewal, and the header it goes in.
+ENGINE_TOKEN = "MANAGED_AGENT_TOKEN"
+ENGINE_HEADER = "x-openbot-agent-token"
 
 _log = logging.getLogger("openbot.run_model_key")
 
@@ -69,19 +80,25 @@ class RunPass:
 
     One object for the whole run, kept in the context variable: every task the run starts, and
     every thread it hands work to, holds this same one, so a pass one of them renewed is the pass
-    all of them send next. Never shows either credential in a repr or a log.
+    all of them send next. `engine` is the engine's own secret, which authenticates a renewal: none,
+    no renewal. Never shows a credential in a repr or a log.
     """
 
-    __slots__ = ("token", "refresh", "_mutex", "_renewing")
+    __slots__ = ("token", "refresh", "engine", "_mutex", "_renewing")
 
-    def __init__(self, token: str, refresh: str = ""):
+    def __init__(self, token: str, refresh: str = "", engine: str = ""):
         self.token = token
         self.refresh = refresh
+        self.engine = engine
         self._mutex = threading.Lock()
         self._renewing: Future | None = None
 
     def __repr__(self) -> str:
-        return f"RunPass(renewable={bool(self.refresh)})"
+        return f"RunPass(renewable={self.renewable})"
+
+    @property
+    def renewable(self) -> bool:
+        return bool(self.refresh and self.engine)
 
     def _claim(self, failed: str) -> tuple[str | None, Future | None, bool]:
         """After `failed` ran out: the pass to send again with now, or the renewal to wait on.
@@ -93,7 +110,7 @@ class RunPass:
         with self._mutex:
             if self.token != failed:
                 return self.token, None, False
-            if not self.refresh:
+            if not self.renewable:
                 return None, None, False
             if self._renewing is not None:
                 return None, self._renewing, False
@@ -136,6 +153,11 @@ def key_from(props: Any) -> str:
     """The token the server sent in a run's forwarded props, or an empty string."""
     token = _route(props).get("token")
     return token.strip() if isinstance(token, str) else ""
+
+
+def engine_token() -> str:
+    """This engine's own secret (`MANAGED_AGENT_TOKEN`), which authenticates a renewal, or ""."""
+    return (os.environ.get(ENGINE_TOKEN) or "").strip()
 
 
 def refresh_from(props: Any) -> str:
@@ -182,14 +204,15 @@ def _pass_url(url) -> str | None:
     return f"{url.scheme}://{url.netloc.decode('ascii')}{root}/pass"
 
 
-def _pass_request(request, refresh: str):
+def _pass_request(request, holder: RunPass):
+    """The renewal: the refresh credential as its bearer, and the engine's own secret beside it."""
     url = _pass_url(request.url)
     if url is None:
         return None
     return type(request)(
         "POST",
         url,
-        headers={"authorization": f"Bearer {refresh}"},
+        headers={"authorization": f"Bearer {holder.refresh}", ENGINE_HEADER: holder.engine},
         extensions={"timeout": PASS_TIMEOUT},
     )
 
@@ -233,7 +256,7 @@ def send_on_pass(holder: RunPass | None, request, send: Callable, ask: Callable)
     fresh, renewing, mine = holder._claim(sent)
     if mine:
         try:
-            fresh = _renew(request, holder.refresh, ask)
+            fresh = _renew(request, holder, ask)
         finally:
             holder._settle(fresh)
     elif renewing is not None:
@@ -265,7 +288,7 @@ async def asend_on_pass(
     fresh, renewing, mine = holder._claim(sent)
     if mine:
         try:
-            fresh = await _arenew(request, holder.refresh, ask)
+            fresh = await _arenew(request, holder, ask)
         finally:
             holder._settle(fresh)
     elif renewing is not None:
@@ -280,8 +303,8 @@ async def asend_on_pass(
     return await send(request)
 
 
-def _renew(request, refresh: str, ask: Callable) -> str | None:
-    renewal = _pass_request(request, refresh)
+def _renew(request, holder: RunPass, ask: Callable) -> str | None:
+    renewal = _pass_request(request, holder)
     if renewal is None:
         return None
     try:
@@ -303,8 +326,8 @@ def _unreached(error: Exception) -> None:
     )
 
 
-async def _arenew(request, refresh: str, ask: Callable) -> str | None:
-    renewal = _pass_request(request, refresh)
+async def _arenew(request, holder: RunPass, ask: Callable) -> str | None:
+    renewal = _pass_request(request, holder)
     if renewal is None:
         return None
     try:
@@ -427,7 +450,8 @@ class RunModelKey:
                         ]
                         + [(b"content-length", str(len(body)).encode("ascii"))],
                     }
-        reset = _run_key.set(RunPass(token, refresh) if token else None)
+        holder = RunPass(token, refresh, engine_token()) if token else None
+        reset = _run_key.set(holder)
         try:
             await self.app(scope, _replay(body, receive), send)
         finally:

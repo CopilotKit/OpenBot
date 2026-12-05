@@ -484,8 +484,15 @@ function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
     bareModel(run.model) || spec(env).providers[route.via]?.default_model || "";
   // The run's pass, renewed once and the call sent again inside the client's own fetch when the
   // gateway says it ran out (shared/model-pass.ts). A renewed-and-resent call is one call to the
-  // client and to retry.ts. One pass for the run: the model is built once a run.
-  const fetch = passFetch(new RunPass(route.token, route.refresh ?? ""));
+  // client and to retry.ts. One pass for the run: the model is built once a run. The renewal carries
+  // this engine's own secret, and an engine without one does not renew.
+  const fetch = passFetch(
+    new RunPass(
+      route.token,
+      route.refresh ?? "",
+      env.MANAGED_AGENT_TOKEN ?? "",
+    ),
+  );
   if (route.via === "anthropic")
     return anthropicModel(
       model,

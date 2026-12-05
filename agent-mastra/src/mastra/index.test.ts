@@ -386,6 +386,40 @@ describe("OpenBot Mastra receiver instructions", () => {
     );
   });
 
+  test("never shows the model the run's model route, its pass or the credential that renews it", () => {
+    // The route is for this process's model client only (`runRouteFrom`): its pass and refresh
+    // credential are credentials, and the model is never told them.
+    const route = JSON.stringify({
+      via: "anthropic",
+      token: "obgw_route-pass-secret",
+      refresh: "obgr_route-refresh-secret",
+    });
+    const instructions = buildOpenBotInstructions({
+      requestContext: requestContextWith([
+        { description: "OpenBot model route", value: route },
+        {
+          description: "OpenBot standing role",
+          value: "Follow company policy.",
+        },
+        { description: "Components you can draw", value: "CALLER_MARKER" },
+      ]),
+    });
+
+    expect(instructions).toBe(
+      [
+        openbotBaseInstructions,
+        "Follow company policy.",
+        "Components you can draw: CALLER_MARKER",
+      ].join("\n\n"),
+    );
+    for (const hidden of [
+      "OpenBot model route",
+      "obgw_route-pass-secret",
+      "obgr_route-refresh-secret",
+    ])
+      expect(instructions).not.toContain(hidden);
+  });
+
   test("tells the model who the person is, after OpenBot's guidance and before the caller's context", () => {
     // Without it a Mastra Bot summarising the person's own meeting wrote about them by name.
     const instructions = buildOpenBotInstructions({
@@ -1649,6 +1683,8 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
   const RUN = "obgw_run-token-ran-out";
   const REFRESH = "obgr_refresh-credential";
   const FRESH = "obgw_fresh-run-token";
+  /** The engine's own secret (`MANAGED_AGENT_TOKEN`), which the gateway requires on a renewal. */
+  const ENGINE = "test-managed-token";
   const EXPIRED = {
     anthropic: {
       type: "error",
@@ -1675,17 +1711,27 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
   };
 
   /**
-   * `calls` model calls of one run (`together` at once), its route carrying `refresh` when given.
-   * Answers what each call ended with, the pass each model request carried, and each renewal's
-   * credential.
+   * `calls` model calls of one run (`together` at once), its route carrying `refresh` when given,
+   * in a Bot whose `MANAGED_AGENT_TOKEN` is `engine` (none when undefined). Answers what each call
+   * ended with, the pass each model request carried, each renewal's credential and engine secret,
+   * and the model requests that carried an engine secret, which only a renewal may. As the server
+   * does, the gateway renews only for the engine's own secret.
    */
   async function passRun(
     wire: "openai" | "anthropic",
     gate: Gate,
-    { calls = 1, together = false, refresh = REFRESH } = {},
+    {
+      calls = 1,
+      together = false,
+      refresh = REFRESH,
+      engine = ENGINE as string | null,
+    } = {},
   ) {
     const keys: string[] = [];
     const passes: string[] = [];
+    const engines: (string | null)[] = [];
+    const leaked: string[] = [];
+    const sent: string[] = [];
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -1694,14 +1740,18 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
         const offered =
           request.headers.get("x-api-key") ??
           (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+        const secret = request.headers.get("x-openbot-agent-token");
         if (path === "/api/model-provider/pass") {
           passes.push(offered);
+          engines.push(secret);
           if (gate.delayMs) await Bun.sleep(gate.delayMs);
-          if (gate.refuse || offered !== REFRESH)
+          if (gate.refuse || offered !== REFRESH || secret !== ENGINE)
             return Response.json(EXPIRED.openai, { status: 401 });
           return Response.json({ token: FRESH });
         }
+        if (secret !== null) leaked.push(path);
         const body = await request.json();
+        sent.push(JSON.stringify(body));
         keys.push(offered);
         if (gate.expired.includes(offered))
           return Response.json(EXPIRED[wire], {
@@ -1779,6 +1829,7 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
             wire === "anthropic" ? "" : "deployment-gateway-token",
           ANTHROPIC_BASE_URL: wire === "anthropic" ? base : "",
           OPENAI_BASE_URL: wire === "anthropic" ? "" : base,
+          ...(engine !== null ? { MANAGED_AGENT_TOKEN: engine } : {}),
         },
         15_000,
       );
@@ -1793,9 +1844,13 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
       const { outcomes } = JSON.parse(line) as {
         outcomes: { text?: string; error?: string }[];
       };
-      for (const secret of [RUN, REFRESH, FRESH])
+      for (const secret of [RUN, REFRESH, FRESH, ENGINE]) {
         expect(`${stdout}${stderr}`).not.toContain(secret);
-      return { outcomes, keys, passes };
+        // Nor is any of them, or the route entry itself, ever shown to the model.
+        expect(sent.join("\n")).not.toContain(secret);
+      }
+      expect(sent.join("\n")).not.toContain("OpenBot model route");
+      return { outcomes, keys, passes, engines, leaked };
     } finally {
       await server.stop(true);
     }
@@ -1810,15 +1865,31 @@ describe("OpenBot Mastra renews a run's pass that ran out", () => {
 
   for (const wire of ["openai", "anthropic"] as const) {
     test(`${wire}: renewed once, the call sent again, and the run's next call on the fresh pass`, async () => {
-      const { outcomes, keys, passes } = await passRun(
+      const { outcomes, keys, passes, engines, leaked } = await passRun(
         wire,
         { expired: [RUN] },
-        { calls: 2 },
+        { calls: 2, engine: `  ${ENGINE}  ` },
       );
       expect(outcomes).toEqual([{ text: "hello" }, { text: "hello" }]);
       expect(passes).toEqual([REFRESH]);
+      // The renewal carried the engine's own secret, trimmed; no model call did.
+      expect(engines).toEqual([ENGINE]);
+      expect(leaked).toEqual([]);
       expect(keys).toEqual([RUN, FRESH, FRESH]);
     }, 20_000);
+
+    for (const engine of [null, "   "])
+      test(`${wire}: a Bot ${engine === null ? "with no" : "with a blank"} MANAGED_AGENT_TOKEN does not renew, and hands back the 401`, async () => {
+        // A refresh credential alone renews nothing (RFC 6749 §6).
+        const { outcomes, keys, passes } = await passRun(
+          wire,
+          { expired: [RUN] },
+          { engine },
+        );
+        refused(outcomes[0]!);
+        expect(passes).toEqual([]);
+        expect(keys).toEqual([RUN]);
+      }, 20_000);
 
     test(`${wire}: calls that run out together wait on one renewal`, async () => {
       const { outcomes, keys, passes } = await passRun(

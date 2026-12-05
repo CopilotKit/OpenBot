@@ -53,17 +53,26 @@ export type Gateway = {
   expire: (token: string, flagged?: boolean) => void;
   /**
    * `POST /api/model-provider/pass` with `refresh` as its bearer mints `fresh` and answers it, after
-   * `delayMs`; with `refuse`, it answers 401.
+   * `delayMs`; with `refuse`, it answers 401. As the server does, it renews only for the engine that
+   * holds the pass: the request must also carry `engine` (by default {@link ENGINE_TOKEN}), the
+   * engine's `MANAGED_AGENT_TOKEN`, as `x-openbot-agent-token`.
    */
   renews: (
     refresh: string,
     fresh: string,
-    options?: { refuse?: boolean; delayMs?: number },
+    options?: { refuse?: boolean; delayMs?: number; engine?: string },
   ) => void;
   /** The credential each `POST /pass` was offered, in order. */
   passes: string[];
+  /** The engine secret each `POST /pass` carried, in order. */
+  engines: (string | undefined)[];
+  /** Model requests that carried an engine secret, which only a renewal may. */
+  leaked: string[];
   close: () => Promise<void>;
 };
+
+/** The engine secret the tests' engines hold (`withEngine`'s `MANAGED_AGENT_TOKEN`). */
+export const ENGINE_TOKEN = "engine-test-token";
 
 /** The gateway's own 401 for a pass that ran out, on each wire. */
 export const EXPIRED_BODIES: Record<Provider, unknown> = {
@@ -137,30 +146,41 @@ export async function modelGateway(
   const expired = new Map<string, boolean>();
   const renewals = new Map<
     string,
-    { fresh: string; refuse?: boolean; delayMs?: number }
+    { fresh: string; refuse?: boolean; delayMs?: number; engine?: string }
   >();
   const passes: string[] = [];
+  const engines: (string | undefined)[] = [];
+  const leaked: string[] = [];
 
   const server: Server = createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const raw = Buffer.concat(chunks);
     const path = new URL(request.url ?? "/", "http://gateway").pathname;
+    const engine = request.headers["x-openbot-agent-token"] as
+      | string
+      | undefined;
     if (path === `${ROOT}/pass` && request.method === "POST") {
       const offered = offeredToken(request.headers)?.token ?? "";
       passes.push(offered);
+      engines.push(engine);
       const renewal = renewals.get(offered);
       if (renewal?.delayMs)
         await new Promise((resolve) => setTimeout(resolve, renewal.delayMs));
-      response.writeHead(renewal && !renewal.refuse ? 200 : 401, {
+      const renews =
+        renewal &&
+        !renewal.refuse &&
+        engine === (renewal.engine ?? ENGINE_TOKEN);
+      response.writeHead(renews ? 200 : 401, {
         "content-type": "application/json",
       });
-      if (renewal && !renewal.refuse) {
+      if (renewal && renews) {
         tokens.add(renewal.fresh);
         response.end(JSON.stringify({ token: renewal.fresh }));
       } else response.end(JSON.stringify(EXPIRED_BODIES.openai));
       return;
     }
+    if (engine !== undefined) leaked.push(path);
     const route = path.startsWith(ROOT)
       ? ROUTES[path.slice(ROOT.length)]
       : undefined;
@@ -302,6 +322,8 @@ export async function modelGateway(
       renewals.set(refresh, { fresh, ...options });
     },
     passes,
+    engines,
+    leaked,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

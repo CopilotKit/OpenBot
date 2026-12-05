@@ -29,6 +29,7 @@ import {
   withEngine,
 } from "./helpers.ts";
 import {
+  ENGINE_TOKEN,
   type Gateway,
   liveUpstreams,
   MISMATCH,
@@ -773,9 +774,14 @@ const modelFor = (via: Provider) =>
 
 /**
  * The engine's own model for a run on `via`, as `runAgent` builds it, on the gateway: one model call
- * of it at a time, streamed, as a run's step makes it.
+ * of it at a time, streamed, as a run's step makes it. `engine` is its `MANAGED_AGENT_TOKEN`.
  */
-const passModel = (gateway: Gateway, via: Provider, refresh?: string) => {
+const passModel = (
+  gateway: Gateway,
+  via: Provider,
+  refresh?: string,
+  engine: string | null = ENGINE_TOKEN,
+) => {
   const model = chatModel(
     {
       model: modelFor(via),
@@ -783,7 +789,10 @@ const passModel = (gateway: Gateway, via: Provider, refresh?: string) => {
       sendOnce: true,
       route: { via, token: PASS.run, ...(refresh ? { refresh } : {}) },
     },
-    engineEnv(gateway.url),
+    {
+      ...engineEnv(gateway.url),
+      ...(engine !== null ? { MANAGED_AGENT_TOKEN: engine } : {}),
+    },
   );
   return {
     async invoke(question: string) {
@@ -833,6 +842,9 @@ for (const via of ["openai", "anthropic"] as const) {
       );
       assert.match(words(result.events), /pineapple/i);
       assert.deepEqual(gateway.passes, [PASS.refresh]);
+      // The renewal carried the engine's own secret (`MANAGED_AGENT_TOKEN`); no model call did.
+      assert.deepEqual(gateway.engines, [ENGINE_TOKEN]);
+      assert.deepEqual(gateway.leaked, []);
       assert.deepEqual(seen(gateway), [
         [PASS.run, 401],
         [PASS.fresh, 200],
@@ -900,6 +912,22 @@ for (const via of ["openai", "anthropic"] as const) {
       assert.deepEqual(gateway.passes, [PASS.refresh]);
       assert.deepEqual(seen(gateway), [[PASS.run, 401]]);
     });
+    // An engine with no secret of its own configured, or a blank one: a refresh credential alone
+    // renews nothing (RFC 6749 §6), so the renewal is never asked.
+    for (const engine of [null, "  "]) {
+      await withGateway(via, async (gateway) => {
+        gateway.expire(PASS.run);
+        gateway.renews(PASS.refresh, PASS.fresh);
+        await assert.rejects(
+          passModel(gateway, via, PASS.refresh, engine).invoke(
+            "Say pineapple.",
+          ),
+          refusedAsItCame,
+        );
+        assert.deepEqual(gateway.passes, []);
+        assert.deepEqual(seen(gateway), [[PASS.run, 401]]);
+      });
+    }
     // No refresh credential, as from a server before it: as before.
     await withGateway(via, async (gateway) => {
       gateway.expire(PASS.run);

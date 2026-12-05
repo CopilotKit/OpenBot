@@ -281,7 +281,12 @@ function runPassFrom(
   if (!route || !requestContext) return undefined;
   let pass = runPasses.get(requestContext);
   if (!pass) {
-    pass = new RunPass(route.token, route.refresh);
+    // The renewal carries this engine's own secret; an engine without one does not renew.
+    pass = new RunPass(
+      route.token,
+      route.refresh,
+      process.env.MANAGED_AGENT_TOKEN ?? "",
+    );
     runPasses.set(requestContext, pass);
   }
   return pass;

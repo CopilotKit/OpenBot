@@ -22,7 +22,14 @@
  * https://github.com/anthropics/claude-code/issues/54443): refresh, then retry the call once. The
  * Python harnesses do the same in shared/run_model_key.py.
  *
- * Neither the pass nor the refresh credential is ever logged, nor shown when this is inspected.
+ * THE ENGINE AUTHENTICATES ITS RENEWAL. A confidential client authenticates when it refreshes a
+ * token (RFC 6749 §6 and §10.4, https://www.rfc-editor.org/rfc/rfc6749.html; RFC 9700 §4.14,
+ * https://www.rfc-editor.org/rfc/rfc9700.html), so a refresh credential that leaked is no use alone.
+ * The engine's own secret is `MANAGED_AGENT_TOKEN`, the token it checks on the server's runs: the
+ * renewal, and only the renewal, carries it as `x-openbot-agent-token`. An engine without one does
+ * not renew, and the call gets the gateway's 401.
+ *
+ * No credential is ever logged, nor shown when this is inspected.
  */
 
 /** The gateway's wires are under this path on the server. */
@@ -32,6 +39,8 @@ export const PASS_HEADER = "x-openbot-pass";
 const PASS_EXPIRED = "expired";
 /** How long a renewal may take. */
 const RENEW_TIMEOUT_MS = 20_000;
+/** The header the engine's own secret goes in, on a renewal only. */
+export const ENGINE_HEADER = "x-openbot-agent-token";
 
 type Fetch = typeof fetch;
 
@@ -48,15 +57,20 @@ export function passUrl(url: string): string | undefined {
   return `${parsed.origin}${parsed.pathname.slice(0, at + GATEWAY_PATH.length - 1)}/pass`;
 }
 
-/** A run's pass and the credential that renews it: one object for the whole run. */
+/**
+ * A run's pass and the credential that renews it: one object for the whole run. `engine` is the
+ * engine's own secret (`MANAGED_AGENT_TOKEN`), which authenticates a renewal: none, no renewal.
+ */
 export class RunPass {
   #token: string;
   readonly #refresh: string;
+  readonly #engine: string;
   #renewing: Promise<string | undefined> | undefined;
 
-  constructor(token: string, refresh = "") {
+  constructor(token: string, refresh = "", engine = "") {
     this.#token = token;
-    this.#refresh = refresh;
+    this.#refresh = refresh.trim();
+    this.#engine = engine.trim();
   }
 
   /** The pass the run's calls carry now. */
@@ -65,7 +79,7 @@ export class RunPass {
   }
 
   get renewable(): boolean {
-    return this.#refresh.length > 0;
+    return this.#refresh.length > 0 && this.#engine.length > 0;
   }
 
   /**
@@ -79,7 +93,7 @@ export class RunPass {
     base: Fetch,
   ): Promise<string | undefined> {
     if (this.#token !== failed) return Promise.resolve(this.#token);
-    if (!this.#refresh) return Promise.resolve(undefined);
+    if (!this.renewable) return Promise.resolve(undefined);
     this.#renewing ??= this.#renew(url, base).finally(() => {
       this.#renewing = undefined;
     });
@@ -93,7 +107,10 @@ export class RunPass {
     try {
       answer = await base(target, {
         method: "POST",
-        headers: { authorization: `Bearer ${this.#refresh}` },
+        headers: {
+          authorization: `Bearer ${this.#refresh}`,
+          [ENGINE_HEADER]: this.#engine,
+        },
         signal: AbortSignal.timeout(RENEW_TIMEOUT_MS),
       });
     } catch (error) {
