@@ -180,6 +180,7 @@ export function TurnLine({
     const element = body.current;
     if (!element || still || typeof element.animate !== "function") {
       setOpen(false);
+      setDrawn(false);
       return;
     }
     /*
@@ -199,7 +200,15 @@ export function TurnLine({
       },
     );
     folding.current = animation;
-    whenFolded(animation, () => setOpen(false));
+    /*
+     * FOLDED, IT DRAWS NOTHING BENEATH IT, as every folded line doesn't (`useDrawnOnceOpened`): a
+     * long turn's thousands of rows are let go once they are out of sight, and drawn again, at rest,
+     * if the person opens it.
+     */
+    whenFolded(animation, () => {
+      setOpen(false);
+      setDrawn(false);
+    });
   }, [running, key, work.answered, failures, empty]);
   // What the person chose is kept while the line is on the page, and goes with it.
   useEffect(() => () => void chosen.delete(key), [key]);
