@@ -1,5 +1,4 @@
 import {
-  IconArrowLeft,
   IconBell,
   IconBrain,
   IconBuilding,
@@ -12,6 +11,16 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
+import {
+  MenuSidebarBack,
+  MenuSidebarNotch,
+  MenuSidebarPanel,
+  menuSidebarActiveProps,
+  menuSidebarButtonClassName,
+  menuSidebarGroupClassName,
+  menuSidebarLabelClassName,
+} from "@/components/layout/menu-sidebar";
+import { SIDEBAR_SLAB } from "@/components/layout/sidebar-shell";
 import {
   Sidebar,
   SidebarContent,
@@ -215,70 +224,80 @@ export function SettingsSidebar({
       (!option.setup || canSetUp) && (!option.organization || hasOrganization),
   );
   return (
-    <Sidebar variant="inset" {...props}>
-      {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
+    // A slab on the window, as the app's sidebar is.
+    <Sidebar className={SIDEBAR_SLAB} variant="inset" {...props}>
+      {/* On the slab's top row, as Admin's is. See admin-sidebar.tsx. */}
       <SidebarHeader className="h-12 p-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
+              className="hover:bg-sidebar-accent/50"
               render={(props) => (
                 <Link {...appLinkOptions} {...props}>
-                  <IconArrowLeft className="mr-2 h-4 w-4" />
-                  Back to app
+                  <MenuSidebarBack />
                 </Link>
               )}
             />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
-        {/*
-         * Group outside menu, as Admin has it. The other way round nests a list item inside a div
-         * inside the `ul`, which is not markup a list is allowed to be made of.
-         */}
-        {SETTINGS_GROUPS.map((group) => {
-          const entries = items.filter((option) => option.group === group.id);
-          if (entries.length === 0) return null;
-          return (
-            <SidebarGroup key={group.id}>
-              <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-              <SidebarMenu className="gap-px">
-                {entries.map((option) => (
-                  <SidebarMenuItem key={option.title}>
-                    <SidebarMenuButton
-                      size="page"
-                      render={(props) => (
-                        <Link
-                          {...option.linkOptions}
-                          activeOptions={{ exact: option.exact ?? false }}
-                          activeProps={{ className: "bg-foreground/5" }}
-                          {...props}
-                        >
-                          <option.icon className="mr-2 h-4 w-4" />
-                          {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
-                          <span className="min-w-0 truncate">
-                            {option.title}
-                          </span>
-                          {option.setup && toFix > 0 ? (
-                            <span className="sr-only">
-                              , {toFix} {toFix === 1 ? "needs" : "need"} setup
+      <MenuSidebarPanel title="Settings">
+        <SidebarContent>
+          {/*
+           * Group outside menu, as Admin has it. The other way round nests a list item inside a div
+           * inside the `ul`, which is not markup a list is allowed to be made of.
+           */}
+          {SETTINGS_GROUPS.map((group) => {
+            const entries = items.filter((option) => option.group === group.id);
+            if (entries.length === 0) return null;
+            return (
+              <SidebarGroup
+                className={menuSidebarGroupClassName}
+                key={group.id}
+              >
+                <SidebarGroupLabel className={menuSidebarLabelClassName}>
+                  {group.label}
+                </SidebarGroupLabel>
+                <SidebarMenu className="gap-1">
+                  {entries.map((option) => (
+                    <SidebarMenuItem key={option.title}>
+                      <MenuSidebarNotch />
+                      <SidebarMenuButton
+                        className={menuSidebarButtonClassName}
+                        size="page"
+                        render={(props) => (
+                          <Link
+                            {...option.linkOptions}
+                            activeOptions={{ exact: option.exact ?? false }}
+                            activeProps={menuSidebarActiveProps}
+                            {...props}
+                          >
+                            <option.icon />
+                            {/* Cut short on one line in a narrow sidebar, never wrapped out of the row. */}
+                            <span className="min-w-0 truncate">
+                              {option.title}
                             </span>
-                          ) : null}
-                        </Link>
-                      )}
-                    />
-                    {option.setup && toFix > 0 ? (
-                      <SidebarMenuBadge aria-hidden="true">
-                        {toFix}
-                      </SidebarMenuBadge>
-                    ) : null}
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroup>
-          );
-        })}
-      </SidebarContent>
+                            {option.setup && toFix > 0 ? (
+                              <span className="sr-only">
+                                , {toFix} {toFix === 1 ? "needs" : "need"} setup
+                              </span>
+                            ) : null}
+                          </Link>
+                        )}
+                      />
+                      {option.setup && toFix > 0 ? (
+                        <SidebarMenuBadge aria-hidden="true">
+                          {toFix}
+                        </SidebarMenuBadge>
+                      ) : null}
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroup>
+            );
+          })}
+        </SidebarContent>
+      </MenuSidebarPanel>
       <SidebarRail />
     </Sidebar>
   );

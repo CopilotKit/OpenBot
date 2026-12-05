@@ -92,6 +92,30 @@ describe("one icon set", () => {
   });
 
   /*
+   * The one exception (docs/design-system.md): the sidebar strip's five section icons are the
+   * design's own drawings, an outline and a filled face each. They live in one file beside the
+   * set's module, and nothing joins them there unagreed.
+   */
+  test("the strip's five drawings are the only glyphs drawn beside the set", () => {
+    const dir = join(ROOT, "app/src/components/icons");
+    expect(readdirSync(dir).sort()).toEqual([
+      "index.tsx",
+      "strip.tsx",
+      "waveform.tsx",
+    ]);
+    const exported = [
+      ...readFileSync(join(dir, "strip.tsx"), "utf8").matchAll(
+        /export const (\w+)/g,
+      ),
+    ].map((match) => match[1]);
+    expect(exported.sort()).toEqual(
+      ["Apps", "Bots", "Conversations", "Routines", "Skills"]
+        .flatMap((name) => [`IconStrip${name}`, `IconStrip${name}Open`])
+        .sort(),
+    );
+  });
+
+  /*
    * Desktop can't import the web app's module, so it keeps its own. An icon both draw is the same
    * glyph in both, so a Bot or a cloud looks the same in the Mac app's setup window and in the app.
    */

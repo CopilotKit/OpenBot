@@ -30,6 +30,22 @@ import { cn } from "@/lib/utils";
  */
 const SIDEBAR_GUTTER = "[&_[data-sidebar=menu-button]]:px-2.5";
 
+/**
+ * The window the sidebar and the page lie on, as two slabs: `--window` and its dots
+ * (`.window-pattern` in styles.css), in place of the sidebar's tint the primitive lays under an inset
+ * sidebar. It shows at the window's edges and in the seam between the two.
+ */
+const WINDOW = "has-data-[variant=inset]:bg-window window-pattern";
+
+/**
+ * A sidebar laid on the window as a slab of its own, for each shell's `Sidebar` (`variant="inset"`):
+ * the window's 8px at its edges, none beside the page, which it touches, and the slab's own corners,
+ * which round the panel inside it too. Where it meets the page, `.window-pattern` in styles.css cuts
+ * the design's corners into both.
+ */
+export const SIDEBAR_SLAB =
+  "sidebar-slab pr-0 *:data-[slot=sidebar-inner]:overflow-hidden *:data-[slot=sidebar-inner]:rounded-lg";
+
 const PanelAvailableContext = createContext(true);
 
 /**
@@ -103,7 +119,7 @@ export function SidebarShell({
 
   return (
     <SidebarProvider
-      className={cn(SIDEBAR_GUTTER, className)}
+      className={cn(SIDEBAR_GUTTER, WINDOW, className)}
       data-resizing={resizing ? "" : undefined}
       onOpenChange={changeOpen}
       open={open && available}

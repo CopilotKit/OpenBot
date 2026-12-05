@@ -1,4 +1,4 @@
-import { IconX } from "@/components/icons";
+import { IconArrowRight, IconX } from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { openTeamFeatures } from "@/components/edition/team-features-dialog";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,11 @@ import {
   dismissSelfHostBannerMutationOptions,
   useUserPreferences,
 } from "@/lib/settings/message-list";
+import {
+  bannerClassName,
+  bannerLinkClassName,
+} from "@/components/layout/banner";
+import { cn } from "@/lib/utils";
 
 /**
  * A slim bar offering help self-hosting OpenBot, until this person closes it.
@@ -29,7 +34,7 @@ export function SelfHostBanner() {
   return (
     <aside
       aria-label="Self-host OpenBot"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-wrap items-center gap-x-2", bannerClassName)}
     >
       {/*
        * Packed from the left rather than pushing Dismiss to the far right: on localhost CopilotKit's
@@ -45,13 +50,13 @@ export function SelfHostBanner() {
       <span className="flex items-center gap-2">
         {/* Opens the OpenBot for Business dialog, where the calendar is, in the app. */}
         <Button
-          // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
-          className="px-0 text-foreground underline"
+          className={bannerLinkClassName}
           onClick={() => openTeamFeatures("self_host_banner")}
           size="sm"
           variant="link"
         >
           Book a call
+          <IconArrowRight data-icon="inline-end" />
         </Button>
         <Button
           aria-label="Dismiss"

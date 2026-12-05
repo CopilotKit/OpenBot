@@ -299,8 +299,9 @@
  * desktop marks the page (`data-desktop-titlebar`) and makes the sidebar's header the drag handle.
  * It draws the buttons 20px in, on the middle of the header's row (`TRAFFIC_LIGHTS` in the
  * desktop's main.rs), so in Admin and Settings the row starts to their right: Back to app shares
- * one line with them. The app's sidebar has no such header: its strip and panel start below the
- * buttons instead (`Strip`, `SectionPanel`). With the sidebar collapsed, or in a window too narrow
+ * one line with them. The app's sidebar has no such header: the buttons have a row of their own
+ * across its top, which its strip and panel start below (`Strip`, `SectionPanel`). With the sidebar
+ * collapsed, or in a window too narrow
  * for one beside the page (where it is a sheet over the page), the buttons are over the main column,
  * so that moves down below them. The main column is the shell's own `<main>`; the primitive's
  * `SidebarInset`, which an earlier rule aimed at, is used by no shell. Outside the desktop nothing
@@ -719,6 +720,166 @@
 }
 .dark .orb-pattern {
   opacity: calc(var(--empty-pattern-opacity) * 0.6);
+}
+
+/*
+ * The window the shells (the app's, Settings', Admin's) lay the sidebar and the page on, under
+ * `SidebarShell`: `--window`, set by its class there, with dots over it. The dots are read entirely
+ * from the `--window-pattern*` tokens in theme.css, as the empty-state pattern is: the tile is a
+ * mask over a flat fill of `--window-foreground`, at `--window-pattern-opacity`. They sit under
+ * everything in the shell, and show at the window's edges and in the seam between the two.
+ */
+.window-pattern {
+  position: relative;
+  isolation: isolate;
+}
+.window-pattern::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--window-foreground);
+  opacity: var(--window-pattern-opacity);
+  mask-image: var(--window-pattern);
+  mask-repeat: repeat;
+}
+/*
+ * The notch beside what is open in a sidebar (`SelectionNotch`): the window bulging into the
+ * sidebar's slab, cut to the design's outline (a bell 14 by 52, each half one curve, traced from
+ * Figma's Navigation item) and filled as the window is, with its dots. The dots start 2px left of the
+ * notch: the slab starts 8px in from the window's corner, where the window's own dots start, so the
+ * notch's fall on the same columns as the window's beside it; the strip's rows sit on the same 6px
+ * steps, so they fall on the same rows too.
+ */
+.selection-notch {
+  background-color: var(--window);
+  clip-path: path("M0 0C0 11.9 14 17.3 14 26C14 34.7 0 40.1 0 52Z");
+}
+.selection-notch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: var(--window-foreground);
+  opacity: var(--window-pattern-opacity);
+  mask-image: var(--window-pattern);
+  mask-position: -2px 0;
+  mask-repeat: repeat;
+}
+
+/*
+ * Where the sidebar meets the page the two slabs touch, the page's edge the line between them, and
+ * the window dips between their corners at the top and the bottom: the design's window decoration,
+ * a gentle curve 30 by 16 on each side while the sidebar is open, a sharper one 30 by 12 while it
+ * is folded down to the strip. Each slab's corners there are cut by a mask, so the window shows in
+ * the cut as it does everywhere else, dots and all. Only a sidebar laid on the window as a slab
+ * (`SIDEBAR_SLAB`, which marks its container `sidebar-slab`) meets the page so; one folded away
+ * (Settings, Admin) leaves the page its own corners. On a narrow window the sidebar is a sheet, and
+ * none of this applies.
+ */
+.window-pattern > [data-slot="sidebar-inset"] {
+  border-width: 0;
+}
+@media (width >= 48rem) {
+  .window-pattern {
+    --ear-gentle-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
+    --ear-gentle-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath transform='matrix%281 0 0 -1 0 16%29' d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
+    --ear-gentle-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath transform='matrix%28-1 0 0 1 30 0%29' d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
+    --ear-gentle-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16'%3E%3Cpath transform='matrix%28-1 0 0 -1 30 16%29' d='M30 0C18.9418 0 9.259 5.86532 3.9089 14.5665C3.32283 15.5196 1.66142 15.9961 0 15.9961V16H30Z'/%3E%3C/svg%3E");
+    --ear-sharp-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
+    --ear-sharp-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath transform='matrix%281 0 0 -1 0 11.6037%29' d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
+    --ear-sharp-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath transform='matrix%28-1 0 0 1 29.9401 0%29' d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
+    --ear-sharp-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 29.9401 11.6037'%3E%3Cpath transform='matrix%28-1 0 0 -1 29.9401 11.6037%29' d='M19.7194 0C11.9735 0 5.2571 4.40363 1.93518 10.8438C1.67755 11.3432 0.843084 11.5965 0 11.6037H29.9401V0Z'/%3E%3C/svg%3E");
+  }
+  .window-pattern
+    > .peer[data-state="expanded"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"],
+  .window-pattern
+    > .peer[data-state="expanded"]
+    > .sidebar-slab
+    > [data-slot="sidebar-inner"] {
+    --ear-w: 30px;
+    --ear-h: 16px;
+    --ear-tl: var(--ear-gentle-tl);
+    --ear-bl: var(--ear-gentle-bl);
+    --ear-tr: var(--ear-gentle-tr);
+    --ear-br: var(--ear-gentle-br);
+  }
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"],
+  .window-pattern
+    > .peer[data-collapsible="icon"]
+    > .sidebar-slab
+    > [data-slot="sidebar-inner"] {
+    --ear-w: 29.94px;
+    --ear-h: 11.6px;
+    --ear-tl: var(--ear-sharp-tl);
+    --ear-bl: var(--ear-sharp-bl);
+    --ear-tr: var(--ear-sharp-tr);
+    --ear-br: var(--ear-sharp-br);
+  }
+  /*
+   * Folded down to the strip, the slab is the strip's width and the page meets it, as it does the
+   * open sidebar: the primitive leaves room for a margin on both sides of an inset strip.
+   */
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    > [data-slot="sidebar-gap"],
+  .window-pattern > .peer[data-collapsible="icon"] > .sidebar-slab {
+    width: calc(var(--sidebar-width-icon) + 8px);
+  }
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
+    margin-left: 0;
+  }
+  .window-pattern
+    > .peer[data-state="expanded"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"],
+  .window-pattern
+    > .peer[data-collapsible="icon"]:has(> .sidebar-slab)
+    ~ [data-slot="sidebar-inset"] {
+    border-left-width: 1px;
+    mask-image:
+      var(--ear-tl), var(--ear-bl), linear-gradient(#000 0 0),
+      linear-gradient(#000 0 0);
+    mask-position:
+      0 0,
+      0 100%,
+      100% 0,
+      0 var(--ear-h);
+    mask-size:
+      var(--ear-w) var(--ear-h),
+      var(--ear-w) var(--ear-h),
+      calc(100% - var(--ear-w)) 100%,
+      var(--ear-w) calc(100% - 2 * var(--ear-h));
+    mask-repeat: no-repeat;
+  }
+  .window-pattern
+    > .peer[data-state="expanded"]
+    > .sidebar-slab
+    > [data-slot="sidebar-inner"],
+  .window-pattern
+    > .peer[data-collapsible="icon"]
+    > .sidebar-slab
+    > [data-slot="sidebar-inner"] {
+    mask-image:
+      var(--ear-tr), var(--ear-br), linear-gradient(#000 0 0),
+      linear-gradient(#000 0 0);
+    mask-position:
+      100% 0,
+      100% 100%,
+      0 0,
+      100% var(--ear-h);
+    mask-size:
+      var(--ear-w) var(--ear-h),
+      var(--ear-w) var(--ear-h),
+      calc(100% - var(--ear-w)) 100%,
+      var(--ear-w) calc(100% - 2 * var(--ear-h));
+    mask-repeat: no-repeat;
+  }
 }
 
 /*

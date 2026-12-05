@@ -111,10 +111,10 @@ export const Channel = memo(function Channel({
             data-slot={slot}
             type="button"
             className={cn(
-              // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row px-2.5 gap-2 items-center w-full not-data-[status=active]:hover:bg-foreground/5 rounded-lg [content-visibility:auto]",
+              // `group/row`: what a row shows on hover or focus. A row hovers half of the tint it has once chosen.
+              "group/row flex flex-row pl-1.5 pr-3 gap-2 items-center w-full not-data-[status=active]:hover:bg-sidebar-accent/50 rounded-md [content-visibility:auto]",
               view === "compact"
-                ? "py-1.5 [contain-intrinsic-size:auto_2rem]"
+                ? "py-1.5 [contain-intrinsic-size:auto_2.25rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",
             )}
             activeProps={{

@@ -68,7 +68,7 @@ const HeldReads = createContext<(botId: string, held: unknown) => void>(
 
 /** The row under a Bot that is not a conversation: Show more. */
 const BOT_LIST_ACTION_ROW =
-  "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm";
+  "w-full justify-start pr-3 pl-1.5 font-normal text-muted-foreground text-sm";
 
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
@@ -198,7 +198,7 @@ function BotConversations({
 
 /** The squares after a Bot's name: + for a new conversation, and the caret. */
 const BOT_ROW_SQUARE =
-  "flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
+  "flex size-9 shrink-0 items-center justify-center rounded-md bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent/50 hover:text-sidebar-foreground focus-visible:ring-2";
 
 /**
  * One Bot: its orb and name, a link to its page, with a dot when something waits on the person from
@@ -230,7 +230,7 @@ function BotRow({
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
             <Link
-              className="flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-2.5 pl-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 focus-visible:ring-2"
+              className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md pr-3 pl-1.5 font-medium text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent/50 focus-visible:ring-2"
               params={{ agentId: bot.id }}
               to="/bots/$agentId"
             >
@@ -282,8 +282,9 @@ function BotRow({
         </button>
       </div>
       {expanded ? (
-        // The line stops short of the next Bot's orb, which sits right under it otherwise.
-        <div className="mb-2 ml-5 border-sidebar-border border-l pl-1.5">
+        // The line stops short of the next Bot's orb, which sits right under it otherwise. It keeps
+        // to the orb's left of centre as the row's 6px gutter moves the orb.
+        <div className="mb-2 ml-4 border-sidebar-border border-l pl-1.5">
           <BotConversations botId={bot.id} botName={bot.name} />
         </div>
       ) : null}
@@ -337,7 +338,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       actions={
         <Button
           aria-label="New Bot"
-          className="hover:bg-foreground/5"
+          className="hover:bg-sidebar-accent/50"
           render={(props) => (
             <Link {...props} search={{ new: true }} to="/bots" />
           )}
@@ -351,8 +352,9 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       hidden={hidden}
       title="Bots"
     >
-      <SidebarContent className="scroll-fade-b px-2 pb-2">
-        <InputGroup className="h-9 rounded-lg bg-background text-sm">
+      {/* The panel's 12px gutter, as the Conversations panel keeps it. */}
+      <SidebarContent className="scroll-fade-b px-3 pt-2 pb-2">
+        <InputGroup className="h-8 text-sm">
           <InputGroupInput
             aria-label="Search Bots"
             onChange={(event) => setSearch(event.target.value)}
@@ -363,16 +365,16 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
             <IconSearch />
           </InputGroupAddon>
         </InputGroup>
-        <div className="h-2 shrink-0" />
+        <div className="h-3 shrink-0" />
         {bots.isPending ? (
           <p
             role="status"
-            className="px-2.5 py-1.5 text-muted-foreground text-xs"
+            className="px-1.5 py-1.5 text-muted-foreground text-xs"
           >
             Loading…
           </p>
         ) : !bots.data ? (
-          <div className="px-2.5 py-2">
+          <div className="px-1.5 py-2">
             <p role="alert" className="mb-1 text-muted-foreground text-xs">
               {loadFailure(
                 bots.error,
@@ -389,7 +391,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
             </Button>
           </div>
         ) : shown.length === 0 ? (
-          <p className="px-2.5 py-2 text-muted-foreground text-xs">
+          <p className="px-1.5 py-2 text-muted-foreground text-xs">
             {term
               ? `No Bots match “${search.trim()}”.`
               : "No Bots yet. Make one with New Bot."}
@@ -397,7 +399,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
         ) : (
           <HeldReads.Provider value={reportHeld}>
             {held !== undefined ? (
-              <div className="flex items-center gap-2 px-2.5 pb-1">
+              <div className="flex items-center gap-2 px-1.5 pb-1">
                 <p
                   role="alert"
                   className="min-w-0 flex-1 text-muted-foreground text-xs"
@@ -417,7 +419,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
                 </Button>
               </div>
             ) : null}
-            <ul className="flex flex-col gap-px">
+            <ul className="flex flex-col gap-1">
               {shown.map((bot) => (
                 <BotRow
                   bot={bot}

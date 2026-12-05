@@ -50,8 +50,8 @@ describe("default look tokens", () => {
   });
 
   /*
-   * Three surfaces, darkest to lightest: the frame the sidebar shares with the window's edge, the
-   * panel the page sits in, and the cards on it. Equal neighbors would merge into one.
+   * Three surfaces, darkest to lightest: the frame (the sidebar's slab), the panel the page sits in,
+   * and the cards on it. Equal neighbors would merge into one.
    */
   test.each(THEMES)(
     "%s: the frame is darker than the panel, the panel darker than cards",
@@ -63,6 +63,20 @@ describe("default look tokens", () => {
       expect(panel).toBeLessThan(card);
     },
   );
+
+  /*
+   * The window the slabs lie on never matches one of them: the darkest surface in light, and in
+   * dark lifted above them all, as the design draws it, so the dark slabs stand out on it.
+   */
+  test("the window is below every slab in light and above every slab in dark", () => {
+    const [[, light], [, dark]] = THEMES;
+    const level = (tokens: Map<string, string>, name: string) =>
+      lightness(tokens.get(name));
+    for (const slab of ["--sidebar", "--background", "--card"]) {
+      expect(level(light, "--window")).toBeLessThan(level(light, slab));
+      expect(level(dark, "--window")).toBeGreaterThan(level(dark, slab));
+    }
+  });
 
   /*
    * Menus, pickers and comboboxes mark the highlighted row with `--accent` on `--popover`, and some
@@ -79,15 +93,16 @@ describe("default look tokens", () => {
     },
   );
 
-  // A stock shadcn theme drops in: no token beyond shadcn's own, the success and warning colors and the
-  // empty-state pattern's.
+  // A stock shadcn theme drops in: no token beyond shadcn's own, the success and warning colors, the
+  // empty-state pattern's and the window's.
   test.each(THEMES)("%s: declares only shadcn's tokens", (_, tokens) => {
     const extra = [...tokens.keys()].filter(
       (token) =>
         !SHADCN_TOKEN.test(token) &&
         token !== "--success" &&
         token !== "--warning" &&
-        !token.startsWith("--empty-pattern"),
+        !token.startsWith("--empty-pattern") &&
+        !token.startsWith("--window"),
     );
     expect(extra).toEqual([]);
   });

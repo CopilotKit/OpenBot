@@ -39,6 +39,8 @@ const PAIRS: [Token, Token[], number][] = [
   ["ring", ["background"], NON_TEXT],
   ["ring", ["card"], NON_TEXT],
   ["sidebar-ring", ["sidebar"], NON_TEXT],
+  // The bar in the notch that marks what is open, and the dots, on the window.
+  ["window-foreground", ["window"], TEXT],
 ];
 
 function surface(mode: Mode, layers: Token[]): Rgb {

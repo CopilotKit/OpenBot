@@ -63,9 +63,9 @@ than showing an empty row. `app/src/lib/primitives.ts` holds the names, the orde
 | **Setup** | A Bot's name and instructions. | |
 | **Vault** | Your saved logins and keys. No Bot sees what is in it. | Saved logins, Passwords, Keys, Credentials (as pages) |
 
-**The sidebar strip's short names.** The strip writes each section's name under its icon, in a
-column too narrow for the long ones, so there alone Conversations is **Chats**. The panel it opens
-keeps its full name, and sentences still say "conversation". Nowhere else uses this short name.
+**The sidebar strip's names.** The strip shows each section's name in a tooltip beside its icon,
+and says it to a screen reader, so a section keeps its full name there too: **Conversations**, as
+the panel it opens says. The strip has no short names of its own.
 
 The scopes are **this Bot** (the Bot's page), **every Bot** (Settings, and Apps in the sidebar)
 and, in the team edition, **everyone** (Admin). The words in the "Not" column may still appear in a

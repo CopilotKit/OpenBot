@@ -1,5 +1,7 @@
 import { IconCloudOff } from "@/components/icons";
 import { useConnectionLost } from "@/lib/desktop/connection-lost";
+import { bannerClassName } from "@/components/layout/banner";
+import { cn } from "@/lib/utils";
 
 /** What the line says while the browser says it is offline. */
 export const OFFLINE_SAID = "You're offline. OpenBot will reconnect by itself.";
@@ -36,7 +38,7 @@ export function ConnectionBanner() {
   return (
     <aside
       aria-label="Connection"
-      className="flex shrink-0 flex-col border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-col justify-center", bannerClassName)}
     >
       <div className="flex min-h-7 min-w-0 items-center gap-x-2">
         <IconCloudOff
