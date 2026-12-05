@@ -499,7 +499,7 @@ async function signIn(page: Page, way: Way) {
       .getByRole("heading", { level: 1, name: "Sign in to OpenBot" })
       .waitFor();
     await page
-      .getByRole("link", { name: "Sign in or create an account" })
+      .getByRole("link", { name: "Sign in or start a free trial" })
       .click();
     await page
       .getByRole("heading", { name: "Sign in to CopilotKit" })

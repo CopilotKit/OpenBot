@@ -346,7 +346,7 @@ describe.skipIf(!asked)(
             expect(laid).toEqual({
               heading: 1,
               says: "Sign in to OpenBot",
-              button: "Sign in or create an account",
+              button: "Sign in or start a free trial",
               between: "or",
               selfHostedAfterIt: true,
             });
@@ -357,10 +357,10 @@ describe.skipIf(!asked)(
         }, 60_000);
 
         /*
-         * The Self-hosted choice in the sign-in column: one row, its name and the four marks on
-         * one line with the chevron, all inside the card.
+         * The Self-hosted choice in the sign-in column: a button the size of the one above, its
+         * name and the four marks on one line, the marks inside it.
          */
-        test(`OpenBot Cloud's sign-in keeps Self-hosted to one row, ${theme}, ${width}px`, async () => {
+        test(`OpenBot Cloud's sign-in draws Self-hosted like the button above it, ${theme}, ${width}px`, async () => {
           const page = await open("signin", STATES[5], {
             width,
             theme,
@@ -368,15 +368,17 @@ describe.skipIf(!asked)(
           });
           try {
             const laid = await page.evaluate(() => {
-              const card = document
+              const button = document
                 .querySelector("[data-testid=self-hosted-marks]")
                 ?.closest("button");
-              const title = card?.querySelector("[data-slot=item-title]");
+              const signIn = document.querySelector(
+                "a[href*='hosted/sign-in']",
+              );
               const marks = [
-                ...(card?.querySelectorAll("svg[role=img]") ?? []),
+                ...(button?.querySelectorAll("svg[role=img]") ?? []),
               ];
-              const chevron = card?.querySelector("svg[aria-hidden=true]");
-              const box = card?.getBoundingClientRect();
+              const box = button?.getBoundingClientRect();
+              const above = signIn?.getBoundingClientRect();
               const within = (element: Element) => {
                 const r = element.getBoundingClientRect();
                 return (
@@ -387,34 +389,29 @@ describe.skipIf(!asked)(
                   r.bottom <= box.bottom
                 );
               };
-              const lines = (element: Element | null | undefined) =>
-                element
-                  ? Math.round(
-                      element.getBoundingClientRect().height /
-                        Number.parseFloat(getComputedStyle(element).lineHeight),
-                    )
-                  : -1;
-              const middle = (element: Element | null | undefined) => {
-                const r = element?.getBoundingClientRect();
-                return r ? r.top + r.height / 2 : Number.NaN;
-              };
+              const middle = (r: DOMRect | undefined) =>
+                r ? r.top + r.height / 2 : Number.NaN;
               return {
-                says: card?.textContent,
-                title: lines(title),
-                oneRow: [...marks, chevron].every(
+                says: button?.textContent,
+                sameSize:
+                  !!box &&
+                  !!above &&
+                  Math.abs(box.height - above.height) < 1 &&
+                  Math.abs(box.width - above.width) < 1,
+                oneLine: marks.every(
                   (mark) =>
-                    !!mark && Math.abs(middle(mark) - middle(title)) < 4,
+                    Math.abs(
+                      middle(mark.getBoundingClientRect()) - middle(box),
+                    ) < 2,
                 ),
                 marks: marks.map((mark) => mark.getAttribute("aria-label")),
-                allInside: [...marks, ...(chevron ? [chevron] : [])].every(
-                  within,
-                ),
+                allInside: marks.every(within),
               };
             });
             expect(laid).toEqual({
               says: "Self-hosted",
-              title: 1,
-              oneRow: true,
+              sameSize: true,
+              oneLine: true,
               marks: ["AWS", "Azure", "Google Cloud", "Kubernetes"],
               allInside: true,
             });

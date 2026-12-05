@@ -4,15 +4,8 @@ import {
   openTeamFeatures,
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
-import { IconChevronRight } from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemTitle,
-} from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
@@ -32,10 +25,11 @@ export const CLOUD_SIGN_IN_TITLE = "Sign in to OpenBot";
 
 /**
  * The first choice, the one primary button. The hosted sign-in makes an account for an address it
- * doesn't know, so the button says both. It names no OpenBot Cloud and no trial: Self-hosted beside
- * it says the difference, and the plan says the trial once somebody is in.
+ * doesn't know, and a new account starts on a free trial (no card until it ends), so the button
+ * says both in its own words, with no line of its own. It names no OpenBot Cloud: Self-hosted
+ * under it says the difference.
  */
-export const CLOUD_SIGN_IN_ACTION = "Sign in or create an account";
+export const CLOUD_SIGN_IN_ACTION = "Sign in or start a free trial";
 
 /**
  * The second choice: OpenBot run by the company itself. Not "OpenBot for Business", since OpenBot
@@ -151,34 +145,20 @@ export function CloudSignIn({
         <Separator className="flex-1" />
       </div>
       {/*
-       * Self-hosted: one card, its name and the marks of where it runs, and nothing else to read,
-       * set apart from signing in by the "or" above it. The whole row opens the dialog, where
-       * booking a demo and setting it up yourself are. Its border and fill are the outline
-       * button's, as the sign-in screen's other choices are drawn: an outline row is borderless
-       * in dark mode by itself.
+       * Self-hosted: an outline button the size and shape of the one above, so the choices share
+       * one look, set apart from signing in by the "or". Its name, and the marks of where it runs
+       * on the right; it opens the dialog, where booking a demo and setting it up yourself are.
        */}
-      <Item
-        className="bg-background text-left hover:bg-muted"
-        render={
-          <button
-            onClick={() => openTeamFeatures("sign_in", "self-hosted")}
-            type="button"
-          />
-        }
-        size="sm"
+      <Button
+        className="h-10 w-full justify-between px-4 tracking-tight"
+        onClick={() => openTeamFeatures("sign_in", "self-hosted")}
+        size="lg"
+        type="button"
         variant="outline"
       >
-        <ItemContent>
-          <ItemTitle>{SELF_HOSTED_TITLE}</ItemTitle>
-        </ItemContent>
-        <ItemActions>
-          <SelfHostedMarks className="text-muted-foreground" />
-          <IconChevronRight
-            aria-hidden="true"
-            className="size-4 text-muted-foreground"
-          />
-        </ItemActions>
-      </Item>
+        {SELF_HOSTED_TITLE}
+        <SelfHostedMarks className="text-muted-foreground" />
+      </Button>
       {goingElsewhere ? (
         <GoToCompanyOpenBot />
       ) : (
