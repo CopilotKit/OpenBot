@@ -4,7 +4,7 @@ import {
   openTeamFeatures,
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
-import { IconChevronRight } from "@/components/icons";
+import { IconArrowUpRight, IconChevronRight } from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,8 +44,20 @@ export const CLOUD_TRIAL_LINE =
  */
 export const SELF_HOSTED_TITLE = "Self-hosted";
 export const SELF_HOSTED_LINE = "Run it in your own cloud or on-prem.";
-/** Where the Self-hosted choice leads: the OpenBot for Business dialog, with its booking calendar. */
-export const SELF_HOSTED_ACTION = "Book a demo";
+/** Self-hosted's two ways forward: a demo (the OpenBot for Business dialog and its calendar)… */
+export const SELF_HOSTED_DEMO = "Book a demo";
+/**
+ * …or setting it up yourself, from the deployment guide on open.bot: where the website's own
+ * Deploy links for AWS, Azure, Google Cloud and Kubernetes go (open.bot/business#self-hosting),
+ * with the Helm reference and the step-by-step install guide.
+ */
+export const SELF_HOSTED_SETUP = "Set it up yourself";
+export const SELF_HOSTED_SETUP_URL =
+  "https://open.bot/resources#deployment-guide";
+
+/** How Self-hosted's two ways forward are drawn: text that underlines on hover, as a link does. */
+const QUIET_WAY =
+  "inline-flex items-center gap-0.5 font-medium underline-offset-4 hover:underline";
 
 /** The field for a company's own OpenBot, in words anybody can follow. */
 export const COMPANY_ADDRESS_LABEL = "Your company's OpenBot address";
@@ -95,10 +107,12 @@ export function companyOpenBotAddress(typed: string): URL | null {
  * already runs.
  *
  * Signing in is the hosted sign-in (`hostedSignInAddress`), which takes any email address and makes
- * an account for somebody new, so it is the one primary button. Self-hosted is the one card: it opens
- * the app's OpenBot for Business dialog, the same words and booking calendar OpenBot Desktop's first
- * screen shows (`shared/openbot-for-business`). Somebody whose company already runs OpenBot follows
- * the line under it, types its address, and the browser goes there, to sign in on that OpenBot.
+ * an account for somebody new, so it is the one primary button. Self-hosted is the one card, with
+ * two quiet ways forward: Book a demo opens the app's OpenBot for Business dialog, the same words
+ * and booking calendar OpenBot Desktop's first screen shows (`shared/openbot-for-business`), and
+ * Set it up yourself opens the deployment guide on open.bot. Somebody whose company already runs
+ * OpenBot follows the line under it, types its address, and the browser goes there, to sign in on
+ * that OpenBot.
  *
  * Only on OpenBot Cloud (`hostedSignIn`). An OpenBot a company runs itself keeps its own sign-in
  * screen, and nothing here mentions installing OpenBot on a computer.
@@ -179,30 +193,45 @@ export function CloudSignIn({
         <Separator className="flex-1" />
       </div>
       {/*
-       * Self-hosted: the whole row opens the OpenBot for Business dialog, with its calendar. The
-       * element given to `render` has no children of its own. Its border, fill and hover are the
-       * outline button's, as the sign-in screen's other choices are drawn: an outline row is
-       * borderless in dark mode by itself. Where it leads sits on the title's line, so the line
-       * under it keeps the column's whole width.
+       * Self-hosted: one card, a group named by its title, with two quiet ways forward under its
+       * line. They are text, as "Go to it" is, so Sign in stays the one button on the screen. The
+       * marks sit on the title's line, so the line keeps the card's whole width. Its border and
+       * fill are the outline button's, as the sign-in screen's other choices are drawn: an outline
+       * row is borderless in dark mode by itself.
        */}
       <Item
-        className="bg-background text-left hover:bg-muted"
-        render={
-          <button onClick={() => openTeamFeatures("sign_in")} type="button" />
-        }
+        aria-labelledby="self-hosted-title"
+        className="bg-background text-left"
+        role="group"
         size="sm"
         variant="outline"
       >
         <ItemContent>
           <span className="flex items-center justify-between gap-2">
-            <ItemTitle>{SELF_HOSTED_TITLE}</ItemTitle>
-            <span className="flex shrink-0 items-center gap-0.5 text-muted-foreground group-hover/item:text-foreground">
-              {SELF_HOSTED_ACTION}
-              <IconChevronRight aria-hidden="true" className="size-4" />
-            </span>
+            <ItemTitle id="self-hosted-title">{SELF_HOSTED_TITLE}</ItemTitle>
+            <SelfHostedMarks className="text-muted-foreground" />
           </span>
           <ItemDescription>{SELF_HOSTED_LINE}</ItemDescription>
-          <SelfHostedMarks className="mt-2 text-muted-foreground" />
+          <span className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button
+              className={QUIET_WAY}
+              onClick={() => openTeamFeatures("sign_in")}
+              type="button"
+            >
+              {SELF_HOSTED_DEMO}
+              <IconChevronRight aria-hidden="true" className="size-4" />
+            </button>
+            {/* A new tab: in OpenBot Desktop, the person's browser, as the dialog's fallback. */}
+            <a
+              className={QUIET_WAY}
+              href={SELF_HOSTED_SETUP_URL}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {SELF_HOSTED_SETUP}
+              <IconArrowUpRight aria-hidden="true" className="size-4" />
+            </a>
+          </span>
         </ItemContent>
       </Item>
       {goingElsewhere ? (

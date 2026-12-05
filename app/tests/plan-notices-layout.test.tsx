@@ -357,8 +357,9 @@ describe.skipIf(!asked)(
         }, 60_000);
 
         /*
-         * The Self-hosted choice in the sign-in column: its title and where it leads on one line,
-         * the line under it whole on one more, and the four marks inside the card.
+         * The Self-hosted choice in the sign-in column: its title and the four marks on one line,
+         * the line under it whole on one more, and both ways forward side by side on a third, all
+         * inside the card.
          */
         test(`OpenBot Cloud's sign-in keeps Self-hosted to its lines, ${theme}, ${width}px`, async () => {
           const page = await open("signin", STATES[5], {
@@ -368,14 +369,15 @@ describe.skipIf(!asked)(
           });
           try {
             const laid = await page.evaluate(() => {
-              const card = [...document.querySelectorAll("button")].find(
-                (button) => button.textContent?.startsWith("Self-hosted"),
+              const card = document.querySelector(
+                "[role=group][aria-labelledby=self-hosted-title]",
               );
               const title = card?.querySelector("[data-slot=item-title]");
               const line = card?.querySelector("[data-slot=item-description]");
               const marks = [
                 ...(card?.querySelectorAll("svg[role=img]") ?? []),
               ];
+              const ways = [...(card?.querySelectorAll("button, a") ?? [])];
               const box = card?.getBoundingClientRect();
               const within = (element: Element) => {
                 const r = element.getBoundingClientRect();
@@ -394,27 +396,34 @@ describe.skipIf(!asked)(
                         Number.parseFloat(getComputedStyle(element).lineHeight),
                     )
                   : -1;
-              const action = title?.nextElementSibling;
+              const top = (element: Element | null | undefined) =>
+                element?.getBoundingClientRect().top ?? Number.NaN;
+              const middle = (element: Element | null | undefined) => {
+                const r = element?.getBoundingClientRect();
+                return r ? r.top + r.height / 2 : Number.NaN;
+              };
               return {
                 title: lines(title),
                 line: lines(line),
-                actionBesideTitle:
-                  !!title &&
-                  !!action &&
-                  Math.abs(
-                    action.getBoundingClientRect().top -
-                      title.getBoundingClientRect().top,
-                  ) < 4,
+                marksBesideTitle: marks.every(
+                  (mark) => Math.abs(middle(mark) - middle(title)) < 4,
+                ),
+                ways: ways.map((way) => way.textContent),
+                waysOnOneLine:
+                  ways.length === 2 &&
+                  Math.abs(top(ways[0]) - top(ways[1])) < 2,
                 marks: marks.map((mark) => mark.getAttribute("aria-label")),
-                marksInside: marks.every(within),
+                allInside: [...marks, ...ways].every(within),
               };
             });
             expect(laid).toEqual({
               title: 1,
               line: 1,
-              actionBesideTitle: true,
+              marksBesideTitle: true,
+              ways: ["Book a demo", "Set it up yourself"],
+              waysOnOneLine: true,
               marks: ["AWS", "Azure", "Google Cloud", "Kubernetes"],
-              marksInside: true,
+              allInside: true,
             });
             expect(await sideways(page)).toBe(false);
           } finally {
