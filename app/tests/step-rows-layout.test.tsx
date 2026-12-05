@@ -53,7 +53,7 @@ type State = "running" | "done" | "tool-then-app";
 
 const COMPLETED = "Worked through 3 steps";
 /** The turn that looked for a tool, then listed events on Google Calendar. */
-const ON_ONE_APP = "Worked through 2 steps";
+const ON_ONE_APP = "worked through 2 steps";
 
 async function bundle(): Promise<string> {
   const built = await Bun.build({

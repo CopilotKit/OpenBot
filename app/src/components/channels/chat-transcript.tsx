@@ -3219,7 +3219,9 @@ export function ChatTranscript({
         // rows drawn alike: a call on a line of its own is a muted line, a list's steps aren't.
         const above = work.rows[at - 1];
         const shape = stepsShape(row.item);
+        // Only in a task's "Worked for" line: a conversation turn's line keeps one gap throughout.
         const joins =
+          taskThread &&
           above !== undefined &&
           stepsShape(above.item) === shape &&
           rowApps(above.item).last !== undefined &&

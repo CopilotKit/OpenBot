@@ -266,7 +266,8 @@ function WorkLine({
          */
         drawnWhenOpened={!running}
         icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
-        label={text}
+        // After the app's name, what was done goes on the sentence: "Google Calendar  worked for 2m".
+        label={app ? text.charAt(0).toLowerCase() + text.slice(1) : text}
         /*
          * THE ONE APP, NAMED. "Worked through 2 steps" beside Google Calendar's logo said which app
          * only to someone who knew the logo; its rows don't name it (`LineShowsApp`). Where the
@@ -353,7 +354,7 @@ export function TurnLine({
    * line says that step. Said as done and still, it read as finished, and then started again.
    */
   const done = !underWay.length && (!live || work.answered);
-  const label = underWay.length
+  const said = underWay.length
     ? underWayLabel(underWay)
     : thinking
       ? reconnecting
@@ -362,6 +363,10 @@ export function TurnLine({
       : steps === 0
         ? "Worked on it"
         : `Worked through ${steps} ${steps === 1 ? "step" : "steps"}`;
+  // After the app's name, what was done goes on the sentence: "Google Calendar  worked through 2
+  // steps". With no app named, it starts it: "Worked through 4 steps".
+  const lead = done && app ? appName(app) : undefined;
+  const label = lead ? said.charAt(0).toLowerCase() + said.slice(1) : said;
   const grid = foldGrid(items, folders, appName);
   const mark = underWay[0] ? (
     <BareStepMark step={underWay[0]} />
@@ -383,14 +388,20 @@ export function TurnLine({
         drawnWhenOpened={!live}
         icon={mark}
         label={label}
-        {...(done && app ? { lead: appName(app) } : {})}
+        {...(lead ? { lead } : {})}
         running={live}
         status={live}
         openKey={work.id}
         live={subtasks.length ? <WorkingNow steps={subtasks} /> : undefined}
       >
         {work.rows.length ? (
-          <div className="space-y-3 py-1 text-sm">
+          /*
+           * ONE GAP BETWEEN EVERYTHING IN THE LINE. Rows of one run sat 8px apart, a run and the
+           * Bot's words between runs 16px, so "Looked for a tool" stood off from the steps under it
+           * as if it were something else. Every row and every line said on the way is 8px from the
+           * next.
+           */
+          <div className="space-y-2 py-1 text-sm">
             <FoldGrid.Provider value={grid}>{children}</FoldGrid.Provider>
           </div>
         ) : undefined}

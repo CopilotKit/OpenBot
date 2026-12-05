@@ -126,7 +126,7 @@ test("a stored Read of a picture opens, and draws the Read step and the reply", 
   const view = draw(read.messages);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
   // The finished turn's work is folded; opened, as a person does, it shows the Read step.
-  fireEvent.click(view.getByText("Worked through 1 step"));
+  fireEvent.click(view.getByText(/^worked through 1 step$/i));
   expect(await view.findByText("model2.png")).toBeTruthy();
   expect(view.getByText("Read")).toBeTruthy();
   expect(view.getByText("Returned an image.")).toBeTruthy();
@@ -141,7 +141,7 @@ test("a result in several text parts reads as those parts, a paragraph each", as
 
   const view = draw(read.messages);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
-  fireEvent.click(view.getByText("Worked through 1 step"));
+  fireEvent.click(view.getByText(/^worked through 1 step$/i));
   // An app's step in the line is a row that opens to its answer, as a person opens it.
   fireEvent.click(await view.findByText("Search"));
   // Each part its own paragraph: run together, they read "Found 2 pages Ribbon diagrams …".
@@ -159,7 +159,7 @@ test("a live result that is a JSON object is drawn as JSON", async () => {
 
   const view = draw(live);
   expect(await view.findByText("It is a ribbon diagram.")).toBeTruthy();
-  fireEvent.click(view.getByText("Worked through 1 step"));
+  fireEvent.click(view.getByText(/^worked through 1 step$/i));
   // A step of the turn's line, which opens to what it was given and what came back (`StepRow`).
   fireEvent.click(await view.findByText("Lookup rows"));
   await waitFor(() =>

@@ -186,7 +186,7 @@ test("once every step has its answer and the model is still going, the transcrip
 
   // The turn ends: the line says what it did, and nothing says it is still working.
   view.rerender(transcript(run(true), false));
-  expect(await view.findByText("Worked through 5 steps")).toBeTruthy();
+  expect(await view.findByText("worked through 5 steps")).toBeTruthy();
   expect(view.queryByText("Thinking…")).toBeNull();
   expect(document.querySelector(`.${SHIMMER}`)).toBeNull();
 });

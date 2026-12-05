@@ -331,11 +331,11 @@ test("an app's call on its own is its turn's line, which reads the same way runn
   const whileRunning = [...line.classList];
 
   view.rerender(transcript(one(true), false));
-  const done = (await view.findByText("Worked through 1 step"))
+  const done = (await view.findByText("worked through 1 step"))
     .parentElement as HTMLElement;
   // The same logo, and the app named before what was done.
   expect(markOf(done)).toEqual({ name: APP.title, logo: APP.logo });
-  expect(said(done)).toBe("Google CalendarWorked through 1 step");
+  expect(said(done)).toBe("Google Calendarworked through 1 step");
   // Drawn as it was while running, less the running.
   const running = new Set(["tool-line-running", "tabular-nums"]);
   expect([...done.classList]).toEqual(
@@ -413,7 +413,7 @@ for (const [shape, before, after] of [
     // The line names the one app its logo shows, beside the logo and before what was done.
     const label = within(
       fold.querySelector("summary") as HTMLElement,
-    ).getByText(`Worked through ${before + after} steps`);
+    ).getByText(`worked through ${before + after} steps`);
     const named = label.previousElementSibling;
     expect(named?.textContent).toBe(APP.title);
     expect(
@@ -433,11 +433,13 @@ for (const [shape, before, after] of [
       expect(line.closest('ol[aria-label="Tool steps"]')).not.toBeNull();
     }
 
-    // The rows after the words are drawn up under the ones before, the gap the words left closed.
-    const drawnUp = (line: Element | undefined) =>
-      line?.closest('[class*="-mt-"]') ?? null;
-    expect(drawnUp(lines[before - 1])).toBeNull();
-    expect(drawnUp(lines[before])).not.toBeNull();
+    // The gap the words left is closed by the line's one gap (`TurnLine`): every row is 8px from the
+    // next, nothing is drawn up, and no run's list keeps room of its own above or below.
+    expect(fold.querySelector("div.space-y-2.py-1")).not.toBeNull();
+    for (const line of [lines[before - 1], lines[before]]) {
+      expect(line?.closest('[class*="-mt-"]')).toBeNull();
+      expect(line?.closest("ol")?.className).not.toContain("py-1");
+    }
     // The Bot's words are said outside the fold, as always.
     expect(view.getByText(BETWEEN).closest("details")).toBeNull();
   });
@@ -522,7 +524,7 @@ test("a turn that also took a step on no app is still its one app's line, and th
   const summary = fold.querySelector("summary") as HTMLElement;
   await waitFor(() =>
     expect(
-      within(summary).getByText("Worked through 2 steps").previousElementSibling
+      within(summary).getByText("worked through 2 steps").previousElementSibling
         ?.textContent,
     ).toBe(APP.title),
   );

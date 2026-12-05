@@ -2042,7 +2042,11 @@ export function ToolActivity({
   const rowsList = (
     // One size wherever it is opened: a folded line's own body is drawn smaller, a "Worked for"
     // line's isn't, and the same steps read at two sizes in one conversation.
-    <ol className="space-y-2 py-1 text-sm" aria-label="Tool steps">
+    // Inside a turn's line, its rows keep the line's one gap: no room above or below a run of them.
+    <ol
+      className={`space-y-2 text-sm ${expanded && grid ? "" : "py-1"}`}
+      aria-label="Tool steps"
+    >
       {rows.map((step) => (
         <StepRow
           key={step.id}

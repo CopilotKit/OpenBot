@@ -54,8 +54,9 @@ const SAYS = [
   /^Thinking…/,
   /^Using Googlecalendar…|^Using Google Calendar…/,
   /^Thinking…/,
-  /Worked through 2 steps/,
-  /Worked through 2 steps/,
+  // The app's name, then what was done, on the sentence.
+  /^Google ?[Cc]alendarworked through 2 steps/,
+  /^Google ?[Cc]alendarworked through 2 steps/,
 ];
 
 async function bundle(): Promise<string> {

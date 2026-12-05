@@ -221,7 +221,7 @@ test("a conversation turn is one line from the start, which folds its app calls 
   );
   expect(fold?.open).toBe(false);
   expect(fold?.querySelector("summary")?.textContent).toContain(
-    "Worked through 2 steps",
+    "Notionworked through 2 steps",
   );
   expect(fold?.querySelector('summary img[src*="notion.svg"]')).not.toBeNull();
   fireEvent.click(fold?.querySelector("summary") as HTMLElement);
