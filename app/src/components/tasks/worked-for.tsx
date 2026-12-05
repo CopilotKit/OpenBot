@@ -245,6 +245,8 @@ function WorkLine({
         : [];
     });
   });
+  // The one app the line's logo shows, if it shows one.
+  const [app, other] = new Set(apps);
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
@@ -257,6 +259,12 @@ function WorkLine({
         drawnWhenOpened={!running}
         icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
         label={text}
+        /*
+         * THE ONE APP, NAMED. "Worked through 2 steps" beside Google Calendar's logo said which app
+         * only to someone who knew the logo; its rows don't name it (`LineShowsApp`). Where every
+         * step is on one app, the line names it after what it did, as a step names what it acted on.
+         */
+        {...(app && other === undefined ? { detail: appName(app) } : {})}
         running={running}
         openKey={work.id}
         live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}

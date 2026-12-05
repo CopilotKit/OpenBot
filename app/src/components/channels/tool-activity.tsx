@@ -1298,26 +1298,57 @@ export function ActivityAppMarks({
  * and a magnifying glass with its handle cut off reads as the letter C.
  */
 function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
+  const appName = useAppName();
   const icons = Array.from(
     new Map(marks.map((mark) => [mark.appId ?? mark.kind, mark])).values(),
   );
   if (icons.length === 1) {
     const [mark] = icons;
-    if (mark?.appId) return <StepIcon appId={mark.appId} kind={mark.kind} />;
+    if (mark?.appId)
+      return <AppMark appId={mark.appId} name={appName(mark.appId)} />;
   }
+  /*
+   * AN APP'S LOGO NAMES IT WHEREVER IT IS. A step's row named its app on hover (`AppMark`), but the
+   * folded line above, "Worked through 8 steps" beside Gmail's, Slack's and Google Calendar's logos,
+   * named none: the same logo told something in one place and nothing in the other.
+   */
   return (
-    <span aria-hidden className="flex items-center">
-      {icons.map(({ kind, appId }, index) => (
-        <span
-          key={appId ?? kind}
-          style={{ zIndex: icons.length - index }}
-          className={`relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
-            index > 0 ? "-ml-1.5" : ""
-          }`}
-        >
-          <StepIcon appId={appId} kind={kind} size="size-4" />
-        </span>
-      ))}
+    <span className="flex items-center">
+      {icons.map(({ kind, appId }, index) => {
+        const style = { zIndex: icons.length - index };
+        const shape = `relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
+          index > 0 ? "-ml-1.5" : ""
+        }`;
+        const icon = (
+          <StepIcon
+            appId={appId}
+            key={appId ?? kind}
+            kind={kind}
+            size="size-4"
+          />
+        );
+        return appId ? (
+          <Tooltip key={appId}>
+            <TooltipTrigger
+              render={
+                <span
+                  aria-label={appName(appId)}
+                  className={shape}
+                  role="img"
+                  style={style}
+                />
+              }
+            >
+              {icon}
+            </TooltipTrigger>
+            <TooltipContent>{appName(appId)}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <span aria-hidden className={shape} key={kind} style={style}>
+            {icon}
+          </span>
+        );
+      })}
     </span>
   );
 }

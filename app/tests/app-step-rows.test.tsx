@@ -413,6 +413,15 @@ for (const [shape, before, after] of [
       ),
     );
 
+    // The line names the one app its logo shows, after what it did, in gray as a step's detail is.
+    const label = within(
+      fold.querySelector("summary") as HTMLElement,
+    ).getByText(`Worked through ${before + after} steps`);
+    expect(label.nextElementSibling?.textContent).toBe(APP.title);
+    expect(label.nextElementSibling?.className).toContain(
+      "text-muted-foreground",
+    );
+
     // Each call is a row of its own, drawn alike, a lone call included: what was done, with no logo,
     // since every step in the line is on the one app its line draws.
     const lines = within(fold)
@@ -433,3 +442,54 @@ for (const [shape, before, after] of [
     // The Bot's words are said outside the fold, as always.
     expect(view.getByText(BETWEEN).closest("details")).toBeNull();
   });
+
+test("a turn's line on several apps names none after what it did, and each logo names its app on hover", async () => {
+  const view = render(
+    transcript(
+      [
+        ASKED,
+        ...call("list-1", LIST_EVENTS, { timeMin: "2026-12-01" }, EVENTS),
+        { id: "between", role: "assistant", content: BETWEEN },
+        ...call(
+          "mail-1",
+          "mcp__gmail__fetch_emails",
+          { query: "is:unread" },
+          '{"messages":[]}',
+        ),
+        {
+          id: "answer",
+          role: "assistant",
+          content: "You have a design review on Tuesday.",
+        },
+      ],
+      false,
+    ),
+  );
+  const summary = await waitFor(() => {
+    const found = view.container.querySelector<HTMLElement>(
+      '[data-slot="worked-for"] summary',
+    );
+    if (!found) throw new Error("Expected the turn's steps folded");
+    return found;
+  });
+  await waitFor(() =>
+    expect(
+      [...summary.querySelectorAll('[role="img"]')].map((mark) =>
+        mark.getAttribute("aria-label"),
+      ),
+    ).toEqual([APP.title, "Gmail"]),
+  );
+  // Two apps: no one app to name; each logo names its own.
+  expect(
+    within(summary).getByText("Worked through 2 steps").nextElementSibling,
+  ).toBeNull();
+  expect(view.queryByText("Gmail")).toBeNull();
+  const gmail = summary.querySelector(
+    '[role="img"][aria-label="Gmail"]',
+  ) as HTMLElement;
+  fireEvent.pointerEnter(gmail, { pointerType: "mouse" });
+  fireEvent.mouseEnter(gmail);
+  fireEvent.pointerMove(gmail, { pointerType: "mouse" });
+  fireEvent.mouseMove(gmail);
+  expect(await view.findByText("Gmail", {}, { timeout: 3000 })).toBeTruthy();
+});
