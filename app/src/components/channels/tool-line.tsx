@@ -89,6 +89,7 @@ export function ToolLine({
   label,
   attempted,
   detail,
+  lead,
   running,
   refused,
   failed,
@@ -128,6 +129,8 @@ export function ToolLine({
    * step, where it is the reason and wraps in full.
    */
   detail?: string;
+  /** What the line is about, said before what was done ("Google Calendar  Worked through 2 steps"). */
+  lead?: string;
   running?: boolean;
   /** A policy or a boundary said no. Final: nothing the Bot does differently will help. */
   refused?: boolean;
@@ -207,6 +210,7 @@ export function ToolLine({
       } ${saysWhy ? "flex-wrap" : ""}`}
     >
       {icon ? <span className="shrink-0 self-center">{icon}</span> : null}
+      {lead ? <span className="shrink-0 whitespace-nowrap">{lead}</span> : null}
       {/*
        * Free to shrink, so a long label (a folded run's "Read 1 file, searched for 2 patterns and
        * listed 1 directory") wraps in a phone-width column instead of running past it. The detail

@@ -1415,9 +1415,8 @@ export function StepStatus({
 }
 
 /**
- * The one app every step under a folded line is on, which that line already shows ("Used Google
- * Calendar", or "Worked through 2 steps" beside Google Calendar's logo). Its steps don't draw its
- * logo again.
+ * The one app a folded line already shows ("Used Google Calendar", or "Google Calendar  Worked
+ * through 2 steps" beside its logo). Its steps on that app don't draw its logo again.
  *
  * ONE LOGO FOR ONE APP. Opened, "Used Google Calendar" listed three steps, each beside the Google
  * Calendar logo the line above them had just drawn: the same mark four times, telling nothing the
@@ -1426,15 +1425,29 @@ export function StepStatus({
  */
 export const LineShowsApp = createContext<string | undefined>(undefined);
 
-/** The one app every step in `items` is on, or none if any step is another app's or none's. */
+/**
+ * The one app the steps in `items` are on, leaving out steps on no app ("Looked for a tool"); none
+ * if they are on several apps, or on none.
+ *
+ * ONE RULE FOR THE LINE AND ITS ROWS. A turn that looked for a tool, then listed events, read
+ * "Google Calendar  Worked through 2 steps", and opened to "List events" beside the Google
+ * Calendar logo again: the line named the one app among its logos, the rows asked whether every
+ * step was on it. Both now ask this.
+ */
 export function onlyApp(items: readonly TranscriptItem[]): string | undefined {
-  const apps = new Set<string | undefined>();
+  const apps = new Set<string>();
   for (const item of items) {
-    if (item.kind === "tool") apps.add(appOfCall(item.toolCall.function.name));
-    else if (item.kind === "tools")
-      for (const step of item.steps.map(stepDetails))
-        apps.add(step.kind === "connector" ? step.appId : undefined);
-    else return undefined;
+    const onApps =
+      item.kind === "tool"
+        ? [appOfCall(item.toolCall.function.name)]
+        : item.kind === "tools"
+          ? item.steps
+              .map(stepDetails)
+              .map((step) =>
+                step.kind === "connector" ? step.appId : undefined,
+              )
+          : [];
+    for (const app of onApps) if (app) apps.add(app);
   }
   const [app] = apps;
   return apps.size === 1 ? app : undefined;

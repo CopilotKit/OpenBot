@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  onlyApp,
   stepsUnderWay,
   type TranscriptItem,
   useAppName,
@@ -245,8 +246,8 @@ function WorkLine({
         : [];
     });
   });
-  // The one app the line's logo shows, if it shows one.
-  const [app, other] = new Set(apps);
+  // The one app the line's logo shows, if it shows one: named on the line, not again on its rows.
+  const app = onlyApp(work.rows.map((row) => row.item));
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
@@ -261,10 +262,11 @@ function WorkLine({
         label={text}
         /*
          * THE ONE APP, NAMED. "Worked through 2 steps" beside Google Calendar's logo said which app
-         * only to someone who knew the logo; its rows don't name it (`LineShowsApp`). Where every
-         * step is on one app, the line names it after what it did, as a step names what it acted on.
+         * only to someone who knew the logo; its rows don't name it (`LineShowsApp`). Where the
+         * line's logo is one app's, the line names it beside the logo, before what was done:
+         * "Google Calendar  Worked through 2 steps".
          */
-        {...(app && other === undefined ? { detail: appName(app) } : {})}
+        {...(app ? { lead: appName(app) } : {})}
         running={running}
         openKey={work.id}
         live={underWay.length ? <WorkingNow steps={underWay} /> : undefined}

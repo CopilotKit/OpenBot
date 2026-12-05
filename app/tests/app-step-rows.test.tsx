@@ -413,14 +413,16 @@ for (const [shape, before, after] of [
       ),
     );
 
-    // The line names the one app its logo shows, after what it did, in gray as a step's detail is.
+    // The line names the one app its logo shows, beside the logo and before what was done.
     const label = within(
       fold.querySelector("summary") as HTMLElement,
     ).getByText(`Worked through ${before + after} steps`);
-    expect(label.nextElementSibling?.textContent).toBe(APP.title);
-    expect(label.nextElementSibling?.className).toContain(
-      "text-muted-foreground",
-    );
+    const named = label.previousElementSibling;
+    expect(named?.textContent).toBe(APP.title);
+    expect(
+      named?.previousElementSibling?.querySelector("img")?.getAttribute("src"),
+    ).toBe(APP.logo);
+    expect(label.nextElementSibling).toBeNull();
 
     // Each call is a row of its own, drawn alike, a lone call included: what was done, with no logo,
     // since every step in the line is on the one app its line draws.
@@ -480,9 +482,11 @@ test("a turn's line on several apps names none after what it did, and each logo 
     ).toEqual([APP.title, "Gmail"]),
   );
   // Two apps: no one app to name; each logo names its own.
+  const label = within(summary).getByText("Worked through 2 steps");
   expect(
-    within(summary).getByText("Worked through 2 steps").nextElementSibling,
-  ).toBeNull();
+    label.previousElementSibling?.querySelector('[role="img"]'),
+  ).not.toBeNull();
+  expect(label.nextElementSibling).toBeNull();
   expect(view.queryByText("Gmail")).toBeNull();
   const gmail = summary.querySelector(
     '[role="img"][aria-label="Gmail"]',
@@ -492,4 +496,42 @@ test("a turn's line on several apps names none after what it did, and each logo 
   fireEvent.pointerMove(gmail, { pointerType: "mouse" });
   fireEvent.mouseMove(gmail);
   expect(await view.findByText("Gmail", {}, { timeout: 3000 })).toBeTruthy();
+});
+
+test("a turn that also took a step on no app is still its one app's line, and that app's rows draw no logo", async () => {
+  const view = render(
+    transcript(
+      [
+        ASKED,
+        ...call("search", "search_tools", { query: "calendar" }, "[]"),
+        { id: "between", role: "assistant", content: BETWEEN },
+        ...call("list-1", LIST_EVENTS, { timeMin: "2026-12-01" }, EVENTS),
+        {
+          id: "answer",
+          role: "assistant",
+          content: "You have a design review on Tuesday.",
+        },
+      ],
+      false,
+    ),
+  );
+  const fold = await waitFor(() => {
+    const found = view.container.querySelector<HTMLDetailsElement>(
+      '[data-slot="worked-for"] details',
+    );
+    if (!found) throw new Error("Expected the turn's steps folded");
+    return found;
+  });
+  const summary = fold.querySelector("summary") as HTMLElement;
+  await waitFor(() =>
+    expect(
+      within(summary).getByText("Worked through 2 steps").previousElementSibling
+        ?.textContent,
+    ).toBe(APP.title),
+  );
+  fireEvent.click(summary);
+  expect(within(fold).getByText("Looked for a tool")).toBeTruthy();
+  const listed = within(fold).getByText("List events").parentElement as Element;
+  expect(said(listed)).toBe("List events");
+  expect(markOf(listed).name).toBeUndefined();
 });
