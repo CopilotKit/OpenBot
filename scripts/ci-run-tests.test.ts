@@ -127,12 +127,10 @@ describe("changed desktop browser tests", () => {
       "desktop/src/other.browser.test.ts",
     ]);
     expect(result.status).toBe(0);
-    // Each run retries a failed test once (scripts/flaky-tests.ts).
     expect(result.calls).toEqual([
       {
         args: [
           "test",
-          "--retry=1",
           "./src/setupLayout.browser.test.ts",
           "./src/other.browser.test.ts",
         ],
@@ -145,7 +143,6 @@ describe("changed desktop browser tests", () => {
           "test",
           "-t",
           "the key field and the tab row",
-          "--retry=1",
           "./src/setupLayout.browser.test.ts",
         ],
         cwd: result.cwd,
