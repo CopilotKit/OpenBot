@@ -29,9 +29,6 @@ const MARKS = [
   },
 ] as const;
 
-/** The names, in the order the marks are drawn. */
-export const SELF_HOSTED_PLACES = MARKS.map((mark) => mark.name);
-
 /**
  * The four marks in a row, each named for a screen reader. Their color is the text color they sit
  * in: `text-muted-foreground` on the sign-in screen.
