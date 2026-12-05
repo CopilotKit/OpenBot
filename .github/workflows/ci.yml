@@ -598,7 +598,9 @@ jobs:
   # signed-in gate says the hold, never terms to agree to. And a Bot's screen on a display of two
   # device pixels to one, told to the computer at that size and drawn as sharp, with a click on it
   # still landing where it is seen. And a conversation with a Bot started from under it in the
-  # Bots panel. And a Bot's table of links, downloaded as Markdown and as CSV with its links, and
+  # Bots panel, and a Bot waiting on the person shown there by a round ring about its orb, the
+  # surface in the gap, standing out on an orb of every color in light and dark. And a Bot's table
+  # of links, downloaded as Markdown and as CSV with its links, and
   # looking exactly as Streamdown's own table. And a conversation's row in the Conversations and
   # Bots panels saying Working for as long as its Bot works, through a read of every query and
   # while a task it handed out works on. And Return in the message box starting a new line on a
@@ -777,6 +779,7 @@ jobs:
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
+            app/tests/bots-panel-waiting-ring.test.tsx
             app/tests/browse-apps-pages.test.tsx
             app/tests/browse-steps-layout.test.tsx
             app/tests/bug-reports-layout.test.tsx

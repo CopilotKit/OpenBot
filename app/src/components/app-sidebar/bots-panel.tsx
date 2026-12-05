@@ -193,9 +193,10 @@ const BOT_ROW_SQUARE =
 const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 
 /**
- * One Bot: its orb and name; while it is open, a gear to its page; its caret, pointing down while it
- * is open and on, light, while it is closed; and at the row's end, while it is closed, a dot when
- * something waits on the person from it. The caret and the dot keep their places, open or closed.
+ * One Bot: its orb and name; while it is open, a gear to its page; and its caret, pointing down while
+ * it is open and on, light, while it is closed. While it is closed and something waits on the person
+ * from it, its orb wears the waiting ring (`BotOrb`'s state), and the row says what in words to a
+ * screen reader. The caret keeps its place, open or closed.
  *
  * PRESSING A BOT OPENS OR CLOSES IT, anywhere on its row but the gear, and the page stays where it
  * is. Opening a Bot closes whichever was open. Under the open Bot, New conversation starts one with
@@ -225,10 +226,9 @@ function BotRow({
   return (
     <li className="flex flex-col">
       {/*
-       * One hover for the whole row, so the dot sits at its end and never moves. The gear has a hover
-       * of its own inside it, as the squares in Guido's sketch did. The Bot's press covers the whole
-       * row (its `after:`), the caret, the dot and the space around them included; only the gear
-       * sits above it.
+       * One hover for the whole row. The gear has a hover of its own inside it, as the squares in
+       * Guido's sketch did. The Bot's press covers the whole row (its `after:`), the caret and the
+       * space around it included; only the gear sits above it.
        */}
       <div
         className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
@@ -242,7 +242,16 @@ function BotRow({
               onClick={expanded ? onClose : onOpen}
               type="button"
             >
-              <BotOrb name={bot.name} seed={bot.avatarSeed} size={24} />
+              {/*
+               * The ring is a closed Bot's: an open Bot's conversations under it carry their own
+               * unread dots. It fades as the Bot opens and comes back as it closes.
+               */}
+              <BotOrb
+                name={bot.name}
+                seed={bot.avatarSeed}
+                size={24}
+                state={waiting && !expanded ? "waiting" : "idle"}
+              />
               <span className="min-w-0 flex-1 truncate">{bot.name}</span>
             </button>
           </ContextMenuTrigger>
@@ -304,22 +313,14 @@ function BotRow({
           />
         </span>
         {/*
-         * The dot is a closed Bot's: an open Bot's conversations under it carry their own. Its place is
-         * kept when there is none, so every row's caret is in one column.
+         * What the ring means, in words, for a screen reader, last in the row where the dot that
+         * said it was, and like the ring, a closed Bot's only.
          */}
-        {waiting ? (
-          <span
-            aria-hidden={expanded || undefined}
-            aria-label={waiting}
-            className={cn(
-              "ml-2 size-2 shrink-0 rounded-full bg-warning transition-opacity duration-200",
-              expanded && "opacity-0",
-            )}
-            role="img"
-          />
-        ) : (
-          <span aria-hidden="true" className="ml-2 size-2 shrink-0" />
-        )}
+        {waiting && !expanded ? (
+          <span className="sr-only" data-slot="bot-waiting">
+            {waiting}
+          </span>
+        ) : null}
       </div>
       <AnimatePresence initial={false}>
         {expanded ? (

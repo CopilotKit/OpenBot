@@ -743,6 +743,36 @@
 }
 
 /*
+ * A Bot waiting on the person (`BotOrb`'s state `waiting`): a ring around its orb, in `warning`,
+ * the color for what needs them. An outline, so it is drawn outside the orb's box and never over
+ * its drawing, and the gap between ring and orb is whatever is behind it, a row's hover included,
+ * which is what parts the ring from an orb of its own color. A hairline, to stay calm in a list of
+ * calm orbs: 1px with a 2px gap at the sidebar's 24px, both scaling with the orb, never thinner.
+ *
+ * It comes in once, as the state comes: it fades in and settles out from the orb's edge, over the
+ * app's entrance (200ms, lib/motion.ts), and goes the same way back. Nothing pulses. Under reduced
+ * motion it only fades.
+ */
+.bot-orb {
+  --bot-orb-ring-width: max(1px, calc(var(--bot-orb-size, 24px) / 24));
+  --bot-orb-ring-gap: max(2px, calc(var(--bot-orb-size, 24px) / 12));
+  outline: var(--bot-orb-ring-width) solid transparent;
+  outline-offset: 0;
+  transition: outline-color 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.bot-orb[data-state="waiting"] {
+  outline-color: var(--warning);
+  outline-offset: var(--bot-orb-ring-gap);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-orb {
+    transition:
+      outline-color 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      outline-offset 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
+/*
  * The field behind the OpenBot for Business orb (components/edition/business-orb.tsx): a tile of
  * orbs repeated, one tile taller than its box. It drifts up by exactly one tile per loop, so it
  * never jumps.

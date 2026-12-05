@@ -524,7 +524,7 @@ test("the search narrows Bots by name, and says when none match", async () => {
   expect(await view.findByText(/No Bots match/)).toBeTruthy();
 });
 
-test("a Bot with something waiting on you has a dot that says what", async () => {
+test("a Bot with something waiting on you wears the waiting ring, and says what to a screen reader", async () => {
   const { view } = renderPanel([
     {
       botId: "research",
@@ -539,8 +539,13 @@ test("a Bot with something waiting on you has a dot that says what", async () =>
       tasks: { needsInput: 0, ready: 0, failed: 0 },
     },
   ]);
-  const dot = await view.findByRole("img", { name: "1 question" });
-  expect(dot.closest("[data-slot=bot-row]")?.textContent).toContain("Research");
+  const said = await view.findByText("1 question");
+  expect(said.className).toContain("sr-only");
+  const row = said.closest("[data-slot=bot-row]") as HTMLElement;
+  expect(row.textContent).toContain("Research");
+  const orb = row.querySelector(".bot-orb") as HTMLElement;
+  expect(orb.getAttribute("aria-label")).toBe("Research");
+  expect(orb.dataset.state).toBe("waiting");
 });
 
 test("New Bot is in the panel's header", async () => {
@@ -745,10 +750,11 @@ test("no Bot's row has a + any more: a new conversation is the row under the ope
 });
 
 /*
- * A closed Bot's dot says what waits on the person from it. Open, its conversations under it carry
- * their own, so the Bot's row has none; the dot's place is kept, so every caret is in one column.
+ * A closed Bot's orb wears the ring while something waits on the person from it, and the row says
+ * what in words, last, where the dot that said it was. Open, its conversations under it carry their
+ * own, so the Bot's orb has none. No row has a dot any more, so each ends in its caret.
  */
-test("the waiting dot is last in a closed Bot's row, and gone while it is open, its place kept", async () => {
+test("the waiting ring is a closed Bot's: gone while it is open, back once it closes; every row ends in its caret", async () => {
   const { view, user } = renderPanel([
     {
       botId: "invoice",
@@ -763,22 +769,39 @@ test("the waiting dot is last in a closed Bot's row, and gone while it is open, 
       tasks: { needsInput: 0, ready: 0, failed: 0 },
     },
   ]);
-  const row = (await view.findByRole("img", { name: "1 question" })).closest(
+  const row = (await view.findByText("1 question")).closest(
     "[data-slot=bot-row]",
   ) as HTMLElement;
-  // Last in the row, after the caret, and outside the Bot's link.
-  expect(row.lastElementChild?.getAttribute("aria-label")).toBe("1 question");
-  expect(row.querySelector("a [role=img][aria-label='1 question']")).toBeNull();
+  const orb = () => row.querySelector(".bot-orb") as HTMLElement;
+  // Last in the row, after the caret, and outside the Bot's button.
+  expect(row.lastElementChild?.textContent).toBe("1 question");
+  expect(row.querySelector("button [data-slot=bot-waiting]")).toBeNull();
+  expect(orb().dataset.state).toBe("waiting");
+  // A Bot with nothing waiting: no ring, nothing said.
+  const other = (
+    await view.findByRole("button", { name: botLink("Finance Ops") })
+  ).closest("[data-slot=bot-row]") as HTMLElement;
+  expect((other.querySelector(".bot-orb") as HTMLElement).dataset.state).toBe(
+    "idle",
+  );
+  expect(other.querySelector("[data-slot=bot-waiting]")).toBeNull();
 
   await openBot(view, user, "Invoice Review");
   await view.findByRole("link", { name: "Invoice Review settings" });
-  expect(view.queryByRole("img", { name: "1 question" })).toBeNull();
-  // Its place, kept and empty, last in the row as the dot was; every other row has it too.
-  const place = row.lastElementChild as HTMLElement;
-  expect(place.getAttribute("aria-hidden")).toBe("true");
-  expect(place.className).toContain("size-2");
+  expect(orb().dataset.state).toBe("idle");
+  expect(view.queryByText("1 question")).toBeNull();
+
+  await openBot(view, user, "Invoice Review");
+  await waitFor(() => expect(orb().dataset.state).toBe("waiting"));
+  expect(view.getByText("1 question")).toBeTruthy();
+
+  // No dot, and no place kept for one: every row but the waiting Bot's ends in its caret.
+  expect(row.querySelector(".bg-warning")).toBeNull();
   for (const each of view.container.querySelectorAll("[data-slot=bot-row]"))
-    expect(each.lastElementChild?.className).toContain("size-2");
+    if (each !== row)
+      expect(each.lastElementChild?.getAttribute("data-slot")).toBe(
+        "bot-caret",
+      );
 });
 
 test("an open Bot with no conversations says so, and offers nothing more in the sentence: New conversation is above it", async () => {

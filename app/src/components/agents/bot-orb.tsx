@@ -1,4 +1,4 @@
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, type CSSProperties, useId } from "react";
 import silk24 from "@/assets/orb-silk/24.webp";
 import silk32 from "@/assets/orb-silk/32.webp";
 import silk48 from "@/assets/orb-silk/48.webp";
@@ -256,13 +256,26 @@ export function BotOrbArt({
 }
 
 /**
+ * What a Bot's orb says of it besides who it is. Each is drawn on or around the orb (styles.css,
+ * `.bot-orb[data-state]`), never into its drawing, so a Bot keeps its own colors in every state.
+ *
+ * - `idle`: still.
+ * - `working`: live, it breathes.
+ * - `waiting`: something from it waits on the person, the next move theirs: still, in a ring of
+ *   `warning`, the color for what needs them, with a gap of whatever is behind it between ring and
+ *   orb, so the ring reads on an orb of any color, the warm ones included.
+ *
+ * A new state is one more name here and one more rule there.
+ */
+export type BotOrbState = "idle" | "working" | "waiting";
+
+/**
  * A Bot drawn as its orb, in the colors its seed picks (`orbLook`), so renaming a Bot keeps its
  * color. One drawing at every size, folds and all, so a Bot is the same in the sidebar, at the top
  * of its page and at the top of a conversation.
  *
- * Still at rest and while it waits on someone (the next move is theirs, not the Bot's). While the
- * Bot works it is live: it breathes (`.bot-orb[data-variant="live"]` in styles.css). Nothing moves
- * under reduced motion.
+ * Its `state` is drawn around it (`BotOrbState`). The orb names the Bot alone: what a state means
+ * in words is the caller's to say, where it says the rest. Nothing moves under reduced motion.
  */
 export function BotOrb({
   seed,
@@ -273,7 +286,7 @@ export function BotOrb({
   seed: string;
   name: string;
   size?: number;
-  state?: "idle" | "working" | "waiting";
+  state?: BotOrbState;
 }) {
   const look = orbLook(seed);
   return (
@@ -284,7 +297,14 @@ export function BotOrb({
       data-state={state}
       data-variant={state === "working" ? "live" : "static"}
       role="img"
-      style={{ height: size, width: size }}
+      // Its size, for what a state draws around it to scale with it.
+      style={
+        {
+          height: size,
+          width: size,
+          "--bot-orb-size": `${size}px`,
+        } as CSSProperties
+      }
     >
       <BotOrbArt look={look} size={size} />
     </span>
