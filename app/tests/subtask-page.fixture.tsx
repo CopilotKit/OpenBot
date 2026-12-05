@@ -130,7 +130,7 @@ const router = createRouter({
       appRoute.addChildren([
         (conversationRoute as typeof ChannelRoute).addChildren([
           subtaskRoute as typeof SubtaskRoute,
-        ] as never),
+        ] as never) as never,
       ]),
     ]),
   ]),

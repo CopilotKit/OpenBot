@@ -321,11 +321,13 @@ async function styled(page: Page) {
       ...element.classList,
     ]),
   );
-  css = await stylesheet([
-    ...new Set([...classes, ...css.matchAll(/\.([\w-]+)/g).map((m) => m[1])]),
-  ]);
+  for (const name of classes) styledClasses.add(name);
+  css = await stylesheet([...styledClasses]);
   await page.addStyleTag({ content: css });
 }
+
+/** Every class a page of this test has drawn, so the stylesheet keeps the earlier pages' too. */
+const styledClasses = new Set<string>();
 
 async function shoot(page: Page, name: string) {
   await styled(page);
