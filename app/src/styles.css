@@ -744,13 +744,15 @@
 
 /*
  * A Bot waiting on the person (`BotOrb`'s state `waiting`): two short arcs at its orb's upper
- * right, like a phone ringing, the Bot calling for them. They are the orb's own color
+ * left, like a phone ringing, the Bot calling for them. They are the orb's own color
  * (`--bot-orb-color`, set on the orb), drawn a little toward the text color so they hold against
  * the surface: deeper in light, brighter in dark. The near arc sits 2px clear of the orb's edge and
  * the far one 3px past it, reaching 6px out; the far one is a shade fainter, as a sound dies away.
- * Each sweeps 60°, centred at half past one, and fades out at both ends, so neither ends in a hard
- * stop. Between them, and between arc and orb, is whatever is behind, a row's hover included. They
- * scale with the orb; these sizes are at the sidebar's 24px.
+ * Each sweeps 60°, centred at about twenty past ten, and fades out at both ends, so neither ends in
+ * a hard stop. They face the way the arcs coming out of an unread conversation's title do
+ * (`.waiting-arcs-left` below), so the two read as one sign; they were at half past one. Between
+ * them, and between arc and orb, is whatever is behind, a row's hover included. They scale with the
+ * orb; these sizes are at the sidebar's 24px.
  *
  * They come in once, as the state comes: they fade in and settle out from the orb, over the app's
  * entrance (200ms, lib/motion.ts), and go the same way back. Nothing pulses. Under reduced motion
@@ -788,13 +790,13 @@
     transparent calc(var(--bot-orb-unit) * 18.25)
   );
   -webkit-mask-image: conic-gradient(
-    from 15deg,
+    from 280deg,
     transparent 0deg,
     #000 9deg 51deg,
     transparent 60deg
   );
   mask-image: conic-gradient(
-    from 15deg,
+    from 280deg,
     transparent 0deg,
     #000 9deg 51deg,
     transparent 60deg
@@ -826,6 +828,51 @@
 }
 
 /*
+ * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
+ * row with no orb of its own): the waiting arcs a Bot's orb wears, facing the same way, coming out
+ * of the title as the orb's come out of the orb. They are drawn round a point in the title's first
+ * letter (4.5px in, at the line's middle) and sit at that letter's upper-left corner, as the orb's
+ * sit at the orb's: the same 60° about twenty past ten. Their shape is the orb's, scaled to the letter:
+ * the near arc 2.25px clear of the letter's corner (6.6px out), as the orb's is of the orb's edge,
+ * the far one 3px past it, so the pair reads as short as it does round an orb. Drawn at the orb's
+ * radii, with no orb inside, they read long and flat, and from below the title's start, not out of
+ * it. In the dot's color (`--primary`: near black in light, near white in dark), the far arc a
+ * shade fainter and half the weight, both fading out at their ends as the orb's do. They reach
+ * 1-2px above the line, into the row's own padding, and about 8px before the title, clear of the
+ * Bot's guide line. The box hangs off a place of no width before the title.
+ */
+.waiting-arcs-left {
+  /* How far the far arc reaches from the centre, which is the box's right foot. */
+  --arcs-reach: 12.85px;
+  position: absolute;
+  right: -4.5px;
+  top: calc(50% - var(--arcs-reach));
+  width: var(--arcs-reach);
+  height: var(--arcs-reach);
+  pointer-events: none;
+  background: radial-gradient(
+    circle at var(--arcs-reach) var(--arcs-reach),
+    transparent 8.35px,
+    var(--primary) 8.85px 9.85px,
+    transparent 10.35px 11.35px,
+    color-mix(in oklab, var(--primary) 75%, transparent) 11.85px 12.35px,
+    transparent var(--arcs-reach)
+  );
+  -webkit-mask-image: conic-gradient(
+    from 280deg at var(--arcs-reach) var(--arcs-reach),
+    transparent 0deg,
+    #000 9deg 51deg,
+    transparent 60deg
+  );
+  mask-image: conic-gradient(
+    from 280deg at var(--arcs-reach) var(--arcs-reach),
+    transparent 0deg,
+    #000 9deg 51deg,
+    transparent 60deg
+  );
+}
+
+/*
  * A Bot whose routine spoke last (`BotOrb`'s `startedBy` "routine"): a small clock inside its orb,
  * so a routine's conversation reads apart from the person's own. A pale, soft-edged dial breathed
  * into the middle of the orb, and one slim hand on a small pivot pointing at one o'clock, just past
@@ -839,7 +886,7 @@
  * in the paint is literal because a data URI can't read a variable.
  *
  * All of it is on `::after`, `inset: 0`, inside the circle, so it never meets the waiting arcs
- * (`::before`, outside at the upper right). The hand is drawn in the orb's 24 units and the face in
+ * (`::before`, outside at the upper left). The hand is drawn in the orb's 24 units and the face in
  * fractions of its radius, so it is the same mark at 20, 24 and 32px. The orb's own drawing is
  * untouched.
  *
