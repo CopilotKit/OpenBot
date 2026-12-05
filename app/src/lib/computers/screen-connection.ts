@@ -44,16 +44,38 @@ type Options = {
   refused?: () => Promise<boolean>;
   /** The server refused this person the computer (`refused`). Nothing is retried after it. */
   onRefused?: () => void;
+  /** How long one attempt may take to open before it is given up and the next one runs. See `CONNECT_TIMEOUT_MS`. */
+  connectTimeoutMs?: number;
+  /** The clock each attempt's deadline runs on, apart from the retries' `schedule`. A test hands its own. */
+  deadline?: (run: () => void, delay: number) => () => void;
 };
 const BACKOFF = [500, 1000, 2000, 4000, 8000];
+/**
+ * How long one attempt to connect may take to open.
+ *
+ * A browser gives a socket that never opens (a computer that keeps crashing, a connection held half open by something
+ * in between) no deadline of its own: it waited on it for minutes, "Reconnecting…" for ever, and the backoff never ran.
+ * Each attempt is now given up after this and counts as a drop, as reconnecting-websocket's `connectionTimeout` does
+ * (4 s there). Longer here: the socket goes through the server to the computer, and a computer just woken answers
+ * slower than a page.
+ */
+export const CONNECT_TIMEOUT_MS = 10_000;
 export function connectScreen(options: Options) {
   let stopped = false;
   let attempts = 0;
   let socket: ScreenSocket | undefined;
   let cancelTimer: (() => void) | undefined;
+  /** The deadline of the attempt under way, until it opens or ends. */
+  let cancelDeadline: (() => void) | undefined;
   const schedule =
     options.schedule ??
     ((run, delay) => {
+      const timer = setTimeout(run, delay);
+      return () => clearTimeout(timer);
+    });
+  const deadline =
+    options.deadline ??
+    ((run: () => void, delay: number) => {
       const timer = setTimeout(run, delay);
       return () => clearTimeout(timer);
     });
@@ -68,6 +90,7 @@ export function connectScreen(options: Options) {
     const disconnect = () => {
       if (!owns()) return;
       disconnected = true;
+      cancelDeadline?.();
       options.onDisconnect();
       options.onReady(false);
       const check = options.refused;
@@ -101,8 +124,16 @@ export function connectScreen(options: Options) {
       options.onReconnecting?.(true);
       cancelTimer = schedule(connect, delay);
     };
+    // Not opened by its deadline: given up as a drop, so the backoff runs and the next attempt is made.
+    cancelDeadline?.();
+    cancelDeadline = deadline(() => {
+      if (opened || !owns()) return;
+      disconnect();
+      current.close();
+    }, options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
     current.onopen = async () => {
       opened = true;
+      cancelDeadline?.();
       // The initial mount receives freshly polled ownership from its parent. Reconnect must refresh it.
       const permitted =
         attempts === 0 || (await options.verifyOwnership().catch(() => false));
@@ -168,6 +199,7 @@ export function connectScreen(options: Options) {
     stop: () => {
       stopped = true;
       cancelTimer?.();
+      cancelDeadline?.();
       options.onReconnecting?.(false);
       options.onReady(false);
       socket?.close();

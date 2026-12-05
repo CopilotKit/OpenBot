@@ -259,13 +259,14 @@ function WorkLine({
          */
         drawnWhenOpened={!running}
         icon={apps.length ? <WorkAppIcons names={apps} /> : undefined}
-        label={text}
         /*
          * THE ONE APP, NAMED. "Worked through 2 steps" beside Google Calendar's logo said which app
-         * only to someone who knew the logo; its rows don't name it (`LineShowsApp`). Where the
-         * line's logo is one app's, the line names it beside the logo, before what was done:
-         * "Google Calendar  Worked through 2 steps".
+         * only to someone who knew the logo, and its rows don't name it in words (`AppMark`). Where
+         * the line's logo is one app's, the line names it beside the logo, before what was done, and
+         * what was done carries on from the name, in lower case: "Google Calendar  worked through 2
+         * steps". Every word the line can start with ("Worked", "Working") is an ordinary word.
          */
+        label={app ? text.charAt(0).toLowerCase() + text.slice(1) : text}
         {...(app ? { lead: appName(app) } : {})}
         running={running}
         openKey={work.id}

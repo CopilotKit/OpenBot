@@ -11,6 +11,7 @@
 import { notRun } from "./approval-outcomes";
 import { PAGE_API_GUIDE } from "./artifacts/page-api-guide";
 import { ARTIFACT_CREATE_TOOL } from "./artifacts/tools";
+import { NO_STAND_IN_CLAUSE } from "./asking-rule";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { DELEGATE_TOOL, DELEGATING_GUIDANCE } from "./orchestration";
 import { SEND_FILE_CONTENTS_TOOL, SEND_FILE_TOOL } from "./send-file";
@@ -289,6 +290,87 @@ const PROVENANCE_GUIDANCE_LINES = [
 export const PROVENANCE_GUIDANCE = asParagraphs(PROVENANCE_GUIDANCE_LINES);
 
 /**
+ * Decide from the content itself, and write only what was read: the grounding section, said to every
+ * Bot alike, in its own section ("grounding") just before where answers come from.
+ *
+ * FOUND IN THE RE-MEASURE WITH CLAUDE (2026-12-04, both on Claude Opus 5.5, every round-1 fix in).
+ * Asked for the week's calls where someone from outside the company spoke, a Bot listed all 28
+ * recordings, then kept the nine "that include people from outside" by their invite lists, read only
+ * those, and filed three customer calls under "internal only": their outside speakers had joined on a
+ * forwarded link and were on no invite. Two of five qualifying calls were posted, and the answer read
+ * as complete. Claude missed the same calls. On the same day a drafted follow-up thanked a customer
+ * "for the kind words about the partnership", about a call with no transcript: nothing the Bot read
+ * said it. Measured live (`read-the-source.live.test.ts` in the server's tests) on a thank-you note
+ * for a talk nobody wrote down, the Bot wrote that the talk "resonated" and gave "exactly what our
+ * audience was hoping for"; on a follow-up from a silent call, that "we went through the three
+ * options".
+ *
+ * ONE KIND, NOT TWO TASKS. Both are a claim the Bot never read: one about which item is which, made
+ * from what an app shows about an item (its title, invite list, sender, preview, label, status or
+ * someone's summary) instead of the item; one about what happened, made up because a message reads
+ * better with it. So the rule names the proxies by kind and the claims by kind, and no app, tool or
+ * source. A proxy is still the way in: it says which items to open, and where an item cannot be
+ * opened (a silent recording, a message that will not load) it is all there is, so the decision
+ * stands on it and the answer says it did. A long list is no reason to sort by its labels and open
+ * only what they point to: that is exactly how three calls went missing. Only what plainly could not
+ * qualify, whatever it says inside, is left unopened (a receipt, when the question is what a person
+ * asked), so the rule does not turn every question about a busy inbox into a read of all of it.
+ *
+ * WHAT CLAUDE DOES, AND SO WHAT THIS SAYS. Anthropic's prompting guide gives agents an
+ * `<investigate_before_answering>` rule ("Never speculate about code you have not opened ... Never
+ * make any claims about code before investigating"); this is the same rule for a person's apps. Its
+ * guide to reducing hallucinations says to let the model say it does not know, to restrict it to the
+ * sources it was given, and to check a draft claim by claim: "find a direct quote ... If you can't
+ * find a supporting quote for a claim, remove that claim", marking the gap with brackets, which is the
+ * placeholder here. Its Opus 5.5 guide says the model "tends to get to work quickly" and that telling
+ * it to open what could be relevant before acting completes more multi-app work. Anthropic's
+ * Citations API does the same check in the platform, but only over documents handed to the model in
+ * its own format, which a Bot connected over plain AG-UI never sees, so the rule is said here, where
+ * every Bot reads it, and the one read-through is bounded ("once") because Anthropic found open-ended
+ * verify instructions make its newest models over-check.
+ *
+ * "NOT FOUND" ONLY AFTER A SEARCH THAT COULD HAVE FOUND IT (round 3, re-measured on staging). Asked
+ * where a roadmap's plans stood, a Bot said "I found no item for the $5/month self-serve plan", which
+ * was there and Complete. Its one search for it was a query whose pattern could not match the title
+ * (`LIKE '%\$5%'`, the backslash taken literally), and its other reads had left Complete items out.
+ * Nothing in the result said the search was wrong: an empty answer looks the same either way. So
+ * the rule is about the claim, for any search in any app: an empty result from one wording, a
+ * filtered list or one page proves nothing, and the Bot tries the words the thing may go by, or
+ * reads the whole list, before it says something is missing. Anthropic's account of its research
+ * agents found they "default to overly long, specific queries that return few results" and told
+ * them to start wide and narrow; its tool-writing guide asks for "many small and targeted searches".
+ *
+ * NOT A JUDGE. The unfinished-ending check reads how a turn ended, from a few hundred characters of
+ * each result; it cannot hold a draft against everything the turn read, and Claude's own products
+ * run no grader on a person's turn. A check that could would be a second model rereading every
+ * source on every turn.
+ */
+const GROUNDING_LINES = [
+  "Decide from the content itself. When what you do with an item turns on what is in it (who spoke,",
+  "what was asked, whether it is settled), open it and read that part. A title, invite list, sender,",
+  "preview, label, status or someone's summary says which items to open first, never the answer",
+  "either way: people join calls uninvited, labels go stale, summaries leave things out. So open every",
+  "item that could qualify, however long the list; leave unopened only what plainly could not,",
+  "whatever it says inside, such as an automatic receipt. When an item cannot be read, decide from",
+  "what you have and, in your answer, never in a line while you work, say which items you decided",
+  "that way, and on what: 'no transcript, so I went by the invite list'.",
+  "",
+  "Say something is missing only after a search that could have found it: try the other words it may",
+  "go by, or read the whole list.",
+  "",
+  "Write only what you read. Every fact in your reply or in anything you draft, send, post or save",
+  "comes from something you read in this conversation: what happened, what someone said, felt or",
+  "agreed, how something was received, a figure, a date, a name, a commitment. Add nothing to sound",
+  "warm: thanks for kind words nobody recorded, or a talk that 'resonated', are made up. A plan for a",
+  "meeting is no record of it: with no record, say nothing of what was covered or agreed there. Where",
+  "a message needs what only the person knows, leave a placeholder in square brackets and say what to",
+  "fill in. Before you hand over or send what you wrote, read it once against your sources and take",
+  "out any fact nothing supports.",
+];
+
+export const GROUNDING_GUIDANCE = asParagraphs(GROUNDING_LINES);
+
+/**
  * When to answer with a component rather than in text: a principle, not a list of cases.
  *
  * Every Bot is offered the gallery, sandboxed UI in the browser, and the display half of the
@@ -321,14 +403,59 @@ const COMPONENT_GUIDANCE_LINES = [
 export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
 
 /**
- * Artifacts first: how a Bot delivers substantial work, for a run that holds the artifact tools.
+ * Where an answer goes, for a run that holds the artifact tools: here in the conversation, or an
+ * artifact beside it.
  *
- * Claude's rule of thumb, which this follows: substantial, self-contained work the person will keep,
- * edit, reuse or pass on is an artifact; a short answer, an explanation or a list stays in the reply.
- * The tie-breaker is whether they will want it outside the conversation. One artifact per piece of
- * work, changed in place, because a second copy of a plan is two plans nobody can tell apart, and
- * small changes by exact edit, which costs a fraction of a rewrite and is what models get right
- * most often.
+ * FOUND ON OPENBOT CLOUD. Asked to "plan an omakase dinner for eight ... Make me an interactive dinner
+ * planner", a Bot made a page artifact, a minute's work, on three models in four runs of four, and
+ * drew the planner in the chat only when told "Use A2UI". The rules here caused it: they named a plan
+ * as an artifact, said "when unsure, make an artifact", and said a page was for "something
+ * interactive", so the one word "interactive" read as an order for a page. The native generative UI
+ * guidance (`a2ui-guidance.ts`) said an interactive answer should be drawn and never mentioned
+ * artifacts. The two rules did not agree, and the lists of cases in this one won.
+ *
+ * THE PRODUCT CALL. Where it goes is Sam's call, in four rules. A quicker ask, where the person has
+ * not asked for a document or a website or mentioned sharing, is answered here, drawn when that helps,
+ * with an artifact offered as a follow-up. A larger or more complex piece of work, such as the
+ * business-intelligence answers the native interface was built for, is an artifact, because a pop-out
+ * beside the conversation is easier to take in. An asked-for document, website or share is an
+ * artifact. And when it is unclear which the person wants, the Bot asks, with the two choices.
+ *
+ * THE LINE IS ONE VIEW. Told only "larger or more complex", every model drew a four-region,
+ * four-quarter sales analysis as a chart in the chat. Quick is one view taken in at a glance; larger
+ * is several views or sections, or an analysis across many figures. That moves the analysis and a
+ * "dashboard of" request to an artifact while a single chart stays drawn.
+ *
+ * A QUICK ANSWER IS DRAWN WHEN A COMPONENT FITS. Told "drawn when that is clearer, otherwise in
+ * text", GPT-5.6 Terra wrote a moving-day to-do list out in text in three runs of four, where it had
+ * drawn a checklist every time. So the quick line says to draw whenever a component fits, as the rule
+ * about components does, and keeps to text what is only words: a fact, an explanation, a thank-you.
+ *
+ * WHAT THE LEADERS DO. Claude draws a custom visual in the chat when it helps, keeps it ephemeral, and
+ * makes an artifact for something persistent (a tool, an app, a document to share); "Save as
+ * artifact" turns a visual into one. ChatGPT opened its canvas by itself for longer writing and code
+ * (over about ten lines) and answered in the chat otherwise. The first three rules are theirs. The
+ * fourth, asking when unclear, is Sam's: both of them decide by themselves.
+ *
+ * THE OFFER IS A BUTTON, NOT WORDS. Told to end a quick answer with a one-line offer of an artifact,
+ * GPT-6.1, GPT-6.2 and GPT-6 Luna made it in none of their runs, and the reply rules (no offers of
+ * more work) pulled against it. Claude makes the same offer as a "Save as artifact" action on the
+ * visual, so OpenBot does too, on every drawn answer, and pressing it sends the Bot an ordinary
+ * request to keep it. That request is what the "keep, save or share" line answers.
+ *
+ * A POP-OUT IS AN ARTIFACT OF A TYPED KIND OR A PAGE. An artifact cannot hold a drawn A2UI interface:
+ * its kinds are document, slides, dashboard, sheet, diagram and page. So the business-intelligence
+ * answer that pops out is a dashboard, and a tool to work with is a page, used only when no typed kind
+ * can hold it.
+ *
+ * PRINCIPLES, NOT CASES. No kind of work is named as a trigger (no "plan", no "interactive", no line
+ * count), because a list of cases is read as a list of triggers. The rule about components
+ * (`COMPONENT_GUIDANCE`) decides whether an answer given here is drawn; this decides whether it is
+ * given here at all, and the native guidance says the same in a sentence, so the three agree.
+ *
+ * One artifact per piece of work, changed in place, because a second copy of a plan is two plans
+ * nobody can tell apart, and small changes by exact edit, which costs a fraction of a rewrite and is
+ * what models get right most often.
  *
  * OUR DESIGN BY DEFAULT, THEIRS WHEN THEY SAY. OpenBot's design system is what an artifact looks like
  * unless the person names another look, brand, library or framework; then that is what the Bot uses.
@@ -336,22 +463,32 @@ export const COMPONENT_GUIDANCE = asParagraphs(COMPONENT_GUIDANCE_LINES);
  * A FILE ONLY WHEN ASKED FOR. The artifact is the deliverable. A .pptx, .docx, .xlsx or .pdf is made
  * when the person asks for a file: exported from the artifact, or built on the computer when an export
  * can't make it.
- *
- * It sits beside the rule about components (`COMPONENT_GUIDANCE`), which draws a component only when
- * it makes the answer clearer: the two agree, since a short answer is neither a card nor an artifact.
  */
 const ARTIFACT_LINES = [
-  "Deliver substantial work as an artifact, made with artifact_create: a document, report, plan, deck,",
-  "dashboard, sheet, diagram or page that the person will read on its own, keep, edit, reuse or share.",
-  "It opens beside the conversation with its own link and version history, so it is the result: say in",
-  "a sentence what you made, and do not repeat its content in your reply. Short answers stay in your",
-  "reply: a direct answer, an explanation, a summary, a recommendation, a short list, or anything under",
-  "about twenty lines. When unsure, ask whether the person will want to keep it or pass it on: if so,",
-  "make an artifact.",
+  "Decide where an answer goes by what the person asked for and how much there is to take in. Decide",
+  "this first: the rule above about drawing components and interfaces applies to what you answer here.",
+  "",
+  "Answer a quick request here in the conversation: one view they take in at a glance, such as a",
+  "single chart, table or list. Draw it whenever a component or interface from your tools fits it, as",
+  "the rule above says; keep to text what is only words, such as a fact, an explanation or a thank-you.",
+  "When they ask you to keep, save or share something you answered here, make it an artifact.",
+  "",
+  "Make an artifact with artifact_create when they ask for a document or a website, or mention sharing",
+  "it, and by default for larger or more complex work: an answer that needs several views or sections,",
+  "or an analysis across many figures, which is easier to take in opened beside the conversation than",
+  "scrolled past in it. That holds for an interface too: one with several charts, totals and findings",
+  "is an artifact, not drawn here, even when tabs could fit them into one surface. An artifact has its",
+  "own link and version history, so it is the result: say in a sentence what you made, and do not",
+  "repeat its content in your reply.",
+  "",
+  "When it is neither clearly quick nor clearly larger work, such as something you are asked to make or",
+  "build that they could use here or keep, and their words do not say where, ask them before you start,",
+  "with two choices: here in the conversation, or as an artifact. The two lead to materially different",
+  "work, so this is a question worth asking. Use a choice card if you have one.",
   "",
   "Prefer a typed kind: document for prose, slides for a deck, dashboard for figures and charts, sheet",
-  "for rows and columns, diagram for a flow or a structure. Use page only for something interactive, or",
-  "a layout the typed kinds can't give.",
+  "for rows and columns, diagram for a flow or a structure. Make a page only for what none of them can",
+  "hold.",
   "",
   "One artifact per piece of work. When the person asks for a change to something you made, change that",
   "artifact, never make a second one for the same work. Use artifact_edit for a small change,",
@@ -531,6 +668,90 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
   ORCHESTRATION_GUIDANCE_LINES,
 );
 
+/*
+ * ─── Complete work, and the choices that are the Bot's to make ─────────────────────────────────────
+ *
+ * Two rules, kept together here and spread into the sections they belong to: the asking test
+ * (`ASK_TEST_LINES`) and the reply rules (`REPLY_LINES`). Found in the re-measure on staging against
+ * Claude (2026-12-04, both on Claude Opus 5.5 at High), as one kind of failure: the answer misses a
+ * piece the request or the task calls for, or the Bot asks where it should choose.
+ */
+
+/**
+ * A choice that is easy to undo is made and said, never asked.
+ *
+ * FOUND IN THE RE-MEASURE. Asked to draft the follow-up to "my most recent customer call" as a draft
+ * addressed to the person, a Bot found the newest call had no transcript and put a card in front of
+ * them: "Which call should the follow-up cover?". Claude, on the same task, picked the most recent
+ * call it could write from, said why it skipped the newer ones, and drafted. A draft is looked over
+ * before anything goes out, so a wrong pick costs one message to correct, while the question cost the
+ * whole turn. The rule that sent it to the question was the which-one rule above it, written for a
+ * step that acts (tagging one of two people called Alex in a post), and read as covering a draft too.
+ *
+ * WHAT THE LEADERS DO. claude.ai's own system prompt for Claude Opus 5.5 "tries to address even an
+ * ambiguous query before asking for clarification" (platform.claude.com/docs/en/release-notes/
+ * system-prompts/claude-opus-5-5); Anthropic's prompting guide says to "infer the most useful likely
+ * action and proceed" and to keep questions for actions that "are hard to reverse, affect shared
+ * systems, or could be destructive" (claude-prompting-best-practices, "Balancing autonomy and
+ * safety"); the Opus 5 guide says to "make routine judgment calls yourself". So the line is drawn by
+ * whether the step can be undone and whether anything leaves the person, never by the app or tool:
+ * something new for them to look over is chosen and said; a change to what exists, or anything that
+ * reaches other people, is still asked, and so is what only they know (the time of their dentist
+ * appointment, which stays a question).
+ *
+ * THE LAST SENTENCE ENDS WITH THE RULE EVERY CHECK READS (`asking-rule.ts`): what only they know is
+ * never stood in for by a placeholder in anything saved or sent. On staging a Bot whose question had
+ * been sent back put "Dentist appointment [time TBD]" on a calendar; this is the line that says not
+ * to. The checks carry the whole rule; the Bot is told the clause it acts on, because every connected
+ * Bot is sent this section and its standing role has a byte budget.
+ */
+const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
+  "A choice that is easy to undo is yours to make, never a question. When the work only makes",
+  "something new for the person to look over before anything goes out (a draft, a new document,",
+  "sheet or file, an answer in this conversation) and more than one reading or source fits, take the",
+  "one that fits best, such as the most recent or the one their words match most closely. Start your",
+  "reply by saying which one you took, name the others in a few words, and do the work: they can",
+  "switch with one message. A draft or document that needs a detail only they know is still",
+  "written, with that detail left as a marked gap for them to fill. What only they know that a step",
+  "needs to be right (the time of an appointment you are booking), and a change to something that",
+  `already exists or anything that reaches other people, is still asked once you have looked: ${NO_STAND_IN_CLAUSE}.`,
+];
+
+/**
+ * What is handed over covers the whole request, a calculation's figures and an expert's standard
+ * advice included.
+ *
+ * FOUND IN THE RE-MEASURE. Asked how to keep a password manager safe against quantum attacks, with
+ * current sources, a Bot gave the substance right with dated sources and left two-factor sign-in out
+ * of the actions, on every run at every effort; Claude listed it. Asked to turn a cost model into an
+ * ROI calculator, a Bot (and Claude, the same way) built live formulas and every result, but never
+ * showed the annual handling cost the savings are a share of: the sheet went straight from hours
+ * saved to savings. Both are the same miss: the request was answered, and a piece an expert reader
+ * expects in it was not there.
+ *
+ * WHAT THE LEADERS DO. Anthropic's prompting guidance is to be explicit about what a complete result
+ * holds ("Go beyond the basics to create a fully-featured implementation") and to state the
+ * completion condition; its Opus 5 guide warns that a general "double-check your answer" makes the
+ * model over-verify, and says to remove such lines. So this names what a complete deliverable has in
+ * it, for any calculation and any advice, and says nothing about checking: a definition of done, not
+ * a verification step. It is an instruction, not the ending check's reading: claude.ai and Claude
+ * Code do not grade a person's turn for completeness, and a small model reading the ending cannot
+ * know what a specialist in the field would expect.
+ */
+const COMPLETE_WORK_LINES = [
+  "What you hand over covers the whole request: every part they asked for, and what they need to use",
+  "it. A calculation shows every figure it rests on, each as its own labelled line or cell, never only",
+  "the final number or a figure kept inside a formula. A calculation of a saving, a return or a change",
+  "starts from where things stand today: show today's total (what it all costs now, how much there is",
+  "now) on a line of its own, then the change, then the result, even when the result can be reached",
+  "without it. Advice on what to do serves the goal behind the question, not only the narrow case it",
+  "names: give the baseline steps a specialist in that field would list for that goal as well as the",
+  "ones for the case, as current guidance from the field's own sources gives them, even ones neither",
+  "the question nor the sources you found mention. Asked how to drive safely through a snowstorm, the",
+  "steps for snow come with the baseline ones, such as a charged phone and telling someone your",
+  "route. Keeping a reply short never means leaving one of these out.",
+];
+
 /**
  * When a Bot asks the person anything: OpenBot's own cards first, then a closed test for the rest.
  *
@@ -563,6 +784,11 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
  * know the answer", so it is said as its own sentence, with both halves: ask when more than one
  * fits, carry on when one does. The result of a lookup says the same where several fit (the server's
  * `plugins/call-outcome.ts`), so the rule is met at the moment it applies.
+ *
+ * BEFORE A STEP THAT ACTS, NOT BEFORE A DRAFT. Said as "before you act on any of them", it also sent a
+ * Bot drafting a follow-up to ask which of several calls to write about, where a draft is the
+ * person's to look over and the pick is theirs to change ({@link CHOOSE_WHAT_CAN_BE_UNDONE_LINES}).
+ * So it names the steps where a wrong pick does harm: a change, a send, a post or a share.
  */
 const ASK_TEST_LINES = [
   "Ask the person something yourself only when you cannot go on without them: a wrong guess would be",
@@ -570,10 +796,13 @@ const ASK_TEST_LINES = [
   "different work, or only they know the answer. Otherwise make the most reasonable choice, say what",
   "you assumed, and carry on with what was asked. Do everything that does not depend on the answer",
   "first, and ask at the end of a reply that delivers that progress.",
-  "Which one they mean is theirs to say. When the person names someone or something (a person, a",
-  "channel, a file, a record), more than one fits and their words do not tell them apart, ask which",
-  "one before you act on any of them, giving the ones that fit as the choices: do not pick. When",
-  "exactly one fits, carry on without asking.",
+  "Which one they mean is theirs to say before you act on it. When the person names someone or",
+  "something (a person, a channel, a file, a record), more than one fits and their words do not tell",
+  "them apart, ask which one before you change, send, post or share anything that uses any of them,",
+  "giving the ones that fit as the choices: do not pick. When exactly one fits, carry on without",
+  "asking.",
+  "",
+  ...CHOOSE_WHAT_CAN_BE_UNDONE_LINES,
 ];
 
 const OPENBOT_ASKS =
@@ -968,6 +1197,44 @@ const LAST_PARAGRAPH_LINES = [
 ];
 
 /**
+ * WHAT A BOT PUTS IN FRONT OF THE PERSON IS CLEAN: its working lines, and what it writes into apps.
+ * (Round 2 of the side by side with Claude, slice R4. Its own section, so other rules that land in
+ * REPLY_LINES leave it alone.)
+ *
+ * A WORKING LINE IS WRITTEN TO THE PERSON. Found on staging (2026-12-04, Claude Opus 5.5): "The user
+ * named "(S)" exactly, so that's the one." (PX-45) and "The name matches (S) exactly. Reading its
+ * tabs." (PX-46) stood in the chat, and on Cloud "User named (B) explicitly." Each was a line the
+ * model wrote beside a tool call, as the progress rule above asks, that settled for itself which of
+ * several near matches the person meant. Reproduced live: "The name matches exactly one: "Pipeline –
+ * CRM (S)" (id 1s)." Anthropic's own guidance on what the reader of those lines is: "an intelligent but
+ * low-context reader. The person reading has not seen your tool calls, your reasoning or the files you
+ * opened" (Prompting Claude Fable 5.2, "Make reports easy to follow"); a progress update is "a note on
+ * what the model just found and what it's about to do next, written for the person watching the agent
+ * rather than as reasoning" (Thinking, "Progress updates between tool calls"); and reasoning is kept in
+ * thinking, never asked for in the reply ("Keep reasoning in thinking blocks"). Opus 5.5 responds to
+ * instructions that name the unwanted behaviour, and its models to a worked example more than a rule,
+ * so both are given, on apps no test uses.
+ *
+ * TEXT WRITTEN INTO AN APP IS IN THAT APP'S FORMAT. A model writes Markdown by habit, and an email,
+ * an event, a CRM note or a document written through a plain-text action shows every `**` and `#`.
+ * The server fits Markdown to every field whose schema says what it takes, at the door every app
+ * call passes, for every Bot; this covers the fields that don't say, where only the Bot can choose:
+ * the app's action that takes Markdown or rich text, as Claude's own Docs and Slack connectors and
+ * Composio's Markdown actions do, or plain words.
+ */
+const CLEAN_OUTPUT_LINES = [
+  "A line you write while you work is for someone who has not seen your reasoning. Say what you are",
+  "doing with what you found. Never say which of several near matches you picked or that one matched",
+  "('exactly one matches', 'the name matches'): that is your reasoning, not news for them. Never 'the",
+  "user', never an id they did not give. Good: 'Updating the Fabrikam row in your Accounts (West)",
+  "tracker.' Not: 'The name matches (West) exactly, so that's the one.'",
+  "",
+  "Write into an app in the format it shows: Markdown where the action or field takes it, the app's",
+  "Markdown or rich-text action for a formatted document or email, plain words with no ** or #",
+  "elsewhere. If a read-back shows those symbols as text, fix them.",
+];
+
+/**
  * How long a reply is, set by the question rather than a word count.
  *
  * Nothing in the prompt asked for brevity except one line about the browser, and Bots answered at
@@ -1060,6 +1327,8 @@ const REPLY_LINES = [
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
   "",
+  ...COMPLETE_WORK_LINES,
+  "",
   ...READY_TO_USE_LINES,
   "",
   "While you work, how much you say depends on how long the job is. A quick job needs no words",
@@ -1077,6 +1346,8 @@ const REPLY_LINES = [
   "makes sense on its own and says what is left, if anything.",
   "",
   ...LAST_PARAGRAPH_LINES,
+  "",
+  ...CLEAN_OUTPUT_LINES,
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",
@@ -1264,10 +1535,90 @@ export function promptSection(
   return trimmed ? [`<${tag}>\n${trimmed}\n</${tag}>`] : [];
 }
 
+/*
+ * ---------------------------------------------------------------------------------------------
+ * DATES AND THE LATEST STATE (parity round 2, R3). Its own section, so the rules about time sit
+ * together and apart from the rest.
+ * ---------------------------------------------------------------------------------------------
+ */
+
+/**
+ * How a Bot reads dates against now, and reports the state of something as it stands now.
+ *
+ * Found in the side by side with Claude on Opus 5.5 (2026-12-04, re-measured on staging), each with
+ * the date and the person's time zone already in the prompt ({@link todayGuidance}):
+ *
+ * - DUE TODAY IS NOT LATE. Asked whether the roadmap was behind, a Bot said "Yes, some of it is
+ *   behind. The current cycle ... ends today", and counted that cycle's open items as behind. Claude
+ *   framed the same items as due today. So the rule names the boundary: due or ending today is due
+ *   today, late only once its day (or its time, when it has one) has passed, and what is due today
+ *   is kept apart from what is behind.
+ * - A RELATIVE WINDOW IS WORKED OUT FROM NOW, AND SAID. Asked about "last week", both products took
+ *   the calendar week before this one and said so; the dates were the Bot's guess, saved only by being
+ *   stated. So every relative window is worked out from now in the person's zone, its dates are said,
+ *   and where it could mean more than one span the usual reading is taken and named, never asked:
+ *   OpenBot asks fewer needless questions than Claude, and that has to hold.
+ * - THE NEWEST ACTIVITY BEFORE THE STATE. Asked to brief three customers, a Bot missed one customer's
+ *   newest ask, posted at 12:17 that day, and listed a follow-up David had already settled at 09:03.
+ *   It reported state from what it found first. So before a state or an open item is reported, its
+ *   newest activity up to now is read, wherever it could be, and what later activity settled is not
+ *   reported as open.
+ *
+ * Round 3, re-measured on staging with the rules above in place (Opus 5.5 High):
+ *
+ * - THE DEADLINE IS THE ONE THE DATA RECORDS. The Bot got "due today" right and still listed three
+ *   of the cycle's items under "behind", saying "I treated each roadmap week as its deadline. The
+ *   database only records the cycle number". The page planned the cycle week by week; nothing gave
+ *   those weeks as due dates. So lateness is judged only by a deadline the source records: the
+ *   item's own due date or time where it has one (a first wording, "in its own unit", had a Bot go
+ *   by the cycle's end over an item's own due time that had passed), or else the end of its cycle,
+ *   sprint, milestone or quarter. A plan's week, day or order is no deadline.
+ * - NEWER REPLIES ON OLDER THREADS. The customer's newest ask was a reply posted at 12:17 that day
+ *   in a thread started five weeks before, in the channel shared with them, and it never named the
+ *   customer. The Bot read the channel from the last call on, and a channel's history holds only the
+ *   messages that start threads, filtered by when they were posted (Slack's conversations.history,
+ *   whose replies come from conversations.replies), so the thread was outside the window; and it
+ *   searched by the customer's name, which the reply never said. It reported the day before's
+ *   "topics?" post as the latest. A help desk listed by when tickets were opened, and a page list by
+ *   creation date, drop newer activity the same way. So the rule says what drops out (a list read
+ *   from a start date or by when items were opened, a search by a name) and to search the shared
+ *   place itself by date or last update, which finds replies too (a chat search with the channel and
+ *   a date, a help desk's updated-since): reading a busy channel's history page by page back to an
+ *   old thread is where a Bot gave up.
+ *
+ * No app or tool is named: the same holds for a tracker, a thread, a CRM record or a page, and for
+ * a connected Bot as much as a built-in one. A time a result gives in UTC is turned into the
+ * person's zone first, since an app's timestamps are often UTC and the day can differ.
+ */
+const DATES_AND_STATE_LINES = [
+  "Read every date and time against now (today's date and time below, in the person's zone), turning",
+  "a UTC or other-zone time into theirs first: the day can differ.",
+  "",
+  "Judge what is late only by a deadline the source records: an item's own due date or time, or else",
+  "the end of its cycle, sprint, milestone or quarter. A plan's week, day or order is no deadline.",
+  "Due or ending today is due today, not late: late is once its day has passed, or its time when it",
+  "has one. Count as behind only what is past due and not done; give what is due today apart.",
+  "",
+  "Work out a relative window ('yesterday', 'the last 24 hours', 'last week') from now in the",
+  "person's zone, and say the dates you used, such as 'last week (Mon Nov 23 to Sun Nov 29)'.",
+  "Where it could mean more than one span, take the usual reading, say which, and carry on.",
+  "",
+  "Before you report how something stands (its status, what is open, what someone last asked or is",
+  "waiting on), read every source that could hold it through to its newest activity: messages,",
+  "replies, comments, edits. A list read from a start date or by when items were opened misses new",
+  "replies on older threads, tickets and pages, and a search for a name misses what never says it,",
+  "so also search the shared place itself by date or last update, which finds replies too. What",
+  "later activity settled (answered, done, decided, cancelled, replaced) is not open: leave it out,",
+  "or give it as settled, with when. When what you report could have changed since, say when it is",
+  "from, such as 'as of 12:17 today'.",
+];
+
+export const DATES_AND_STATE_GUIDANCE = asParagraphs(DATES_AND_STATE_LINES);
+
 /**
  * The working rules every Bot gets, in their fixed order, after its role: how to work, when to ask,
  * where answers come from, how to answer, how it delivers substantial work (for a run that holds the
- * artifact tools), how long a reply is, what a spreadsheet or document looks like, when to use
+ * artifact tools), how it reads dates against now, how long a reply is, what a spreadsheet or document looks like, when to use
  * subagents, and what untrusted content is.
  *
  * One list for both kinds of Bot, so a Bot behaves the same whatever framework runs it. A Bot OpenBot
@@ -1293,9 +1644,11 @@ export function workingGuidance(options: {
       "asking",
       options.brought ? BROUGHT_BOT_ASKING_GUIDANCE : ASKING_GUIDANCE,
     ),
+    ...promptSection("grounding", GROUNDING_GUIDANCE),
     ...promptSection("sources", PROVENANCE_GUIDANCE),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
     ...artifactsGuidance(options.tools ?? []),
+    ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
     ...promptSection("replies", REPLY_GUIDANCE),
     ...promptSection("documents", DOCUMENT_GUIDANCE),
     ...promptSection("subagents", ORCHESTRATION_GUIDANCE),
@@ -1329,9 +1682,14 @@ export function delegatingGuidance(
  * Added to the description of an app tool its app marks destructive (MCP's `destructiveHint`, a
  * broker's destructive flag), where the Bot is offered it. OpenBot asks before one runs, so the Bot
  * is told so on the tool itself, in the words {@link ASKING_GUIDANCE} names.
+ *
+ * Except on what the Bot made in this conversation (docs/approvals.md, "What doesn't ask"): fixing
+ * its own new page or Doc is not a change to anything the person had, and asks nothing. The note says
+ * so, so a Bot doesn't hold back from finishing its own work, or tell the person a card is coming
+ * that never does.
  */
 export const DESTRUCTIVE_TOOL_NOTE =
-  "This tool deletes or overwrites something, so OpenBot asks the person before it runs. Don't ask them first.";
+  "This tool deletes or overwrites something, so OpenBot asks the person before it runs on anything that was already there. On what you made in this conversation it doesn't ask. Don't ask them first.";
 
 const WEEKDAYS = [
   "Sunday",
@@ -1368,7 +1726,7 @@ export function frameworkGuidance(name: string): string {
 }
 
 /**
- * What day it is, which a model cannot know.
+ * What day and time it is, and where, which a model cannot know.
  *
  * Without it a Bot asked for announcements "this quarter" guessed a quarter from its training data,
  * drew a table for the wrong one, and then reached for `date -I` on the computer, which is a command
@@ -1378,35 +1736,52 @@ export function frameworkGuidance(name: string): string {
  * In the person's own time zone when the run carries it (`person-time-zone.ts`), and said to be, so
  * "tomorrow" late on a Friday in California is Saturday and not the Sunday it already is in UTC,
  * and "9am" is their nine o'clock. In UTC, and said to be, when it does not: a run nobody started
- * from a browser, or a zone this runtime does not know.
+ * from a browser, or a zone this runtime does not know. Then the Bot is told to say which zone its
+ * dates are in, since they may not be the person's.
  *
- * Only the day, so the prompt changes once a day and not on every run, which keeps a provider's
- * prompt cache warm. Last in the prompt for the same reason: everything before it stays a stable
- * prefix.
+ * THE TIME, TO THE HOUR, AND THE ZONE'S OFFSET. Only the day used to be said, as Claude Code and
+ * claude.ai say only the day. A day is not enough to judge what is late or new within it: a task due
+ * at 9am is overdue at 4pm and not at 8am, "the last three hours" and "this morning" have no edges,
+ * and given a routine's next run in UTC a Bot told the person it was tomorrow, six minutes before it
+ * ran. Claude Code's users ask for the same (anthropics/claude-code #55793, #84145: it reasons about
+ * the time of day in UTC). The offset is said beside the zone's name, so a time a result gives in UTC
+ * is turned into the person's without the Bot recalling the zone's rules.
+ *
+ * To the hour and not the minute, so the prompt changes once an hour at most: Anthropic's prompt
+ * cache matches the exact prefix, and a run's whole conversation sits after this line, so a line
+ * that changed on every run would have every turn written to the cache again instead of read from
+ * it. Last in the prompt for the same reason: everything before it stays a stable prefix.
  */
 export function todayGuidance(now: Date, timeZone?: string): string {
-  const local = timeZone ? dayIn(now, timeZone) : undefined;
+  const local = timeZone ? clockIn(now, timeZone) : undefined;
   if (local) {
     return [
-      `Today is ${local.day}, ${local.date} in the person's time zone, ${timeZone}. Use this date for`,
-      `anything relative to now, such as "tomorrow", "this quarter", "last week" or "recent", and this`,
-      `time zone for any time of day the person gives, such as "9am", unless they name another. Do`,
-      "not run a command or start a subagent to find either out.",
+      `Today is ${local.day}, ${local.date} in the person's time zone, ${timeZone} (${local.offset}),`,
+      `and the time there is ${local.hour}. Use this date and time for anything relative to now, such`,
+      `as "tomorrow", "this morning", "this quarter", "last week" or "recent", and this time zone for`,
+      `any time of day the person gives, such as "9am", unless they name another. Do not run a`,
+      "command or start a subagent to find either out.",
     ].join(" ");
   }
+  const utc = clockIn(now, "UTC");
   const day = WEEKDAYS[now.getUTCDay()];
   const date = now.toISOString().slice(0, 10);
   return [
-    `Today is ${day}, ${date} (UTC). Use this date for anything relative to now, such as "this quarter",`,
-    `"last week" or "recent", and do not run a command or start a subagent to find it out.`,
+    `Today is ${day}, ${date} (UTC), and the time is ${utc?.hour ?? "not known"} UTC. Use this date and`,
+    `time for anything relative to now, such as "this quarter", "last week" or "recent", and do not run`,
+    "a command or start a subagent to find it out. The person's own time zone is not known, so say",
+    "which time zone the dates and times you give are in.",
   ].join(" ");
 }
 
-/** The weekday and ISO date `now` falls on in `timeZone`, or undefined when Intl cannot say. */
-function dayIn(
+/**
+ * The weekday, ISO date, hour and UTC offset `now` falls on in `timeZone`, or undefined when Intl
+ * cannot say. The hour is a span ("between 16:00 and 17:00"), so nobody reads it as the minute.
+ */
+function clockIn(
   now: Date,
   timeZone: string,
-): { day: string; date: string } | undefined {
+): { day: string; date: string; hour: string; offset: string } | undefined {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone,
@@ -1414,17 +1789,32 @@ function dayIn(
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "longOffset",
     }).formatToParts(now);
     const part = (type: Intl.DateTimeFormatPartTypes) =>
       parts.find((entry) => entry.type === type)?.value;
-    const [day, year, month, date] = [
+    const [day, year, month, date, hour, zone] = [
       part("weekday"),
       part("year"),
       part("month"),
       part("day"),
+      part("hour"),
+      part("timeZoneName"),
     ];
-    if (!day || !year || !month || !date) return undefined;
-    return { day, date: `${year}-${month}-${date}` };
+    if (!day || !year || !month || !date || !hour || !zone) return undefined;
+    const from = Number(hour);
+    const to =
+      from === 23 ? "midnight" : `${String(from + 1).padStart(2, "0")}:00`;
+    // "GMT-08:00", or a bare "GMT" for UTC itself.
+    const offset = zone === "GMT" ? "UTC+00:00" : zone.replace("GMT", "UTC");
+    return {
+      day,
+      date: `${year}-${month}-${date}`,
+      hour: `between ${String(from).padStart(2, "0")}:00 and ${to}`,
+      offset,
+    };
   } catch {
     return undefined;
   }

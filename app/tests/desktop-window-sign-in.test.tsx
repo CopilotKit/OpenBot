@@ -743,7 +743,7 @@ describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
           // Refused, the window goes to the sign-in screen as a browser does.
           await page.waitForURL(`${ORIGIN}/sign?next=%2Fchannel%2Fc_1`);
           const button = page.getByRole("link", {
-            name: "Sign in or create an account",
+            name: "Sign in or start a free trial",
           });
           await button.waitFor();
           await shoot(page, `desktop-window-sign-screen-hosted-${engine}`);
@@ -756,7 +756,7 @@ describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
           expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
           expect(landed(page)).toBe("/sign?next=%2Fchannel%2Fc_1");
           await expect(button.textContent()).resolves.toBe(
-            "Sign in or create an account",
+            "Sign in or start a free trial",
           );
         },
       );
@@ -788,7 +788,7 @@ describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
         },
         async (page, openbot, calls) => {
           await page
-            .getByRole("link", { name: "Sign in or create an account" })
+            .getByRole("link", { name: "Sign in or start a free trial" })
             .click();
           await page
             .getByRole("heading", { name: "Sign in to CopilotKit" })
@@ -825,7 +825,7 @@ describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
         { engine, way: "hosted", path: "/sign", refusals },
         async (page, openbot) => {
           const button = page.getByRole("link", {
-            name: "Sign in or create an account",
+            name: "Sign in or start a free trial",
           });
           await button.click();
           await page
@@ -840,7 +840,7 @@ describe.skipIf(!asked)("Signing in inside Desktop in cookie mode", () => {
           ).resolves.not.toContain("sign-in-cancelled");
           expect(openbot.asked("/api/auth/hosted/sign-in")).toEqual([]);
           await expect(button.textContent()).resolves.toBe(
-            "Sign in or create an account",
+            "Sign in or start a free trial",
           );
           await shoot(page, `desktop-window-sign-in-refused-hosted-${engine}`);
         },
@@ -875,7 +875,7 @@ describe.skipIf(!asked)("OpenBot ending the window's session", () => {
           await page
             .getByRole("heading", {
               level: 1,
-              name: "Sign in to OpenBot Cloud",
+              name: "Sign in to OpenBot",
             })
             .waitFor();
           expect(named(calls, "sign_out")).toEqual([]);

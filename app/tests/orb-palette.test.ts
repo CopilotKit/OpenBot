@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   OPENBOT_ORB,
   ORB_PALETTES,
+  type OrbName,
   orbPalette,
   type Rgb,
+  seedHash,
 } from "../src/lib/orb-palette";
 
 /*
@@ -54,10 +56,43 @@ describe("orbPalette", () => {
     expect(new Set(palettes).size).toBe(generatedSeeds.length);
   });
 
-  test("a generated Bot outside the starter palettes keeps its palette", () => {
-    expect(orbPalette("agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e27")).toBe(
-      ORB_PALETTES[4],
-    );
+  test("a Bot that was a calm color keeps it", () => {
+    // Mint, sky, teal and lilac are kept wherever a seed lands on them, so those Bots look as they
+    // did before Bots leaned calm.
+    for (const seed of MANY) {
+      const before = pickedBefore(seed);
+      if (CALM.includes(before)) expect(orbPalette(seed).name).toBe(before);
+    }
+  });
+
+  test("a loud color that moves goes to sky or teal", () => {
+    let moved = 0;
+    for (const seed of MANY) {
+      const before = pickedBefore(seed);
+      const now: OrbName = orbPalette(seed).name;
+      if (now === before) continue;
+      moved++;
+      expect(CALM.includes(before)).toBe(false);
+      expect(["sky", "teal"]).toContain(now);
+    }
+    expect(moved).toBeGreaterThan(0);
+  });
+
+  test("most Bots made in the app are a calm color, and every color still comes up", () => {
+    const share = (name: string) =>
+      GENERATED.filter((seed) => orbPalette(seed).name === name).length /
+      GENERATED.length;
+    // About four in five sky or teal, one in twelve orange, one in twenty-four each of the rest.
+    expect(share("sky") + share("teal")).toBeGreaterThan(0.75);
+    expect(share("orange")).toBeGreaterThan(0.04);
+    expect(share("orange")).toBeLessThan(0.13);
+    for (const loud of ["yellow", "pink", "red"]) {
+      expect(share(loud)).toBeGreaterThan(0.02);
+      expect(share(loud)).toBeLessThan(0.07);
+    }
+    // And never a starter's.
+    expect(share("mint")).toBe(0);
+    expect(share("lilac")).toBe(0);
   });
 
   test("no two palettes share a hue, and only one is purple", () => {
@@ -107,4 +142,39 @@ function hue([r, g, b]: Rgb): number {
 function hueDistance(a: number, b: number): number {
   const d = Math.abs(a - b) % 360;
   return Math.min(d, 360 - d);
+}
+
+/** Generated Bot ids, as the app makes them, and slugs, as a package names its Bots. */
+const GENERATED = Array.from(
+  { length: 4000 },
+  (_, n) =>
+    `agent_${n.toString(16).padStart(8, "0")}-7f0e-4c1e-9d55-${(n * 7919).toString(16).padStart(12, "0")}`,
+);
+const MANY = [
+  ...GENERATED,
+  ...Array.from({ length: 2000 }, (_, n) => `bot-${n.toString(36)}`),
+];
+
+const CALM: OrbName[] = ["mint", "sky", "teal", "lilac"];
+
+/** The palette a seed picked before Bots leaned calm: its hash, steered off the starters'. */
+function pickedBefore(seed: string): OrbName {
+  if (!seed) return ORB_PALETTES[0].name;
+  const count = ORB_PALETTES.length;
+  const starters = ["general-assistant", "personal-assistant"].map(
+    (starter) => seedHash(starter) % count,
+  );
+  const others = ORB_PALETTES.map((_, index) => index).filter(
+    (index) => !starters.includes(index),
+  );
+  const hash = seedHash(seed);
+  const index = hash % count;
+  if (
+    starters.includes(index) &&
+    /^agent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      seed,
+    )
+  )
+    return ORB_PALETTES[others[Math.floor(hash / count) % others.length]].name;
+  return ORB_PALETTES[index].name;
 }

@@ -17,7 +17,7 @@ import {
   threadAsksEveryStepQueryOptions,
 } from "@/lib/approvals";
 import { ClientError } from "@/lib/client";
-import { failedComputerCall } from "@/lib/computers/call";
+import { failedComputerCall, problemAsToday } from "@/lib/computers/call";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useBotOfCall } from "./active-bot";
 import {
@@ -286,8 +286,14 @@ export function useFrontendTool<T extends Record<string, unknown>>(
         }
         // Answered, not thrown: a thrown handler ends the Bot's turn with nothing said (see
         // failedComputerCall), where a failed result lets it snapshot again or try another way.
+        // A computer that can't start is said as the final answer it is, as callComputer says it (`problemAsToday`).
         if (error instanceof ClientError)
-          return failedComputerCall(error.status, { error: error.message });
+          return failedComputerCall(
+            error.status,
+            error.code === "COMPUTER_CANT_START"
+              ? problemAsToday(error)
+              : { error: error.message },
+          );
         return {
           ok: false,
           reason: "The assistant's computer could not be reached.",

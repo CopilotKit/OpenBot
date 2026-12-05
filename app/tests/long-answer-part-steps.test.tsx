@@ -176,12 +176,11 @@ for (const [who, tool] of [
       "Read the next part of an answerGet transcript, part 2 of 3",
       "Read the next part of an answerGet transcript, part 3 of 3",
     ]);
-    // The line above already shows Fireflies, its logo naming it, so no row draws that logo again.
-    expect(view.getAllByRole("img", { name: "Fireflies" })).toHaveLength(1);
+    // Each row draws its app's logo, as every step's row does, and the logo names it.
     expect(
       within(view.getByRole("list", { name: "Tool steps" })).queryAllByRole(
         "img",
         { name: "Fireflies" },
       ),
-    ).toHaveLength(0);
+    ).toHaveLength(3);
   });

@@ -2,6 +2,13 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  judge,
+  parseBunOutput,
+  readableBunEnv,
+  readQuarantine,
+  report,
+} from "./flaky-tests";
+import {
   belowFloor,
   MINIMUM_TESTS,
   parseShard,
@@ -68,13 +75,19 @@ if (shard) {
   if (measured) timings.push("--update-timings");
 }
 
+// The tests set aside (open flaky-test issues, scripts/flaky-tests.ts): they run, and their failures
+// do not fail the shard.
+const quarantine = readQuarantine();
+
 // `bun run test` rather than `bun test`, so the pretest hook fires and the generated application
-// config exists before route imports need it.
+// config exists before route imports need it. A failed test runs once more, and one that then
+// passes is flaky: it passes the shard, and is named in the run's notes (scripts/flaky-tests.ts).
 const proc = Bun.spawn(
   [
     "bun",
     "run",
     "test",
+    "--retry=1",
     ...(shard ? [`--shard=${shard.index}/${shard.count}`] : []),
     ...timings,
     // Workbench is a manual dev tool. Keep the separate Node LangGraph engine's
@@ -84,6 +97,7 @@ const proc = Bun.spawn(
     "--path-ignore-patterns=**/fakeNative/**",
   ],
   {
+    env: readableBunEnv(),
     stdout: "inherit",
     stderr: "pipe",
   },
@@ -93,7 +107,11 @@ const proc = Bun.spawn(
 const stderr = await new Response(proc.stderr).text();
 await writeStderr(stderr);
 
-const exitStatus = await proc.exited;
+const bunStatus = await proc.exited;
+const verdict = judge(parseBunOutput(stderr), bunStatus, quarantine.tests);
+process.stdout.write(report(verdict, quarantine));
+// Failed only because tests set aside failed: the shard passes.
+const exitStatus = bunStatus !== 0 && !verdict.blocking ? 0 : bunStatus;
 if (exitStatus !== 0) {
   process.exitCode = exitStatus;
 } else {

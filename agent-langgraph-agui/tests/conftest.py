@@ -18,6 +18,21 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _short_retry_waits():
+    """A step asked again after a passing failure waits milliseconds, not Claude Code's 500 ms
+    doubling to 32 s, so a test whose provider keeps failing does not wait minutes. A wait the
+    provider asks for (`retry-after-ms`) is still kept to exactly (model_retries.py)."""
+    try:
+        from src import model_retries
+    except ImportError:
+        yield
+        return
+    restore = model_retries.use_retry_timing(first_wait_ms=1, longest_wait_ms=4)
+    yield
+    restore()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_chatgpt_backend(monkeypatch, request):
     """No test reaches chatgpt.com, and no test sees another's ChatGPT plan listing.
 

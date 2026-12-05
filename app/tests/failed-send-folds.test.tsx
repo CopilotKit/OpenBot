@@ -20,7 +20,13 @@ import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { SendFileTool } from "@/lib/copilot/send-file-tool";
 import { readableTurns } from "@/lib/copilot/thread-messages";
-import { KITE_TURN, kiteTurn } from "./failed-send-folds.data";
+import {
+  DECK_FILE,
+  DECK_MISSING,
+  deckTurn,
+  KITE_TURN,
+  kiteTurn,
+} from "./failed-send-folds.data";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -141,6 +147,39 @@ test("a send that sent nothing, with no other work beside it, is still its own l
   );
   expect(await view.findByText("Didn't send a file")).toBeTruthy();
   expect(view.getByText(MISSING)).toBeTruthy();
+});
+
+test("a send that sent nothing on its own, made good by the file a moment later, is a folded line of work and not a failure, now and on reload", async () => {
+  for (let pass = 0; pass < 2; pass += 1) {
+    const view = draw(deckTurn());
+    expect(
+      await view.findByRole("figure", {
+        name: `File from the Bot: ${DECK_FILE.name}`,
+      }),
+    ).toBeTruthy();
+    // Nothing above the deck says it went wrong.
+    expect(view.queryByText("Didn't send a file")).toBeNull();
+    expect(view.queryByText(DECK_MISSING)).toBeNull();
+    // The miss is one quiet folded line, after the Bot's words and before the deck.
+    const line = view.getByText("Tried to send a file");
+    expect(view.getByText("1 issue")).toBeTruthy();
+    expect(view.container.textContent).toContain(
+      "as a Google Slides deck.Tried to send a file1 issueBoard update U18.pptx",
+    );
+    // Opened, it says what was tried and why nothing arrived.
+    fireEvent.click(line);
+    const steps = within(await view.findByRole("list", { name: "Tool steps" }));
+    expect(steps.getByText(DECK_MISSING)).toBeTruthy();
+    cleanup();
+    forgetOpenedLines();
+  }
+});
+
+test("the same miss with no file after it is still said plainly", async () => {
+  const view = draw(deckTurn({ mended: false }));
+  expect(await view.findByText("Didn't send a file")).toBeTruthy();
+  expect(view.getByText(DECK_MISSING)).toBeTruthy();
+  expect(view.queryByText("Tried to send a file")).toBeNull();
 });
 
 test("a file sent with its contents that was refused is a row of the same work, and its contents are never shown", async () => {

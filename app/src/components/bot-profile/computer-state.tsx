@@ -43,6 +43,12 @@ const SAID: Record<
     description: "OpenBot can't reach this computer right now.",
     dot: "bg-destructive",
   },
+  // The description is the server's reason when it gives one (`BotComputerState`).
+  failed: {
+    title: "Can't start",
+    description: "It stopped each time it started.",
+    dot: "bg-destructive",
+  },
 };
 
 function said(state: string | undefined) {
@@ -85,7 +91,11 @@ export function BotComputerState({ agentId }: { agentId: string }) {
         </ItemMedia>
         <ItemContent>
           <ItemTitle>{shown.title}</ItemTitle>
-          <ItemDescription>{shown.description}</ItemDescription>
+          <ItemDescription>
+            {status.data?.state === "failed" && status.data.reason
+              ? status.data.reason
+              : shown.description}
+          </ItemDescription>
         </ItemContent>
       </Item>
     </PageRows>
