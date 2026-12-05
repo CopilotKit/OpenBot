@@ -449,8 +449,16 @@ test("a step on no app is a row of the same shape, its words where an app step's
   expect(listed.querySelector("summary")).not.toBeNull();
   expect(looked.querySelector("summary")).toBeNull();
   expect(looked.className).toContain("pl-5");
-  expect(looked.querySelector("svg")?.getAttribute("class")).toContain(
-    "size-4",
-  );
   expect(said(lineOf(listed))).toBe("Google CalendarList events");
+
+  // ONE MORE ENTRY IN THE LIST (Atai: "it should just be one more entry in the list with its own
+  // icon… no weird spacing"). The same list as the app's step, so the same gap to it; its line drawn
+  // with the same classes, so the same size, tone and height; and its wrench a bare 16px icon
+  // straight in that line, where an app step has its logo, not set in a tile of its own.
+  expect(looked.parentElement).toBe(listed.parentElement);
+  expect(lineOf(looked).className).toBe(lineOf(listed).className);
+  const wrench = looked.querySelector("svg") as SVGElement;
+  expect(wrench.getAttribute("class")).toContain("size-4");
+  expect(wrench.parentElement).toBe(lineOf(looked) as HTMLElement);
+  expect(looked.querySelector('[class*="rounded-full"]')).toBeNull();
 });
