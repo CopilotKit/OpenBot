@@ -1486,6 +1486,14 @@ components:
             shows nothing about them and doesn't ask.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
+        attachmentUploadsInParts:
+          type: boolean
+          description: >-
+            Whether a file can be uploaded in parts (createAttachmentUpload,
+            uploadAttachmentPart and completeAttachmentUpload), so that no one
+            request has to carry the whole file over a slow connection. Absent
+            or false, as from an older OpenBot, send each file in one request
+            with uploadConversationAttachment.
         attachmentsReadWhole:
           type: boolean
           description: >-
@@ -2799,6 +2807,7 @@ components:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
+        attachmentUploadsInParts: true
         attachmentsReadWhole: true
         api: [v2]
         minimumClients:

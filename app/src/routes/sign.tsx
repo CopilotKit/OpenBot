@@ -8,6 +8,7 @@ import {
   CloudSignIn,
 } from "@/components/auth/cloud-sign-in";
 import { ProviderLogo } from "@/components/auth/provider-logo";
+import { Trademarked } from "@/components/edition/brand-name";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -266,19 +267,21 @@ function SignScreen() {
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >
-          {hosted
-            ? CLOUD_SIGN_IN_TITLE
-            : `Sign in to ${appConfig.brand.productName}`}
+          {hosted ? (
+            <Trademarked>{CLOUD_SIGN_IN_TITLE}</Trademarked>
+          ) : (
+            `Sign in to ${appConfig.brand.productName}`
+          )}
         </motion.h1>
         <motion.div
-          className={cn("w-full", hosted ? "mt-3" : "mt-8")}
+          className="mt-8 w-full"
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >
           {/*
            * OpenBot Cloud (`hostedSignIn`, true only where organizations come from OpenBot Cloud's
-           * own sign-in) has a screen of its own: sign in, or OpenBot for Business. Every other
-           * OpenBot keeps the ways in it was set up with, below.
+           * own sign-in) has a screen of its own: sign in, Self-hosted, or a company's own OpenBot.
+           * Every other OpenBot keeps the ways in it was set up with, below.
            */}
           {hosted ? (
             <CloudSignIn resumeUrl={resumeUrl} />

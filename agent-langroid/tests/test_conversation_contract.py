@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
     anthropic_environment,
     check_gateway_keys,
+    check_pass_refresh,
     conversation,
     fake_provider,
     missing_from,
@@ -61,11 +62,19 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
         monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
         for key, value in environment.items():
             monkeypatch.setenv(key, value)
+        # Langroid keeps one OpenAI client a key for the process, built with no address (the SDK
+        # reads `OPENAI_BASE_URL` itself), so a second gateway in one test would get the first's
+        # client, pointed at a server that has gone. A process has one gateway; a test, several.
+        from langroid.language_models import client_cache
+
+        client_cache._clear_cache()
         from src import main
 
         return importlib.reload(main).app
 
     check_gateway_keys(app_for, wire, path="/", token=TOKEN)
+    # A pass that runs out part way is renewed once and the call sent again.
+    check_pass_refresh(app_for, wire, path="/", token=TOKEN)
 
 
 @pytest.mark.parametrize("environment", [openai_environment, anthropic_environment])

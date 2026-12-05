@@ -173,6 +173,74 @@ function answeredByAPage(response: Response): boolean {
   return /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(type);
 }
 
+/** How many bytes of a request's body have gone out so far. */
+export type UploadProgress = (sentBytes: number) => void;
+
+/**
+ * A request whose caller follows its body going out, for a file's part on a slow connection.
+ *
+ * XMLHttpRequest, because `fetch` says nothing while a body is being sent: no browser reports a
+ * `fetch` upload's progress. `upload.onprogress` is the one way every browser reports it. Everything else is
+ * what `fetch` would do: the same method, headers, body and cookie, a `Response` with the status,
+ * headers and body the server sent, a TypeError when there is no answer at all, and an
+ * AbortError when the caller gives up.
+ */
+function sendFollowingUpload(
+  url: string,
+  init: RequestInit,
+  onUploadProgress: UploadProgress,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const { signal } = init;
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open(init.method ?? "GET", url);
+    xhr.withCredentials = init.credentials === "include";
+    xhr.responseType = "blob";
+    for (const [name, value] of new Headers(init.headers))
+      xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = (event) => onUploadProgress(event.loaded);
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const settle = () => signal?.removeEventListener("abort", abort);
+    xhr.onload = () => {
+      settle();
+      // A status that has no body may not be given one (the Fetch standard's null body statuses).
+      const empty = [101, 103, 204, 205, 304].includes(xhr.status);
+      resolve(
+        new Response(empty ? null : (xhr.response as Blob), {
+          status: xhr.status,
+          statusText: xhr.statusText,
+          headers: headersOf(xhr.getAllResponseHeaders()),
+        }),
+      );
+    };
+    xhr.onerror = xhr.ontimeout = () => {
+      settle();
+      reject(new TypeError("Network request failed"));
+    };
+    xhr.onabort = () => {
+      settle();
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    xhr.send((init.body ?? null) as XMLHttpRequestBodyInit | null);
+  });
+}
+
+/** The headers `getAllResponseHeaders` lists, one `name: value` to a line. */
+function headersOf(raw: string): Headers {
+  const headers = new Headers();
+  for (const line of raw.trim().split(/[\r\n]+/)) {
+    const colon = line.indexOf(":");
+    if (colon > 0)
+      headers.append(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+  }
+  return headers;
+}
+
 /**
  * The one `fetch`. Each outcome is reported to `lib/desktop/reachability.ts`, which is how the app
  * knows the OpenBot it talks to stopped answering, and answers again. A web page answering an API
@@ -189,17 +257,24 @@ function answeredByAPage(response: Response): boolean {
  * seconds are each kept for the troubleshooting logs, and inside OpenBot Desktop handed to its log
  * (`lib/desktop/problems.ts`): its method, its path without the query, and the server's request id.
  */
-async function attempt(path: string, init: RequestInit): Promise<Response> {
+async function attempt(
+  path: string,
+  init: RequestInit,
+  onUploadProgress?: UploadProgress,
+): Promise<Response> {
   // A request that fails, gets no answer, or is slow is kept for the troubleshooting logs.
   const watch = watchRequest(path, init.method);
   let response: Response;
   try {
-    response = await fetch(apiUrl(path), {
+    const sent: RequestInit = {
       ...init,
       headers: withClientName(init.headers),
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
-    });
+    };
+    response = onUploadProgress
+      ? await sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
+      : await fetch(apiUrl(path), sent);
   } catch (error) {
     watch.rejected(error);
     noteNoAnswer(error);
@@ -231,8 +306,12 @@ async function attempt(path: string, init: RequestInit): Promise<Response> {
  * send. A hosted sign-in's own renewal (`OpenBot-Sign-In`, `lib/auth/renewal.ts`) is left to that,
  * and nothing renews while a hover's preload reads (`withoutEmbedRenewal`).
  */
-async function request(path: string, init: RequestInit): Promise<Response> {
-  const response = await attempt(path, init);
+async function request(
+  path: string,
+  init: RequestInit,
+  onUploadProgress?: UploadProgress,
+): Promise<Response> {
+  const response = await attempt(path, init, onUploadProgress);
   if (
     response.status !== 401 ||
     !embedConfig() ||
@@ -242,7 +321,7 @@ async function request(path: string, init: RequestInit): Promise<Response> {
   )
     return response;
   if ((await renewEmbedSession()) !== "ok") return response;
-  return attempt(path, init);
+  return attempt(path, init, onUploadProgress);
 }
 
 /** Every request in this app is authenticated, and every one of them is JSON or nothing. */
@@ -408,8 +487,10 @@ export async function clientRequest(
   fallback?: string,
   /** `false`: a refusal that asks for a renewal starts none, and nothing is kept to send again. */
   renew?: false,
+  /** Told how much of the body has gone out, as it goes (`sendFollowingUpload`). */
+  onUploadProgress?: UploadProgress,
 ): Promise<Response> {
-  const response = await request(path, init);
+  const response = await request(path, init, onUploadProgress);
   // A 304 is an answer only to a request that named the copy it holds (`If-None-Match`).
   if (response.status === 304 && new Headers(init.headers).has("If-None-Match"))
     return response;

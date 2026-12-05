@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
 from harness_contract import (
     anthropic_environment,
+    check_pass_refresh,
     check_run_keys,
     conversation,
     fake_provider,
@@ -80,3 +81,20 @@ def test_a_run_calls_the_gateway_with_its_own_key(monkeypatch, wire):
                 if "openbotModelRoute" in body["forwardedProps"]:
                     ran_with_token = len(keys)
     check_run_keys(keys, ran_with_token, bodies)
+
+
+@pytest.mark.parametrize("wire", ["openai", "anthropic"])
+def test_a_pass_that_runs_out_part_way_is_renewed_once(monkeypatch, wire):
+    """See `check_pass_refresh` in shared/harness_contract.py."""
+
+    def app_for(environment):
+        monkeypatch.delenv("OPENAI_API_BASE", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        monkeypatch.setenv("MANAGED_AGENT_TOKEN", TOKEN)
+        for key, value in environment.items():
+            monkeypatch.setenv(key, value)
+        from src import main
+
+        return importlib.reload(main).app
+
+    check_pass_refresh(app_for, wire, token=TOKEN)
