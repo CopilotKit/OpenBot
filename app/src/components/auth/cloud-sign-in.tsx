@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BrandName } from "@/components/edition/brand-name";
+import { Trademarked } from "@/components/edition/brand-name";
 import { SelfHostedMarks } from "@/components/edition/self-hosted-marks";
 import {
   openTeamFeatures,
@@ -175,7 +175,7 @@ export function CloudSignIn({
         <GoToCompanyOpenBot />
       ) : (
         <p className="mt-4 text-center text-muted-foreground text-sm">
-          Already have OpenBot at work?{" "}
+          <Trademarked>Already have OpenBot at work?</Trademarked>{" "}
           <button
             className="underline underline-offset-4 hover:text-foreground"
             onClick={() => setGoingElsewhere(true)}
@@ -198,7 +198,7 @@ export function CloudSignIn({
       >
         <div className="flex flex-col gap-0.5">
           <h2 className="font-medium text-sm" id="sign-in-business">
-            <BrandName>{BUSINESS_TITLE}</BrandName>
+            <Trademarked>{BUSINESS_TITLE}</Trademarked>
           </h2>
           <p className="text-muted-foreground text-sm">{BUSINESS_LINE}</p>
         </div>
@@ -253,7 +253,7 @@ function GoToCompanyOpenBot() {
       }}
     >
       <Label className="mb-2" htmlFor="company-openbot-address">
-        {COMPANY_ADDRESS_LABEL}
+        <Trademarked>{COMPANY_ADDRESS_LABEL}</Trademarked>
       </Label>
       <Input
         aria-describedby={
@@ -281,7 +281,7 @@ function GoToCompanyOpenBot() {
         className="mt-2 text-pretty text-muted-foreground text-xs"
         id="company-openbot-help"
       >
-        {COMPANY_ADDRESS_HELP}
+        <Trademarked>{COMPANY_ADDRESS_HELP}</Trademarked>
       </p>
       {problem ? (
         <p
@@ -289,7 +289,7 @@ function GoToCompanyOpenBot() {
           id="company-openbot-problem"
           role="alert"
         >
-          {problem}
+          <Trademarked>{problem}</Trademarked>
         </p>
       ) : null}
       <Button
@@ -299,7 +299,11 @@ function GoToCompanyOpenBot() {
         type="submit"
         variant="outline"
       >
-        {leaving ? "Opening…" : "Go to your company's OpenBot"}
+        {leaving ? (
+          "Opening…"
+        ) : (
+          <Trademarked>Go to your company's OpenBot</Trademarked>
+        )}
       </Button>
     </form>
   );

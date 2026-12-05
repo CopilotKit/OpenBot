@@ -202,12 +202,16 @@ test("OpenBot Cloud's signed-out screen offers three choices: sign in, Self-host
   expect(document.body.textContent?.match(/trial/gi)).toEqual(["trial"]);
   expect(view.queryByText(/Sign-in isn't set up yet/)).toBeNull();
   expect(document.body.textContent).not.toMatch(SELF_CONTAINED);
+  // Every OpenBot on the screen carries the trademark sign, the business row's too.
+  expect(document.body.textContent).not.toMatch(/OpenBot(?!™)/);
+  expect(business.textContent).toContain("OpenBot™ for Business");
 
-  // Self-hosted opens the dialog as Self-hosted OpenBot: where it runs, the guide to set it up
-  // yourself in a new tab, and beside them the calendar, for a demo or an onboarding session.
+  // Self-hosted opens the dialog as Self-hosted OpenBot for Business: where it runs, the guide to
+  // set it up yourself in a new tab, and beside them the calendar, for a demo or an onboarding
+  // session.
   fireEvent.click(selfHosted);
   const dialog = await view.findByRole("dialog", {
-    name: "Self-hosted OpenBot",
+    name: "Self-hosted OpenBot for Business",
   });
   expect(dialog.textContent).toContain(
     "Run it in your own cloud or on-prem, on AWS, Azure, Google Cloud or Kubernetes.",
@@ -226,8 +230,10 @@ test("OpenBot Cloud's signed-out screen offers three choices: sign in, Self-host
     }),
   ).toBeTruthy();
   expect(dialog.querySelector('iframe[title="Booking calendar"]')).toBeTruthy();
-  // Nothing in it names OpenBot Cloud, the screen's other choice, or OpenBot for Business.
-  expect(dialog.textContent).not.toMatch(/OpenBot Cloud|OpenBot for Business/);
+  // Nothing in it names OpenBot Cloud, the screen's other choice, and every OpenBot in it carries
+  // the sign.
+  expect(dialog.textContent).not.toMatch(/OpenBot™? Cloud/);
+  expect(dialog.textContent).not.toMatch(/OpenBot(?!™)/);
   expect(document.body.textContent).not.toMatch(SELF_CONTAINED);
 });
 
@@ -255,6 +261,9 @@ test("OpenBot for Business's Book a demo opens the OpenBot for Business dialog b
   expect(
     within(dialog).queryByRole("link", { name: "Set it up yourself" }),
   ).toBeNull();
+  // Every OpenBot in it carries the sign, after OpenBot as on the screen.
+  expect(dialog.textContent).toContain("OpenBot™ for Business");
+  expect(dialog.textContent).not.toMatch(/OpenBot(?!™)/);
 });
 
 test("sent to sign in while finishing an app's account, OpenBot Cloud's sign-in brings the person back to finish it", async () => {
@@ -284,7 +293,7 @@ test("somebody with OpenBot at work types its address and the browser goes there
     field.getAttribute("aria-describedby") as string,
   );
   expect(help?.textContent).toBe(
-    "Ask your IT team or whoever set up OpenBot at your company for this address.",
+    "Ask your IT team or whoever set up OpenBot™ at your company for this address.",
   );
   expect(document.body.textContent).not.toMatch(/\b(instance|URL|backend)\b/i);
   const go = () =>
@@ -296,14 +305,14 @@ test("somebody with OpenBot at work types its address and the browser goes there
   await user.type(field, "not an address");
   await go();
   expect(view.getByRole("alert").textContent).toBe(
-    "Enter your company's OpenBot address, such as openbot.example.com.",
+    "Enter your company's OpenBot™ address, such as openbot.example.com.",
   );
   // OpenBot Cloud's own address: they are already here.
   await user.clear(field);
   await user.type(field, origin());
   await go();
   expect(view.getByRole("alert").textContent).toBe(
-    "That's OpenBot Cloud. Sign in above.",
+    "That's OpenBot™ Cloud. Sign in above.",
   );
   expect(opened).toEqual([]);
 

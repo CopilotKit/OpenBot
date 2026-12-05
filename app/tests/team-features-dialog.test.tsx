@@ -67,13 +67,19 @@ describe("the team features dialog", () => {
     const items = [...dialog.querySelectorAll("li")].map(
       (item) => item.textContent,
     );
+    // Every OpenBot carries the trademark sign, after OpenBot.
     expect(items[0]).toBe(
-      "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot Cloud",
+      "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot™ Cloud",
     );
+    expect(
+      document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")
+        ?.textContent,
+    ).toBe("OpenBot™ for Business");
+    expect(dialog.textContent).not.toMatch(/OpenBot(?!™)/);
     // Nothing between the name and the list: no big line it could hide behind.
     expect(dialog.getAttribute("aria-describedby")).toBeNull();
     for (const feature of TEAM_FEATURES) {
-      expect(dialog.textContent).toContain(feature.title);
+      expect(dialog.textContent?.replaceAll("™", "")).toContain(feature.title);
     }
     expect(view.getByRole("heading", { name: "Book a demo" })).toBeTruthy();
     const frame = calendarFrame(dialog);
@@ -242,10 +248,14 @@ describe("the team features dialog", () => {
     const view = render(<TeamFeaturesDialog />);
     act(() => openTeamFeatures("sign_in", "self-hosted"));
     const dialog = await view.findByRole("dialog", {
-      name: "Self-hosted OpenBot",
+      name: "Self-hosted OpenBot for Business",
     });
-    expect(dialog.textContent).not.toContain("OpenBot for Business");
-    expect(dialog.textContent).not.toContain("OpenBot Cloud");
+    // Its name, with the sign after OpenBot; and OpenBot Cloud, the other choice, is not in it.
+    expect(
+      document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")
+        ?.textContent,
+    ).toBe("Self-hosted OpenBot™ for Business");
+    expect(dialog.textContent).not.toMatch(/OpenBot™? Cloud/);
     const line = document.getElementById(
       dialog.getAttribute("aria-describedby") ?? "",
     );
@@ -285,7 +295,9 @@ describe("the team features dialog", () => {
   test("opened again from another entry after Self-hosted OpenBot, it is OpenBot for Business", async () => {
     const view = render(<TeamFeaturesDialog />);
     act(() => openTeamFeatures("sign_in", "self-hosted"));
-    await view.findByRole("dialog", { name: "Self-hosted OpenBot" });
+    await view.findByRole("dialog", {
+      name: "Self-hosted OpenBot for Business",
+    });
     fireEvent.click(view.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     act(() => openTeamFeatures("account_menu"));
@@ -295,7 +307,7 @@ describe("the team features dialog", () => {
     expect(view.queryAllByRole("link")).toEqual([]);
     expect(view.getByRole("heading", { name: "Book a demo" })).toBeTruthy();
     expect(dialog.querySelector("li")?.textContent).toBe(
-      "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot Cloud",
+      "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot™ Cloud",
     );
   });
 });

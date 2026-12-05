@@ -345,7 +345,7 @@ describe.skipIf(!asked)(
             });
             expect(laid).toEqual({
               heading: 1,
-              says: "Sign in to OpenBot",
+              says: "Sign in to OpenBot™",
               button: "Sign in or start a free trial",
               between: "or",
               selfHostedAfterIt: true,
@@ -479,7 +479,7 @@ describe.skipIf(!asked)(
             });
             expect(laid).toEqual({
               says: [
-                "OpenBot for Business™",
+                "OpenBot™ for Business",
                 "On our cloud or self-hosted.",
                 "Book a demo",
               ],

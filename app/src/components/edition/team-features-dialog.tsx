@@ -24,7 +24,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { BrandName } from "@/components/edition/brand-name";
+import { Trademarked } from "@/components/edition/brand-name";
 import { BusinessOrb } from "@/components/edition/business-orb";
 import { OpenBotLogo } from "@/components/edition/openbot-logo";
 import { BookingCalendar } from "@/components/onboarding/booking-calendar";
@@ -95,6 +95,12 @@ export const TEAM_FEATURES = TEAM_FEATURE_GROUPS.flatMap(
  * call, and offers the same calendar for a demo or an onboarding session.
  */
 export type TeamFeaturesView = "business" | "self-hosted";
+
+/**
+ * The dialog's title as Self-hosted OpenBot: OpenBot for Business, run by the company itself, with
+ * the trademark sign after OpenBot as the sign-in screen marks it.
+ */
+export const SELF_HOSTED_DIALOG_TITLE = "Self-hosted OpenBot for Business";
 
 /** Self-hosted OpenBot's line under its title: where it runs. */
 export const SELF_HOSTED_SUMMARY =
@@ -224,7 +230,7 @@ function WhatItIs() {
         <DialogHeader className="gap-1 sm:pr-0">
           <DialogTitle className="flex items-center gap-2">
             <OpenBotLogo className="size-6" />
-            Self-hosted OpenBot
+            <Trademarked>{SELF_HOSTED_DIALOG_TITLE}</Trademarked>
           </DialogTitle>
           <DialogDescription className="text-balance">
             {selfHostedSummaryWords()}
@@ -258,7 +264,7 @@ function WhatItIs() {
                 <div className="flex flex-col gap-0.5">
                   <h3 className="font-medium text-sm">{group.title}</h3>
                   <p className="text-pretty text-muted-foreground text-sm">
-                    {group.summary}
+                    <Trademarked>{group.summary}</Trademarked>
                   </p>
                 </div>
               </li>
@@ -273,7 +279,7 @@ function WhatItIs() {
       <DialogHeader className="gap-3">
         <DialogTitle className="flex items-center gap-2">
           <OpenBotLogo className="size-6" />
-          <BrandName>OpenBot for Business</BrandName>
+          <Trademarked>OpenBot for Business</Trademarked>
         </DialogTitle>
       </DialogHeader>
       {TEAM_FEATURE_GROUPS.map((group) => (
@@ -287,7 +293,7 @@ function WhatItIs() {
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50">
                   <feature.icon aria-hidden="true" className="size-4" />
                 </span>
-                {feature.title}
+                <Trademarked>{feature.title}</Trademarked>
               </li>
             ))}
           </ul>

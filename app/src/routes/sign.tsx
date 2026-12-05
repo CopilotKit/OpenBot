@@ -8,6 +8,7 @@ import {
   CloudSignIn,
 } from "@/components/auth/cloud-sign-in";
 import { ProviderLogo } from "@/components/auth/provider-logo";
+import { Trademarked } from "@/components/edition/brand-name";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -266,9 +267,11 @@ function SignScreen() {
           transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
           variants={{ hidden, shown }}
         >
-          {hosted
-            ? CLOUD_SIGN_IN_TITLE
-            : `Sign in to ${appConfig.brand.productName}`}
+          {hosted ? (
+            <Trademarked>{CLOUD_SIGN_IN_TITLE}</Trademarked>
+          ) : (
+            `Sign in to ${appConfig.brand.productName}`
+          )}
         </motion.h1>
         <motion.div
           className="mt-8 w-full"
