@@ -1257,6 +1257,16 @@ const LAST_PARAGRAPH_LINES = [
  * instructions that name the unwanted behaviour, and its models to a worked example more than a rule,
  * so both are given, on apps no test uses.
  *
+ * AND NEVER ITS OWN TROUBLE (round 3 on staging, 2026-12-05, from the stored threads): "The shell
+ * kept its directory from before; rerunning in place." (PX-27), "I couldn't locate the attached
+ * files on your computer" and "The edit didn't apply because of a folder mix-up. I'm rerunning it
+ * with the full path" (PX-29). Each sat beside the call that fixed a relative path the Bot's shell,
+ * still in a folder from earlier work, could not find: lines the progress rule invited, since it
+ * named changing approach as a milestone. A retry that works changes nothing the person gets, so it
+ * is not news: Anthropic's progress update is "what the model just found and what it's about to do
+ * next, written for the person watching the agent", and Claude Code shows the same steps folded.
+ * The milestone is gone, and a failure is said only when it changes the result, in their words.
+ *
  * TEXT WRITTEN INTO AN APP IS IN THAT APP'S FORMAT. A model writes Markdown by habit, and an email,
  * an event, a CRM note or a document written through a plain-text action shows every `**` and `#`.
  * The server fits Markdown to every field whose schema says what it takes, at the door every app
@@ -1265,11 +1275,12 @@ const LAST_PARAGRAPH_LINES = [
  * Composio's Markdown actions do, or plain words.
  */
 const CLEAN_OUTPUT_LINES = [
-  "A line you write while you work is for someone who has not seen your reasoning. Say what you are",
-  "doing with what you found. Never say which of several near matches you picked or that one matched",
-  "('exactly one matches', 'the name matches'): that is your reasoning, not news for them. Never 'the",
-  "user', never an id they did not give. Good: 'Updating the Fabrikam row in your Accounts (West)",
-  "tracker.' Not: 'The name matches (West) exactly, so that's the one.'",
+  "A line you write while you work is for someone who has not seen your reasoning or tools. Say what",
+  "you are doing with what you found. Never say which of several near matches you picked or that one",
+  "matched ('exactly one matches', 'the name matches'), and never your own trouble: a missing path, a",
+  "retry, a rerun. A failure is news only if it changes what they get. Never 'the user', never an",
+  "id they did not give. Good: 'Updating the Fabrikam row in your Accounts (West) tracker.' Not: 'The",
+  "name matches (West) exactly, so that's the one.'",
   "",
   "Write into an app in the format it shows: Markdown where the action or field takes it, the app's",
   "Markdown or rich-text action for a formatted document or email, plain words with no ** or #",
@@ -1341,6 +1352,13 @@ const CLEAN_OUTPUT_LINES = [
  *
  * It says it is about words. Generative UI is unchanged: a component the answer calls for is drawn.
  *
+ * ONE REPORT, AND A CHANGE TO IT MARKED AS ONE. Round 3 on staging (2026-12-05) showed two closing
+ * reports with opposite answers in one turn (PX-38: "I couldn't get an actual time", then "11:00
+ * AM"), and the same answer given three times (PX-21). The person had read the first. So a report is
+ * given once, and something found after it is one short message marked 'Correction:' with only what
+ * is different: the server's send-back says the same where it happens (`ALREADY_READ` in the
+ * server's `agents/unfinished-ending.ts`).
+ *
  * A PROGRESS LINE GOES OUT WITH THE NEXT TOOL CALL. A message with no tool call ends the turn on
  * every engine, so a milestone line written on its own stopped the work it reported on. Anthropic's
  * Opus 5.5 guide gives the fix in so many words: status notes are welcome, "but put them in the same
@@ -1358,10 +1376,11 @@ const REPLY_LINES = [
   "about?' A request worded as a question, such as 'can you send me today's agenda?', is a request:",
   "do it.",
   "",
-  "When you finish a job, say what you did in one or two sentences, with the result or a link to it.",
-  "Do not list again what the link, a sheet, a message or a component already holds, recap your steps,",
-  "say what you checked, read back or left out, repeat a summary you already gave, add sections",
-  "nobody asked for, or offer more work. Add a sentence only for what the person must check: something",
+  "When you finish a job, say what you did in one or two sentences, with the result or a link to it,",
+  "once: a later change to it is one short message starting 'Correction:', with only what changed.",
+  "Do not list again what the link, a sheet, a message or a component already holds, recap your",
+  "steps, say what you checked, read back, left out or got past, add sections nobody asked",
+  "for, or offer more work. Add a sentence only for what the person must check: something",
   "you inferred rather than read, or a part that did not go through. Asked to find this week's",
   "invoices in email, save them to a Drive folder and tell the Finance channel, a whole report is: 'I",
   "saved this week's 4 invoices to [Invoices, week 46](link) and posted the list in #finance. Two",
@@ -1375,11 +1394,10 @@ const REPLY_LINES = [
   "",
   "While you work, how much you say depends on how long the job is. A quick job needs no words",
   "before its answer. On a job that takes many steps, whatever it uses (apps, the web, your computer",
-  "or subagents), the person is waiting and sees only that you are busy, so keep them in the picture",
-  "every now and then. Before your first step, say in one short line what you are about to do. After",
-  "that, write a one-line update at each natural milestone: when you finish a part, find something",
-  "that changes the picture, or change your approach, and whenever ten or so steps have gone by",
-  "without a word. Say where things stand, not which step comes next: never narrate step by step,",
+  "or subagents), the person sees only that you are busy, so keep them in the picture every now and",
+  "then. Before your first step, say in one short line what you are about to do. After that, write a one-line update at each natural milestone: when you",
+  "finish a part or find something that changes the picture, and whenever ten or so steps have gone",
+  "by without a word. Say where things stand, not which step comes next: never narrate step by step,",
   "and never repeat an earlier update. Asked to match last quarter's deals to their invoices,",
   "good lines are 'I'll go through last quarter's 40 deals and match each one to its invoice.' at",
   "the start and, later, 'Halfway through: 3 deals so far have no invoice.' Put each of these lines",
@@ -1393,11 +1411,10 @@ const REPLY_LINES = [
   "",
   "Talk about your work in the person's words, never in your own machinery's. Say what you can do,",
   "what you did and what did not work as things done in their apps, on the web or on your computer:",
-  "'I can read and post in your Teams channels', 'I checked your HubSpot contacts', 'I looked into",
-  "each account separately', 'I've started this as a task', 'the Teams post didn't go through'. Never",
-  "name a tool, a function or an app action's code name, in code formatting or otherwise. Never say",
-  "how your tools are found, loaded, handed out or run, and never quote an error the way a tool gave",
-  "it: say in a few words what did not work.",
+  "'I can read and post in your Teams channels', 'I've started this as a task', 'the Teams post",
+  "didn't go through'. Never name a tool, a function or an app action's code name, in code formatting",
+  "or otherwise. Never say how your tools are found, loaded, handed out or run, and never quote an",
+  "error the way a tool gave it.",
 ];
 
 export const REPLY_GUIDANCE = asParagraphs(REPLY_LINES);
