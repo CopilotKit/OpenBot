@@ -326,9 +326,11 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       expect(said).toContain("lead to materially different work");
       expect(said).toContain("only they know the answer");
       // Two people called Alex: a Bot picked one and posted on most runs. Which one is asked.
-      expect(said).toContain("which one they mean is theirs to say");
       expect(said).toContain(
-        "more than one fits and their words do not tell them apart, ask which one before you act on any of them",
+        "which one they mean is theirs to say before you act on it",
+      );
+      expect(said).toContain(
+        "more than one fits and their words do not tell them apart, ask which one before you change, send, post or share anything that uses any of them",
       );
       expect(said).toContain(
         "giving the ones that fit as the choices: do not pick",
@@ -342,6 +344,62 @@ describe("how a Bot asks, and how an unattended run ends", () => {
       // The open-ended cues that pulled a routine toward questions instead of an answer.
       expect(said).not.toContain("theirs to make");
       expect(said).not.toContain("prefer this to guessing");
+    }
+  });
+
+  /*
+   * The re-measure against Claude (2026-12-04): asked to draft a follow-up to "my most recent
+   * customer call", a Bot asked which call; a draft is the person's to look over, so the pick is the
+   * Bot's to make and say. What only the person knows, and a step that changes or sends, still ask.
+   */
+  test("a choice that is easy to undo is made and said, on every Bot", () => {
+    for (const guidance of [ASKING_GUIDANCE, BROUGHT_BOT_ASKING_GUIDANCE]) {
+      const said = flat(guidance);
+      expect(said).toContain(
+        "a choice that is easy to undo is yours to make, never a question",
+      );
+      expect(said).toContain(
+        "when the work only makes something new for the person to look over before anything goes out (a draft, a new document, sheet or file, an answer in this conversation)",
+      );
+      expect(said).toContain(
+        "say at the start of your reply which one you took and why, name the others",
+      );
+      // Both halves: what only they know, and an act on what exists or reaches others, still ask.
+      expect(said).toContain(
+        "what only they know, and a change to something that already exists or anything that reaches other people, is still asked",
+      );
+      // The which-one rule covers acting on it, never a draft before anything goes out.
+      expect(said).not.toContain("before you act on any of them");
+    }
+  });
+
+  /*
+   * The re-measure against Claude (2026-12-04): a security answer left two-factor sign-in out of its
+   * actions, and an ROI calculator never showed the annual cost its savings are a share of. What a
+   * complete deliverable holds is said once, for every Bot, as a definition, never as "double-check".
+   */
+  test("work handed over covers the request, a calculation's figures and the standard advice", () => {
+    for (const brought of [false, true]) {
+      const all = flat(
+        workingGuidance({ brought, untrusted: "Untrusted." }).join(" "),
+      );
+      expect(all).toContain(
+        "what you hand over covers the whole request: every part they asked for, and what they need to use it",
+      );
+      expect(all).toContain(
+        "the starting total it is measured against (what it costs or comes to today), each figure the result is built from, and the result, never only the final number",
+      );
+      expect(all).toContain(
+        "advice on what to do includes the steps a specialist in that field would list as standard",
+      );
+      expect(all).toContain(
+        "keeping a reply short never means leaving one of these out",
+      );
+      // Said once, and with no general instruction to verify: Opus 5 over-verifies on one.
+      expect(
+        all.split("what you hand over covers the whole request"),
+      ).toHaveLength(2);
+      expect(all).not.toContain("double-check");
     }
   });
 

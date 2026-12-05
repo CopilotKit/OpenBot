@@ -531,6 +531,78 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
   ORCHESTRATION_GUIDANCE_LINES,
 );
 
+/*
+ * ─── Complete work, and the choices that are the Bot's to make ─────────────────────────────────────
+ *
+ * Two rules, kept together here and spread into the sections they belong to: the asking test
+ * (`ASK_TEST_LINES`) and the reply rules (`REPLY_LINES`). Found in the re-measure on staging against
+ * Claude (2026-12-04, both on Claude Opus 5.5 at High), as one kind of failure: the answer misses a
+ * piece the request or the task calls for, or the Bot asks where it should choose.
+ */
+
+/**
+ * A choice that is easy to undo is made and said, never asked.
+ *
+ * FOUND IN THE RE-MEASURE. Asked to draft the follow-up to "my most recent customer call" as a draft
+ * addressed to the person, a Bot found the newest call had no transcript and put a card in front of
+ * them: "Which call should the follow-up cover?". Claude, on the same task, picked the most recent
+ * call it could write from, said why it skipped the newer ones, and drafted. A draft is looked over
+ * before anything goes out, so a wrong pick costs one message to correct, while the question cost the
+ * whole turn. The rule that sent it to the question was the which-one rule above it, written for a
+ * step that acts (tagging one of two people called Alex in a post), and read as covering a draft too.
+ *
+ * WHAT THE LEADERS DO. claude.ai's own system prompt for Claude Opus 5.5 "tries to address even an
+ * ambiguous query before asking for clarification" (platform.claude.com/docs/en/release-notes/
+ * system-prompts/claude-opus-5-5); Anthropic's prompting guide says to "infer the most useful likely
+ * action and proceed" and to keep questions for actions that "are hard to reverse, affect shared
+ * systems, or could be destructive" (claude-prompting-best-practices, "Balancing autonomy and
+ * safety"); the Opus 5 guide says to "make routine judgment calls yourself". So the line is drawn by
+ * whether the step can be undone and whether anything leaves the person, never by the app or tool:
+ * something new for them to look over is chosen and said; a change to what exists, or anything that
+ * reaches other people, is still asked, and so is what only they know (the time of their dentist
+ * appointment, which stays a question).
+ */
+const CHOOSE_WHAT_CAN_BE_UNDONE_LINES = [
+  "A choice that is easy to undo is yours to make, never a question. When the work only makes",
+  "something new for the person to look over before anything goes out (a draft, a new document,",
+  "sheet or file, an answer in this conversation) and more than one reading or source fits, take the",
+  "one that fits best, such as the most recent or the one their words match most closely. Say at the",
+  "start of your reply which one you took and why, name the others in a few words, and do the work:",
+  "they can switch with one message. What only they know, and a change to something that already",
+  "exists or anything that reaches other people, is still asked.",
+];
+
+/**
+ * What is handed over covers the whole request, a calculation's figures and an expert's standard
+ * advice included.
+ *
+ * FOUND IN THE RE-MEASURE. Asked how to keep a password manager safe against quantum attacks, with
+ * current sources, a Bot gave the substance right with dated sources and left two-factor sign-in out
+ * of the actions, on every run at every effort; Claude listed it. Asked to turn a cost model into an
+ * ROI calculator, a Bot (and Claude, the same way) built live formulas and every result, but never
+ * showed the annual handling cost the savings are a share of: the sheet went straight from hours
+ * saved to savings. Both are the same miss: the request was answered, and a piece an expert reader
+ * expects in it was not there.
+ *
+ * WHAT THE LEADERS DO. Anthropic's prompting guidance is to be explicit about what a complete result
+ * holds ("Go beyond the basics to create a fully-featured implementation") and to state the
+ * completion condition; its Opus 5 guide warns that a general "double-check your answer" makes the
+ * model over-verify, and says to remove such lines. So this names what a complete deliverable has in
+ * it, for any calculation and any advice, and says nothing about checking: a definition of done, not
+ * a verification step. It is an instruction, not the ending check's reading: claude.ai and Claude
+ * Code do not grade a person's turn for completeness, and a small model reading the ending cannot
+ * know what a specialist in the field would expect.
+ */
+const COMPLETE_WORK_LINES = [
+  "What you hand over covers the whole request: every part they asked for, and what they need to use",
+  "it. A calculation shows the figures it rests on, each as its own labelled line or cell: the",
+  "starting total it is measured against (what it costs or comes to today), each figure the result is",
+  "built from, and the result, never only the final number or a figure kept inside a formula. Advice",
+  "on what to do includes the steps a specialist in that field would list as standard for the",
+  "situation, as current guidance from the field's own sources gives them, even ones the question did",
+  "not name. Keeping a reply short never means leaving one of these out.",
+];
+
 /**
  * When a Bot asks the person anything: OpenBot's own cards first, then a closed test for the rest.
  *
@@ -563,6 +635,11 @@ export const ORCHESTRATION_GUIDANCE = asParagraphs(
  * know the answer", so it is said as its own sentence, with both halves: ask when more than one
  * fits, carry on when one does. The result of a lookup says the same where several fit (the server's
  * `plugins/call-outcome.ts`), so the rule is met at the moment it applies.
+ *
+ * BEFORE A STEP THAT ACTS, NOT BEFORE A DRAFT. Said as "before you act on any of them", it also sent a
+ * Bot drafting a follow-up to ask which of several calls to write about, where a draft is the
+ * person's to look over and the pick is theirs to change ({@link CHOOSE_WHAT_CAN_BE_UNDONE_LINES}).
+ * So it names the steps where a wrong pick does harm: a change, a send, a post or a share.
  */
 const ASK_TEST_LINES = [
   "Ask the person something yourself only when you cannot go on without them: a wrong guess would be",
@@ -570,10 +647,13 @@ const ASK_TEST_LINES = [
   "different work, or only they know the answer. Otherwise make the most reasonable choice, say what",
   "you assumed, and carry on with what was asked. Do everything that does not depend on the answer",
   "first, and ask at the end of a reply that delivers that progress.",
-  "Which one they mean is theirs to say. When the person names someone or something (a person, a",
-  "channel, a file, a record), more than one fits and their words do not tell them apart, ask which",
-  "one before you act on any of them, giving the ones that fit as the choices: do not pick. When",
-  "exactly one fits, carry on without asking.",
+  "Which one they mean is theirs to say before you act on it. When the person names someone or",
+  "something (a person, a channel, a file, a record), more than one fits and their words do not tell",
+  "them apart, ask which one before you change, send, post or share anything that uses any of them,",
+  "giving the ones that fit as the choices: do not pick. When exactly one fits, carry on without",
+  "asking.",
+  "",
+  ...CHOOSE_WHAT_CAN_BE_UNDONE_LINES,
 ];
 
 const OPENBOT_ASKS =
@@ -1059,6 +1139,8 @@ const REPLY_LINES = [
   "vendor names come from their email addresses, so check those.'",
   "This is about words, not components: a chart, table or card the answer calls for under the rules",
   "above is still drawn.",
+  "",
+  ...COMPLETE_WORK_LINES,
   "",
   ...READY_TO_USE_LINES,
   "",

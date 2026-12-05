@@ -1,7 +1,7 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { z } from "zod";
 import { ToolLine } from "@/components/channels/tool-line";
-import { PUT_TO } from "@/lib/copilot/markers";
+import { NOT_ASKED, PUT_TO } from "@/lib/copilot/markers";
 import { saidItWentAhead } from "@/lib/plugins/tool-result";
 
 /**
@@ -38,11 +38,22 @@ function reached(result: unknown): boolean {
   return saidItWentAhead(result, PUT_TO);
 }
 
+/**
+ * Whether the question was put to nobody because the Bot could settle it itself: a choice that is
+ * easy to undo, or something its tools can find. The Bot then chooses and says which in its reply,
+ * so the call is drawn as nothing at all. Drawn as "Asked you" and Blocked, it read as a question
+ * the person had missed, about a choice they were never meant to make.
+ */
+export function settledInstead(result: unknown): boolean {
+  return result !== undefined && saidItWentAhead(result, NOT_ASKED);
+}
+
 export function EscalationTool() {
   useRenderTool({
     name: "ask_person",
     parameters,
     render: ({ parameters: given, result, status }) => {
+      if (settledInstead(result)) return null;
       const running = status !== "complete" && result === undefined;
       return (
         <ToolLine
