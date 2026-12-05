@@ -830,13 +830,14 @@
  * row with no orb of its own): the waiting arcs a Bot's orb wears, mirrored, coming out of the
  * title as the orb's come out of the orb. They are drawn round a point in the title's first letter
  * (4.5px in, at the line's middle) and sit at that letter's upper-left corner, as the orb's sit at
- * its upper right: the 60° about half past ten. Their shape is the orb's, scaled to the letter:
+ * its upper right: the 60° about twenty past ten, the orb's half past one mirrored and turned 5°
+ * down toward the line, where it reads best by eye. Their shape is the orb's, scaled to the letter:
  * the near arc 2.25px clear of the letter's corner (6.6px out), as the orb's is of the orb's edge,
  * the far one 3px past it, so the pair reads as short as it does round an orb. Drawn at the orb's
  * radii, with no orb inside, they read long and flat, and from below the title's start, not out of
  * it. In the dot's color (`--primary`: near black in light, near white in dark), the far arc a
  * shade fainter and half the weight, both fading out at their ends as the orb's do. They reach
- * 1-2px above the line, into the row's own padding, and about 7px before the title, clear of the
+ * 1-2px above the line, into the row's own padding, and about 8px before the title, clear of the
  * Bot's guide line. The box hangs off a place of no width before the title.
  */
 .waiting-arcs-left {
@@ -857,13 +858,13 @@
     transparent var(--arcs-reach)
   );
   -webkit-mask-image: conic-gradient(
-    from 285deg at var(--arcs-reach) var(--arcs-reach),
+    from 280deg at var(--arcs-reach) var(--arcs-reach),
     transparent 0deg,
     #000 9deg 51deg,
     transparent 60deg
   );
   mask-image: conic-gradient(
-    from 285deg at var(--arcs-reach) var(--arcs-reach),
+    from 280deg at var(--arcs-reach) var(--arcs-reach),
     transparent 0deg,
     #000 9deg 51deg,
     transparent 60deg

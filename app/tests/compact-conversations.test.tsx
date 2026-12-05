@@ -198,7 +198,7 @@ test("where Bots are orbs, an unread conversation's orb wears the arcs and its r
   }
 });
 
-test("where there is no lone orb to wear the arcs, an unread row keeps its dot, but under its Bot the arcs stand left of its title", () => {
+test("where there is no lone orb to wear the arcs, an unread row keeps its dot, but under its Bot the arcs are at its title's corner", () => {
   const group = compactRow(
     { unread: true, participantIds: ["bot-1", "bot-2"] },
     "orb",
@@ -210,8 +210,8 @@ test("where there is no lone orb to wear the arcs, an unread row keeps its dot, 
     expect((each as HTMLElement).dataset.state).toBe("idle");
   group.unmount();
 
-  // Under its Bot: no dot, nor a place kept for one; the arcs hang just before the title, unseen by a
-  // screen reader as the dot was.
+  // Under its Bot: no dot, nor a place kept for one; the arcs hang from just before the title, at its
+  // first letter's upper-left corner, unseen by a screen reader as the dot was.
   const underItsBot = compactRow({ unread: true, avatar: false }, "orb");
   expect(
     underItsBot.container.querySelector("[data-slot=unread-dot]"),
