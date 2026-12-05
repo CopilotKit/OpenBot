@@ -263,7 +263,7 @@ export const UpdateComputerResponse = zod.object({
 });
 
 /**
- * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready or unreachable. Reading it never starts the computer.
+ * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready, unreachable, or failed (it tried to start and can't, with the reason). Reading it never starts the computer.
  * @summary Read a Bot's computer
  */
 
@@ -288,16 +288,30 @@ export const GetComputerResponse = zod.object({
   state: zod
     .string()
     .describe(
-      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is the only one that is something wrong.",
+      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is one the server can't ask about. failed is one that tried to start and can't: it crashed again after a few tries, or didn't come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.",
     ),
   reason: zod
     .string()
     .optional()
-    .describe("Why it is unreachable, written for an administrator."),
+    .describe(
+      "Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.",
+    ),
+  reasonCode: zod
+    .string()
+    .optional()
+    .describe(
+      "Why a computer can't start. disk_full: its disk is full. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+    ),
+  recoverable: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.",
+    ),
 });
 
 /**
- * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. The audit trail records a computer resumed this way.
+ * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. A failed computer whose failure is recoverable is started afresh, as Try again asks; one that isn't answers failed as it is. The audit trail records a computer resumed this way.
  * @summary Start a Bot's computer
  */
 
@@ -334,12 +348,26 @@ export const WakeComputerResponse = zod.object({
   state: zod
     .string()
     .describe(
-      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is the only one that is something wrong.",
+      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is one the server can't ask about. failed is one that tried to start and can't: it crashed again after a few tries, or didn't come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.",
     ),
   reason: zod
     .string()
     .optional()
-    .describe("Why it is unreachable, written for an administrator."),
+    .describe(
+      "Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.",
+    ),
+  reasonCode: zod
+    .string()
+    .optional()
+    .describe(
+      "Why a computer can't start. disk_full: its disk is full. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+    ),
+  recoverable: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.",
+    ),
 });
 
 /**
@@ -635,12 +663,26 @@ export const GetComputerScreenshotResponse = zod.union([
       state: zod
         .string()
         .describe(
-          "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is the only one that is something wrong.",
+          "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is one the server can't ask about. failed is one that tried to start and can't: it crashed again after a few tries, or didn't come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.",
         ),
       reason: zod
         .string()
         .optional()
-        .describe("Why it is unreachable, written for an administrator."),
+        .describe(
+          "Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.",
+        ),
+      reasonCode: zod
+        .string()
+        .optional()
+        .describe(
+          "Why a computer can't start. disk_full: its disk is full. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+        ),
+      recoverable: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Set when state is failed: whether starting it again may work. See ComputerStatus.",
+        ),
     })
     .describe(
       "A computer that is asleep or starting, which reading its screen does not wake.",
