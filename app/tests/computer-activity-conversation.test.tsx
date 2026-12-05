@@ -648,14 +648,22 @@ test("a command that waits for approval shows once the person allows it and its 
   const user = await ask(view, "What's the date on my computer?");
 
   // Waiting on the person: nothing has run, so nothing is in Activity.
-  await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+  const allow = await view.findByRole(
+    "button",
+    { name: "Allow once" },
+    { timeout: 5000 },
   );
   expect(
     activityOf(view).getByText(
       "Nothing yet. Pages the Bot opens, commands it runs and files it reads appear here.",
     ),
   ).toBeTruthy();
+  /*
+   * Allowed. The server's turn is over by the next read of the queue, which now reads the
+   * conversation again by itself (`finishedInConversation`), so its result may show before the
+   * channel announces the reply.
+   */
+  await user.click(allow);
 
   // The continuation's reply is announced on the channel, and the open conversation reads it back.
   act(() => {

@@ -146,7 +146,14 @@ export function failingTests(log: string): string[] {
         line,
       );
     const cargo = /^test (\S+) \.\.\. FAILED$/.exec(line);
-    const name = bun?.[1] ?? pytest?.[1] ?? playwright?.[1] ?? cargo?.[1];
+    // Named as scripts/flaky-tests.ts names a test, so both write to one issue: without the go a
+    // retry adds.
+    const name = (
+      bun?.[1] ??
+      pytest?.[1] ??
+      playwright?.[1] ??
+      cargo?.[1]
+    )?.replace(/ \((?:attempt \d+|retry #\d+)\)$/, "");
     if (name) found.add(name.trim());
   }
   return [...found];

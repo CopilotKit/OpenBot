@@ -1,13 +1,9 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type {
-  Browser,
-  BrowserType,
-  Page,
-  WebSocketRoute,
-} from "playwright-core";
+import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import { compile } from "tailwindcss";
+import { launchBrowserEngines } from "./browser-engines";
 import { test } from "./renderer-crash";
 
 /**
@@ -26,7 +22,7 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/roster-working.test.tsx
  *
- * Chromium always, WebKit too when `OPENBOT_APP_ENGINES` names it; light and dark. With
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both, light and dark. With
  * OPENBOT_APP_SHOTS=<dir> it saves each moment as roster-working-<engine>-<theme>-<screen>-<moment>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -168,10 +164,11 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 });
 
 afterAll(async () => {
