@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
@@ -28,6 +28,7 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Admin → AI providers: an admin changes the organization's AI, disconnects it and connects another,

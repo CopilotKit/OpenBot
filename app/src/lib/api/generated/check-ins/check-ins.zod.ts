@@ -638,7 +638,7 @@ export const RunCheckInResponse = zod
   );
 
 /**
- * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot's, so a client keeps its own check on each item's botId. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what check-ins found
  */
 
@@ -651,6 +651,9 @@ export const ListCheckInItemsParams = zod.object({
     ),
 });
 
+export const listCheckInItemsQueryBotIdMax = 200;
+
+export const listCheckInItemsQueryBotIdRegExp = new RegExp("\\S");
 export const listCheckInItemsQueryLimitDefault = 50;
 export const listCheckInItemsQueryLimitMax = 100;
 
@@ -659,6 +662,13 @@ export const listCheckInItemsQueryCursorMax = 4096;
 export const listCheckInItemsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListCheckInItemsQueryParams = zod.object({
+  botId: zod
+    .string()
+    .min(1)
+    .max(listCheckInItemsQueryBotIdMax)
+    .regex(listCheckInItemsQueryBotIdRegExp)
+    .optional()
+    .describe("Only this Bot's. Every Bot's when absent."),
   limit: zod
     .int()
     .min(1)

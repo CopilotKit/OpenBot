@@ -2,18 +2,28 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { ConsentHandoffDialog } from "@/components/plugins/consent-handoff";
 import { desktopShell } from "@/lib/desktop/shell";
+import { embedConfig } from "@/lib/embed/config";
 import { failureOf } from "@/lib/load-failure";
-import { markConnectReturn } from "@/lib/plugins/connect-return";
+import {
+  forgetConnectReturn,
+  markConnectReturn,
+} from "@/lib/plugins/connect-return";
 import {
   brokeredConsentFor,
   type ConsentHandoff,
   consentHandoffAddress,
   storeConsentHandoff,
 } from "@/lib/plugins/consent-handoff";
+import {
+  holdConsentTab,
+  releaseConsentTab,
+  signsInInThisWindow,
+} from "@/lib/plugins/consent-tab";
 import { finishInBackground } from "@/lib/plugins/finish-on-return";
 import {
   connectAccountMutationOptions,
   connectAnotherAccountMutationOptions,
+  invalidateAppConnection,
 } from "@/lib/plugins/mutations";
 import { pluginKeys } from "@/lib/plugins/queries";
 
@@ -152,8 +162,12 @@ export function useConnectInNewTab(
    * guarantee by a different route.
    */
   const claimTab = (): Window | null => {
+    // A Home Screen web app has no tabs: its sign-in goes in this window (`signsInInThisWindow`).
+    if (signsInInThisWindow()) return null;
     const tab = window.open("", "_blank");
     if (tab) tab.opener = null;
+    // Embedded, the press then asks for the page that closes this tab (lib/plugins/consent-tab.ts).
+    holdConsentTab(tab);
     return tab;
   };
 
@@ -178,8 +192,23 @@ export function useConnectInNewTab(
     }
     const tab = claimTab();
     handle.current = tab;
-    markConnectReturn(tab, serverId, here());
+    markConnectReturn(noteTab(tab), serverId, here());
     void during(ask(serverId, tab));
+  };
+
+  /*
+   * WHERE THE NOTE GOES: the claimed tab, or, in a Home Screen web app, this window, which is where
+   * the sign-in will come back to (`signsInInThisWindow`).
+   */
+  const noteTab = (tab: Window | null) =>
+    signsInInThisWindow() ? window : tab;
+
+  /** The press ended with nothing to sign in to: the claimed tab goes, and so does this window's note. */
+  const endUnused = (tab: Window | null) => {
+    tab?.close();
+    releaseConsentTab(tab);
+    handle.current = null;
+    if (signsInInThisWindow()) forgetConnectReturn();
   };
 
   /**
@@ -195,17 +224,14 @@ export function useConnectInNewTab(
     const tab = claimTab();
     handle.current = tab;
     const from = here();
-    const unused = () => {
-      tab?.close();
-      handle.current = null;
-    };
+    const unused = () => endUnused(tab);
     return during(
       first().then((serverId) => {
         if (serverId === null) {
           unused();
           return;
         }
-        markConnectReturn(tab, serverId, from);
+        markConnectReturn(noteTab(tab), serverId, from);
         return ask(serverId, tab);
       }, unused),
     );
@@ -222,20 +248,19 @@ export function useConnectInNewTab(
     try {
       start = await connect.mutateAsync(serverId);
     } catch {
-      tab?.close();
-      handle.current = null;
+      endUnused(tab);
       return;
     }
     /*
      * ALREADY CONNECTED: the account was held at the vendor with no row here, and the route
-     * recorded it on this press. There is no page to visit, so the claimed tab goes, and every
-     * query is refetched once, as the card does on its own connected edge. Whoever drew the
-     * button reads the new row there, and the Bot's next turn is asked against it.
+     * recorded it on this press. There is no page to visit, so the claimed tab goes, and the app's
+     * reads are refetched once (`invalidateAppConnection`), as the card does on its own connected
+     * edge. Whoever drew the button reads the new row there, and the Bot's next turn is asked
+     * against it.
      */
     if (start !== null && "connected" in start) {
-      tab?.close();
-      handle.current = null;
-      void queryClient.invalidateQueries();
+      endUnused(tab);
+      void invalidateAppConnection(queryClient);
       return;
     }
     /*
@@ -244,8 +269,7 @@ export function useConnectInNewTab(
      * that has the form, beats a button that silently does nothing.
      */
     if (start === null) {
-      tab?.close();
-      handle.current = null;
+      endUnused(tab);
       setNeedsKey(true);
       return;
     }
@@ -254,15 +278,25 @@ export function useConnectInNewTab(
      * THROUGH COMPOSIO, OPENBOT'S STEP COMES FIRST: what the next pages will say, for a countdown,
      * and then the sign-in. Anything else goes straight there.
      */
-    const consent = await brokeredConsentFor(queryClient, serverId);
+    /*
+     * Embedded in another app's page, there is no step first: its page lives on the host's origin,
+     * which serves the host app and not OpenBot's, so the tab goes straight to the sign-in
+     * (lib/plugins/consent-tab.ts).
+     */
+    const consent = embedConfig()
+      ? null
+      : await brokeredConsentFor(queryClient, serverId);
     /*
      * IN OPENBOT DESKTOP'S WINDOW THE STEP IS A DIALOG HERE, and the sign-in opens after it. The
      * window opens no tab of its own: its tab is a stand-in that hands its address to the person's
      * browser, and the browser has none of this window's storage, so the step's own page
      * (`/connecting`) would open nowhere. The stand-in is held until the countdown ends or Continue
      * now is pressed, and then pointed at the sign-in exactly as it was before the step.
+     *
+     * The same in a Home Screen web app, which has no tab for the page: the dialog, then this window
+     * goes to the sign-in, as Connections' own Connect does.
      */
-    if (consent && desktopShell()) {
+    if (consent && (desktopShell() || signsInInThisWindow())) {
       held.current = tab;
       setHandoff({ ...consent, url: authorizationUrl });
       return;
@@ -278,6 +312,15 @@ export function useConnectInNewTab(
 
   /** Send the claimed tab to `destination`, and watch for the person to come back from it. */
   const leaveFor = (tab: Window | null, destination: string) => {
+    /*
+     * A Home Screen web app goes there itself, and comes back to the app's page, which goes back to
+     * where Connect was pressed once the account is connected (lib/plugins/connect-return.ts).
+     */
+    if (signsInInThisWindow()) {
+      window.location.assign(destination);
+      return;
+    }
+    releaseConsentTab(tab);
     setWaiting(true);
     if (tab) tab.location.replace(destination);
     // The tab was blocked. The url is still good, so offer it as something to click.
@@ -293,9 +336,8 @@ export function useConnectInNewTab(
   // Cancel opens nothing: the held tab goes, and nothing is left waiting for it.
   const cancelHandoff = () => {
     setHandoff(null);
-    held.current?.close();
+    endUnused(held.current);
     held.current = null;
-    handle.current = null;
   };
   const consentStep = createElement(ConsentHandoffDialog, {
     handoff,

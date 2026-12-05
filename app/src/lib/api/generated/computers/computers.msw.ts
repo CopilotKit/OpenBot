@@ -143,6 +143,8 @@ export const getGetComputerScreenshotResponseMock = (): ComputerScreenshot => ({
   state: "absent",
 });
 
+export const getGetComputerScreenshotImageResponseMock = () => ({});
+
 export const getGetComputerPageFrameResponseMock =
   (): ComputerPageFrameAnswer => ({ frame: null });
 
@@ -570,6 +572,38 @@ export const getGetComputerScreenshotMockHandler = (
           : getGetComputerScreenshotResponseMock(),
         { status: 200 },
       );
+    },
+    options,
+  );
+};
+
+export const getGetComputerScreenshotImageMockHandler = (
+  overrideResponse?:
+    | Blob
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<Blob> | Blob),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/computers/:botId/screenshot/image",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      const binaryBody =
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetComputerScreenshotImageResponseMock();
+      return new HttpResponse(binaryBody, {
+        status: 200,
+        headers: { "Content-Type": "image/jpeg" },
+      });
     },
     options,
   );
@@ -1328,6 +1362,7 @@ export const getComputersMock = () => [
   getGetWorkspaceSnapshotsMockHandler(),
   getRestoreComputerMockHandler(),
   getGetComputerScreenshotMockHandler(),
+  getGetComputerScreenshotImageMockHandler(),
   getGetComputerPageFrameMockHandler(),
   getReadComputerPageMockHandler(),
   getGetComputerControlMockHandler(),

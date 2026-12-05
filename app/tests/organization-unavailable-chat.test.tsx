@@ -46,8 +46,12 @@ afterAll(async () => {
   await stop();
 });
 
-const BACKEND_UNREACHABLE =
-  "OpenBot couldn't reach its backend, so your message wasn't sent. Try again, or quit and reopen OpenBot.";
+/**
+ * A run the server answered with a fault (500): the backend was reached, so it says the backend
+ * couldn't start the turn, never that it couldn't be reached (stopped-turn.ts `RUN_NOT_STARTED`).
+ */
+const SERVER_FAULT =
+  "OpenBot's backend couldn't start this turn, so your message wasn't sent. Try again, or ask an admin if it keeps happening.";
 const CHOICES_FAILED = "Couldn't load the choices. Try again in a moment.";
 /** The server's sentence for a person over its limit (429). */
 const TOO_MANY = "Too many call attempts. Try again in a moment.";
@@ -471,7 +475,7 @@ describe.skipIf(!asked)(
               .getByTestId("transcript-stopped")
               .waitFor({ timeout: 15_000 });
             await style(page);
-            seen.conversation = await drawn(page, BACKEND_UNREACHABLE);
+            seen.conversation = await drawn(page, SERVER_FAULT);
           } finally {
             await page.close();
           }
@@ -496,7 +500,7 @@ describe.skipIf(!asked)(
               .getByTestId("bot-chat-stopped")
               .waitFor({ timeout: 15_000 });
             await style(page);
-            seen.botPage = await drawn(page, BACKEND_UNREACHABLE);
+            seen.botPage = await drawn(page, SERVER_FAULT);
           } finally {
             await page.close();
           }

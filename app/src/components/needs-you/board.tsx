@@ -1,4 +1,3 @@
-import { IconChevronDown } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
@@ -7,10 +6,12 @@ import {
   useWaitingByBot,
 } from "@/components/approvals/waiting";
 import { useWaitingOnYou } from "@/components/bot-profile/attention";
+import { IconChevronDown } from "@/components/icons";
 import { PageSection } from "@/components/layout/page-shell";
 import { SuggestionRow } from "@/components/suggestions/suggestion-row";
 import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
@@ -174,6 +175,11 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                 bot={bot(botId)}
                 botId={botId}
                 key={botId}
+                /*
+                 * Only rows that wait on the person, and that the badge counts, say how long they
+                 * have waited. Anything else gets no note: never "nothing waiting on you" above rows,
+                 * which read as broken while the badge's count was still loading.
+                 */
                 note={
                   group.times.length && waitingOn(botId)
                     ? `waiting since ${relativeTime(
@@ -181,7 +187,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                           Date.parse(at) < Date.parse(first) ? at : first,
                         ),
                       )}`
-                    : "nothing waiting on you"
+                    : undefined
                 }
               >
                 {group.rows}
@@ -279,20 +285,26 @@ function BotGroup({
 }: {
   bot: GroupBot;
   botId: string;
-  note: string;
+  note?: string;
   children: ReactNode[];
 }) {
   const name = bot?.name ?? "Your Bot";
   return (
-    <div
-      // The page's own card: white on the off-white page, borderless in the dark, as PageRows is.
-      className="overflow-hidden rounded-lg border border-border bg-card dark:border-transparent"
+    <Card
+      // The page's own card: white on the off-white page, as PageRows is.
+      className="overflow-hidden"
       data-needs-you-bot={botId}
     >
       <div className="flex items-center gap-2.5 border-border border-b bg-muted px-3.5 py-2.5">
         <BotOrb name={name} seed={bot?.avatarSeed || botId} size={22} />
-        <span className="font-semibold text-[13px]">{name}</span>
-        <span className="truncate text-muted-foreground text-xs">· {note}</span>
+        <span className="min-w-0 font-semibold text-sm [overflow-wrap:anywhere]">
+          {name}
+        </span>
+        {note ? (
+          <span className="truncate text-muted-foreground text-xs">
+            · {note}
+          </span>
+        ) : null}
       </div>
       <div className="flex flex-col">
         {children.map((row, index) => (
@@ -304,7 +316,7 @@ function BotGroup({
           </Fragment>
         ))}
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -337,7 +349,7 @@ function FoundGroup({
   if (folded)
     rows.push(
       <button
-        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-muted-foreground text-[13px] hover:bg-muted"
+        className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-muted-foreground text-sm outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
         key="more"
         onClick={() => setExpanded(true)}
         type="button"

@@ -198,7 +198,7 @@ async function promoteWithMaintenance(f: ReturnType<typeof cluster>) {
       phases.push(entry.phase);
     },
     before: await serverDeployment(target, f.run),
-    maintenance: true,
+    quiesce: true,
     backup: async () => {
       backedUpAt = f.state.now;
     },
@@ -233,5 +233,92 @@ describe("quiescing the server before a backup", () => {
     const promotion = await promoteWithMaintenance(f);
     expect((await promotion.result).phase).toBe("accepted");
     expect(f.state.deleteWaits[0]).toContain("--timeout=900s");
+  });
+});
+
+/**
+ * What a release's policy asks of a promotion, as the operator's tool runs one (it passes neither
+ * `quiesce` nor `freshBackup`, so the candidate's policy decides). `rollbackCompatible: false` says
+ * recovery is restoring the backup, so the backup is taken; only `requiresDowntime` stops the server.
+ */
+describe("a promotion decided by the release's policy", () => {
+  async function promote(policy: {
+    requiresDowntime: boolean;
+    rollbackCompatible: boolean;
+  }) {
+    const f = cluster(undefined, 30);
+    f.candidate.upgrade.requiresDowntime = policy.requiresDowntime;
+    f.candidate.compatibility.database.rollbackCompatible =
+      policy.rollbackCompatible;
+    f.candidate.upgrade.recovery = policy.rollbackCompatible
+      ? "restart-previous"
+      : "restore-backup";
+    const target = {
+      namespace: "customer",
+      release: "openbot",
+      cwd: "/tmp",
+      timeoutSeconds: 300,
+    };
+    const scaled: string[] = [];
+    const run: KubeRunner = (command, options) => {
+      if (command[3] === "scale") scaled.push(command.at(-1) ?? "");
+      return f.run(command, options);
+    };
+    const phases: string[] = [];
+    let backups = 0;
+    const journal = await runPromotion({
+      target,
+      run,
+      candidate: f.candidate,
+      journal: {
+        operation: "test",
+        phase: "prepared",
+        fromVersion: "v0.2.0",
+        toVersion: f.candidate.version,
+        namespace: target.namespace,
+        release: target.release,
+        backupReference: "snapshot:before-upgrade",
+        databaseMayHaveChanged: false,
+        recovery: "restore a backup",
+      },
+      save: (entry) => {
+        phases.push(entry.phase);
+      },
+      before: await serverDeployment(target, run),
+      backup: async () => {
+        backups++;
+      },
+      apply: f.apply,
+      declaredSuspension: async () => new Set(),
+    });
+    return { journal, phases, scaled, backups };
+  }
+
+  test("no downtime and restore-backup recovery: backed up with the server serving, never scaled", async () => {
+    const promotion = await promote({
+      requiresDowntime: false,
+      rollbackCompatible: false,
+    });
+    expect(promotion.journal.phase).toBe("accepted");
+    expect(promotion.backups).toBe(1);
+    expect(promotion.scaled).toEqual([]);
+    expect(promotion.phases).toEqual([
+      "prepared",
+      "backing-up",
+      "promoting",
+      "verifying",
+      "accepted",
+    ]);
+  });
+
+  test("downtime declared: the server stops before the backup", async () => {
+    const promotion = await promote({
+      requiresDowntime: true,
+      rollbackCompatible: false,
+    });
+    expect(promotion.journal.phase).toBe("accepted");
+    expect(promotion.backups).toBe(1);
+    expect(promotion.scaled[0]).toBe("--replicas=0");
+    expect(promotion.phases).toContain("quiescing");
   });
 });

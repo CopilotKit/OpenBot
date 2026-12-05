@@ -27,7 +27,7 @@ import { queryClient } from "@/query-client";
 
 /**
  * A conversation with a Bot, as a page of its own for run-ended-unheard-layout.test.tsx (and
- * stopped-command-layout.test.tsx) to bundle and load in a browser: the real conversation in the app's real frame (its sidebar and inset panel, as
+ * stopped-command-layout.test.tsx and question-answer-prompt-browser.test.tsx) to bundle and load in a browser: the real conversation in the app's real frame (its sidebar and inset panel, as
  * `routes/_authed/_app.tsx` draws them), with the runtime client the app uses. What the server
  * answers comes from the test's server.
  *

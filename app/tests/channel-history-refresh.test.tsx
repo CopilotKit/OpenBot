@@ -1221,6 +1221,43 @@ test("a first ready stale refresh still retries and renders a later stored messa
   ]);
 }, 3000);
 
+/*
+ * A BOT'S LINE ALREADY ON SCREEN IS READ FOR ONCE. The list announces every Bot reply, and the
+ * conversation reads its history to bring the reply in. When the reply is already there (it streamed
+ * in, or an earlier read brought it), the read brings nothing new, and that used to count as the store
+ * being behind: the whole history was read twice more, 750 ms and 1.5 s later, for every reply. On a
+ * long conversation that is the store building hundreds of messages three times over for nothing.
+ */
+test("a Bot's reply the list announces, already on screen, is read for once in a long conversation, not three times", async () => {
+  const long: Message[] = Array.from({ length: 400 }, (_, turn) =>
+    turn % 2 === 0
+      ? { id: `asked-${turn}`, role: "user", content: `Question ${turn}` }
+      : {
+          id: `answered-${turn}`,
+          role: "assistant",
+          content: `Answer ${turn}: ${"the details of the answer ".repeat(20)}`,
+        },
+  );
+  const newest = long.at(-1) as Message & { content: string };
+  const view = mounting(async () => stored(long), long);
+  await view.findByText(/Answer 399:/);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+  });
+  const before = historyReads.length;
+
+  // The list announces the reply on screen, cut as the list cuts it: the conversation reads once,
+  // and that read is the last.
+  await announce(1, channel, { text: `${newest.content.slice(0, 199)}…` });
+  await waitFor(() => expect(historyReads.length - before).toBe(1));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+  });
+  expect(historyReads.length - before).toBe(1);
+  expect(currentAgent().messages).toHaveLength(400);
+  expect(view.queryByText(unavailable)).toBeNull();
+}, 10_000);
+
 test("mixed history, exhausted failure, and recovery update the notice without duplicating messages", async () => {
   const view = await mounted();
   await act(async () => currentAgent().addMessage(local));

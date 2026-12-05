@@ -16,6 +16,7 @@ import {
   listSharedUseRequests,
 } from "@/lib/api/generated/shared-use/shared-use";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { hinted } from "@/lib/live/hinted";
 import { teamName } from "@/lib/teams/names";
 
 /**
@@ -86,7 +87,8 @@ export function sharedUseRequestsQueryOptions(enabled: boolean) {
     queryKey: sharedUseKeys.requests(),
     queryFn: ({ signal }) => waitingRequests(signal),
     enabled,
-    refetchInterval: 10_000,
+    // A request made or decided is announced (`grants`): read again then, not every ten seconds.
+    ...hinted("grants"),
   });
 }
 

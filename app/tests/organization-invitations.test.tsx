@@ -63,6 +63,12 @@ import {
 } from "@/lib/organizations/words";
 import { SectionProvider } from "@/lib/sections";
 import { queryClient } from "@/query-client";
+import {
+  chooseInSubmenu,
+  ORGANIZATION_ROW,
+  openAccountSubmenu,
+  organizationRow,
+} from "./account-menu";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -612,6 +618,14 @@ async function open(start: string) {
       );
       return view.findByRole("menu");
     },
+    /** The account menu, then its organization row: the switcher's own menu. */
+    async openSwitcher() {
+      await person.click(
+        await view.findByRole("button", { name: /Dana Fresh/ }),
+      );
+      const menu = await view.findByRole("menu");
+      return openAccountSubmenu(view, person, menu, ORGANIZATION_ROW);
+    },
   };
 }
 
@@ -886,23 +900,22 @@ describe("reading", () => {
 });
 
 describe("the account menu", () => {
-  test("offers the organization's settings, marks nothing as waiting when nothing is, and counts the invitations that are", async () => {
+  test("switches between organizations, the person's own called Personal, marks nothing as waiting when nothing is, and counts the invitations that are, on the organization row too", async () => {
     const app = await open("/");
-    let menu = await app.openAccountMenu();
+    let menu = await app.openSwitcher();
     expect(
       within(menu)
         .getAllByRole("menuitemradio")
         .map((choice) => choice.textContent),
-    ).toEqual(["Dana's organization", "Acme"]);
+    ).toEqual(["Personal", "Acme"]);
     expect(within(menu).queryByRole("menuitem", { name: /Invitations/ })).toBe(
       null,
     );
-    await app.person.click(
-      within(menu).getByRole("menuitem", { name: "Organization settings" }),
-    );
-    await waitFor(() =>
-      expect(app.router.state.location.pathname).toBe("/settings/organization"),
-    );
+    // Its settings are in Settings, not here.
+    expect(menu.textContent).not.toContain("Organization settings");
+    // Closed: the switcher, then the account menu.
+    await app.person.keyboard("{Escape}");
+    await app.person.keyboard("{Escape}");
 
     // Two arrive, and one of them has already run out of time: one is waiting.
     server.received = [
@@ -910,14 +923,27 @@ describe("the account menu", () => {
       received("inv_2", "expired", -1),
     ];
     await queryClient.invalidateQueries();
-    menu = await app.openAccountMenu();
+    const account = await app.openAccountMenu();
+    await waitFor(() =>
+      expect(
+        organizationRow(account).querySelector(
+          "[data-slot=invitations-waiting]",
+        )?.textContent,
+      ).toBe("1, 1 invitations waiting"),
+    );
+    menu = await openAccountSubmenu(
+      app.view,
+      app.person,
+      account,
+      ORGANIZATION_ROW,
+    );
     const entry = await within(menu).findByRole("menuitem", {
       name: /Invitations/,
     });
     expect(
       entry.querySelector("[data-slot=invitations-waiting]")?.textContent,
     ).toBe("1, 1 waiting");
-    await app.person.click(entry);
+    await chooseInSubmenu(app.person, entry);
     await waitFor(() =>
       expect(app.router.state.location.pathname).toBe("/invitations"),
     );
@@ -948,10 +974,10 @@ describe("the account menu", () => {
         ).toBe("error"),
       { timeout: 5_000 },
     );
-    const menu = await app.openAccountMenu();
+    const menu = await app.openSwitcher();
     const entry = within(menu).getByRole("menuitem", { name: /Invitations/ });
     expect(entry.querySelector("[data-slot=invitations-waiting]")).toBe(null);
-    await app.person.click(entry);
+    await chooseInSubmenu(app.person, entry);
     // The page reads them again, with its own retry.
     expect(
       (await app.view.findByRole("alert", undefined, { timeout: 5_000 }))
@@ -974,8 +1000,9 @@ describe("the account menu", () => {
         (item) => item.querySelector("[data-slot=strip-label]")?.textContent,
       );
     await waitFor(() => expect(marked()).toEqual(["Bots"]));
-    const menu = await app.openAccountMenu();
-    await app.person.click(
+    const menu = await app.openSwitcher();
+    await chooseInSubmenu(
+      app.person,
       await within(menu).findByRole("menuitem", { name: /Invitations/ }),
     );
     await waitFor(() =>
@@ -989,11 +1016,13 @@ describe("the account menu", () => {
 
   test("coming back to the window, which stayed shown, picks up a membership and an invitation made elsewhere", async () => {
     const app = await open("/");
-    let menu = await app.openAccountMenu();
+    let menu = await app.openSwitcher();
     expect(within(menu).getAllByRole("menuitemradio")).toHaveLength(2);
     expect(within(menu).queryByRole("menuitem", { name: /Invitations/ })).toBe(
       null,
     );
+    // Closed: the switcher, then the account menu.
+    await app.person.keyboard("{Escape}");
     await app.person.keyboard("{Escape}");
 
     // In the browser beside it: she joined Acme Research, and Lee invited her somewhere else.
@@ -1012,13 +1041,13 @@ describe("the account menu", () => {
       ),
     );
 
-    menu = await app.openAccountMenu();
+    menu = await app.openSwitcher();
     await waitFor(() =>
       expect(
         within(menu)
           .getAllByRole("menuitemradio")
           .map((choice) => choice.textContent),
-      ).toEqual(["Dana's organization", "Acme", "Acme Research"]),
+      ).toEqual(["Personal", "Acme", "Acme Research"]),
     );
     const entry = await within(menu).findByRole("menuitem", {
       name: /Invitations/,
@@ -1650,13 +1679,13 @@ describe("organization settings, for a member", () => {
     expect(
       requests.slice(left + 1).filter((request) => request.includes(ACME.id)),
     ).toEqual([]);
-    const menu = await app.openAccountMenu();
+    const menu = await app.openSwitcher();
     await waitFor(() =>
       expect(
         within(menu)
           .getAllByRole("menuitemradio")
           .map((choice) => choice.textContent),
-      ).toEqual(["Dana's organization"]),
+      ).toEqual(["Personal"]),
     );
   });
 });

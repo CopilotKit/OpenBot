@@ -263,7 +263,7 @@ export const UpdateComputerResponse = zod.object({
 });
 
 /**
- * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready or unreachable. Reading it never starts the computer.
+ * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready, unreachable, or failed (it tried to start and can't, with the reason). Reading it never starts the computer.
  * @summary Read a Bot's computer
  */
 
@@ -288,16 +288,30 @@ export const GetComputerResponse = zod.object({
   state: zod
     .string()
     .describe(
-      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is the only one that is something wrong.",
+      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is one the server can't ask about. failed is one that tried to start and can't: it crashed again after a few tries, or didn't come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.",
     ),
   reason: zod
     .string()
     .optional()
-    .describe("Why it is unreachable, written for an administrator."),
+    .describe(
+      "Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.",
+    ),
+  reasonCode: zod
+    .string()
+    .optional()
+    .describe(
+      "Why a computer can't start. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+    ),
+  recoverable: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.",
+    ),
 });
 
 /**
- * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. The audit trail records a computer resumed this way.
+ * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. A failed computer whose failure is recoverable is started afresh, as Try again asks; one that isn't answers failed as it is. The audit trail records a computer resumed this way.
  * @summary Start a Bot's computer
  */
 
@@ -334,12 +348,26 @@ export const WakeComputerResponse = zod.object({
   state: zod
     .string()
     .describe(
-      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is the only one that is something wrong.",
+      "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is one the server can't ask about. failed is one that tried to start and can't: it crashed again after a few tries, or didn't come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.",
     ),
   reason: zod
     .string()
     .optional()
-    .describe("Why it is unreachable, written for an administrator."),
+    .describe(
+      "Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.",
+    ),
+  reasonCode: zod
+    .string()
+    .optional()
+    .describe(
+      "Why a computer can't start. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+    ),
+  recoverable: zod
+    .boolean()
+    .optional()
+    .describe(
+      "Set when state is failed. True when starting it again may work (wakeComputer starts it afresh). False when it would fail the same way, until something about the computer changes.",
+    ),
 });
 
 /**
@@ -546,7 +574,7 @@ export const RestoreComputerResponse = zod
   .describe("One restore of a computer from a saved copy.");
 
 /**
- * Return a picture of the Bot's screen as it is now, as a base64 PNG in JSON. A computer that is asleep or starting is not woken: the answer is ready false with its state.
+ * Return a picture of the Bot's screen as it is now, in base64 in JSON: a PNG at the screen's own size unless format or maxWidth ask for less. A computer that is asleep or starting is not woken: the answer is ready false with its state. getComputerScreenshotImage answers the same picture as bytes, without base64, which is what a client that draws the screen again and again should read.
  * @summary Read one frame of a Bot's screen
  */
 
@@ -566,12 +594,60 @@ export const GetComputerScreenshotParams = zod.object({
     .describe("The Bot's id."),
 });
 
+export const getComputerScreenshotQueryFormatDefault = `png`;
+export const getComputerScreenshotQueryQualityDefault = 75;
+export const getComputerScreenshotQueryQualityMax = 100;
+
+export const getComputerScreenshotQueryMaxWidthMin = 64;
+export const getComputerScreenshotQueryMaxWidthMax = 4096;
+
+export const GetComputerScreenshotQueryParams = zod.object({
+  format: zod
+    .enum(["png", "jpeg", "webp"])
+    .default(getComputerScreenshotQueryFormatDefault)
+    .describe(
+      "What kind of picture: png, the default, or jpeg or webp, which are several times smaller. mediaType in the answer says which it is.",
+    ),
+  quality: zod
+    .int()
+    .min(1)
+    .max(getComputerScreenshotQueryQualityMax)
+    .default(getComputerScreenshotQueryQualityDefault)
+    .describe(
+      "How good a jpeg or webp picture is, from 1 to 100. Higher is sharper and larger. A png ignores it.",
+    ),
+  maxWidth: zod
+    .int()
+    .min(getComputerScreenshotQueryMaxWidthMin)
+    .max(getComputerScreenshotQueryMaxWidthMax)
+    .optional()
+    .describe(
+      "The widest the picture may be, in pixels. A wider screen is scaled down to it, keeping its shape; a narrower one is never scaled up. The screen's own size when absent.",
+    ),
+});
+
 export const GetComputerScreenshotResponse = zod.union([
   zod
     .object({
-      base64: zod.string().describe("The picture, a PNG in base64."),
-      width: zod.number(),
-      height: zod.number(),
+      base64: zod
+        .string()
+        .describe(
+          "The picture in base64: a PNG unless format asked for another kind, which mediaType names.",
+        ),
+      mediaType: zod
+        .string()
+        .optional()
+        .describe(
+          "What kind of picture base64 holds. Absent from a server that answers only PNG.",
+        ),
+      width: zod
+        .number()
+        .describe(
+          "The screen's width in the page's own pixels, which a tap on the picture is scaled back to. The picture itself may be narrower when maxWidth was given.",
+        ),
+      height: zod
+        .number()
+        .describe("The screen's height in the page's own pixels."),
       capturedAt: zod.string().describe("When it was taken."),
       url: zod
         .string()
@@ -587,17 +663,86 @@ export const GetComputerScreenshotResponse = zod.union([
       state: zod
         .string()
         .describe(
-          "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is the only one that is something wrong.",
+          "Where a computer is in its life. absent is one that is not running: never started, or put to sleep after a quiet spell; it starts on the Bot's next action. starting is on its way up. unreachable is one the server can't ask about. failed is one that tried to start and can't: it crashed again after a few tries, or didn't come up by its start deadline. reasonCode says why, and recoverable whether starting it again may work.",
         ),
       reason: zod
         .string()
         .optional()
-        .describe("Why it is unreachable, written for an administrator."),
+        .describe(
+          "Why it is unreachable, written for an administrator. For a failed computer, why it can't start, in words a person can read.",
+        ),
+      reasonCode: zod
+        .string()
+        .optional()
+        .describe(
+          "Why a computer can't start. not_writable: it can't write to its own disk. crash_loop: it stopped again each time it was started. start_timeout: it didn't come up by its start deadline. image_unavailable: what it runs can't be fetched. start_failed: any other reason the computer gave. Read a value you don't know as start_failed.",
+        ),
+      recoverable: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Set when state is failed: whether starting it again may work. See ComputerStatus.",
+        ),
     })
     .describe(
       "A computer that is asleep or starting, which reading its screen does not wake.",
     ),
 ]);
+
+/**
+ * Return a picture of the Bot's screen as it is now, as the picture's own bytes: a JPEG unless format asks for another, no wider than maxWidth when it is given. The screen's own size, which a tap on the picture is scaled back to, is in X-Screen-Width and X-Screen-Height. A computer that is asleep or starting is not woken: there is no picture to answer, so it is refused with 409 COMPUTER_NOT_READY, whose state says which, and the client keeps the last picture it drew. An image view can load the address as it is, with the request's own sign-in.
+ * @summary Read one frame of a Bot's screen as a picture
+ */
+
+export const getComputerScreenshotImagePathBotIdRegExp = new RegExp("\\S");
+
+export const GetComputerScreenshotImageParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getComputerScreenshotImagePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const getComputerScreenshotImageQueryFormatDefault = `jpeg`;
+export const getComputerScreenshotImageQueryQualityDefault = 75;
+export const getComputerScreenshotImageQueryQualityMax = 100;
+
+export const getComputerScreenshotImageQueryMaxWidthMin = 64;
+export const getComputerScreenshotImageQueryMaxWidthMax = 4096;
+
+export const GetComputerScreenshotImageQueryParams = zod.object({
+  format: zod
+    .enum(["jpeg", "webp", "png"])
+    .default(getComputerScreenshotImageQueryFormatDefault)
+    .describe(
+      "What kind of picture: jpeg, the default, webp, or png, which is the largest.",
+    ),
+  quality: zod
+    .int()
+    .min(1)
+    .max(getComputerScreenshotImageQueryQualityMax)
+    .default(getComputerScreenshotImageQueryQualityDefault)
+    .describe(
+      "How good a jpeg or webp picture is, from 1 to 100. Higher is sharper and larger. A png ignores it.",
+    ),
+  maxWidth: zod
+    .int()
+    .min(getComputerScreenshotImageQueryMaxWidthMin)
+    .max(getComputerScreenshotImageQueryMaxWidthMax)
+    .optional()
+    .describe(
+      "The widest the picture may be, in pixels. A wider screen is scaled down to it, keeping its shape; a narrower one is never scaled up. The screen's own size when absent.",
+    ),
+});
+
+export const GetComputerScreenshotImageResponse = zod.unknown();
 
 /**
  * Return the picture taken when one tool call of the caller's opened its page, for reading a conversation back. frame is null when none was kept. Only the caller's own frames are ever returned.

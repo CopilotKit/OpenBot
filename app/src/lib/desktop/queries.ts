@@ -50,8 +50,8 @@ export type IntelligenceReadiness =
 
 /**
  * A newer OpenBot Desktop, as the desktop app last read it from its update feed. The app reads the
- * feed itself, at launch and every six hours; this page only asks the app, so a browser showing a
- * self-hosted OpenBot (no desktop app around it) never asks anybody.
+ * feed itself, at launch and about every 15 minutes; this page only asks the app, so a browser
+ * showing a self-hosted OpenBot (no desktop app around it) never asks anybody.
  */
 export type DesktopAppUpdate = {
   /** The version to offer; null when there is none, or this person closed the banner on it. */
@@ -74,6 +74,11 @@ export type DesktopAppUpdate = {
    * before the app starts on it, and absent from a desktop app older than the field.
    */
   ready?: UpdateReadiness | null;
+  /**
+   * True when Update and restart asks to move to Applications first, in the desktop app's own
+   * dialog: it is open from its disk image. Absent from a desktop app older than the field.
+   */
+  movesFirst?: boolean;
 };
 
 /**
@@ -106,6 +111,7 @@ export type DesktopAiConnection = {
     | "compatible-endpoint"
     | "google-oauth"
     | "xai-oauth"
+    | "cloudflare-oauth"
     | null;
   /** The model named in setup. Only an address or a provider sign-in names one. */
   model: string | null;
@@ -166,6 +172,43 @@ export async function invokeDesktop<T>(
   return (await shell.invoke(`${PLUGIN}|${command}`, args)) as T;
 }
 
+/** What a refusal from the desktop app says: its string, an error's message, or nothing. */
+export function desktopRefusalSaid(refusal: unknown): string {
+  if (typeof refusal === "string") return refusal;
+  if (refusal instanceof Error) return refusal.message;
+  return "";
+}
+
+/**
+ * Whether a refusal is Tauri's for a command the desktop app doesn't have: "openbot-desktop.<command> not allowed.
+ * Command not found" (tauri/src/ipc/authority.rs), or "Command <command> not found" from the webview. That is a
+ * desktop app from before the command.
+ */
+export function unknownDesktopCommand(refusal: unknown): boolean {
+  return /\b(command|plugin)\b[^.]*\bnot found\b/i.test(
+    desktopRefusalSaid(refusal),
+  );
+}
+
+/**
+ * Whether a refusal is Tauri's own for a command this window can't call: one the desktop app doesn't
+ * have ({@link unknownDesktopCommand}), or one its capabilities don't allow this page. Tauri 2.12's
+ * words (tauri/src/ipc/authority.rs, tauri/src/webview/mod.rs): "openbot-desktop.<command> not
+ * allowed. Command not found", "openbot-desktop.<command> not allowed. Permissions associated with
+ * this command: …", "<command> not allowed on origin […]…", "<command> not allowed on window …",
+ * "Command <command> not allowed by ACL", "Command <command> not found", "plugin <name> not found".
+ * Either way, a desktop app older than the command: an answer from the command itself never says so.
+ */
+export function desktopLacksCommand(refusal: unknown): boolean {
+  return (
+    unknownDesktopCommand(refusal) ||
+    // Tauri names the command first: `<plugin>.<command> not allowed…`, or `Command <command> not allowed by ACL`.
+    /^\s*(command\s+\S+|[\w-]+\.[\w-]+)\s+not allowed\b/i.test(
+      desktopRefusalSaid(refusal),
+    )
+  );
+}
+
 /**
  * Whether this window shows an OpenBot on this computer or one it is connected to. In a browser,
  * and in a desktop app from before it could connect (which refuses the question the same way every
@@ -201,16 +244,24 @@ export function desktopConnectionQueryOptions() {
 }
 
 /**
+ * How often Settings, This computer measures memory again while it shows: as often as OpenBot
+ * Desktop's Status window does. Each measure has Docker sample every container (`docker stats`), which
+ * starts a process for each, so it is not a figure to follow second by second.
+ */
+export const DESKTOP_MEMORY_EVERY_MS = 30_000;
+
+/**
  * What runs here, in two reads. Without `memory` it answers in milliseconds, with every container
  * listed and none measured, so the page draws at once. With `memory` it takes about two seconds,
- * because Docker samples before it reports, and fills the figures in; that one repeats while the page
- * shows, since memory moves.
+ * because Docker samples before it reports, and fills the figures in; that one repeats every
+ * {@link DESKTOP_MEMORY_EVERY_MS} while the page shows, since memory moves. It used to repeat every
+ * five seconds, which kept Docker sampling all day on a page left open.
  */
 export function desktopStatusQueryOptions({ memory }: { memory: boolean }) {
   return queryOptions({
     queryKey: desktopKeys.status(memory),
     queryFn: (): Promise<DesktopStatus> => invokeDesktop("status", { memory }),
-    refetchInterval: memory ? 5000 : false,
+    refetchInterval: memory ? DESKTOP_MEMORY_EVERY_MS : false,
   });
 }
 

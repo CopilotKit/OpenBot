@@ -44,7 +44,7 @@ const itemVariants = cva(
       },
       /*
        * Linear's settings row: 16px in from every edge and 12px between media, text and actions.
-       * A title over a one-line description comes to 65px, a single line to 48px.
+       * A title over a one-line description comes to 71px, a single line to 47px.
        */
       size: {
         default: "gap-3 px-4 py-3.5",
@@ -121,7 +121,7 @@ function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-content"
       className={cn(
-        "flex flex-1 flex-col gap-0.5 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none",
+        "flex min-w-0 flex-1 flex-col gap-0.5 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none",
         className,
       )}
       {...props}
@@ -152,8 +152,8 @@ function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       data-slot="item-description"
       className={cn(
-        // A size below the title, so the two lines read as a label and its detail rather than two labels.
-        "line-clamp-2 text-left text-xs font-normal text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+        // The title's size, as in shadcn. The weight and the muted color tell the detail from the name.
+        "line-clamp-2 text-left text-sm font-normal text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
         className,
       )}
       {...props}

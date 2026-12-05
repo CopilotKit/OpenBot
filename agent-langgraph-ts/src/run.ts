@@ -21,6 +21,16 @@
  *    REASONING_ENCRYPTED_VALUE on the call, and `encryptedValue` on it in the snapshot, which the
  *    caller returns unchanged with the call (https://docs.ag-ui.com/spec/draft/events/reasoning).
  *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`).
+ *  - No closing MESSAGES_SNAPSHOT. Every message a step adds is already in the caller's thread from
+ *    its events (TEXT_MESSAGE_*, TOOL_CALL_*, TOOL_CALL_RESULT, REASONING_ENCRYPTED_VALUE), and a
+ *    snapshot is the whole thread: each step of a long task sent the whole conversation back, N²/2
+ *    messages over a turn of N steps (FOUND IN THE WASTE AUDIT AFTER 1.2.7). A caller that takes
+ *    a run with no snapshot builds the same thread, as it does for any AG-UI agent that sends none.
+ *    The one exception: a step asked again after a try that broke while writing a call (retry.ts)
+ *    ends with a snapshot, the only AG-UI way to take the half-written call out of the thread.
+ *  - A model call that fails for a passing reason (a dropped connection, a server error, an
+ *    overload, a passing 429) is asked again here, with backoff, and the run carries on from where
+ *    the step was; meanwhile the run sends CUSTOM `openbot.reconnecting` (`retry.ts`).
  *
  * THE ONE OPENBOT EXTENSION: MODEL ROUTING. This engine has no model of its own, so the caller may
  * name one in `forwardedProps`, AG-UI's channel for what only the agent reads: `openbotModel`,
@@ -47,6 +57,7 @@ import {
   AIMessage,
   type AIMessageChunk,
   type BaseMessage,
+  HumanMessage,
   ToolMessage,
 } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
@@ -58,6 +69,7 @@ import {
   START,
   StateGraph,
 } from "@langchain/langgraph";
+import { clearTriggerFor } from "../../shared/context-window.ts";
 import {
   clearsOnServer,
   LAST_STAGE,
@@ -65,12 +77,15 @@ import {
   recall,
   refusesContextEditing,
   roomFor,
+  runContextWindow,
   stopContextEditing,
   tooLong,
   withRecall,
 } from "./context-room.ts";
 import {
+  droppedConnection,
   MessageTooLongError,
+  MODEL_REFUSED,
   ModelDeclinedError,
   runFailure,
 } from "./errors.ts";
@@ -101,12 +116,46 @@ import {
   stopProgressUpdates,
 } from "./progress-updates.ts";
 import {
+  cachedTools,
+  cachesPrompt,
+  EPHEMERAL,
+  refusesPromptCache,
+  stopPromptCache,
+  withCachedInstructions,
+} from "./prompt-cache.ts";
+import {
+  CONTINUE,
+  type FailureKind,
+  passingFailure,
+  pause,
+  RECONNECTED,
+  RECONNECTING,
+  Retries,
+} from "./retry.ts";
+import {
   signatureOf,
   signatureOfDelta,
   signedSteps,
 } from "./thought-signatures.ts";
 
 export type Emit = (event: BaseEvent) => void;
+
+/**
+ * What one step has put on the person's screen so far, kept across its tries (`retry.ts`), so a try
+ * after a broken answer carries on the same message instead of starting another.
+ */
+type Carry = {
+  /** The step's message: its words, and the parent of its calls. */
+  messageId: string;
+  /** Whether its TEXT_MESSAGE_START was sent. */
+  textOpen: boolean;
+  /** The words it has said, across every try. */
+  said: string;
+  /** Calls a broken try started and never finished, to be closed before the next try. */
+  unfinished: string[];
+  /** A try is under way after a failure, and says `openbot.reconnected` once it answers. */
+  reconnecting: boolean;
+};
 
 export type RunContext = {
   tools: readonly Tool[];
@@ -122,7 +171,11 @@ export type RunContext = {
    * How hard this run clears what it sends (`STAGES` in context-room.ts). A stage that got a
    * too-long request through is where every later step starts, so it is not refused again first.
    */
-  room: { stage: number };
+  room: {
+    stage: number;
+    /** Where stage 0 clears: late on the run's model's window, where the server said it. */
+    trigger: number;
+  };
   /**
    * The run asked Claude for its progress updates, so a thinking block with text is a line for the
    * person (progress-updates.ts). Otherwise thinking is never shown.
@@ -133,6 +186,17 @@ export type RunContext = {
    * or undefined where it is not.
    */
   reminder: ReminderForm | undefined;
+  /**
+   * Whether a step whose model call failed for a passing reason is asked again here (`retry.ts`):
+   * always, but for a run the server retries itself (`openbotSendOnce`).
+   */
+  retries: boolean;
+  /**
+   * A try that broke while it was writing a call was asked again: the half-written call is in the
+   * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
+   */
+  brokeMidCall: boolean;
+  log: Pick<Console, "warn" | "error">;
 };
 
 /**
@@ -235,11 +299,18 @@ async function streamStep(
   model: BaseChatModel | ReturnType<NonNullable<BaseChatModel["bindTools"]>>,
   messages: BaseMessage[],
   run: RunContext,
+  carry: Carry,
 ): Promise<AIMessage> {
-  const messageId = randomUUID();
+  const messageId = carry.messageId;
   const slots = new Map<string, Slot>();
-  let textOpen = false;
+  // What earlier tries of this step said, which this one carries on (`retry.ts`).
+  const before = carry.said;
   let whole: AIMessageChunk | undefined;
+  const answering = () => {
+    if (!carry.reconnecting) return;
+    carry.reconnecting = false;
+    run.emit({ type: "CUSTOM", name: RECONNECTED, value: {} } as BaseEvent);
+  };
 
   const start = (slot: Slot) => {
     slot.started = true;
@@ -290,19 +361,39 @@ async function streamStep(
   // On a run that asked for Claude's progress updates, each one is said as the step's words, where
   // it was written: before the call it introduces.
   const words = run.progressUpdates ? new ProgressWords() : undefined;
-  const stream = await model.stream(messages, { signal: run.signal });
-  for await (const chunk of stream as AsyncIterable<AIMessageChunk>) {
-    whole = whole ? whole.concat(chunk) : chunk;
+  try {
+    const stream = await model.stream(messages, { signal: run.signal });
+    for await (const chunk of stream as AsyncIterable<AIMessageChunk>) {
+      answering();
+      whole = whole ? whole.concat(chunk) : chunk;
+      take(chunk);
+    }
+  } catch (error) {
+    // A call this try started is left unfinished; it is closed if the step is asked again.
+    carry.unfinished = [...slots.values()]
+      .filter((slot) => slot.started && slot.id)
+      .map((slot) => slot.id as string);
+    throw error;
+  }
+  answering();
+  if (carry.textOpen)
+    run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
+  if (!whole) return new AIMessage({ id: messageId, content: before });
+  return answered(whole);
+
+  /** One chunk of the answer, said as it arrives. */
+  function take(chunk: AIMessageChunk): void {
     const delta = words ? words.add(chunk.content) : chunk.text;
     if (delta) {
-      if (!textOpen) {
-        textOpen = true;
+      if (!carry.textOpen) {
+        carry.textOpen = true;
         run.emit({
           type: "TEXT_MESSAGE_START",
           messageId,
           role: "assistant",
         } as BaseEvent);
       }
+      carry.said += delta;
       run.emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta } as BaseEvent);
     }
     for (const piece of callPieces(chunk)) {
@@ -332,82 +423,111 @@ async function streamStep(
       if (signature) slotFor(delta).signature = signature;
     }
   }
-  if (textOpen) run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
-  if (!whole) return new AIMessage({ id: messageId, content: "" });
 
-  const refusal = declined(whole);
-  if (refusal) throw new ModelDeclinedError(refusal);
+  /** The step as the thread keeps it, once its answer is whole. */
+  function answered(whole: AIMessageChunk): AIMessage {
+    const refusal = declined(whole);
+    if (refusal) throw new ModelDeclinedError(refusal);
 
-  const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
-  const parsed = whole.tool_calls ?? [];
-  /*
-   * A CALL WITH NO NAME IS NO CALL. FOUND LIVE ON OPENBOT CLOUD, 1 December 2026: a call this engine
-   * started with the name `""` was kept in the conversation, and every later turn in it was refused,
-   * by Claude (`tool_use.name: String should have at least 1 character`) and by Gemini
-   * (`function_response.name: Name cannot be empty`). No provider takes a call without a name and no
-   * tool answers to one, so it is left out: never started, never run, never sent back to the model.
-   * The server drops one too (openbot-backend `toolkit/src/nameless-calls.ts`), for every Bot.
-   */
-  const nameless = new Set<string>();
-  const calls = ordered.flatMap((slot, position) => {
-    slot.id ??= parsed[position]?.id ?? randomUUID();
-    slot.name ??= parsed[position]?.name ?? "";
-    if (!slot.name.trim()) {
-      nameless.add(slot.id);
-      return [];
-    }
-    if (!slot.started) start(slot);
-    run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
-    const sealed = signatureOf(parsed[position]) ?? slot.signature;
-    if (sealed)
-      run.emit({
-        type: "REASONING_ENCRYPTED_VALUE",
-        subtype: "tool-call",
-        entityId: slot.id,
-        encryptedValue: sealed,
-      } as BaseEvent);
-    let args: Record<string, unknown> = {};
-    try {
-      const value = slot.args.trim() ? JSON.parse(slot.args) : {};
-      if (value && typeof value === "object" && !Array.isArray(value))
-        args = value;
-    } catch {
-      args =
-        (parsed[position]?.args as Record<string, unknown> | undefined) ?? {};
-    }
-    // What else the provider put on the call (Gemini's thought signature) stays with it.
-    return [
-      {
-        ...(parsed[position] ?? {}),
-        id: slot.id,
-        name: slot.name,
-        args,
-        type: "tool_call" as const,
-        ...(sealed ? { thoughtSignature: sealed } : {}),
-      },
-    ];
-  });
-  if (nameless.size > 0)
-    console.warn(
-      JSON.stringify({
-        type: "nameless-tool-call-dropped",
-        where: "engine",
-        count: nameless.size,
-      }),
-    );
+    const ordered = [...slots.values()].sort((a, b) => a.index - b.index);
+    const parsed = whole.tool_calls ?? [];
+    /*
+     * A CALL WITH NO NAME IS NO CALL. FOUND LIVE ON OPENBOT CLOUD, 1 December 2026: a call this engine
+     * started with the name `""` was kept in the conversation, and every later turn in it was refused,
+     * by Claude (`tool_use.name: String should have at least 1 character`) and by Gemini
+     * (`function_response.name: Name cannot be empty`). No provider takes a call without a name and no
+     * tool answers to one, so it is left out: never started, never run, never sent back to the model.
+     * The server drops one too (openbot-backend `toolkit/src/nameless-calls.ts`), for every Bot.
+     */
+    const nameless = new Set<string>();
+    const calls = ordered.flatMap((slot, position) => {
+      slot.id ??= parsed[position]?.id ?? randomUUID();
+      slot.name ??= parsed[position]?.name ?? "";
+      if (!slot.name.trim()) {
+        nameless.add(slot.id);
+        return [];
+      }
+      if (!slot.started) start(slot);
+      run.emit({ type: "TOOL_CALL_END", toolCallId: slot.id } as BaseEvent);
+      const sealed = signatureOf(parsed[position]) ?? slot.signature;
+      if (sealed)
+        run.emit({
+          type: "REASONING_ENCRYPTED_VALUE",
+          subtype: "tool-call",
+          entityId: slot.id,
+          encryptedValue: sealed,
+        } as BaseEvent);
+      let args: Record<string, unknown> = {};
+      try {
+        const value = slot.args.trim() ? JSON.parse(slot.args) : {};
+        if (value && typeof value === "object" && !Array.isArray(value))
+          args = value;
+      } catch {
+        args =
+          (parsed[position]?.args as Record<string, unknown> | undefined) ?? {};
+      }
+      // What else the provider put on the call (Gemini's thought signature) stays with it.
+      return [
+        {
+          ...(parsed[position] ?? {}),
+          id: slot.id,
+          name: slot.name,
+          args,
+          type: "tool_call" as const,
+          ...(sealed ? { thoughtSignature: sealed } : {}),
+        },
+      ];
+    });
+    if (nameless.size > 0)
+      console.warn(
+        JSON.stringify({
+          type: "nameless-tool-call-dropped",
+          where: "engine",
+          count: nameless.size,
+        }),
+      );
 
-  // The provider's own content is kept for the rest of this run (Anthropic's thinking and tool_use
-  // blocks, progress updates among them, signed and unchanged; the Responses API's reasoning
-  // items), so a tool step continues the way it began. All but a nameless call's own block, which
-  // the provider would refuse on the next step of this run.
-  return new AIMessage({
-    id: messageId,
-    content: withoutNamelessBlocks(whole.content, nameless) as never,
-    tool_calls: calls,
-    additional_kwargs: whole.additional_kwargs,
-    response_metadata: whole.response_metadata,
-    ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
-  });
+    // The provider's own content is kept for the rest of this run (Anthropic's thinking and tool_use
+    // blocks, progress updates among them, signed and unchanged; the Responses API's reasoning
+    // items), so a tool step continues the way it began. All but a nameless call's own block, which
+    // the provider would refuse on the next step of this run.
+    return new AIMessage({
+      id: messageId,
+      content: carriedOn(
+        before,
+        withoutNamelessBlocks(whole.content, nameless),
+      ) as never,
+      tool_calls: calls,
+      additional_kwargs: whole.additional_kwargs,
+      response_metadata: whole.response_metadata,
+      ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
+    });
+  }
+}
+
+/** Blocks a provider puts first in an answer, which a carried-on step's earlier words go after. */
+const LEADING = new Set(["thinking", "redacted_thinking", "reasoning"]);
+
+/**
+ * A step's content, carried on from a try that broke after saying `before` (`retry.ts`): the words
+ * said first, then what the try that answered said. Thinking stays first, where Anthropic asks for
+ * it, and nothing else of the answer moves.
+ */
+function carriedOn(
+  before: string,
+  content: AIMessageChunk["content"],
+): AIMessageChunk["content"] {
+  if (!before) return content;
+  if (typeof content === "string") return `${before}${content}`;
+  const at = content.findIndex(
+    (block) => !LEADING.has(String((block as { type?: unknown }).type)),
+  );
+  const split = at < 0 ? content.length : at;
+  return [
+    ...content.slice(0, split),
+    { type: "text", text: before },
+    ...content.slice(split),
+  ] as AIMessageChunk["content"];
 }
 
 /** A step's content without the `tool_use` blocks of calls left out for having no name. */
@@ -431,6 +551,49 @@ function saidLine(message: AIMessage, progressUpdates: boolean): boolean {
   return words.trim() !== "";
 }
 
+/**
+ * Between two tries of a step: the calls the broken try started are closed, so no call is left
+ * open in the caller's thread (the snapshot the run then ends with holds only the calls the step finally
+ * made), the person is told the Bot is reconnecting, and the wait is waited, or the run stopped.
+ */
+async function reconnect(
+  run: RunContext,
+  carry: Carry,
+  kind: FailureKind,
+  next: { waitMs: number; attempt: number; attempts: number },
+  error: unknown,
+): Promise<void> {
+  for (const toolCallId of carry.unfinished)
+    run.emit({ type: "TOOL_CALL_END", toolCallId } as BaseEvent);
+  if (carry.unfinished.length > 0) run.brokeMidCall = true;
+  carry.unfinished = [];
+  run.emit({
+    type: "CUSTOM",
+    name: RECONNECTING,
+    value: {
+      attempt: next.attempt,
+      attempts: next.attempts,
+      retryInMs: next.waitMs,
+    },
+  } as BaseEvent);
+  carry.reconnecting = true;
+  // The error's name and code only: its message can carry an address, its body a request.
+  const link = error as { name?: unknown; code?: unknown };
+  run.log.warn(
+    JSON.stringify({
+      type: "model-call-retrying",
+      kind,
+      attempt: next.attempt,
+      attempts: next.attempts,
+      waitMs: next.waitMs,
+      said: carry.said.length > 0,
+      error: typeof link?.name === "string" ? link.name : typeof error,
+      ...(typeof link?.code === "string" ? { code: link.code } : {}),
+    }),
+  );
+  await pause(next.waitMs, run.signal);
+}
+
 async function answer(state: StateType, config: RunnableConfig) {
   const run = runOf(config);
   const offered = boundTools(run.tools);
@@ -442,6 +605,15 @@ async function answer(state: StateType, config: RunnableConfig) {
         saidLine(message, run.progressUpdates),
       )
     : [];
+  // This step's tries, and what it has put on the person's screen across them (`retry.ts`).
+  const tries = new Retries();
+  const carry: Carry = {
+    messageId: randomUUID(),
+    textOpen: false,
+    said: "",
+    unfinished: [],
+    reconnecting: false,
+  };
   for (;;) {
     // Only what this call sends is cleared: the run's own thread stays whole, for recall and for
     // the snapshot it hands back.
@@ -449,26 +621,73 @@ async function answer(state: StateType, config: RunnableConfig) {
       stage: run.room.stage,
       clearsOnServer: clearsOnServer(run.model),
       extraChars: toolChars,
+      trigger: run.room.trigger,
     });
     const sent = run.reminder
       ? withReminders(room, places, run.reminder)
       : room;
+    // On Claude, the tools, the instructions and the conversation so far are marked for Anthropic's
+    // prompt cache, so each step reads back what the step before it wrote (prompt-cache.ts).
+    const cached = cachesPrompt(run.model);
     const messages =
       run.model instanceof ChatGoogle
         ? signedSteps(forGemini(sent), run.model.model)
-        : sent;
-    const model =
-      offered.length && run.model.bindTools
+        : cached
+          ? withCachedInstructions(sent)
+          : sent;
+    const model = cachesPrompt(run.model)
+      ? offered.length
+        ? run.model.bindTools(cachedTools(run.tools), {
+            cache_control: EPHEMERAL,
+          })
+        : run.model.withConfig({ cache_control: EPHEMERAL })
+      : offered.length && run.model.bindTools
         ? run.model.bindTools(offered)
         : run.model;
+    // A try after an answer that broke part way carries on from its words (`CONTINUE`).
+    const asked = carry.said.trim()
+      ? [
+          ...messages,
+          new AIMessage({ content: carry.said }),
+          new HumanMessage({ content: CONTINUE }),
+        ]
+      : messages;
     try {
-      const message = await streamStep(model, messages, run);
+      const message = await streamStep(model, asked, run, carry);
+      if (tries.count > 0)
+        run.log.warn(
+          JSON.stringify({
+            type: "model-call-recovered",
+            retries: tries.count,
+          }),
+        );
       return { messages: [message] };
     } catch (error) {
       if (run.signal?.aborted) throw error;
+      // A passing failure (a dropped connection, a server error, an overload, a passing 429): the
+      // step is asked again after a wait, and the person sees "Reconnecting…" meanwhile.
+      const passing = run.retries ? passingFailure(error) : undefined;
+      const next = passing ? tries.next(passing) : undefined;
+      if (passing && next) {
+        await reconnect(run, carry, passing.kind, next, error);
+        continue;
+      }
+      if (passing && tries.count > 0)
+        run.log.warn(
+          JSON.stringify({
+            type: "model-call-retries-used-up",
+            kind: passing.kind,
+            retries: tries.count,
+          }),
+        );
       // A proxy in front of Claude that does not take context editing: clear here instead.
       if (clearsOnServer(run.model) && refusesContextEditing(error)) {
         stopContextEditing(run.model);
+        continue;
+      }
+      // One that does not take a prompt cache mark: asked as before, unmarked.
+      if (cached && refusesPromptCache(error)) {
+        stopPromptCache(run.model);
         continue;
       }
       // One that does not take Claude's progress updates: asked as before, with no lines.
@@ -576,9 +795,9 @@ export const graph = new StateGraph(State)
   .compile();
 
 /**
- * A message the graph added, as AG-UI carries it, for the run's closing snapshot: its words as they
- * streamed, Claude's progress updates included where the run asked for them, so the snapshot keeps
- * the lines the person saw.
+ * A message the graph added, as AG-UI carries it, for the snapshot a run ends with after a try that
+ * broke mid-call (`brokeMidCall`): its words as they streamed, Claude's progress updates included
+ * where the run asked for them, so the snapshot keeps the lines the person saw.
  */
 function asAgui(
   message: BaseMessage,
@@ -706,6 +925,9 @@ export async function runAgent(
     botId: botIdOf(input.messages ?? []),
     route: runRoute(props),
     threadId: input.threadId,
+    ...(runContextWindow(props)
+      ? { contextWindow: runContextWindow(props) }
+      : {}),
     ...(typeof props.openbotOrganization === "string" &&
     props.openbotOrganization
       ? { organization: props.openbotOrganization }
@@ -728,8 +950,14 @@ export async function runAgent(
       model,
       emit,
       signal: options.signal,
+      retries: !choice.sendOnce,
+      brokeMidCall: false,
+      log,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
-      room: { stage: startingStage(input) },
+      room: {
+        stage: startingStage(input),
+        trigger: clearTriggerFor(choice.contextWindow),
+      },
       progressUpdates: showsProgressUpdates(model),
       reminder: reminderForm(model),
     };
@@ -746,15 +974,22 @@ export async function runAgent(
       },
     );
     keepStage(input.threadId, run.room.stage);
+    // No MESSAGES_SNAPSHOT: the step's events already built every message it added, in the
+    // caller's thread (see the module comment). But for a step asked again after a try that broke
+    // while it was writing a call: that call is in the caller's thread, half written, and only a
+    // snapshot takes it out again (`reconnect`).
     const all = final.messages as BaseMessage[];
-    const added = all
-      .slice(thread.length)
-      .map((message) => asAgui(message, run.progressUpdates))
-      .filter((message): message is Message => !!message);
-    emit({
-      type: "MESSAGES_SNAPSHOT",
-      messages: [...(input.messages ?? []), ...added],
-    } as BaseEvent);
+    if (run.brokeMidCall)
+      emit({
+        type: "MESSAGES_SNAPSHOT",
+        messages: [
+          ...(input.messages ?? []),
+          ...all
+            .slice(thread.length)
+            .map((message) => asAgui(message, run.progressUpdates))
+            .filter((message): message is Message => !!message),
+        ],
+      } as BaseEvent);
     const pending = pendingCalls(all.slice(thread.length));
     emit({
       type: "RUN_FINISHED",
@@ -767,7 +1002,10 @@ export async function runAgent(
   } catch (error) {
     if (options.signal?.aborted) return;
     const failure = runFailure(error, failureContext(env, choice));
-    if (failure.code)
+    // Not a refusal: nobody said anything, and the error is what shows where it broke.
+    if (droppedConnection(error) && failure.code === MODEL_REFUSED)
+      log.warn("The connection to the model dropped part way", error);
+    else if (failure.code)
       log.warn(`The model provider refused the run: ${failure.message}`);
     else log.error("The run failed before it finished", error);
     emit({

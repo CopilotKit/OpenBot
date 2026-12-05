@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Browser, Page } from "playwright-core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
+import { BotOrb } from "../src/components/agents/bot-orb";
 import { ConversationIntro } from "../src/components/channels/conversation-intro";
 import {
   MessageScroller,
@@ -22,7 +23,10 @@ import { deploymentKeys } from "../src/lib/deployment/queries";
  * The ring was the avatar's outline, left floating off a disc that idles at 94% of its box. The
  * hard edge was the transcript's scroller: in the desktop's default window the column gives the orb
  * a 16px gutter, and the halo reaches 40px. The pixels were the halo's pattern, which stood out far
- * more on the dark page, and showed through the disc where its mesh is clear.
+ * more on the dark page, and showed through the disc where its mesh is clear. The orb is drawn in
+ * SVG now, with its edge in the drawing and an opaque ground under its mesh; these hold it there.
+ * The intro's orb is at rest, but the same orb breathes while its Bot works, so the last test holds
+ * a working orb inside its own box too.
  *
  * Rendered in a real Chromium, because what is cut and what is drawn is the browser's to decide. The
  * markup is the real intro inside the transcript's scroller, column and all, as ChatTranscript lays
@@ -160,8 +164,8 @@ type Box = { top: number; right: number; bottom: number; left: number };
 
 /**
  * Where the halo paints, and where it can be seen. The halo is the pattern's box (its mask is gone
- * by the box's edge) and the orb's glow, whose box is blurred outward by the blur's radius. It can
- * be seen inside the window and inside every ancestor that clips what overflows it.
+ * by the box's edge) and the orb, which draws nothing past its own box. It can be seen inside the
+ * window and inside every ancestor that clips what overflows it.
  */
 async function halo(tab: Page) {
   return tab.evaluate(() => {
@@ -170,22 +174,9 @@ async function halo(tab: Page) {
       return { top, right, bottom, left };
     };
     const pattern = document.querySelector(".orb-pattern");
-    const disc = document.querySelector(".bot-orb-live .agent-orb");
-    const glow = disc?.previousElementSibling;
-    if (!pattern || !disc || !glow) throw new Error("No orb in the intro");
-    const blur = Number.parseFloat(
-      /blur\(([\d.]+)px\)/.exec(getComputedStyle(glow).filter)?.[1] ?? "0",
-    );
-    const bloom = box(glow);
-    const painted = [
-      box(pattern),
-      {
-        top: bloom.top - blur,
-        right: bloom.right + blur,
-        bottom: bloom.bottom + blur,
-        left: bloom.left - blur,
-      },
-    ].reduce((all, one) => ({
+    const orb = document.querySelector(".bot-orb");
+    if (!pattern || !orb) throw new Error("No orb in the intro");
+    const painted = [box(pattern), box(orb)].reduce((all, one) => ({
       top: Math.min(all.top, one.top),
       right: Math.max(all.right, one.right),
       bottom: Math.max(all.bottom, one.bottom),
@@ -226,10 +217,10 @@ const whole = { top: true, right: true, bottom: true, left: true };
 /** How the orb is drawn: its outline, the disc's ground, and the halo's pattern against the page. */
 async function drawn(tab: Page) {
   return tab.evaluate(() => {
-    const wrapper = document.querySelector(".bot-orb-live");
-    const disc = wrapper?.querySelector(".agent-orb");
+    const wrapper = document.querySelector(".bot-orb");
+    const ground = wrapper?.querySelector(".bot-orb-ground");
     const pattern = document.querySelector(".orb-pattern");
-    if (!wrapper || !disc || !pattern) throw new Error("No orb in the intro");
+    if (!wrapper || !ground || !pattern) throw new Error("No orb in the intro");
     // Resolved to rgb by drawing each color on a canvas, so oklch and rgb compare alike.
     const canvas = document.createElement("canvas").getContext("2d");
     const rgb = (color: string) => {
@@ -261,7 +252,7 @@ async function drawn(tab: Page) {
       });
     return {
       outlines,
-      ground: rgb(getComputedStyle(disc).backgroundColor),
+      ground: rgb(getComputedStyle(ground).fill),
       halo:
         Number(shown.opacity) *
         Math.abs(lightness(shown.backgroundColor) - lightness(page)),
@@ -331,5 +322,67 @@ describe.skipIf(!asked)("the Bot's orb at the top of a conversation", () => {
     expect(strength.light).toBeGreaterThan(0);
     // Within the rounding of 8-bit color; before the fix the dark one was 1.6 times as strong.
     expect(strength.dark).toBeLessThanOrEqual(strength.light * 1.05);
+  });
+
+  /*
+   * A working orb breathes. Breathing outward, a 96px orb reached about 1.7px
+   * past its box, where a sticky header or a scroller's edge cuts it as it cut the old orb's glow.
+   * Its classes are the intro's orb's, so the intro's stylesheet draws it.
+   */
+  test("a working Bot's orb breathes inside its own box, and draws nothing past it", async () => {
+    const tab = await browser.newPage({
+      viewport: { width: 300, height: 300 },
+      reducedMotion: "no-preference",
+    });
+    try {
+      const orb = renderToStaticMarkup(
+        <BotOrb
+          name="General Assistant"
+          seed="general-assistant"
+          size={96}
+          state="working"
+        />,
+      );
+      await tab.setContent(
+        `<!doctype html><html class="light"><head><style>${css}</style></head><body style="margin:0;padding:48px">${orb}</body></html>`,
+      );
+      const measured = await tab.evaluate(() => {
+        const orb = document.querySelector<HTMLElement>(".bot-orb");
+        const art = orb?.querySelector("svg");
+        if (!orb || !art) throw new Error("No orb");
+        const animations = document.getAnimations();
+        const at = (ms: number) => {
+          for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = ms;
+          }
+          return orb.getBoundingClientRect();
+        };
+        const rest = at(0);
+        let past = 0;
+        // A whole breath, 5.5s, a frame every 100ms.
+        for (let ms = 0; ms <= 5500; ms += 100) {
+          const box = at(ms);
+          past = Math.max(
+            past,
+            rest.left - box.left,
+            rest.top - box.top,
+            box.right - rest.right,
+            box.bottom - rest.bottom,
+          );
+        }
+        return {
+          animations: animations.length,
+          past,
+          clips: getComputedStyle(art).overflow,
+        };
+      });
+      // Breathing, and nothing else: the drawing inside it stays still.
+      expect(measured.animations).toBe(1);
+      expect(measured.past).toBeLessThanOrEqual(0);
+      expect(["hidden", "clip"]).toContain(measured.clips);
+    } finally {
+      await tab.close();
+    }
   });
 });

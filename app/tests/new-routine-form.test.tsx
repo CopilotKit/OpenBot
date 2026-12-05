@@ -232,7 +232,7 @@ test("an outcome on a schedule makes a goal and its routine", async () => {
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -355,7 +355,8 @@ test("Now, once makes a goal and runs it", async () => {
     "Write the quarterly report",
   );
   await choose(view, user, "Starts", "Now, once");
-  expect(view.queryByLabelText("When")).toBeNull();
+  // No schedule to pick: Starts stands alone on the When line.
+  expect(view.queryByLabelText("Time")).toBeNull();
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).toHaveLength(2));
   await settleReactWork();
@@ -372,10 +373,8 @@ test("When it's done says when a one-off is done", async () => {
   await view.findByLabelText("What to do");
   await choose(view, user, "Starts", "Now, once");
   expect(
-    await view.findByText(
-      "Optional. Leave it empty and it is done when the work is.",
-    ),
-  ).toBeTruthy();
+    (await advanced(view, "Done when (optional)")).getAttribute("placeholder"),
+  ).toBe("Empty: done when the work is");
 });
 
 test("a hidden event does not block a schedule", async () => {
@@ -412,6 +411,7 @@ test("Only tell you offers a schedule only, and no outcome", async () => {
   expect(view.queryByLabelText("Starts")).toBeNull();
   expect(view.queryByText("When something happens")).toBeNull();
   expect(view.queryByText("Now, once")).toBeNull();
+  await openAdvanced(view);
   expect(view.queryByLabelText("Done when (optional)")).toBeNull();
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
@@ -509,6 +509,7 @@ test("a stale Only tell you is held until the person chooses", async () => {
   expect(does.getAttribute("aria-invalid")).toBe("true");
   // It doesn't turn into an acting routine on its own.
   expect(view.queryByLabelText("Starts")).toBeNull();
+  await openAdvanced(view);
   expect(view.queryByLabelText("Done when (optional)")).toBeNull();
   // Create can still be pressed: it writes nothing, and takes the person to It should.
   await user.click(view.getByRole("button", { name: "Create routine" }));
@@ -566,7 +567,7 @@ test("switching back to Act for you brings Starts back", async () => {
   expect(view.queryByLabelText("Starts")).toBeNull();
   await choose(view, user, "It should", "Act for you");
   expect(await view.findByLabelText("Starts")).toBeTruthy();
-  expect(await view.findByLabelText("Done when (optional)")).toBeTruthy();
+  expect(await advanced(view, "Done when (optional)")).toBeTruthy();
   expect(view.queryByLabelText("How often")).toBeNull();
 });
 
@@ -649,7 +650,7 @@ test("a named Only tell you is made beside it", async () => {
   const user = userEvent.setup({ document });
   await user.type(await view.findByLabelText("What to do"), "Watch my inbox");
   await choose(view, user, "It should", "Only tell you");
-  await user.type(await view.findByLabelText("Name"), "Inbox");
+  await user.type(await advanced(view, "Name"), "Inbox");
   await user.click(await view.findByRole("button", { name: "Create routine" }));
   await waitFor(() => expect(writes()).not.toHaveLength(0));
   await settleReactWork();
@@ -724,7 +725,7 @@ test("after a partial save, Create routine gives way to Go to Routines", async (
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -759,7 +760,7 @@ test("a refused schedule takes the goal back, says why, and Create works again",
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -864,7 +865,7 @@ test("after a partial save, a submit does not make a second goal", async () => {
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -934,7 +935,7 @@ test("after a partial save, Go to Routines points at the chosen Bot", async () =
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await choose(view, user, "Bot", "Bot Two");
@@ -966,7 +967,7 @@ test("from the Routines page, Go to Routines points at it", async () => {
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await choose(view, user, "Bot", "Bot Two");
@@ -985,7 +986,7 @@ async function partialSave(
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await user.click(await view.findByRole("button", { name: "Create routine" }));
@@ -1030,7 +1031,7 @@ test("after a partial save, Go to Routines stays on the Bot it was saved for", a
     "Write the quarterly report",
   );
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a source link.",
   );
   await choose(view, user, "Bot", "Bot Two");
@@ -1079,6 +1080,21 @@ const NO_MORE_THAN_2000 = "Keep it to 2000 characters or fewer.";
  * The last character is typed because a paste alone goes unseen here: React DOM loads before the
  * test registers its DOM, so it falls back to noticing a change on the next key, not on `input`.
  */
+/** Opens Advanced settings, where Done when, Posts in and Name are, when it is closed. */
+async function openAdvanced(view: ReturnType<typeof draw>) {
+  const trigger = await view.findByRole("button", {
+    name: "Advanced settings",
+  });
+  if (trigger.getAttribute("aria-expanded") !== "true")
+    fireEvent.click(trigger);
+}
+
+/** A field under Advanced settings, opening it first. */
+async function advanced(view: ReturnType<typeof draw>, label: string) {
+  await openAdvanced(view);
+  return view.findByLabelText(label);
+}
+
 async function setValue(element: HTMLElement, value: string) {
   const user = userEvent.setup({ document, delay: null });
   await user.click(element);
@@ -1149,7 +1165,7 @@ test("the instruction limit follows Done when: filling it lifts the routine limi
   await setValue(await view.findByLabelText("What to do"), "a".repeat(2001));
   await refuse(view, user, NO_MORE_THAN_2000);
   await user.type(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "The report has a link.",
   );
   await expectCleared(view, NO_MORE_THAN_2000);
@@ -1160,9 +1176,9 @@ test("the instruction limit follows Done when: emptying it brings the routine li
   const view = draw();
   const user = userEvent.setup({ document });
   await setValue(await view.findByLabelText("What to do"), "a".repeat(2001));
-  await setValue(await view.findByLabelText("Done when (optional)"), "A link.");
+  await setValue(await advanced(view, "Done when (optional)"), "A link.");
   expect(view.queryByText(NO_MORE_THAN_2000)).toBeNull();
-  await setValue(await view.findByLabelText("Done when (optional)"), "");
+  await setValue(await advanced(view, "Done when (optional)"), "");
   expect(await view.findByText(NO_MORE_THAN_2000)).toBeTruthy();
   await user.click(await createButton(view));
   await settleReactWork();
@@ -1276,7 +1292,7 @@ test("Done when follows It should: Only tell you does not measure it", async () 
   const user = userEvent.setup({ document });
   await user.type(await view.findByLabelText("What to do"), "Send it");
   await setValue(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "a".repeat(3001),
   );
   await refuse(view, user, "Keep it under 3000 characters.");
@@ -1356,7 +1372,7 @@ test("Done when drawn again after Only tell you clears its message once it is sh
   const user = userEvent.setup({ document });
   await user.type(await view.findByLabelText("What to do"), "Send it");
   await setValue(
-    await view.findByLabelText("Done when (optional)"),
+    await advanced(view, "Done when (optional)"),
     "a".repeat(3001),
   );
   await refuse(view, user, DONE_WHEN_TOO_LONG);
@@ -1364,7 +1380,7 @@ test("Done when drawn again after Only tell you clears its message once it is sh
   await expectCleared(view, DONE_WHEN_TOO_LONG);
   await choose(view, user, "It should", "Act for you");
   expect(await view.findByText(DONE_WHEN_TOO_LONG)).toBeTruthy();
-  await setValue(await view.findByLabelText("Done when (optional)"), "A link.");
+  await setValue(await advanced(view, "Done when (optional)"), "A link.");
   await expectCleared(view, DONE_WHEN_TOO_LONG);
 });
 
@@ -1391,7 +1407,7 @@ test("an empty What to do keeps its message while other answers change", async (
   await refuse(view, user, SAY_WHAT);
   await choose(view, user, "Starts", "Now, once");
   await expectStill(view, SAY_WHAT);
-  await user.type(await view.findByLabelText("Done when (optional)"), "Done.");
+  await user.type(await advanced(view, "Done when (optional)"), "Done.");
   await expectStill(view, SAY_WHAT);
   await choose(view, user, "It should", "Only tell you");
   await expectStill(view, SAY_WHAT);

@@ -33,6 +33,7 @@ import {
   ISOLATION_UNAVAILABLE,
 } from "@/lib/agents/isolation";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import type { ModelCatalogue } from "@/lib/models/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import {
@@ -79,6 +80,8 @@ const { NewBotSheet } = await import("@/components/agents/new-bot-sheet");
  */
 
 beforeAll(() => GlobalRegistrator.register());
+// These tests cover the full list of models and efforts: All models (lib/models/picker-mode.ts).
+beforeEach(() => window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, "all"));
 afterEach(cleanup);
 afterAll(async () => {
   await settleReactWork();

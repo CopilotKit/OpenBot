@@ -135,6 +135,9 @@ type SessionState = {
   /** The setup tab the install opened (setup.ts), so the launcher's connection can close it: a browser OpenBot opened
    * has its microphone granted already and is never shown a setup step. */
   setupTabId?: number;
+  /** The live recording's held steps as they are now (recording.ts): what a restarted service worker takes up. The copy
+   * in storage.local, written less often, is for after a browser quit. Absent while nothing is held. */
+  heldSteps?: HeldSteps;
 };
 const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -257,7 +260,10 @@ export async function readSession<K extends keyof SessionState>(
   key: K,
 ): Promise<SessionState[K] | undefined> {
   const items = await chrome.storage.session.get(key);
-  return items[key] as SessionState[K] | undefined;
+  const value = items[key];
+  if (key === "heldSteps" && value !== undefined && !isHeldSteps(value))
+    return undefined;
+  return value as SessionState[K] | undefined;
 }
 export async function writeSession<K extends keyof SessionState>(
   key: K,

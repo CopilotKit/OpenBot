@@ -45,7 +45,7 @@ export function lastRunLabel(lastRun: RoutineRecord["lastRun"]): {
   if (lastRun === null)
     return { text: "Hasn't run yet", className: "text-muted-foreground" };
   if (lastRun.status === null)
-    return { text: "Running…", className: "text-muted-foreground" };
+    return { text: "Running now", className: "text-muted-foreground" };
   const when = lastRun.at ? relativeTime(lastRun.at) : "recently";
   if (lastRun.status === "failed")
     return { text: `Failed ${when}`, className: "text-destructive" };

@@ -18,6 +18,7 @@ import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { ActivityLog } from "@/components/computer/activity-log";
 import { GALLERY as DECISIONS } from "@/components/gallery/decisions";
 import {
@@ -46,6 +47,7 @@ import {
   botComponentsPath,
   botComponentsResponse,
 } from "./components-api";
+import { openWorkedFor } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -457,7 +459,11 @@ beforeEach(() => {
     pageParams: [""],
   });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(async () => {
   await settleReactWork();
   GALLERY_COMPONENTS.splice(GALLERY_COMPONENTS.indexOf(APPROVAL), 1);
@@ -491,6 +497,8 @@ function activityOf(view: ReturnType<typeof render>) {
 /** The transcript's line for each tool call, as its text: everything drawn outside the Activity pane. */
 function transcriptLines(view: ReturnType<typeof render>): string[] {
   const pane = view.getByRole("region", { name: "Activity" });
+  // Read with each finished turn's "Worked for" line opened: its rows are drawn once it is.
+  openWorkedFor(view.container);
   return Array.from(
     // A command is a terminal block (`section`); every other call is still a line.
     view.container.querySelectorAll("details, div.my-1\\.5, section.my-1\\.5"),
@@ -640,14 +648,22 @@ test("a command that waits for approval shows once the person allows it and its 
   const user = await ask(view, "What's the date on my computer?");
 
   // Waiting on the person: nothing has run, so nothing is in Activity.
-  await user.click(
-    await view.findByRole("button", { name: "Allow once" }, { timeout: 5000 }),
+  const allow = await view.findByRole(
+    "button",
+    { name: "Allow once" },
+    { timeout: 5000 },
   );
   expect(
     activityOf(view).getByText(
       "Nothing yet. Pages the Bot opens, commands it runs and files it reads appear here.",
     ),
   ).toBeTruthy();
+  /*
+   * Allowed. The server's turn is over by the next read of the queue, which now reads the
+   * conversation again by itself (`finishedInConversation`), so its result may show before the
+   * channel announces the reply.
+   */
+  await user.click(allow);
 
   // The continuation's reply is announced on the channel, and the open conversation reads it back.
   act(() => {

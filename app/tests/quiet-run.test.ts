@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
   askRunEnding,
   askRunLiveness,
+  endedWhole,
   type RunLiveness,
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
@@ -388,6 +389,201 @@ test("a page that slept through the end of its run asks the server a moment afte
   expect((asked[0] ?? Number.POSITIVE_INFINITY) - shownAgain).toBeLessThan(200);
 });
 
+/*
+ * FOUND BY TYLER, reading 1.2.7 after a garbled reply on OpenBot Cloud: the ask a moment after the
+ * page was shown again heard "going", ended the watch as silent, and the page joined the thread in
+ * the middle of the reply while its socket was still coming back, a second join it did not need. A
+ * run still going is asked about again a whole quiet period later.
+ */
+test("a page shown again that finds its run still going waits a whole quiet period, not joining again", async () => {
+  let wake: () => void = () => {};
+  const asks: number[] = [];
+  let settled: string | undefined;
+  const watch = watchQuietRun({
+    quietMs: 300,
+    wakeMs: 20,
+    silentAfter: 1,
+    onWake: (woke) => {
+      wake = woke;
+      return () => {};
+    },
+    ask: async () => {
+      asks.push(Date.now());
+      return "live";
+    },
+  });
+  void watch.over.then((outcome) => {
+    settled = outcome;
+  });
+  const shown = Date.now();
+  wake();
+  // Asked a moment after the page is shown, and the run is going: not silent, not joined again.
+  await later(120);
+  expect(asks).toHaveLength(1);
+  expect(asks[0]! - shown).toBeLessThan(100);
+  expect(settled).toBeUndefined();
+  // A whole quiet period later, with still nothing heard, it is: the page joins again then.
+  expect(await watch.over).toBe("silent");
+  expect(asks).toHaveLength(2);
+  expect(asks[1]! - asks[0]!).toBeGreaterThanOrEqual(280);
+
+  // Shown again while an ask is out: the ask a moment later is a wake's too.
+  let wakeAgain: () => void = () => {};
+  let release: (answer: RunLiveness) => void = () => {};
+  const asked: number[] = [];
+  let ended: string | undefined;
+  const next = watchQuietRun({
+    quietMs: 60,
+    wakeMs: 20,
+    silentAfter: 1,
+    onWake: (woke) => {
+      wakeAgain = woke;
+      return () => {};
+    },
+    ask: () => {
+      asked.push(Date.now());
+      return asked.length === 1
+        ? new Promise<RunLiveness>((resolve) => {
+            release = resolve;
+          })
+        : Promise.resolve("live" as const);
+    },
+  });
+  void next.over.then((outcome) => {
+    ended = outcome;
+  });
+  await later(80);
+  expect(asked).toHaveLength(1);
+  wakeAgain();
+  release("live");
+  await later(40);
+  expect(asked).toHaveLength(2);
+  expect(ended).toBeUndefined();
+  next.stop();
+});
+
+/*
+ * FOUND BY THE NIGHTLY SOAK against Intelligence staging: a run's socket dropped, came back only on
+ * the join token it had already spent, and was refused; the page joined again only when its quiet
+ * watch asked, 28 seconds after the run ended. The socket gone is now asked about at once, and a run
+ * going is joined again with a fresh token. Not a socket that came back and is heard (#2754's rule),
+ * and an ask nobody answered changes nothing: the quiet watch goes on as it was.
+ */
+test("a run whose socket is gone is joined again at once, unless the run is heard again first", async () => {
+  /** A socket watched as `realtime-trouble.ts` watches it, gone or back as the test says. */
+  const socket = () => {
+    let trouble: () => void = () => {};
+    let down = false;
+    return {
+      realtime: {
+        watch: (said: () => void) => {
+          trouble = said;
+          return () => {};
+        },
+        down: () => down,
+      },
+      drop: () => {
+        down = true;
+        trouble();
+      },
+      back: () => {
+        down = false;
+      },
+    };
+  };
+
+  // Gone, and the run is going: joined again a moment later, not a whole quiet period later.
+  const gone = socket();
+  const asks: number[] = [];
+  const watch = watchQuietRun({
+    quietMs: 5_000,
+    troubleMs: 20,
+    silentAfter: 1,
+    onWake: () => () => {},
+    realtime: gone.realtime,
+    ask: async () => {
+      asks.push(Date.now());
+      return "live";
+    },
+  });
+  const dropped = Date.now();
+  gone.drop();
+  expect(await watch.over).toBe("silent");
+  expect(asks).toHaveLength(1);
+  expect(asks[0]! - dropped).toBeLessThan(200);
+
+  // Gone, and the run ended meanwhile: read back at once.
+  const ended = socket();
+  const over = watchQuietRun({
+    quietMs: 5_000,
+    troubleMs: 20,
+    silentAfter: 1,
+    onWake: () => () => {},
+    realtime: ended.realtime,
+    ask: async () => "over",
+  });
+  ended.drop();
+  expect(await over.over).toBe("over");
+
+  // Back by itself and heard before the ask: nothing is asked, nothing joined again.
+  const back = socket();
+  let asked = 0;
+  let settled: string | undefined;
+  const heard = watchQuietRun({
+    quietMs: 5_000,
+    troubleMs: 40,
+    silentAfter: 1,
+    onWake: () => () => {},
+    realtime: back.realtime,
+    ask: async () => {
+      asked += 1;
+      await later(50);
+      return "live";
+    },
+  });
+  void heard.over.then((outcome) => {
+    settled = outcome;
+  });
+  back.drop();
+  heard.heard();
+  await later(120);
+  expect(asked).toBe(0);
+  expect(settled).toBeUndefined();
+
+  // Back by itself while the server was asked, with the run going: not joined again either.
+  back.drop();
+  await later(60);
+  back.back();
+  await later(120);
+  expect(asked).toBe(1);
+  expect(settled).toBeUndefined();
+  heard.stop();
+
+  // Gone, and the server doesn't answer: nothing ends, and the quiet watch goes on as it was.
+  const lost = socket();
+  let unanswered = 0;
+  let lostSettled: string | undefined;
+  const quiet = watchQuietRun({
+    quietMs: 5_000,
+    troubleMs: 20,
+    silentAfter: 1,
+    onWake: () => () => {},
+    realtime: lost.realtime,
+    ask: async () => {
+      unanswered += 1;
+      return "unreachable";
+    },
+  });
+  void quiet.over.then((outcome) => {
+    lostSettled = outcome;
+  });
+  lost.drop();
+  await later(120);
+  expect(unanswered).toBe(1);
+  expect(lostSettled).toBeUndefined();
+  quiet.stop();
+});
+
 test("how a run ended is read from the server, and only a run that finished counts as finished", async () => {
   const RUN =
     "/api/v2/organizations/default/conversations/channel_1/runs/run-7";
@@ -405,10 +601,20 @@ test("how a run ended is read from the server, and only a run that finished coun
   expect(asked[0]?.path).toBe(RUN);
   expect(asked[0]?.method).toBe("GET");
 
-  for (const outcome of ["failed", "cancelled", "interrupted"]) {
+  for (const outcome of ["failed", "cancelled"]) {
     server(async () => ended(outcome));
     expect(await askRunEnding("channel_1", "run-7")).toBe("stopped");
   }
+  /*
+   * A run that ended to ask the person (an approval card, a question) waits on them: it never stopped.
+   * FOUND IN THE SIDE BY SIDE WITH CLAUDE: read as stopped, the conversation said "The Bot stopped
+   * before it finished", with Carry on, above the card that was waiting for the person.
+   */
+  server(async () => ended("interrupted"));
+  const waiting = await askRunEnding("channel_1", "run-7");
+  expect(waiting).toBe("waiting");
+  expect(endedWhole(waiting)).toBe(true);
+  expect(endedWhole("stopped")).toBe(false);
   // A word this app doesn't know yet says nothing it can act on.
   server(async () => ended("paused"));
   expect(await askRunEnding("channel_1", "run-7")).toBe("unknown");

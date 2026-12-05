@@ -131,7 +131,7 @@ function open(edition: "team" | "personal" = "team") {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
-      component: () => <SkillPage slug="triage" />,
+      component: () => <SkillPage place="admin" slug="triage" />,
     }),
   });
   const view = render(

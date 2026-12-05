@@ -1249,6 +1249,14 @@ const CONNECT_PROBLEMS: Array<{
     offer: "Sign in again",
     said: "OpenBot couldn't sign you in at openbot.example.com. Try again, or ask whoever runs your OpenBot.",
   },
+  // The window's own sign-in, whose page couldn't trade the browser's code for its session: a new
+  // sign-in gets a new code.
+  {
+    kind: "sign-in-expired",
+    at: "connect",
+    offer: "Sign in again",
+    said: "Your sign-in at openbot.example.com didn't go through. Sign in again to keep going.",
+  },
   {
     kind: "access-refused",
     at: "connect",
@@ -1259,7 +1267,7 @@ const CONNECT_PROBLEMS: Array<{
     kind: "session-ended",
     at: "connect",
     offer: "Sign in again",
-    said: "Your sign-in to openbot.example.com has ended. Sign in again to keep going.",
+    said: "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.",
   },
   {
     kind: "credential-store",
@@ -1653,7 +1661,7 @@ test("a launch that is connected and signed in opens OpenBot and asks nothing of
 
 test("a launch after the sign-in ended says so once, with the address filled in and Sign in again", async () => {
   const said =
-    "Your sign-in to openbot.example.com has ended. Sign in again to keep going.";
+    "The OpenBot at openbot.example.com ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.";
   let notices = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: false },
@@ -1720,7 +1728,7 @@ const CLOUD_WEB = "https://my.open.bot";
 test("with OpenBot Cloud off, a launch whose sign-in to Cloud's address ended opens on the address form, not on Cloud", async () => {
   expect(process.env.VITE_OPENBOT_CLOUD_ENABLED).toBeUndefined();
   const said =
-    "Your sign-in to api.open.bot has ended. Sign in again to keep going.";
+    "The OpenBot at api.open.bot ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.";
   let notices = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: CLOUD, signedIn: false },
@@ -2330,7 +2338,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
 
   test("a launch whose OpenBot Cloud sign-in ended opens on OpenBot Cloud, with Sign in again", async () => {
     const said =
-      "Your sign-in to api.open.bot has ended. Sign in again to keep going.";
+      "The OpenBot at api.open.bot ended your sign-in. You may have signed out somewhere else, or an admin changed your access. Sign in again to keep going.";
     let notices = 0;
     const strays = connectedShell({
       connection: { mode: "connected", address: CLOUD, signedIn: false },
@@ -2387,6 +2395,10 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
     "connection",
     "take_connection_notice",
   ]);
+  // The first screen shown again is counted once, as a Sign in again is.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+  ]);
   // Picking Self-Contained switches the saved choice, then setup carries on as it does today.
   await userEvent.click(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
@@ -2395,6 +2407,12 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   const commands = asked().map((call) => call.command);
   expect(commands.indexOf("use_this_computer")).toBe(2);
   expect(commands).toContain("already_configured");
+  // The window then says the first screen of the setup this computer starts, as the shell's own
+  // IPC test of `use_this_computer` takes it to.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+    { event: { kind: "step_viewed", step: "welcome" } },
+  ]);
 });
 
 /*
@@ -2463,19 +2481,72 @@ test("asked from Settings on an install on this computer, the first screen shows
   });
 });
 
-test("a saved sign-in that can't open OpenBot says why on the connect screen, and Try again opens it without signing in again", async () => {
-  const said =
-    "OpenBot couldn't reach openbot.example.com. Check the address and your network, then try again.";
+const UNREACHABLE = {
+  said: "OpenBot couldn't reach openbot.example.com. Check the address and your network, then try again.",
+  kind: "unreachable",
+};
+const RECONNECTING =
+  "You're offline, or openbot.example.com isn't answering. OpenBot will reconnect by itself.";
+
+/*
+ * Offline at launch, with a saved sign-in: the sign-in is still there, so the window never shows
+ * the first screen as if it were signed out. It stays on opening, says why, and opens OpenBot by
+ * itself once it answers. Before, it dropped to the connect screen with an error.
+ */
+test("a launch offline with a saved sign-in stays opening, says it is reconnecting, and opens OpenBot once it answers", async () => {
   let shows = 0;
   const strays = connectedShell({
     connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
     show_connected: () => {
       shows += 1;
-      if (shows === 1) throw { said, kind: "unreachable" };
+      if (shows <= 2) throw UNREACHABLE;
+      return null;
+    },
+  });
+  const view = await renderApp();
+  expect((await view.findByRole("status")).textContent).toBe(RECONNECTING);
+  // Not the first screen: no address to type, no Sign in again, no error.
+  expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
+  expect(view.queryByRole("button", { name: "Sign in again" })).toBeNull();
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.getByRole("button", { name: "Stop reconnecting" })).toBeTruthy();
+  // Back on a network: at once, without waiting out the backoff. Still unreachable, still waiting.
+  await act(async () => window.dispatchEvent(new Event("online")));
+  await waitFor(() => expect(shows).toBe(2));
+  expect(view.getByRole("status").textContent).toBe(RECONNECTING);
+  // The next go, at the end of its wait, opens OpenBot: the shell takes the window there.
+  await waitFor(() => expect(shows).toBe(3), { timeout: 6_000 });
+  expect(view.queryByLabelText("Your company's OpenBot address")).toBeNull();
+  expect(asked().map((call) => call.command)).toEqual([
+    "connection",
+    "show_connected",
+    "show_connected",
+    "show_connected",
+  ]);
+  expect(connectEvents()).toEqual([]);
+  expect(strays).toEqual([]);
+}, 10_000);
+
+/*
+ * The ways on the first screen offers stay one press away: Stop reconnecting ends the waiting and
+ * shows it, with why and Try again, which opens OpenBot with the sign-in this computer has.
+ */
+test("Stop reconnecting shows the connect screen with why, and Try again opens it without signing in again", async () => {
+  let shows = 0;
+  const strays = connectedShell({
+    connection: { mode: "connected", address: ELSEWHERE, signedIn: true },
+    show_connected: () => {
+      shows += 1;
+      if (shows === 1) throw UNREACHABLE;
       return new Promise(() => {});
     },
   });
   const view = await renderApp();
+  await view.findByText(RECONNECTING);
+  await userEvent.click(
+    view.getByRole("button", { name: "Stop reconnecting" }),
+  );
+  const said = UNREACHABLE.said;
   expect((await view.findByRole("alert")).textContent).toContain(said);
   expect(
     (view.getByLabelText("Your company's OpenBot address") as HTMLInputElement)
@@ -2487,6 +2558,10 @@ test("a saved sign-in that can't open OpenBot says why on the connect screen, an
     "connection",
     "show_connected",
     "show_connected",
+  ]);
+  // The connect screen it said why on is counted once, as a Sign in again is.
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
   ]);
   // Opened with the sign-in this computer had: not a go at connecting, so nothing is counted.
   expect(connectEvents()).toEqual([]);
@@ -2951,6 +3026,58 @@ test("macOS's password prompt waits for Continue in the window, and a closed one
     view.queryByRole("region", { name: "Your password is needed" }),
   ).toBeNull();
   expectBehind(view, 1, PODMAN_PROMPTING);
+});
+
+// What the Docker Desktop update says after the person closed the system's prompt
+// (`docker_desktop_update::declined_line`).
+const DOCKER_UPDATE_DECLINED =
+  "OpenBot needs your approval to update Docker. Choose Try again when you're ready.";
+
+/**
+ * On Windows the Docker Desktop update asks through Windows' approval prompt, not for a password.
+ * A closed one was headed "Your password is needed" and its row said "Waiting for your password.",
+ * which Windows never asked for. Both now say approval.
+ */
+test("a closed approval prompt on Windows asks for approval, not a password", async () => {
+  Object.defineProperty(navigator, "userAgent", {
+    configurable: true,
+    value:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+  });
+  try {
+    setupRootConfiguration("/tmp/local-eval-docker-update-approval", async () =>
+      emptyConfiguration(),
+    );
+    const browser = deferred<{ signedIn: boolean }>();
+    withLocalCli({
+      prepare_installation: () => new Promise(() => {}),
+      local_eval_terms: () => ({ status: "engine-not-ready" }),
+      sign_in_to_copilotkit: () => browser.promise,
+      copilotkit_sign_in_page: () => null,
+      allow_podman_install: () => true,
+    });
+    const view = await renderApp();
+    await installLocal(view);
+    await view.findByText("Checking your OpenBot account…");
+    await emitProgress({
+      step: "engine",
+      ok: true,
+      running: true,
+      asks: true,
+      detail: DOCKER_UPDATE_DECLINED,
+    });
+    const card = await view.findByRole("region", {
+      name: "Your approval is needed",
+    });
+    expect(card.textContent).toContain(DOCKER_UPDATE_DECLINED);
+    expect(
+      view.queryByRole("region", { name: "Your password is needed" }),
+    ).toBeNull();
+    expectBehind(view, 1, "Waiting for your approval.", { waiting: true });
+    expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
+  } finally {
+    delete (navigator as { userAgent?: string }).userAgent;
+  }
 });
 
 // What Install says on a Mac whose own Podman OpenBot can't use (`own_machine::PAUSE_OFFER`).

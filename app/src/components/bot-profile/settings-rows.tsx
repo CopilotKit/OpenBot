@@ -1,18 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import {
   IconChevronRight,
   IconDeviceMobile,
   IconUsersGroup,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -24,7 +23,7 @@ import {
   sharingSummary,
 } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { approvalInboxOptions, ruleCoversBot } from "@/lib/approvals";
+import { approvalSettingsOptions, ruleCoversBot } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { destinationsQueryOptions } from "@/lib/delivery";
@@ -81,7 +80,7 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   const checkIns = useQuery(proactiveSettingsQueryOptions());
   const sources = useQuery({ ...memorySourcesQueryOptions(), enabled: memory });
   const plugins = useBotPlugins(agent.id);
-  const approvals = useQuery(approvalInboxOptions());
+  const approvals = useQuery(approvalSettingsOptions());
   const teamBots = useQuery({ ...teamBotsQueryOptions(), enabled: !personal });
   const reach = useQuery({
     ...destinationsQueryOptions(),
@@ -227,16 +226,13 @@ export function BotSettingsRows({ agent }: { agent: AgentProfile }) {
   return (
     <PageSection title="Settings for this Bot">
       <PageRows>
-        {rows.map(({ to, title, icon: Icon, summary }, index) => (
+        {rows.map(({ to, title, summary }, index) => (
           <Fragment key={to}>
             {index > 0 ? <Separator /> : null}
             <Item
               render={<Link params={{ agentId: agent.id }} to={to} />}
               size="sm"
             >
-              <ItemMedia variant="icon">
-                <Icon />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>{title}</ItemTitle>
                 <ItemDescription>{summary}</ItemDescription>

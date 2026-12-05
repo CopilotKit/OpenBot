@@ -5,7 +5,6 @@ import {
   hasConnection,
   setupLink,
 } from "@/components/bot-profile/setup-fields";
-import { IconTrash } from "@/components/icons";
 import {
   PageCard,
   PageRows,
@@ -20,7 +19,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { profileUpdateInput } from "@/lib/agents/form";
@@ -197,9 +195,6 @@ function RemoveKey({ agent }: { agent: AgentProfile }) {
     <PageSection title="Remove">
       <PageRows>
         <Item size="sm">
-          <ItemMedia variant="icon">
-            <IconTrash />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Remove the key</ItemTitle>
             <ItemDescription className="line-clamp-none">

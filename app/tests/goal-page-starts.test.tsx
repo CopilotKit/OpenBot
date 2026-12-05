@@ -202,19 +202,19 @@ test("a goal whose only schedule is off says the schedule is off", async () => {
   expect(await header(view)).toBe("Active · Schedule off");
 });
 
-test("the Active row says schedules start it when the goal has them", async () => {
+test("the On row says schedules start it when the goal has them", async () => {
   const view = open([routine()]);
   await triggersLoaded();
   await view.findByText("Its schedules, events and triggers start it.");
 });
 
-test("the Active row says events and triggers start it when the goal has no schedules", async () => {
+test("the On row says events and triggers start it when the goal has no schedules", async () => {
   const view = open([]);
   await triggersLoaded();
   await view.findByText("Its events and triggers start it.");
 });
 
-test("the Active row leaves schedules out when the only schedule is off", async () => {
+test("the On row leaves schedules out when the only schedule is off", async () => {
   const view = open([routine({ enabled: false })]);
   expect(await header(view)).toBe("Active · Schedule off");
   await view.findByText("Its events and triggers start it.");
@@ -224,6 +224,7 @@ test("the Active row leaves schedules out when the only schedule is off", async 
 test("a paused goal's schedule rows do not say they start it", async () => {
   const view = open([routine()], "paused");
   await triggersLoaded();
+  await view.findByText("Paused · Nothing starts it until you resume it");
   await view.findByText(
     "Paused. Its schedules, events and triggers won't start it.",
   );
@@ -417,7 +418,7 @@ test("a refused delete is said in the confirmation, and the confirmation stays",
 });
 
 test("a goal whose routines couldn't be read says its schedules couldn't be loaded", async () => {
-  // A failed read is not "no schedules": the section says so, and the Active row leaves none out.
+  // A failed read is not "no schedules": the section says so, and the On row leaves none out.
   const view = open(undefined);
   await triggersLoaded();
   await view.findByText(
@@ -443,4 +444,19 @@ test("a completed goal's schedules have no switch, and say why", async () => {
   expect(
     view.getByRole("button", { name: "Delete the schedule Weekdays at 09:00" }),
   ).toBeTruthy();
+});
+
+test("the goal's switch and Delete are rows of its actions, not in the header", async () => {
+  const view = open([routine()]);
+  await triggersLoaded();
+  const header = view.getByRole("heading", { level: 1 }).closest("header");
+  expect(header?.querySelector('[role="switch"]')).toBeNull();
+  const actions = view
+    .getByRole("switch", { name: "On" })
+    .closest('[data-slot="page-rows"]');
+  const remove = view.getByRole("button", {
+    name: "Delete the goal Watch the queue",
+  });
+  expect(remove.closest('[data-slot="page-rows"]')).toBe(actions);
+  expect(actions?.lastElementChild).toBe(remove);
 });

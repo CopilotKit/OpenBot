@@ -35,8 +35,26 @@ export type Call = {
  */
 export type Thinking = { thinking: string; signature: string };
 export type Turn =
-  | { text?: string; calls?: Call[]; stop?: string; thinking?: Thinking[] }
-  | { status: number; body: unknown };
+  | {
+      text?: string;
+      calls?: Call[];
+      stop?: string;
+      thinking?: Thinking[];
+      /**
+       * The connection is reset part way (a TCP RST, so the engine's fetch reads `ECONNRESET`, as on
+       * OpenBot Cloud when a provider's stream broke under a call): the stream is sent up to and
+       * including the first frame that carries a call's arguments, or half its frames where there
+       * is no call, and then the socket is reset. Nothing after it, not even the stream's end.
+       */
+      cut?: true;
+    }
+  /** An error answer, with the headers the provider sends beside it (`retry-after`). */
+  | { status: number; body: unknown; headers?: Record<string, string> }
+  /**
+   * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
+   * as its own wire sends one part way (`streamedError`).
+   */
+  | { streamError: unknown; text?: string };
 export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
@@ -52,11 +70,26 @@ export type FakeProvider = {
   close: () => Promise<void>;
 };
 
-function sse(response: ServerResponse, frames: string[]) {
+/** Where a cut stream stops: after the first frame with a call's arguments in it. */
+const ARGUMENTS_FRAME =
+  /function_call_arguments\.delta|input_json_delta|"arguments":"(?!")/;
+
+function sse(response: ServerResponse, frames: string[], cut?: true) {
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
   });
+  if (cut) {
+    const at = frames.findIndex((frame) => ARGUMENTS_FRAME.test(frame));
+    const sent = frames.slice(
+      0,
+      at >= 0 ? at + 1 : Math.ceil(frames.length / 2),
+    );
+    for (const frame of sent) response.write(frame);
+    // Let what was sent reach the reader before the reset, which would throw away anything unsent.
+    setTimeout(() => response.socket?.resetAndDestroy(), 50);
+    return;
+  }
   for (const frame of frames) response.write(frame);
   response.end();
 }
@@ -68,7 +101,7 @@ const named = (name: string, value: unknown) =>
 function chatCompletions(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[] },
+  turn: { text?: string; calls?: Call[]; cut?: true },
 ) {
   const model = String(body.model ?? "model");
   const base = {
@@ -184,13 +217,13 @@ function chatCompletions(
     }),
   );
   frames.push("data: [DONE]\n\n");
-  sse(response, frames);
+  sse(response, frames, turn.cut);
 }
 
 function responses(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[] },
+  turn: { text?: string; calls?: Call[]; cut?: true },
 ) {
   const model = String(body.model ?? "model");
   const output: Record<string, unknown>[] = [];
@@ -300,13 +333,20 @@ function responses(
     events.map((event, index) =>
       named(String(event.type), { ...event, sequence_number: index }),
     ),
+    turn.cut,
   );
 }
 
 function anthropic(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; stop?: string; thinking?: Thinking[] },
+  turn: {
+    text?: string;
+    calls?: Call[];
+    stop?: string;
+    thinking?: Thinking[];
+    cut?: true;
+  },
 ) {
   const message = {
     id: "msg_fake",
@@ -414,12 +454,12 @@ function anthropic(
     }),
   );
   frames.push(named("message_stop", { type: "message_stop" }));
-  sse(response, frames);
+  sse(response, frames, turn.cut);
 }
 
 function gemini(
   response: ServerResponse,
-  turn: { text?: string; calls?: Call[]; stop?: string },
+  turn: { text?: string; calls?: Call[]; stop?: string; cut?: true },
 ) {
   const frames: string[] = [];
   if (turn.text) {
@@ -475,6 +515,88 @@ function gemini(
       modelVersion: "gemini-fake",
     }),
   );
+  sse(response, frames, turn.cut);
+}
+
+/**
+ * A stream that began with a 200 and then failed, with the provider's error as each wire sends it
+ * part way: Anthropic's `event: error`, Chat Completions' `data: {"error":…}` and the Responses
+ * API's `event: error`. `streamError` is the frame's payload as the provider sends it.
+ */
+function streamedError(
+  response: ServerResponse,
+  path: string,
+  body: Record<string, unknown>,
+  turn: { streamError: unknown; text?: string },
+) {
+  const model = String(body.model ?? "model");
+  const frames: string[] = [];
+  if (path.endsWith("/messages")) {
+    frames.push(
+      named("message_start", {
+        type: "message_start",
+        message: {
+          id: "msg_fake",
+          type: "message",
+          role: "assistant",
+          model,
+          stop_sequence: null,
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 3, output_tokens: 0 },
+        },
+      }),
+    );
+    if (turn.text) {
+      frames.push(
+        named("content_block_start", {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "text", text: "" },
+        }),
+        named("content_block_delta", {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "text_delta", text: turn.text },
+        }),
+      );
+    }
+    frames.push(named("error", turn.streamError));
+  } else if (path.endsWith("/chat/completions")) {
+    const chunk = (delta: Record<string, unknown>) => ({
+      id: "chatcmpl-fake",
+      object: "chat.completion.chunk",
+      created: 0,
+      model,
+      choices: [{ index: 0, delta, finish_reason: null }],
+    });
+    frames.push(data(chunk({ role: "assistant", content: "" })));
+    if (turn.text) frames.push(data(chunk({ content: turn.text })));
+    frames.push(data(turn.streamError));
+  } else if (path.endsWith("/responses")) {
+    frames.push(
+      named("response.created", {
+        type: "response.created",
+        sequence_number: 0,
+        response: {
+          id: "resp_fake",
+          object: "response",
+          created_at: 0,
+          model,
+          status: "in_progress",
+          output: [],
+        },
+      }),
+      named("error", turn.streamError),
+    );
+  } else {
+    /*
+     * Gemini's `data: {"error":…}` part way is not sent here: @langchain/google reads it as an empty
+     * chunk and the run finishes, as the AI SDK's Google provider does for a built-in Bot. Neither
+     * throws it, so there is no refusal to read.
+     */
+    throw new Error(`no streamed error for ${path}`);
+  }
   sse(response, frames);
 }
 
@@ -661,10 +783,15 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
     }
     const turn = respond(recorded, requests.length - 1);
     if ("status" in turn) {
-      response.writeHead(turn.status, { "content-type": "application/json" });
+      response.writeHead(turn.status, {
+        "content-type": "application/json",
+        ...(turn.headers ?? {}),
+      });
       response.end(JSON.stringify(turn.body));
       return;
     }
+    if ("streamError" in turn)
+      return streamedError(response, path, recorded.body, turn);
     for (const call of turn.calls ?? []) {
       if (!call.signature) continue;
       issued.all.add(call.signature);

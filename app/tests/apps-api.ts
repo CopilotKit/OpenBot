@@ -58,6 +58,8 @@ export type TodayServer = {
   /** The vendor's scheme literal a directory app was enabled with (`OAUTH2`, `API_KEY`, `NO_AUTH`). */
   authScheme?: string | null;
   entraScope?: string | null;
+  hostTokenEndpoint?: string | null;
+  hostTokenScope?: string | null;
   accountMode?: "personal" | "shared" | null;
   sharedVendorConnected?: boolean;
   sharedOnly?: boolean;
@@ -202,6 +204,8 @@ export function appBody(server: TodayServer): App {
     dynamicClient: server.dynamicClient ?? false,
     signIn: server.signIn ?? false,
     entraScope: server.entraScope ?? null,
+    hostTokenEndpoint: server.hostTokenEndpoint ?? null,
+    hostTokenScope: server.hostTokenScope ?? null,
     accountMode: server.accountMode ?? null,
     sharedAccountConnected: server.sharedVendorConnected ?? false,
     sharedOnly: server.sharedOnly ?? false,

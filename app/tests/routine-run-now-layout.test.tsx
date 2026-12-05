@@ -1,9 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Run now on a routine's page, in a real browser, in light and dark, wide and on a phone. Before
@@ -198,8 +199,9 @@ describe.skipIf(!asked)("Run now on a routine's page", () => {
           expect(await sideways(page)).toBe(false);
 
           await page.getByRole("button", { name: RUN_BUTTON }).click();
-          // The run the server started shows in Runs, with or without the page saying so.
-          await page.getByText("Running", { exact: true }).waitFor();
+          // The run the server started shows in Runs, with or without the page saying so, as
+          // "Running now" (#2704).
+          await page.getByText("Running now", { exact: true }).waitFor();
           if (!before)
             await page
               .getByRole("status")

@@ -34,6 +34,7 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
+import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { newId } from "../../lib/new-id";
 
 /** How soon a drain the Bot was still too busy for goes again. Nothing is sent while it waits. */
@@ -45,6 +46,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  composerPrompt,
   agents = [],
   commands,
   channelId,
@@ -57,8 +59,11 @@ export function ConversationView({
   stopped,
   refusals,
   stoppedNotice,
-  onCarryOn,
+  carryOn,
+  stoppedDismissed,
+  onDismissStopped,
   working,
+  reconnecting = false,
   stoppable,
   queueWhileBusy = false,
   restoring = false,
@@ -83,6 +88,11 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  /**
+   * What the empty box says, and what a screen reader calls it, when the next message is not a new
+   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   */
+  composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
   /**
    * The `/` menu for this Bot's granted skills, supplied by the route that owns grant loading.
@@ -122,10 +132,20 @@ export function ConversationView({
   refusals?: ReadonlyMap<string, string>;
   /** Drawn under `stopped`, or else the latest refusal (the transcript's `stoppedNotice`). */
   stoppedNotice?: ReactNode;
-  /** Carry on with a turn that was cut off part way; a button beside `stopped`. */
-  onCarryOn?: () => void;
+  /**
+   * What Carry on says for the person, for a turn that was cut off part way: a button beside
+   * `stopped`. Sent as a message from the composer is, so one pressed while a turn is in flight is
+   * parked, drawn as queued, and sent once that turn is over.
+   */
+  carryOn?: string;
+  /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
+  stoppedDismissed?: boolean;
+  /** Dismiss `stopped`; see the transcript's `onDismissStopped`. */
+  onDismissStopped?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
+  /** The Bot is waiting to reconnect to its model; see the transcript's `reconnecting`. */
+  reconnecting?: boolean;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
@@ -471,6 +491,96 @@ export function ConversationView({
   }, [canStop, inFlight, onStop]);
 
   /**
+   * CARRY ON IS SENT AS A MESSAGE TYPED HERE IS: at once while the conversation is free, parked
+   * while a turn is in flight, and sent once that turn is over, by the drain below.
+   *
+   * Found on OpenBot Cloud: the server carried a cut-off turn on by itself, and Carry on, pressed
+   * then, was refused because the Bot still had the turn. The refusal was dropped, so the press did
+   * nothing at all: no message, no run, nothing on screen. A send refused that way here is parked
+   * the same way (`StillWorkingError`), and goes again as soon as the Bot is free. Any other failure
+   * is put back as a failed drain is, and the turn says what went wrong under it.
+   *
+   * Offered once: not while its words are already waiting, nor while the send a press started is
+   * going, so two presses never become two turns. Only that send: a turn the person typed that is
+   * cut off says so with its Carry on at once, while its stream is still closing, as it always has.
+   * Pressed then, it waits as queued like anything sent while a turn is in flight.
+   */
+  const [carryOnSending, setCarryOnSending] = useState(false);
+  const carryOnWaits =
+    carryOn !== undefined && queued.some((message) => message.text === carryOn);
+  const pressCarryOn =
+    carryOn === undefined || carryOnWaits || carryOnSending
+      ? undefined
+      : () => {
+          if (stopIfNeedsCard()) return;
+          const started = submit(
+            {
+              agentId: null,
+              attachments: [],
+              commandIds: [],
+              isEmpty: false,
+              text: carryOn,
+            },
+            inFlight,
+          );
+          if (!started) return;
+          setCarryOnSending(true);
+          void started
+            .catch((error: unknown) => {
+              restoreFailedRun(
+                [
+                  {
+                    attachments: [],
+                    commandIds: [],
+                    id: newId(),
+                    text: carryOn,
+                  },
+                ],
+                error,
+              );
+            })
+            .finally(() => setCarryOnSending(false));
+        };
+
+  /**
+   * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
+   *
+   * The ask goes to the Bot as an ordinary message from the person, which any Bot answers by making
+   * the artifact with the `artifact_create` it already holds: a Bot connected over plain AG-UI gets
+   * exactly what a built-in one does. Like Carry on, it goes at once while the conversation is free
+   * and waits as queued while a turn is in flight. Pressed again while the same ask is waiting or
+   * still being sent, it does nothing, so two presses never become two artifacts.
+   */
+  const [artifactAskSending, setArtifactAskSending] = useState<string | null>(
+    null,
+  );
+  const pressMakeArtifact = (ask: string) => {
+    if (artifactAskSending === ask) return;
+    if (queuedRef.current.some((message) => message.text === ask)) return;
+    if (stopIfNeedsCard()) return;
+    const started = submit(
+      {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text: ask,
+      },
+      inFlight,
+    );
+    if (!started) return;
+    setArtifactAskSending(ask);
+    void started
+      .catch((error: unknown) => {
+        restoreFailedRun(
+          [{ attachments: [], commandIds: [], id: newId(), text: ask }],
+          error,
+        );
+      })
+      .finally(() => setArtifactAskSending(null));
+  };
+
+  /**
    * The turn ended. Whatever was waiting for it goes now, as one message.
    *
    * KEYED ON THE TURN BEING OVER AND NOT ON HOW IT ENDED, which is what makes Stop useful rather
@@ -578,8 +688,14 @@ export function ConversationView({
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
-          {...(stopped && onCarryOn && !disabled ? { onCarryOn } : {})}
+          {...(stopped && pressCarryOn && !disabled
+            ? { onCarryOn: pressCarryOn }
+            : {})}
+          {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
+          {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
+          {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}
+          reconnecting={reconnecting}
         />
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
@@ -639,6 +755,7 @@ export function ConversationView({
         <Composer
           key={composerOpening}
           modelPicker={modelPicker}
+          {...(composerPrompt ?? {})}
           {...(draftKey ? { draftKey } : {})}
           agents={agents}
           autoFocus={autoFocus}

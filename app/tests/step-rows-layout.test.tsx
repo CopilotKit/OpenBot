@@ -353,6 +353,8 @@ describe.skipIf(!asked)("a Bot's step lines among its words", () => {
                 hasText: COMPLETED,
               })
               .click();
+            // A finished turn's rows are drawn once it is opened, so styled once they are.
+            await style(done);
             expect(await line(done, SINGLE)).toMatchObject({
               icon: single.icon,
               tile: single.tile,

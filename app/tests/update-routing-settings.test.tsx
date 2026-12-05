@@ -166,7 +166,7 @@ test("with no channel set up, it says updates stay in OpenBot, and whoever can s
 });
 
 test("the section asks where updates go only above switches to choose with", async () => {
-  const ASK = /Choose where to receive each type of update/;
+  const ASK = /Every update also stays in OpenBot/;
   available = { slack: false, teams: false, sms: false, push: false };
   serving();
   const empty = draw(ADMIN);

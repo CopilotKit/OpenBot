@@ -2,16 +2,21 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { toVisibleChatItems } from "../src/components/channels/chat-messages";
 import {
   groupToolSteps,
   ToolActivity,
   type ToolGroup,
 } from "../src/components/channels/tool-activity";
+import { forgetOpenedLines } from "../src/components/channels/tool-line";
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 /*
@@ -94,11 +99,22 @@ function drawRow(messages: Message[]) {
   ]);
   const rows = groupToolSteps(items, nothingDrawn);
   const group = rows.find((row) => row.kind === "tools") as ToolGroup;
-  return render(
+  const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <ToolActivity active={false} group={group} />
     </QueryClientProvider>,
   );
+  // The turn's line opened, as a person does to see its steps: they are drawn once it is.
+  fireEvent.click(view.container.querySelector("summary") as HTMLElement);
+  return view;
+}
+
+/** Every step opened too, for what each one got back. */
+function openSteps(view: ReturnType<typeof drawRow>) {
+  for (const summary of view.container.querySelectorAll(
+    "ol > li > details:not([open]) > summary",
+  ))
+    fireEvent.click(summary);
 }
 
 /** Each step's own line, as it reads with nothing opened. */
@@ -143,6 +159,7 @@ for (const [who, tool] of [
 ] as const)
   test(`${who}: each part shows the app's own words, never OpenBot's note to the Bot, and says which part it read`, () => {
     const view = drawRow(readInParts(tool));
+    openSteps(view);
     const shown = view.container.textContent ?? "";
     // What the app said, every part of it.
     for (const said of SAID) expect(shown).toContain(said);

@@ -1,10 +1,10 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   IconDeviceDesktopOff,
   IconKey,
   IconLockOff,
   IconTrash,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,12 +12,11 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { useNoBotComputers } from "@/lib/deployment/queries";
-import { loadFailure, failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { deleteSavedLoginMutationOptions } from "@/lib/passwords/mutations";
 import { savedLoginsQueryOptions } from "@/lib/passwords/queries";
 import { queryClient } from "@/query-client";
@@ -73,9 +72,6 @@ export function SavedLogins() {
           {logins.data.passwordManager ? null : (
             <>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconLockOff />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Saved logins are off</ItemTitle>
                   <ItemDescription>
@@ -91,11 +87,10 @@ export function SavedLogins() {
             <div key={login.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconKey />
-                </ItemMedia>
                 <ItemContent>
-                  <ItemTitle>{login.origin}</ItemTitle>
+                  <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
+                    {login.origin}
+                  </ItemTitle>
                   <ItemDescription>
                     {login.username}
                     {login.lastUsedAt

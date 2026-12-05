@@ -4,6 +4,7 @@ import {
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import type { RealtimeTrouble } from "./realtime-trouble";
 
 /**
  * A run that has gone quiet, and whether it is still a run.
@@ -91,8 +92,29 @@ export const RUN_ENDED_UNHEARD =
 export const RUN_UNREACHABLE =
   "OpenBot lost touch with the Bot before it finished. Carry on once OpenBot is back.";
 
-/** What a join token says about the conversation it is for: the run in progress, or none. */
-type Joined = { runId: string | null };
+/**
+ * What a join token says about the conversation it is for: the run in progress, or none, and the
+ * thread's last run and how it ended, from a server that says it (`lastRun`).
+ */
+type Joined = {
+  runId: string | null;
+  lastRun?: {
+    id: string;
+    outcome: string | null;
+    endedAt: string | null;
+  } | null;
+};
+
+/**
+ * The thread's last run as the server keeps it: its id, how it ended (null while it is going, or
+ * when it ended without saying how) and when. Null when the server keeps no run of the thread.
+ * Undefined when the server did not say, as one from before `lastRun` does not, or when it was not
+ * reached.
+ */
+export type LastRun =
+  | { id: string; outcome: string | null; endedAt: string | null }
+  | null
+  | undefined;
 
 /**
  * Ask whether this conversation has a run going, by asking for a join token for it (the API's
@@ -122,7 +144,7 @@ export async function askRunGoing(
     join?: (conversationId: string, signal: AbortSignal) => Promise<Joined>;
     answerMs?: number;
   } = {},
-): Promise<{ liveness: RunLiveness; runId: string | null }> {
+): Promise<{ liveness: RunLiveness; runId: string | null; lastRun?: LastRun }> {
   const join =
     options.join ??
     ((id: string, signal: AbortSignal) =>
@@ -147,9 +169,24 @@ export async function askRunGoing(
       }),
     ]);
     if (joined === null) return { liveness: "unreachable", runId: null };
+    // Read only in the shape it is written: anything else is a server that didn't say.
+    const said = joined.lastRun;
+    const lastRun: LastRun =
+      said === null
+        ? null
+        : said &&
+            typeof said.id === "string" &&
+            said.id &&
+            (typeof said.outcome === "string" || said.outcome === null)
+          ? {
+              id: said.id,
+              outcome: said.outcome,
+              endedAt: typeof said.endedAt === "string" ? said.endedAt : null,
+            }
+          : undefined;
     return typeof joined.runId === "string"
-      ? { liveness: "live", runId: joined.runId || null }
-      : { liveness: "over", runId: null };
+      ? { liveness: "live", runId: joined.runId || null, lastRun }
+      : { liveness: "over", runId: null, lastRun };
   } catch (error) {
     return {
       liveness:
@@ -165,11 +202,31 @@ export async function askRunGoing(
 }
 
 /**
- * How a run this browser stopped hearing turned out, as the server keeps it: it finished, it stopped
- * part way (failed, was stopped, or stopped to ask somebody), it has no ending yet (`going`: still
- * running, or ended without saying how), or the server can't say.
+ * How a run this browser stopped hearing turned out, as the server keeps it: it finished, it waits on
+ * the person (it ended to ask them: an approval, a question), it stopped part way (failed, or was
+ * stopped), it has no ending yet (`going`: still running, or ended without saying how), or the server
+ * can't say.
+ *
+ * WAITING IS NOT STOPPED. Found in the side by side with Claude (OpenBot Cloud, 2026-12-04): a Bot
+ * asked to set a highlight on a sheet, the card asked the person, and while it waited the conversation
+ * said "The Bot stopped before it finished" with Carry on. The server keeps a run that ended to ask a
+ * person as `interrupted` (getConversationRun), and this page read that as a run that stopped. The
+ * card on the screen is the turn's state then; when the person answers, the server carries it on.
  */
-export type RunEnding = "finished" | "stopped" | "going" | "unknown";
+export type RunEnding =
+  | "finished"
+  | "waiting"
+  | "stopped"
+  | "going"
+  | "unknown";
+
+/**
+ * Whether a run ended without stopping part way: it answered, or it waits on the person. Neither is
+ * said to have stopped, and neither gets Carry on.
+ */
+export function endedWhole(ending: RunEnding): boolean {
+  return ending === "finished" || ending === "waiting";
+}
 
 /**
  * NO RUN GOING IS NOT THE SAME AS A RUN THAT STOPPED. Found on OpenBot Cloud in a phone's web view:
@@ -205,11 +262,28 @@ export const RUN_ENDING_RETRY_MS = 2_000;
  *
  * Shown again, the page waits this long for its socket to connect again and bring what it missed,
  * then asks the server. Anything that arrives meanwhile is heard as usual and starts the full quiet
- * over. A run that finished is then read back whole and shown as finished; one still going that
- * nothing reaches is joined again (`SILENT_AFTER_ASKS`). Five seconds covers the socket's own
- * reconnect, with a fresh join token, several times over.
+ * over. A run that finished is then read back whole and shown as finished. Five seconds covers the
+ * socket's own reconnect, with a fresh join token, several times over.
+ *
+ * A RUN STILL GOING IS NOT JOINED AGAIN ON THAT ASK. A "going" answer to it used to end the watch as
+ * silent (`SILENT_AFTER_ASKS`), so a phone whose socket was still coming back on a mobile network
+ * joined the thread again in the middle of the reply, beside the socket's own rejoin, for nothing it
+ * needed (found by Tyler against 1.2.7). Five seconds says nothing of a run that nothing reaches: it
+ * is asked about again a whole quiet period later, as any quiet run is, and joined again only then.
  */
 export const WAKE_ASK_MS = 5_000;
+
+/**
+ * A SOCKET THAT IS GONE IS JOINED AGAIN AT ONCE, WITH A FRESH TOKEN. The socket a run's events come
+ * down can't come back by itself on the join token it opened with: the gateway takes a token once
+ * (`realtime-trouble.ts`). So when the socket is found gone (`watchQuietRun`'s `realtime`), the
+ * server is asked about the run this long after, and a run going that nothing has been heard of
+ * since is joined again (`silent`), which asks for a fresh token; a run that ended meanwhile is read
+ * back (`over`). Unlike a page shown again (`WAKE_ASK_MS`), this is not a socket that may still be
+ * coming back: it is one that can't, unless it already has, and then it is heard and nothing is
+ * joined. An ask the server doesn't answer changes nothing here: the quiet watch goes on as before.
+ */
+export const TROUBLE_ASK_MS = 1_000;
 
 /**
  * The times the asks here wait, read as each is asked. Always the values above in the app; a test of
@@ -220,6 +294,7 @@ export const askTimes = {
   retryMs: UNANSWERED_RETRY_MS,
   endingRetryMs: RUN_ENDING_RETRY_MS,
   wakeMs: WAKE_ASK_MS,
+  troubleMs: TROUBLE_ASK_MS,
 };
 
 /**
@@ -235,6 +310,9 @@ export function startedRunId(event: unknown): string | null {
   if (subagentRunId) return null;
   return typeof runId === "string" && runId ? runId : null;
 }
+
+/** The run a RUN_FINISHED ends, by the same id. Null for a subagent's end, as for its start. */
+export const finishedRunId = startedRunId;
 
 export async function askRunEnding(
   conversationId: string,
@@ -282,12 +360,9 @@ export async function askRunEnding(
       if (answered === null) return "no answer";
       const outcome = answered.run.outcome;
       if (outcome === "succeeded") return "finished";
-      if (
-        outcome === "failed" ||
-        outcome === "cancelled" ||
-        outcome === "interrupted"
-      )
-        return "stopped";
+      // It stopped to ask a person (an approval, a missing value): the turn waits on them.
+      if (outcome === "interrupted") return "waiting";
+      if (outcome === "failed" || outcome === "cancelled") return "stopped";
       // Going still, or ended without saying how; any other word is one this app doesn't know.
       return outcome === null ? "none" : "unknown";
     } catch (error) {
@@ -318,6 +393,74 @@ export async function askRunEnding(
       ),
     );
   }
+}
+
+/**
+ * How long apart a refused turn's record and its run's end may be and still be the same turn. The
+ * server keeps the refused turn as its run starts, and the run ends at once.
+ */
+const REFUSED_WITH_RUN_MS = 120_000;
+
+/**
+ * Why the thread's last run ended without finishing, for a conversation opened without hearing its
+ * end: the join that would have replayed it ran past its deadline (a reload on a slow link, a phone
+ * coming back to a conversation). Null when the last run finished, stopped to ask somebody, was
+ * stopped, or is still going, or when nothing can say.
+ *
+ * Read from the server (`lastRun` on the join token: the thread's last run and how it ended, as a
+ * thread's status in LangGraph's threads API says whether its last run failed). A failed run is
+ * said in its own words where this page heard them (`heardFailure`, for `heardRun`), and otherwise as
+ * a turn that stopped part way, with Carry on. A turn the server refused (`refusedAt`) is drawn under
+ * its own message, so its run is not said again here. From a server before `lastRun`, only a failure
+ * the kept agent heard itself is said, once the server says that run did not finish.
+ */
+export async function lastRunFailure({
+  conversationId,
+  heardByKeptAgent,
+  heardRun,
+  heardFailure,
+  heardCode,
+  refusedAt,
+  ask = askRunGoing,
+  ending = askRunEnding,
+}: {
+  conversationId: string;
+  /** Whether what was heard was heard by the agent kept from before, not by this join. */
+  heardByKeptAgent: boolean;
+  heardRun: string | null;
+  heardFailure: string | null;
+  heardCode?: string;
+  /** When each of the conversation's refused turns was kept. */
+  refusedAt: () => Promise<string[]>;
+  ask?: typeof askRunGoing;
+  ending?: (conversationId: string, runId: string) => Promise<RunEnding>;
+}): Promise<{ message: string; code?: string } | null> {
+  const heard =
+    heardFailure === null
+      ? null
+      : { message: heardFailure, ...(heardCode ? { code: heardCode } : {}) };
+  const going = await ask(conversationId);
+  if (going.liveness !== "over") return null;
+  const last = going.lastRun;
+  if (last === undefined) {
+    if (!heardByKeptAgent || heard === null || heardRun === null) return null;
+    return (await ending(conversationId, heardRun)) === "stopped"
+      ? heard
+      : null;
+  }
+  if (last === null || last.outcome !== "failed") return null;
+  if (last.id === heardRun && heard !== null) return heard;
+  const ended = last.endedAt === null ? Number.NaN : Date.parse(last.endedAt);
+  if (Number.isFinite(ended)) {
+    const refused = (await refusedAt()).some((at) => {
+      const kept = Date.parse(at);
+      return (
+        Number.isFinite(kept) && Math.abs(ended - kept) <= REFUSED_WITH_RUN_MS
+      );
+    });
+    if (refused) return null;
+  }
+  return { message: RUN_ENDED_UNHEARD };
 }
 
 /**
@@ -362,6 +505,14 @@ export function watchQuietRun(options: {
   onWake?: (wake: () => void) => () => void;
   /** How long after the page is shown again the server is asked ({@link WAKE_ASK_MS}). */
   wakeMs?: number;
+  /**
+   * The socket the run's events come down, watched for going (`realtime-trouble.ts`): gone, the
+   * server is asked {@link TROUBLE_ASK_MS} later, and a run going that has not been heard since ends
+   * the watch `silent`, to be joined again with a fresh token. See {@link TROUBLE_ASK_MS}.
+   */
+  realtime?: RealtimeTrouble;
+  /** How long after the socket is found gone the server is asked ({@link TROUBLE_ASK_MS}). */
+  troubleMs?: number;
 }): {
   heard: () => void;
   /**
@@ -385,6 +536,8 @@ export function watchQuietRun(options: {
   // Whether the page was shown again while the server was being asked: its answer is about the
   // time asleep, so the server is asked again soon rather than a whole quiet period later.
   let wokeSince = false;
+  // Whether the ask waited for now is the one a page shown again makes: see `onWake` above.
+  let wakeAsk = false;
   // The asks in a row the server could not answer.
   let unanswered = 0;
   // The asks in a row that said the run is going, with nothing of it heard here in between.
@@ -396,14 +549,17 @@ export function watchQuietRun(options: {
   const over = new Promise<QuietEnding>((resolve) => {
     settle = resolve;
   });
-  const wait = (ms = quietMs) => {
+  const wait = (ms = quietMs, woke = false) => {
     clearTimeout(timer);
     if (stopped) return;
+    wakeAsk = woke;
     timer = setTimeout(() => {
       asking = true;
       heardSince = false;
       wokeSince = false;
       const askedResting = resting;
+      const askedOnWake = wakeAsk;
+      wakeAsk = false;
       void options
         .ask()
         .catch(() => "unreachable" as const)
@@ -417,7 +573,7 @@ export function watchQuietRun(options: {
           }
           if (wokeSince) {
             unanswered = 0;
-            return wait(wakeMs());
+            return wait(wakeMs(), true);
           }
           // While resting no run is expected: a server that answers at all is still taking the step.
           if (askedResting && (answer === "live" || answer === "over")) {
@@ -425,21 +581,21 @@ export function watchQuietRun(options: {
             return wait();
           }
           // A run going that this browser has not heard a word of since: see `SILENT_AFTER_ASKS`.
+          // Not when asked a moment after the page was shown again: see `onWake` above.
           if (answer === "live") {
             unanswered = 0;
-            if (silentAfter === undefined || ++goingUnheard < silentAfter)
+            if (
+              askedOnWake ||
+              silentAfter === undefined ||
+              ++goingUnheard < silentAfter
+            )
               return wait();
-            stopped = true;
-            forgetWakes();
-            settle("silent");
-            return;
+            return end("silent");
           }
           // Not answered: asked again soon, and only a server that stays silent ends the turn.
           if (answer === "unreachable" && ++unanswered < unansweredTries)
             return wait(retryMs);
-          stopped = true;
-          forgetWakes();
-          settle(answer);
+          end(answer);
         });
     }, ms);
   };
@@ -449,8 +605,54 @@ export function watchQuietRun(options: {
     if (stopped) return;
     unanswered = 0;
     if (asking) wokeSince = true;
-    else wait(wakeMs());
+    else wait(wakeMs(), true);
   });
+
+  /*
+   * The socket gone: see `TROUBLE_ASK_MS`. Asked on a timer of its own, so the quiet period and the
+   * asks it counts go on as they were whatever the answer.
+   */
+  const realtime = options.realtime;
+  let troubleTimer: ReturnType<typeof setTimeout> | undefined;
+  let troubleAsking = false;
+  // Whether anything arrived, or the run came to rest, since the socket was last found gone.
+  let heardSinceTrouble = false;
+  const troubleMs = () => options.troubleMs ?? askTimes.troubleMs;
+  const end = (outcome: QuietEnding) => {
+    stopped = true;
+    clearTimeout(timer);
+    clearTimeout(troubleTimer);
+    forgetWakes();
+    forgetTrouble();
+    settle(outcome);
+  };
+  const askOnTrouble = () => {
+    troubleTimer = undefined;
+    if (stopped || resting || heardSinceTrouble || troubleAsking || !realtime)
+      return;
+    if (!realtime.down()) return;
+    troubleAsking = true;
+    void options
+      .ask()
+      .catch(() => "unreachable" as const)
+      .then((answer) => {
+        troubleAsking = false;
+        if (stopped || resting || heardSinceTrouble) return;
+        // A run going, nothing of it heard, and the socket still gone: joined again.
+        if (answer === "live" && realtime.down()) return end("silent");
+        // The run ended while nothing of it could reach here: read back now, not a quiet period on.
+        if (answer === "over") return end("over");
+      });
+  };
+  const forgetTrouble = realtime
+    ? realtime.watch(() => {
+        if (stopped || resting) return;
+        heardSinceTrouble = false;
+        if (troubleTimer === undefined)
+          troubleTimer = setTimeout(askOnTrouble, troubleMs());
+      })
+    : () => {};
+
   return {
     // Something arrived: the quiet starts again, and an answer on its way is about a run that
     // has since spoken, so it is not taken.
@@ -458,19 +660,23 @@ export function watchQuietRun(options: {
       resting = false;
       unanswered = 0;
       goingUnheard = 0;
+      heardSinceTrouble = true;
       if (asking) heardSince = true;
       else wait();
     },
     rest: () => {
       resting = true;
       goingUnheard = 0;
+      heardSinceTrouble = true;
       if (asking) heardSince = true;
       else wait();
     },
     stop: () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(troubleTimer);
       forgetWakes();
+      forgetTrouble();
     },
     over,
   };

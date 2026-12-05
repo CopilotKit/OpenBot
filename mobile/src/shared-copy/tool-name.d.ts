@@ -1,0 +1,81 @@
+/**
+ * The types of ./tool-name.js, the phone's copy of `readToolName` in shared/tool-name.ts, of
+ * `researchRoleOfToolName` in shared/research.ts, and of `readConnectPrompt`, `readAnotherAccountPrompt` and
+ * `SHOW_APP_ACCESS_TOOL` in shared/connect-prompt.ts (scripts/generate-mobile-shared.ts).
+ */
+
+/** A tool call's name in words. */
+export type ToolName = {
+  /** What was done, for the line itself. */
+  label: string;
+  /** Which app it was done with, muted beside the label. Absent for anything that is not an app's tool. */
+  detail?: string;
+};
+
+/**
+ * `given`, a tool call's name as the Bot's run names it, in words: what is being done while `running`
+ * ("Searching the web"), and what was done once it is over ("Searched the web").
+ */
+export function readToolName(given: string, running?: boolean): ToolName;
+
+/**
+ * The research a tool call does, from its name as a run names it (`mcp__<server>__<tool>`): searching the web,
+ * reading pages, or neither.
+ */
+export function researchRoleOfToolName(name: string): "search" | "fetch" | null;
+
+/**
+ * Why a Bot's step put an app in front of the person: no account, an account to connect again, a shared account
+ * nobody connected, what the app is for them (`show_app_access`), or actions of it the Bot wasn't given. A hint: the
+ * card reads the app's state from the server.
+ */
+export type ConnectReason =
+  | "connect"
+  | "reconnect"
+  | "shared"
+  | "access"
+  | "tools";
+
+/** An app a Bot's step couldn't use, or asked about, as the step's answer names it. */
+export type ConnectPrompt = {
+  /** The app's id, as getBotApp names it. */
+  serverId: string;
+  /** The app's own name. */
+  title: string;
+  /** What the Bot was told, for a reader with no card to draw. */
+  message: string;
+  /** The Bot whose step it was. */
+  agentId?: string;
+  reason?: ConnectReason;
+  /** When the server refused, as an ISO instant. */
+  at?: string;
+  /** Whether the app couldn't be used when the Bot asked. */
+  blocked?: boolean;
+  /** On a `tools` prompt, the actions the Bot needs, written `<app id>/<action name>`. */
+  actions?: string[];
+  /** On a `tools` prompt, what those actions let the Bot do, in its own few words. */
+  need?: string;
+};
+
+/** One more account at an app the person already connected, as `show_app_access` answers it. */
+export type AnotherAccountPrompt = {
+  serverId: string;
+  title: string;
+  message: string;
+  agentId?: string;
+  /** How many accounts the person held at the app when the Bot asked. */
+  held?: number;
+};
+
+/** The tool every Bot holds for showing what an app is for the person asking. */
+export const SHOW_APP_ACCESS_TOOL: "show_app_access";
+
+/** The app a step's answer names, or null for any other text. */
+export function readConnectPrompt(
+  text: string | undefined | null,
+): ConnectPrompt | null;
+
+/** The account a `show_app_access` answer asks to connect one more of, or null for any other text. */
+export function readAnotherAccountPrompt(
+  text: string | undefined | null,
+): AnotherAccountPrompt | null;

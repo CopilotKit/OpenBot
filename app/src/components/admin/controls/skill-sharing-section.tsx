@@ -1,11 +1,9 @@
-import { IconShare } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -15,21 +13,18 @@ import { ControlsSection } from "./controls-section";
 export function SkillSharingSection() {
   return (
     <ControlsSection
-      description="Each person's recordings teach Skills in their own Learning space, and those Skills reach the Bots that person uses. A shared Skill puts its person's recorded and narrated text in front of everybody's Bots."
+      description="Each person's recordings teach skills in their own Learning space, and those skills reach the Bots that person uses. A shared skill puts its person's recorded and narrated text in front of everybody's Bots."
       title="Sharing"
     >
       {({ data, setSetting, saving }) => (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconShare />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>Skill sharing</ItemTitle>
               <ItemDescription className="line-clamp-none">
                 {data.settings.skillSharing
                   ? "People may open their skills to every Bot on the Skills page."
-                  : "Off. Each person's Skills reach only the Bots they use, even Skills they opened before."}
+                  : "Off. Each person's skills reach only the Bots they use, even skills they opened before."}
               </ItemDescription>
             </ItemContent>
             <ItemActions>

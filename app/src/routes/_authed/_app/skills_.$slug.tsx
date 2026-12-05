@@ -1,12 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
 import { SkillPage } from "@/components/manage/skill-page";
-import { personalOnly } from "@/lib/edition-guard";
 
-/** The personal edition's page for a skill written for every Bot, with a switch per Bot. */
+/**
+ * One skill, in both editions: read first, with Edit for the form (`?edit=true`). Skills in the
+ * main menu opens every skill someone wrote here.
+ */
 export const Route = createFileRoute("/_authed/_app/skills_/$slug")({
-  beforeLoad: personalOnly("/skills"),
+  validateSearch: z.object({ edit: z.boolean().optional() }),
   component: function SkillRoute() {
     const { slug } = Route.useParams();
-    return <SkillPage slug={slug} />;
+    const { edit } = Route.useSearch();
+    return <SkillPage editing={edit === true} place="you" slug={slug} />;
   },
 });

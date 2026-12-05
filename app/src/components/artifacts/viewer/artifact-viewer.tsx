@@ -100,6 +100,11 @@ export type ArtifactViewerProps = {
   /** Whether Open full screen is offered: from the panel, in the app. */
   fullScreen?: boolean;
   /**
+   * Full page (`page`), what comes first in the header row, before the title: the way back, and the
+   * sidebar's toggle when the sidebar is hidden.
+   */
+  leading?: ReactNode;
+  /**
    * False on the artifacts host, which is not the app: nothing there leads into the app's own pages
    * (the conversation, a duplicate).
    */
@@ -115,7 +120,7 @@ export type ArtifactViewerProps = {
 
 /** What a person reads when an artifact can't be opened: gone, or never theirs to open. */
 export const NOT_THERE =
-  "This artifact isn't there, or it hasn't been shared with you.";
+  "This artifact isn't there, or it hasn't been shared with you. Ask whoever sent you the link to share it.";
 
 /**
  * What the viewer says when it can't read an artifact. Not there, not theirs, and (for somebody not
@@ -131,7 +136,10 @@ export function viewerFailure(error: unknown): string {
     (error.status === 404 || error.status === 403 || error.status === 401)
   )
     return NOT_THERE;
-  return loadFailure(error, "Couldn't load this artifact.") as string;
+  return loadFailure(
+    error,
+    "Couldn't load this artifact. Try again in a moment.",
+  ) as string;
 }
 
 /**
@@ -180,6 +188,7 @@ function Opened({
   place,
   outside,
   fullScreen,
+  leading,
   inApp = true,
   onOpenArtifact,
   onDeleted,
@@ -302,137 +311,139 @@ function Opened({
     );
   };
 
-  const toolbar = (
-    <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-      {outside ? (
-        <p className="py-1.5 text-muted-foreground text-xs">
-          {place === "page" ? null : `${kindName(artifact.kind)} · `}
-          Version {shown}
-        </p>
-      ) : (
-        <VersionBar
-          latest={latest}
-          me={me}
-          onShow={onVersionChange}
-          shown={shown}
-          versions={versions.data}
-        />
-      )}
-      <div className="ml-auto flex items-center gap-1">
-        {together ? (
-          <ArtifactPresence artifactId={artifact.id} className="mr-1" />
-        ) : null}
-        {artifact.canShare && !outside ? (
-          <Button onClick={() => setSharing(true)} size="sm" variant="outline">
-            <IconShare data-icon="inline-start" />
-            Share
-          </Button>
-        ) : null}
-        <DownloadMenu
-          artifactId={artifact.id}
-          kind={artifact.kind}
-          version={shown}
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                aria-label="More actions"
-                size="icon-sm"
-                variant="ghost"
-              />
-            }
+  // Full page, everything sits in one header row; in the panel, whose own header holds the title,
+  // the version and the actions take a row and the tabs another.
+  const wide = place === "page";
+
+  const versionControl = outside ? (
+    <p className="px-1 py-1.5 text-muted-foreground text-xs">
+      {wide ? null : `${kindName(artifact.kind)} · `}
+      Version {shown}
+    </p>
+  ) : (
+    <VersionBar
+      compact={wide}
+      latest={latest}
+      me={me}
+      onShow={onVersionChange}
+      shown={shown}
+      versions={versions.data}
+    />
+  );
+
+  const actions = (
+    <>
+      {together ? (
+        <ArtifactPresence artifactId={artifact.id} className="mr-1" />
+      ) : null}
+      {artifact.canShare && !outside ? (
+        <Button onClick={() => setSharing(true)} size="sm" variant="outline">
+          <IconShare data-icon="inline-start" />
+          Share
+        </Button>
+      ) : null}
+      <DownloadMenu
+        artifactId={artifact.id}
+        kind={artifact.kind}
+        version={shown}
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button aria-label="More actions" size="icon-sm" variant="ghost" />
+          }
+        >
+          <IconDots />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          {fullScreen && inApp ? (
+            <DropdownMenuItem
+              render={
+                <Link
+                  params={{ artifactId: artifact.id }}
+                  search={{ version: asked }}
+                  // Its Back then says "Back" and returns here, not to the Artifacts page.
+                  state={{ artifactFromConversation: true }}
+                  to="/artifacts/$artifactId"
+                />
+              }
+            >
+              <IconArrowsMaximize />
+              Open full screen
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem
+            disabled={files.length === 0}
+            onClick={() => void doCopy()}
           >
-            <IconDots />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            {fullScreen && inApp ? (
+            <IconCopy />
+            {sourceTabName(artifact.kind) === "Code"
+              ? "Copy code"
+              : "Copy contents"}
+          </DropdownMenuItem>
+          {outside ? null : (
+            <>
+              {inApp ? (
+                <DropdownMenuItem
+                  disabled={duplicate.isPending}
+                  onClick={doDuplicate}
+                >
+                  <IconFiles />
+                  Duplicate
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem
-                render={
-                  <Link
-                    params={{ artifactId: artifact.id }}
-                    search={{ version: asked }}
-                    to="/artifacts/$artifactId"
-                  />
+                onClick={() =>
+                  pin.mutate({
+                    artifactId: artifact.id,
+                    pinned: !artifact.pinned,
+                  })
                 }
               >
-                <IconArrowsMaximize />
-                Open full screen
+                {artifact.pinned ? <IconPinnedOff /> : <IconPin />}
+                {artifact.pinned ? "Unpin" : "Pin"}
               </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              disabled={files.length === 0}
-              onClick={() => void doCopy()}
-            >
-              <IconCopy />
-              {sourceTabName(artifact.kind) === "Code"
-                ? "Copy code"
-                : "Copy contents"}
-            </DropdownMenuItem>
-            {outside ? null : (
-              <>
-                {inApp ? (
-                  <DropdownMenuItem
-                    disabled={duplicate.isPending}
-                    onClick={doDuplicate}
-                  >
-                    <IconFiles />
-                    Duplicate
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  onClick={() =>
-                    pin.mutate({
-                      artifactId: artifact.id,
-                      pinned: !artifact.pinned,
-                    })
-                  }
-                >
-                  {artifact.pinned ? <IconPinnedOff /> : <IconPin />}
-                  {artifact.pinned ? "Unpin" : "Pin"}
+              {artifact.kind === "page" ? (
+                <DropdownMenuItem onClick={() => setPermissionsOpen(true)}>
+                  <IconShieldCheck />
+                  Page permissions
                 </DropdownMenuItem>
-                {artifact.kind === "page" ? (
-                  <DropdownMenuItem onClick={() => setPermissionsOpen(true)}>
-                    <IconShieldCheck />
-                    Page permissions
+              ) : null}
+              {artifact.source && inApp ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    render={
+                      <Link
+                        params={{
+                          channelId: artifact.source.conversationId,
+                        }}
+                        to="/channel/$channelId"
+                      />
+                    }
+                  >
+                    <IconMessage />
+                    Go to conversation
                   </DropdownMenuItem>
-                ) : null}
-                {artifact.source && inApp ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      render={
-                        <Link
-                          params={{
-                            channelId: artifact.source.conversationId,
-                          }}
-                          to="/channel/$channelId"
-                        />
-                      }
-                    >
-                      <IconMessage />
-                      Go to conversation
-                    </DropdownMenuItem>
-                  </>
-                ) : null}
-                {canDelete ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => setDeleting(true)}
-                      variant="destructive"
-                    >
-                      <IconTrash />
-                      Delete
-                    </DropdownMenuItem>
-                  </>
-                ) : null}
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
+                </>
+              ) : null}
+              {canDelete ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => setDeleting(true)}
+                    variant="destructive"
+                  >
+                    <IconTrash />
+                    Delete
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 
   const preview = content.data ? (
@@ -457,7 +468,6 @@ function Opened({
   );
 
   // Full screen has room for the comments beside the artifact; the panel keeps them in a tab.
-  const wide = place === "page";
   const comments = together ? (
     <CommentsPanel
       artifactId={artifact.id}
@@ -472,6 +482,76 @@ function Opened({
     />
   ) : null;
 
+  // Wide, Comments sits beside the artifact, so its tab is for a window too narrow for that.
+  const tabsList = (
+    <TabsList>
+      <TabsTrigger value="preview">Preview</TabsTrigger>
+      <TabsTrigger value="source">{sourceTabName(artifact.kind)}</TabsTrigger>
+      <TabsTrigger value="changes">Changes</TabsTrigger>
+      <TabsTrigger className={wide ? "lg:hidden" : undefined} value="comments">
+        Comments
+      </TabsTrigger>
+    </TabsList>
+  );
+  const commentOnThis =
+    selection && tab !== "comments" ? (
+      <Button
+        className={wide ? "lg:hidden" : undefined}
+        onClick={() => setTab("comments")}
+        size="sm"
+        variant="outline"
+      >
+        <IconMessagePlus data-icon="inline-start" />
+        Comment on this
+      </Button>
+    ) : null;
+  const older =
+    shown < latest && !outside ? (
+      <OlderVersion
+        canRestore={artifact.canEdit}
+        latest={latest}
+        onLatest={() => onVersionChange(undefined)}
+        onRestore={doRestore}
+        restoring={restore.isPending}
+        shown={shown}
+      />
+    ) : null;
+
+  const header = wide ? (
+    <div className="flex flex-col border-border border-b">
+      {/* One row: the title on the left, the tabs, then the version and what can be done with it.
+          A narrow window wraps it, the tabs first. */}
+      <div
+        className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5"
+        data-slot="artifact-viewer-header"
+      >
+        {leading ? (
+          <div className="flex shrink-0 items-center gap-0.5">{leading}</div>
+        ) : null}
+        <ViewerTitle artifact={artifact} outside={outside} />
+        {outside ? null : (
+          <div className="flex items-center gap-2">
+            {tabsList}
+            {commentOnThis}
+          </div>
+        )}
+        <div className="ml-auto flex items-center gap-1">
+          {versionControl}
+          {actions}
+        </div>
+      </div>
+      {older ? <div className="px-3 pb-2">{older}</div> : null}
+    </div>
+  ) : (
+    <div className="flex flex-col gap-2 border-border border-b px-3 pt-1 pb-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+        {versionControl}
+        <div className="ml-auto flex items-center gap-1">{actions}</div>
+      </div>
+      {older}
+    </div>
+  );
+
   return (
     <div
       className="flex h-full min-h-0 flex-1 flex-col"
@@ -480,101 +560,77 @@ function Opened({
       <p aria-live="polite" className="sr-only" role="status">
         {said}
       </p>
-      <div className="flex flex-col gap-2 border-border border-b px-3 pt-1 pb-2">
-        {place === "page" ? (
-          <ViewerTitle artifact={artifact} outside={outside} />
-        ) : null}
-        {toolbar}
-        {shown < latest && !outside ? (
-          <OlderVersion
-            canRestore={artifact.canEdit}
-            latest={latest}
-            onLatest={() => onVersionChange(undefined)}
-            onRestore={doRestore}
-            restoring={restore.isPending}
-            shown={shown}
-          />
-        ) : null}
-      </div>
       {outside ? (
-        <VersionBody content={content}>
-          <div className={previewClass}>{preview}</div>
-        </VersionBody>
+        <>
+          {header}
+          <VersionBody content={content}>
+            <div className={previewClass}>{preview}</div>
+          </VersionBody>
+        </>
       ) : (
-        <div
-          className={cn("flex min-h-0 flex-1 flex-col", wide && "lg:flex-row")}
+        <Tabs
+          className="min-h-0 flex-1 gap-0"
+          onValueChange={(value) => setTab(value as Tab)}
+          value={tab}
         >
-          <Tabs
-            // min-w-0: wide, the artifact and its comments share a row, and what the artifact holds
-            // (a deck drawn at its own size, a wide sheet) must not push the comments off screen.
-            className="min-h-0 min-w-0 flex-1 gap-0"
-            onValueChange={(value) => setTab(value as Tab)}
-            value={tab}
+          {header}
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col",
+              wide && "lg:flex-row",
+            )}
           >
-            <div className="flex flex-wrap items-center gap-2 px-3 pt-2">
-              <TabsList>
-                <TabsTrigger value="preview">Preview</TabsTrigger>
-                <TabsTrigger value="source">
-                  {sourceTabName(artifact.kind)}
-                </TabsTrigger>
-                <TabsTrigger value="changes">Changes</TabsTrigger>
-                <TabsTrigger
-                  className={wide ? "lg:hidden" : undefined}
+            {/* min-w-0: wide, the artifact and its comments share a row, and what the artifact holds
+                (a deck drawn at its own size, a wide sheet) must not push the comments off screen. */}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {wide ? null : (
+                <div className="flex flex-wrap items-center gap-2 px-3 pt-2">
+                  {tabsList}
+                  {commentOnThis}
+                </div>
+              )}
+              <VersionBody content={content}>
+                <TabsContent className={previewClass} value="preview">
+                  {/* Where words picked in a document, deck or dashboard become a comment's quote. */}
+                  <div className="contents" ref={previewRef}>
+                    {preview}
+                  </div>
+                </TabsContent>
+                <TabsContent
+                  className="min-h-0 overflow-y-auto p-3"
                   value="comments"
                 >
-                  Comments
-                </TabsTrigger>
-              </TabsList>
-              {selection && tab !== "comments" ? (
-                <Button
-                  className={wide ? "lg:hidden" : undefined}
-                  onClick={() => setTab("comments")}
-                  size="sm"
-                  variant="outline"
+                  {comments}
+                </TabsContent>
+                <TabsContent className="min-h-0 overflow-y-auto" value="source">
+                  <SourceView files={files} />
+                </TabsContent>
+                <TabsContent
+                  className="min-h-0 overflow-y-auto"
+                  value="changes"
                 >
-                  <IconMessagePlus data-icon="inline-start" />
-                  Comment on this
-                </Button>
-              ) : null}
+                  <ChangesView
+                    against={comparedWith}
+                    artifactId={artifact.id}
+                    files={files}
+                    kind={artifact.kind}
+                    onAgainstChange={setAgainst}
+                    version={shown}
+                  />
+                </TabsContent>
+              </VersionBody>
             </div>
-            <VersionBody content={content}>
-              <TabsContent className={previewClass} value="preview">
-                {/* Where words picked in a document, deck or dashboard become a comment's quote. */}
-                <div className="contents" ref={previewRef}>
-                  {preview}
-                </div>
-              </TabsContent>
-              <TabsContent
-                className="min-h-0 overflow-y-auto p-3"
-                value="comments"
+            {wide ? (
+              // Full screen and wide, the comments sit beside the artifact rather than behind a tab.
+              <aside
+                aria-label="Comments beside the artifact"
+                className="hidden min-h-0 w-96 shrink-0 overflow-y-auto border-border border-l p-3 lg:block"
               >
                 {comments}
-              </TabsContent>
-              <TabsContent className="min-h-0 overflow-y-auto" value="source">
-                <SourceView files={files} />
-              </TabsContent>
-              <TabsContent className="min-h-0 overflow-y-auto" value="changes">
-                <ChangesView
-                  against={comparedWith}
-                  artifactId={artifact.id}
-                  files={files}
-                  kind={artifact.kind}
-                  onAgainstChange={setAgainst}
-                  version={shown}
-                />
-              </TabsContent>
-            </VersionBody>
-          </Tabs>
-          {wide ? (
-            // Full screen and wide, the comments sit beside the artifact rather than behind a tab.
-            <aside
-              aria-label="Comments beside the artifact"
-              className="hidden min-h-0 w-96 shrink-0 overflow-y-auto border-border border-l p-3 lg:block"
-            >
-              {comments}
-            </aside>
-          ) : null}
-        </div>
+              </aside>
+            ) : null}
+          </div>
+        </Tabs>
       )}
       {together && artifact.kind === "page" ? (
         <Dialog onOpenChange={setPermissionsOpen} open={permissionsOpen}>
@@ -714,7 +770,10 @@ function OlderVersion({
   );
 }
 
-/** Full screen, the viewer names the artifact itself: its kind, its title, who can open it. */
+/**
+ * Full screen, the viewer names the artifact itself, at the start of its header row: its kind, its
+ * title, and then who can open it and whose it is, which give way first when the row is short.
+ */
 function ViewerTitle({
   artifact,
   outside,
@@ -723,21 +782,23 @@ function ViewerTitle({
   outside: boolean;
 }) {
   const owner = artifact.owner.name;
+  const about = [
+    kindName(artifact.kind),
+    outside ? null : visibilityName(artifact.visibility),
+    outside || !owner ? null : owner,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <div className="flex min-w-0 items-center gap-3 pt-3">
-      <span className="grid size-9 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">
-        <KindIcon className="size-4" kind={artifact.kind} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate font-semibold text-lg tracking-tight">
-          {artifact.title}
-        </h1>
-        <p className="truncate text-muted-foreground text-xs">
-          {kindName(artifact.kind)}
-          {outside ? null : ` · ${visibilityName(artifact.visibility)}`}
-          {outside || !owner ? null : ` · ${owner}`}
-        </p>
-      </div>
+    <div className="flex min-w-0 flex-1 basis-40 items-center gap-2 px-1">
+      <KindIcon
+        className="size-4 shrink-0 text-muted-foreground"
+        kind={artifact.kind}
+      />
+      <h1 className="min-w-0 truncate font-medium text-sm">{artifact.title}</h1>
+      <p className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
+        {about}
+      </p>
     </div>
   );
 }

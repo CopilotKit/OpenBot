@@ -1,29 +1,25 @@
-import {
-  IconBook,
-  IconBrain,
-  IconChevronRight,
-  IconPlus,
-} from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { NewBotSheet } from "@/components/agents/new-bot-sheet";
 import { BotRoster } from "@/components/bots/bot-roster";
+import { IconChevronRight } from "@/components/icons";
 import {
+  PageAddButton,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   useOffersMemory,
@@ -33,8 +29,6 @@ import {
   organizationHasOthersQueryOptions,
   useOrganizationAudience,
 } from "@/lib/organizations/queries";
-import { agentListQueryOptions } from "@/lib/agents/queries";
-import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { loadFirstScreen } from "@/lib/route-data";
 
 /** Just longer than the sheet's 200ms exit, so it has finished sliding away before the page changes. */
@@ -78,16 +72,9 @@ function BotsPage() {
   return (
     <PageShell
       action={
-        <Button
-          render={(props) => (
-            <Link {...props} search={{ new: true }} to="/bots" />
-          )}
-          size="sm"
-          variant="ghost"
-        >
-          <IconPlus />
+        <PageAddButton link={{ search: { new: true }, to: "/bots" }}>
           New Bot
-        </Button>
+        </PageAddButton>
       }
       description={
         personal || alone
@@ -136,9 +123,6 @@ function WhatYourBotsLearn() {
         {memory ? (
           <>
             <Item render={<Link to="/memory" />} size="sm">
-              <ItemMedia variant="icon">
-                <IconBrain />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Memory</ItemTitle>
                 <ItemDescription>
@@ -153,9 +137,6 @@ function WhatYourBotsLearn() {
           </>
         ) : null}
         <Item render={<Link to="/skills" />} size="sm">
-          <ItemMedia variant="icon">
-            <IconBook />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Skills</ItemTitle>
             <ItemDescription>

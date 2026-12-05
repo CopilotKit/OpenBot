@@ -39,6 +39,8 @@ import type {
   ComputerType,
   ComputerUpdated,
   GetComputerControlParams,
+  GetComputerScreenshotImageParams,
+  GetComputerScreenshotParams,
   GetWorkspaceSnapshotsParams,
   ListComputersParams,
   ReadComputerPageParams,
@@ -221,7 +223,7 @@ export const getGetComputerUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready or unreachable. Reading it never starts the computer.
+ * Say where the Bot's computer is in its life for the caller: absent (not running, and it starts on the Bot's next action), starting, ready, unreachable, or failed (it tried to start and can't, with the reason). Reading it never starts the computer.
  * @summary Read a Bot's computer
  */
 export const getComputer = async (
@@ -240,7 +242,7 @@ export const getWakeComputerUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. The audit trail records a computer resumed this way.
+ * Start the Bot's computer when it is off, because a person opened its screen or terminal, and answer at once with its state without waiting for it to come up. A failed computer whose failure is recoverable is started afresh, as Try again asks; one that isn't answers failed as it is. The audit trail records a computer resumed this way.
  * @summary Start a Bot's computer
  */
 export const wakeComputer = async (
@@ -348,21 +350,74 @@ export const restoreComputer = async (
 export const getGetComputerScreenshotUrl = (
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
 ) => {
-  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot`;
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot`;
 };
 
 /**
- * Return a picture of the Bot's screen as it is now, as a base64 PNG in JSON. A computer that is asleep or starting is not woken: the answer is ready false with its state.
+ * Return a picture of the Bot's screen as it is now, in base64 in JSON: a PNG at the screen's own size unless format or maxWidth ask for less. A computer that is asleep or starting is not woken: the answer is ready false with its state. getComputerScreenshotImage answers the same picture as bytes, without base64, which is what a client that draws the screen again and again should read.
  * @summary Read one frame of a Bot's screen
  */
 export const getComputerScreenshot = async (
   organizationId: string,
   botId: string,
+  params?: GetComputerScreenshotParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ComputerScreenshot> => {
   return apiRequest<ComputerScreenshot>(
-    getGetComputerScreenshotUrl(organizationId, botId),
+    getGetComputerScreenshotUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetComputerScreenshotImageUrl = (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot/image?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/computers/${encodeURIComponent(String(botId))}/screenshot/image`;
+};
+
+/**
+ * Return a picture of the Bot's screen as it is now, as the picture's own bytes: a JPEG unless format asks for another, no wider than maxWidth when it is given. The screen's own size, which a tap on the picture is scaled back to, is in X-Screen-Width and X-Screen-Height. A computer that is asleep or starting is not woken: there is no picture to answer, so it is refused with 409 COMPUTER_NOT_READY, whose state says which, and the client keeps the last picture it drew. An image view can load the address as it is, with the request's own sign-in.
+ * @summary Read one frame of a Bot's screen as a picture
+ */
+export const getComputerScreenshotImage = async (
+  organizationId: string,
+  botId: string,
+  params?: GetComputerScreenshotImageParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Blob> => {
+  return apiRequest<Blob>(
+    getGetComputerScreenshotImageUrl(organizationId, botId, params),
     {
       ...options,
       method: "GET",

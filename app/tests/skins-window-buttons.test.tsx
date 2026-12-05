@@ -493,8 +493,11 @@ describe.skipIf(!asked)("the skins and the window's buttons", () => {
         "[data-openduet-page] header p": { x: 485, y: 25 },
       },
       "openduet-pane": { 'button[aria-label="Menu"]': { x: 16, y: 20 } },
+      // The banner's line is text-sm, centred in its 28px row. On the whole-pixel type scale it
+      // is 14px on a 20px line (was 13.125px on 18.75px), so its top is 1px higher. The row and
+      // the banner have not moved.
       "openduet-update": {
-        '[aria-label="OpenBot update"] p': { x: 16, y: 11 },
+        '[aria-label="OpenBot update"] p': { x: 16, y: 10 },
       },
       opendots: {
         'nav[aria-label="Workspace navigation"] a': { x: 6, y: 16 },
@@ -514,7 +517,7 @@ describe.skipIf(!asked)("the skins and the window's buttons", () => {
         'button[aria-label="Open conversations and menu"]': { x: 20, y: 16 },
       },
       "openfuse-update": {
-        '[aria-label="OpenBot update"] p': { x: 16, y: 11 },
+        '[aria-label="OpenBot update"] p': { x: 16, y: 10 },
       },
     };
     const seen: Record<string, Awaited<ReturnType<typeof corner>>> = {};

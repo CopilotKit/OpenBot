@@ -29,6 +29,7 @@ import type {
   ApprovalRuleNotFoundResponse,
   ApprovalsForbiddenResponse,
   ApprovalsOwnOnlyResponse,
+  ComputerStepConflictResponse,
   ComputerStepOutcome,
   ComputerStepRequest,
   ConversationGrantNotFoundResponse,
@@ -2925,7 +2926,7 @@ export const getRunComputerStepUrl = (
 };
 
 /**
- * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
+ * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
  * @summary Take a step on a Bot's computer, asking first when it must
  */
 export const runComputerStep = async (
@@ -2979,7 +2980,7 @@ export const getRunComputerStepMutationOptions = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
-    | IdempotencyConflictResponse
+    | ComputerStepConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -3034,7 +3035,7 @@ export type RunComputerStepMutationError =
   | UnauthenticatedResponse
   | ApprovalsOwnOnlyResponse
   | OrganizationNotFoundResponse
-  | IdempotencyConflictResponse
+  | ComputerStepConflictResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -3054,7 +3055,7 @@ export const useRunComputerStep = <
     | UnauthenticatedResponse
     | ApprovalsOwnOnlyResponse
     | OrganizationNotFoundResponse
-    | IdempotencyConflictResponse
+    | ComputerStepConflictResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,

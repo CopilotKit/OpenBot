@@ -4,17 +4,17 @@ import {
   approvalPhrase,
   approvalWords,
 } from "@openbot/shared/tool-name";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useState } from "react";
+import { BotOrb } from "@/components/agents/bot-orb";
+import { ShareDetails, shareOf } from "@/components/approvals/share-details";
 import {
   IconDots,
   IconHandStop,
   IconMessageQuestion,
   IconX,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useState } from "react";
-import { BotOrb } from "@/components/agents/bot-orb";
-import { ShareDetails, shareOf } from "@/components/approvals/share-details";
 import { PageRows } from "@/components/layout/page-shell";
 import {
   BoardRow,
@@ -57,21 +57,21 @@ import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   type ApprovalDecision,
-  type ApprovalInboxData,
+  type ApprovalQueueData,
   answerPersonQuestionMutationOptions,
-  approvalInboxOptions,
+  approvalQueueOptions,
   decideApprovalMutationOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
+import { failureSaid } from "@/lib/load-failure";
 import { readFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
 import type { WaitingWhere } from "@/lib/tasks/groups";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
-import { failureSaid } from "@/lib/load-failure";
 
-type WaitingQuestion = ApprovalInboxData["questions"][number];
-type WaitingRequest = ApprovalInboxData["requests"][number];
+type WaitingQuestion = ApprovalQueueData["questions"][number];
+type WaitingRequest = ApprovalQueueData["requests"][number];
 
 /**
  * What waits on the person in the approval inbox, for one Bot or for all of them: the questions its
@@ -79,7 +79,7 @@ type WaitingRequest = ApprovalInboxData["requests"][number];
  * the Bot whose conversation it is.
  */
 function useWaiting(agentId: string | undefined) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   const ours = (botId: string) => agentId === undefined || botId === agentId;
   return {
     error: inbox.error,
@@ -454,11 +454,11 @@ function AnswerDialog({
             <span aria-hidden>·</span>
             <span>asked {relativeTime(question.createdAt)}</span>
           </div>
-          <DialogTitle className="whitespace-pre-wrap font-medium text-base leading-snug">
+          <DialogTitle className="whitespace-pre-wrap text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]">
             {question.question}
           </DialogTitle>
           {question.why ? (
-            <DialogDescription className="whitespace-pre-wrap">
+            <DialogDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {question.why}
             </DialogDescription>
           ) : (
@@ -492,7 +492,7 @@ function AnswerDialog({
                 {/* Keys drawn as the Settings shortcuts are, so the glyphs sit centred on the row. */}
                 {[MAC ? "⌘" : "Ctrl", "↵"].map((key) => (
                   <kbd
-                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border bg-muted px-1 font-sans text-[11px] text-muted-foreground leading-none"
+                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border bg-muted px-1 font-sans text-xs text-muted-foreground leading-none"
                     key={key}
                   >
                     {key}

@@ -1,4 +1,3 @@
-import { IconInbox } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -10,7 +9,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -218,9 +216,6 @@ function AccessRequestRow({
       size="sm"
       tabIndex={marked ? -1 : undefined}
     >
-      <ItemMedia variant="icon">
-        <IconInbox />
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{askedFor(request)}</ItemTitle>
         {/*

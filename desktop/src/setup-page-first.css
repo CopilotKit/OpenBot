@@ -457,9 +457,9 @@ main:has(> .sheet.welcome.page-first) .rail .tile.with-marks > .cloud-marks {
     gap: 16px;
   }
 
-  /* Room for the full Docker directions: four lines in Figtree at the smallest window, 720x560. */
+  /* Room for the full Docker directions: five lines in Figtree at the smallest window, 720x560. */
   .update-progress .journey.handing-off .journey-said {
-    min-height: 4lh;
+    min-height: 5lh;
   }
 
   .update-progress > .update-data-reassurance {

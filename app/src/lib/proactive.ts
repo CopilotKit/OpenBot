@@ -25,6 +25,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { hinted } from "@/lib/live/hinted";
 import { everyPage } from "@/lib/routines/queries";
 import { taskKeys } from "@/lib/tasks/queries";
 
@@ -109,7 +110,8 @@ const proactiveSettingsQuery = {
     });
     return { settings, allowed: allowed ?? true };
   },
-  refetchInterval: 30_000,
+  // A check-in run moves its Bot's work on (`activity`); read again then, not every 30 seconds.
+  ...hinted("activity"),
 };
 
 export const proactiveSettingsQueryOptions = () =>
@@ -136,7 +138,8 @@ export const proactiveSuggestionsQueryOptions = () =>
         });
         return { items: page.checkInItems, nextCursor: page.nextCursor };
       }),
-    refetchInterval: 30_000,
+    // An item raised or cleared waits on the person (`needsYou`): read again then.
+    ...hinted("needsYou"),
   });
 
 /**

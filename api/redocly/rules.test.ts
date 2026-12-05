@@ -111,6 +111,10 @@ test("only the caller's own organizations, invitations and account deletion sit 
   );
   // An error the app hit before anyone is signed in to an organization.
   expect(Object.keys(spec().paths)).toContain("/api/v2/app-errors");
+  // The OpenBot Desktop installation the caller signed in from, which is the person's.
+  expect(Object.keys(spec().paths)).toContain(
+    "/api/v2/people/me/desktop-installations",
+  );
   const broken = spec();
   // Nothing beside it is: not another of the person's own resources, and not the address under it.
   broken.paths["/api/v2/people/me/bots"] = broken.paths[BOTS];

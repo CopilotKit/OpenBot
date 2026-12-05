@@ -1,0 +1,715 @@
+import { Redirect, useLocalSearchParams } from "expo-router";
+import { Button } from "heroui-native/button";
+import { type ReactNode, useEffect, useState } from "react";
+import { View } from "react-native";
+import { Uniwind, useUniwind } from "uniwind";
+import type { AppAccess } from "../src/app-access";
+import {
+  approvalCaption,
+  approvalChoices,
+  DECISION_WORDS,
+  decisionLabel,
+} from "../src/approval-words";
+import {
+  BotOrb,
+  BotTile,
+  Card,
+  ChoiceList,
+  Composer,
+  ConversationRow,
+  DecisionCard,
+  EmptyState,
+  Icon,
+  IconButton,
+  ListRow,
+  Message,
+  MessageDay,
+  MessageEvent,
+  MessageWorking,
+  Monogram,
+  Notice,
+  PersonAvatar,
+  RefusalNotice,
+  Row,
+  RowGlyph,
+  Rows,
+  ScrollScreen,
+  SearchBar,
+  SearchField,
+  Section,
+  Segmented,
+  SheetTitle,
+  StepsLine,
+  SwipeRow,
+  Text,
+  Toggle,
+} from "../src/components";
+import {
+  AppAccessCardPreview,
+  TeamBotConsentCard,
+} from "../src/components/app-access-card";
+import {
+  type Answer,
+  DrawnCard,
+  DrawnContext,
+  type DrawnSetting,
+  GALLERY_SAMPLES,
+} from "../src/gallery";
+import {
+  IconAlertCircle,
+  IconBell,
+  IconBook,
+  IconBrain,
+  IconCheck,
+  IconMessages,
+  IconPlayerPause,
+  IconPlug,
+  IconSettings,
+  IconTool,
+  IconTrash,
+} from "../src/icons";
+
+const BOTS = [
+  { id: "research", name: "Research", seed: "research" },
+  { id: "analyst", name: "Analyst", seed: "analyst" },
+  { id: "engineer", name: "Engineer", seed: "engineer" },
+  {
+    id: "general-assistant",
+    name: "General Assistant",
+    seed: "general-assistant",
+  },
+];
+
+/**
+ * The Bot cards' samples drawn as a conversation draws them: the activity report reads made-up figures
+ * (never a real read), and the questions show one answer each.
+ */
+const CARDS: DrawnSetting = {
+  arriving: new Set(),
+  answers: new Map<string, Answer>([
+    ["sample-askChoice", { kind: "choice", choice: "staging" }],
+  ]),
+  readReport: async () => ({
+    allowed: true,
+    data: {
+      days: 7,
+      rows: [
+        { bot: "research", actions: 42 },
+        { bot: "analyst", actions: 17 },
+        { bot: "engineer", actions: 5 },
+      ],
+    },
+  }),
+  botName: (id) => BOTS.find((bot) => bot.id === id)?.name,
+};
+
+/** One part of the gallery, shown unless `only` names another. */
+function Part({
+  only,
+  title,
+  children,
+}: {
+  only?: string;
+  title: string;
+  children: ReactNode;
+}) {
+  if (only && !title.toLowerCase().startsWith(only.toLowerCase())) return null;
+  return <Section title={title}>{children}</Section>;
+}
+
+/**
+ * Every component in `src/components`, with sample content, in light and dark. Only in a
+ * development build: open it at /gallery, or one part of it at /gallery?only=messages (add
+ * &theme=dark for dark). Add a component here when you add it to the library.
+ */
+export default function Gallery() {
+  const { theme } = useUniwind();
+  // `/gallery?only=messages&theme=dark`: one part, in one theme, for a screenshot without scrolling.
+  const params = useLocalSearchParams<{ only?: string; theme?: string }>();
+  useEffect(() => {
+    if (params.theme === "light" || params.theme === "dark")
+      Uniwind.setTheme(params.theme);
+  }, [params.theme]);
+
+  const [segment, setSegment] = useState<"conversations" | "settings">(
+    "conversations",
+  );
+  const [on, setOn] = useState(true);
+  const [choice, setChoice] = useState<"allow" | "ask" | "hand_off">("ask");
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  if (!__DEV__) return <Redirect href="/" />;
+  return (
+    <View className="flex-1 bg-background">
+      <ScrollScreen>
+        <View className="flex-row items-center justify-between">
+          <Text variant="title">Components</Text>
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() =>
+              Uniwind.setTheme(theme === "dark" ? "light" : "dark")
+            }
+          >
+            {theme === "dark" ? "Light" : "Dark"}
+          </Button>
+        </View>
+
+        <Part only={params.only} title="Text">
+          <View className="gap-1">
+            <Text variant="title">Your chats</Text>
+            <Text variant="heading">Settings for this Bot</Text>
+            <Text variant="label">Find good pizza in San Francisco</Text>
+            <Text>Your pizza analysis in San Francisco is complete.</Text>
+            <Text tone="muted">Quieter text: descriptions, hints, times.</Text>
+            <Text variant="caption" tone="muted">
+              Today, 11:45 AM
+            </Text>
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Bot orbs">
+          <View className="flex-row flex-wrap items-center gap-3">
+            {[
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f",
+              "g",
+              "h",
+              ...BOTS.map((b) => b.seed),
+            ].map((seed) => (
+              <BotOrb key={seed} seed={seed} name={seed} size={36} />
+            ))}
+            <BotOrb seed="research" name="Working" size={36} state="working" />
+            <BotOrb seed="openbot" name="OpenBot" size={72} />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Buttons">
+          <View className="gap-2">
+            <Button>New Bot</Button>
+            <Button variant="outline">Sign in with Google</Button>
+            <Button variant="secondary">Older chats</Button>
+            <Button variant="ghost">Your account</Button>
+            <Button variant="danger">Delete</Button>
+            <View className="flex-row gap-2">
+              <IconButton icon={IconSettings} label="Settings" />
+              <IconButton
+                icon={IconSettings}
+                label="Settings"
+                variant="outline"
+              />
+              <IconButton
+                icon={IconSettings}
+                label="Settings"
+                variant="primary"
+              />
+              <IconButton icon={IconSettings} label="Settings" disabled />
+            </View>
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Segmented">
+          <Segmented
+            label="What to show"
+            options={[
+              { value: "conversations", label: "Chats" },
+              { value: "settings", label: "Settings" },
+            ]}
+            value={segment}
+            onChange={setSegment}
+          />
+        </Part>
+
+        <Part only={params.only} title="Rows">
+          <Rows>
+            <Row
+              icon={IconPlayerPause}
+              title="Active"
+              description="It works on its routines and follow-ups for you."
+              trailing={
+                <Toggle value={on} onValueChange={setOn} label="Active" />
+              }
+            />
+            <Row
+              icon={IconBell}
+              title="Notifications"
+              description="Everything"
+              onPress={() => {}}
+            />
+            <Row
+              icon={IconBrain}
+              title="Memory"
+              description="Nothing yet"
+              onPress={() => {}}
+            />
+            <Row
+              icon={IconBook}
+              title="Skills"
+              description="2 skills"
+              onPress={() => {}}
+            />
+            <Row
+              icon={IconPlug}
+              title="Apps"
+              description="1 app"
+              onPress={() => {}}
+            />
+            <Row title="Sign out" tone="danger" onPress={() => {}} />
+          </Rows>
+        </Part>
+
+        <Part only={params.only} title="Choice list">
+          <ChoiceList
+            label="What a Bot does with gmail/send_email"
+            options={[
+              { value: "allow", label: "Take action without asking" },
+              { value: "ask", label: "Ask before taking action" },
+              { value: "hand_off", label: "Hand off to you" },
+            ]}
+            value={choice}
+            onChange={setChoice}
+          />
+        </Part>
+
+        <Part only={params.only} title="Cards">
+          <Card>
+            <Text variant="label" className="font-semibold">
+              Reply to Dana about the renewal
+            </Text>
+            <Text>Her contract ends Friday.</Text>
+            <Text variant="caption" tone="muted">
+              Juno · From gmail
+            </Text>
+          </Card>
+          <Card highlighted>
+            <Text variant="label" className="font-semibold">
+              The one a notification opened
+            </Text>
+          </Card>
+        </Part>
+
+        <Part only={params.only} title="Search field">
+          <SearchField
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search chats"
+          />
+        </Part>
+
+        <Part only={params.only} title="Chat rows">
+          <View className="-mx-4">
+            <ConversationRow
+              name="Pizza in San Francisco"
+              bots={[BOTS[0]]}
+              lastMessage="Your pizza analysis in San Francisco is complete! Would you like me to find…"
+              when="11:45 AM"
+              unread
+              onPress={() => {}}
+            />
+            <ConversationRow
+              name="New pizzeria"
+              bots={[BOTS[0], BOTS[1]]}
+              lastMessage="We just found good places to put up your new pizzeria. Here are the options."
+              when="Yesterday"
+              working
+              onPress={() => {}}
+            />
+            <ConversationRow
+              name="Mobile app"
+              bots={[BOTS[2]]}
+              lastMessage="I just finished up the mobile app, what would you like me to tackle next?"
+              when="Nov 23"
+              onPress={() => {}}
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Bot rows">
+          <View className="-mx-4">
+            <BotTile
+              name="Research"
+              seed="research"
+              title="Finds things out, reads the sources, and writes up what it found with links."
+              onPress={() => {}}
+            />
+            <BotTile name="Analyst" seed="analyst" onPress={() => {}} />
+          </View>
+        </Part>
+        <Part title="A list's rows, to the screen's edges">
+          <View className="-mx-4">
+            <ListRow
+              leading={<Monogram name="Acme" />}
+              title="Acme"
+              description="You're working here"
+              trailing={<Icon icon={IconCheck} size={20} />}
+            />
+            <SwipeRow
+              action={{
+                label: "Delete Hill Climbing",
+                icon: IconTrash,
+                tone: "danger",
+                onPress: () => {},
+              }}
+            >
+              <ListRow
+                leading={<Monogram name="Hill Climbing" />}
+                title="Hill Climbing"
+                description="Swipe it to the left"
+                onPress={() => {}}
+              />
+            </SwipeRow>
+            <ListRow
+              leading={<RowGlyph icon={IconBell} />}
+              title="Notifications"
+              description="Get told when a Bot finishes or needs you."
+              onPress={() => {}}
+              chevron
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Messages">
+          <View className="gap-3">
+            <MessageDay label="November 23, 10:45 AM" />
+            <Message
+              from="person"
+              text="Could you please find the best pizza places in San Francisco?"
+            />
+            <Message
+              from="bot"
+              text="Of course, starting that right now. I'll report back once I'm done."
+            />
+            <Message
+              from="bot"
+              text="I need to use the internet to research this. Is it okay if I use my computer?"
+            />
+            <MessageEvent text="You approved computer use." />
+            <MessageEvent icon={IconTool} text="Used 3 tools." />
+            <MessageDay label="Today, 11:45 AM" />
+            <Message
+              from="bot"
+              text={
+                "**Pizza shortlist**\n\n- North Beach for a classic slice\n- Mission District for sourdough"
+              }
+            />
+            <Message from="person" text="Sending…" pending />
+            <MessageWorking seed="research" name="Research" label="Working…" />
+            <Notice
+              tone="warning"
+              message="Waiting for your approval to pay $24.00 on tonys.com."
+              action={
+                <Button size="sm" variant="outline" className="self-start">
+                  Review
+                </Button>
+              }
+            />
+            <MessageEvent
+              icon={IconAlertCircle}
+              tone="danger"
+              text="This reply stopped before it finished."
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Conversation cards">
+          {/* As the web app's transcript draws them: the same words, the same presses. */}
+          <View className="gap-4">
+            <Message
+              from="person"
+              text="Can you pull the pages I edited this week?"
+              sender="Priya Raman"
+            />
+            <Message from="person" text="And the meeting notes too." />
+            <RefusalNotice said="You've used this month's AI. Add a card to keep going." />
+            <StepsLine
+              steps={[
+                {
+                  label: "Blocked: Send email",
+                  kind: "connector",
+                  outcome: "refused",
+                  reason: "Sending email is turned off for this Bot.",
+                },
+              ]}
+            />
+            <StepsLine
+              steps={[
+                {
+                  label: "Search the web",
+                  detail: "Notion API changes",
+                  kind: "search",
+                },
+                {
+                  label: "Read web pages, didn't work",
+                  detail: "developers.notion.com",
+                  kind: "fetch",
+                  outcome: "failed",
+                },
+              ]}
+            />
+            {GALLERY_CARDS.map((card) => (
+              <AppAccessCardPreview
+                key={card.key}
+                access={card.access}
+                prompt={card.prompt}
+                setting={card.setting}
+                continues={card.continues}
+              />
+            ))}
+            <TeamBotConsentCard
+              botId=""
+              serverId="composio-gmail"
+              message="Sales Assistant wants to use your own Gmail account to send this."
+            />
+            <DecisionCard
+              title="Send an email to the design team"
+              caption="Sending email asks first in this organization."
+              options={approvalChoices(GALLERY_APPROVAL).map((choice) => ({
+                value: choice,
+                label: decisionLabel(GALLERY_APPROVAL, choice),
+                description: DECISION_WORDS[choice].description,
+              }))}
+              onSubmit={() => {}}
+            />
+            <DecisionCard
+              title="Pay the invoice on vendor.example"
+              caption={approvalCaption(GALLERY_HAND_OFF)}
+              options={approvalChoices(GALLERY_HAND_OFF).map((choice) => ({
+                value: choice,
+                label: decisionLabel(GALLERY_HAND_OFF, choice),
+                description: DECISION_WORDS[choice].description,
+              }))}
+              onSubmit={() => {}}
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="A Bot's Markdown">
+          <Message
+            from="bot"
+            text={[
+              "## Three picks",
+              "",
+              "1. **Tony's** in North Beach, *the* classic: $24 a pie",
+              "2. **Golden Boy**, by the slice, cash only",
+              "3. ~~Delfina~~ closed on Mondays",
+              "",
+              "- [x] Checked the hours",
+              "- [ ] Booked a table",
+              "",
+              "> Get there before 6, the line is long.",
+              "",
+              "Run `pizza --near me` or see https://tonys.com.",
+              "",
+              "```",
+              '{ "open": "5pm", "close": "11pm" }',
+              "```",
+            ].join("\n")}
+          />
+        </Part>
+
+        <Part only={params.only} title="Bot cards">
+          <DrawnContext.Provider value={CARDS}>
+            <View className="gap-3">
+              {GALLERY_SAMPLES.map((component) => (
+                <DrawnCard
+                  key={component.toolCallId}
+                  component={component}
+                  asked={component.name === "askApproval" ? "waiting" : "done"}
+                />
+              ))}
+            </View>
+          </DrawnContext.Provider>
+        </Part>
+
+        <Part only={params.only} title="Sheet title (Android)">
+          <SheetTitle title="New chat" />
+        </Part>
+
+        <Part only={params.only} title="Message box">
+          <Composer
+            value={draft}
+            onChangeText={setDraft}
+            onSend={() => setDraft("")}
+            onAttach={() => {}}
+            onSpeak={() => {}}
+            placeholder="Message Research"
+          />
+          <Composer
+            value=""
+            onChangeText={() => {}}
+            onSend={() => {}}
+            stop={{ onStop: () => {} }}
+            placeholder="Message Research"
+          />
+        </Part>
+
+        <Part only={params.only} title="Notices">
+          <View className="gap-2">
+            <Notice message="Couldn't load your chats. Try again in a moment." />
+            <Notice
+              tone="warning"
+              message="Your sign-in needs renewing before you can do that."
+            />
+            <Notice
+              tone="info"
+              message="This chat has ended. Start a new one from the Bot's page."
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="People">
+          <View className="flex-row gap-3">
+            <PersonAvatar name="Tyler Slaton" />
+            <PersonAvatar name="someone@example.com" />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Empty state">
+          <EmptyState
+            icon={IconMessages}
+            title="No chats yet"
+            description="Start one with the + button."
+            action={<Button size="sm">New chat</Button>}
+          />
+        </Part>
+      </ScrollScreen>
+      <SearchBar
+        value={query}
+        onChange={setQuery}
+        placeholder="Search chats"
+        newLabel="New chat"
+        onNew={() => {}}
+      />
+    </View>
+  );
+}
+
+/** An app in each state the conversation's card draws, for the gallery's "Conversation cards". */
+const GALLERY_APP: AppAccess = {
+  key: "composio-gmail",
+  displayName: "Gmail",
+  logo: null,
+  source: "catalogue",
+  account: "personal",
+  connect: "consent",
+  state: "not_connected",
+  unavailable: null,
+  accountHolder: "you",
+  asksFirst: false,
+  granted: false,
+  ownerGrants: "any",
+  givenByOwner: false,
+  needsConnect: false,
+  connectedAt: null,
+  requestKind: null,
+  request: null,
+  restrictedBy: null,
+};
+const GALLERY_PROMPT = {
+  serverId: "composio-gmail",
+  title: "Gmail",
+  message: "",
+  reason: "connect" as const,
+};
+const GALLERY_SETTING = {
+  bot: "Chief of Staff",
+  edition: "team" as const,
+  admin: false,
+  admins: [{ name: "Priya Raman", email: "priya@northwind.test" }],
+  open: null,
+  ownerless: false,
+};
+const GALLERY_CARDS = [
+  {
+    key: "connect",
+    access: GALLERY_APP,
+    prompt: GALLERY_PROMPT,
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "allow",
+    access: {
+      ...GALLERY_APP,
+      state: "owner_grantable" as const,
+      needsConnect: true,
+    },
+    prompt: GALLERY_PROMPT,
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "request",
+    access: {
+      ...GALLERY_APP,
+      key: "notion",
+      displayName: "Notion",
+      state: "not_granted" as const,
+      requestKind: "grant" as const,
+      restrictedBy: "app_admins_only",
+    },
+    prompt: {
+      ...GALLERY_PROMPT,
+      serverId: "notion",
+      title: "Notion",
+      reason: "access" as const,
+      blocked: true,
+    },
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "requested",
+    access: {
+      ...GALLERY_APP,
+      key: "notion",
+      displayName: "Notion",
+      state: "not_granted" as const,
+      requestKind: "grant" as const,
+      request: {
+        id: "q1",
+        kind: "grant" as const,
+        createdAt: "2026-12-02T10:00:00.000Z",
+      },
+      restrictedBy: "app_admins_only",
+    },
+    prompt: {
+      ...GALLERY_PROMPT,
+      serverId: "notion",
+      title: "Notion",
+      reason: "access" as const,
+      blocked: true,
+    },
+    setting: GALLERY_SETTING,
+  },
+  {
+    key: "give",
+    access: {
+      ...GALLERY_APP,
+      key: "notion",
+      displayName: "Notion",
+      state: "disabled" as const,
+      unavailable: "absent" as const,
+    },
+    prompt: { ...GALLERY_PROMPT, serverId: "notion", title: "Notion" },
+    setting: { ...GALLERY_SETTING, admin: true },
+  },
+  {
+    key: "ready",
+    access: { ...GALLERY_APP, state: "ready" as const },
+    prompt: GALLERY_PROMPT,
+    setting: GALLERY_SETTING,
+    continues: true,
+  },
+];
+const GALLERY_APPROVAL = {
+  botId: "b1",
+  toolRef: "mcp__composio-gmail__GMAIL_SEND_EMAIL",
+  scope: "mcp__composio-gmail__GMAIL_SEND_EMAIL",
+  policy: { source: "rule" },
+};
+const GALLERY_HAND_OFF = {
+  ...GALLERY_APPROVAL,
+  policy: { source: "rule", behaviour: "hand_off" },
+};

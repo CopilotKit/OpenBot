@@ -41,6 +41,11 @@ export type FollowEvent =
       previousTop: number;
       fromEnd: number;
       pointerDown: boolean;
+      /*
+       * The scroller held the view at the end before this scroll and let go of it in it (see
+       * `holdsEnd`). Absent where nobody looked, which reads as holding on.
+       */
+      letGoOfEnd?: boolean;
     }
   | { type: "selection"; active: boolean }
   | { type: "button" }
@@ -101,6 +106,20 @@ export function nextFollow(state: FollowState, event: FollowEvent): FollowStep {
 
   switch (event.type) {
     case "scroll":
+      /*
+       * A layout correction the scroller took for the person. When the conversation is laid out
+       * shorter for a moment (its rows drawn again as a replay lands) the browser pulls the view up
+       * to fit, with no input at all, and the scroller reads a view that went up as somebody
+       * scrolling up, stops holding the end and stays where it is as the rows come back below. The
+       * conversation then rests partway up its history with the scroll-to-end button showing. Only
+       * input stops following here, so the end is asked for again.
+       */
+      if (
+        state.following &&
+        event.letGoOfEnd === true &&
+        event.top < event.previousTop
+      )
+        return { state, scrollToEnd: "auto" };
       return state.pausedBy === "scroll" &&
         event.top > event.previousTop &&
         event.fromEnd <= RESUME_PX
@@ -199,6 +218,7 @@ export function useFollowIntent(
 
   const pointerDownRef = useRef(false);
   const previousTopRef = useRef(0);
+  const heldEndRef = useRef(true);
   const touchYRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -279,17 +299,33 @@ export function useFollowIntent(
       const top = element.scrollTop;
       const previousTop = previousTopRef.current;
       previousTopRef.current = top;
+      const heldEnd = holdsEnd(element);
+      const heldBefore = heldEndRef.current;
+      heldEndRef.current = heldEnd;
       dispatch({
         type: "scroll",
         top,
         previousTop,
         fromEnd: element.scrollHeight - top - element.clientHeight,
         pointerDown: pointerDownRef.current,
+        letGoOfEnd: heldBefore && !heldEnd,
       });
     },
   };
 
   return { following: state.following, dispatch, request, viewportHandlers };
+}
+
+/**
+ * Whether the scroller is holding the view at the end: it marks the viewport `data-scrollable` with
+ * `end` only once it offers a way down to the end, which it does not while it follows the bottom.
+ * It writes the mark as it reads each scroll, before the viewport's own `onScroll` here runs, so a
+ * scroll's handler sees whether that scroll made it let go.
+ */
+function holdsEnd(viewport: HTMLElement): boolean {
+  return !(viewport.getAttribute("data-scrollable") ?? "")
+    .split(" ")
+    .includes("end");
 }
 
 /**

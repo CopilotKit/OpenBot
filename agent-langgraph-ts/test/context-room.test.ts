@@ -13,7 +13,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeProvider, type Recorded, type Turn } from "./fake-provider.ts";
-import { conversation, type Event, run, types, withEngine } from "./helpers.ts";
+import {
+  conversation,
+  type Event,
+  run,
+  threadAfter,
+  types,
+  withEngine,
+} from "./helpers.ts";
 
 const RESULTS = 60;
 const RESULT_CHARS = 8_000;
@@ -324,15 +331,17 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
 
     const first = provider.requests[0]!.body;
     const { whole, notes } = shape(first);
-    // The last ten results whole, the two search_tools results whole, every other one a note.
+    // The oldest results are notes, down to the low watermark each time the thread passed the
+    // trigger as it grew; the two search_tools results and everything since the last clearing are
+    // whole (context-room.ts, `heldClearing`).
     assert.deepEqual(whole, [
       "call_0",
       "call_1",
-      ...Array.from({ length: 10 }, (_, i) => `call_${50 + i}`),
+      ...Array.from({ length: 20 }, (_, i) => `call_${40 + i}`),
     ]);
     assert.deepEqual(
       notes,
-      Array.from({ length: 48 }, (_, i) => `call_${2 + i}`),
+      Array.from({ length: 38 }, (_, i) => `call_${2 + i}`),
     );
     // Every call still has its result, so no provider sees an orphan.
     assert.deepEqual(
@@ -355,18 +364,17 @@ test("OpenAI: a conversation past the model's window keeps going, old results cl
       true,
     );
 
-    // The next step, in the run that carries the turn on, clears again; the new result is whole.
+    // The next step, in the run that carries the turn on, holds the boundary: the same notes, so the
+    // prefix the provider cached is unchanged, and the new result whole.
     const second = shape(provider.requests[1]!.body);
     assert.ok(second.whole.includes("call_new"));
-    assert.equal(second.whole.length, 12);
+    assert.deepEqual(second.notes, notes);
+    assert.equal(second.whole.length, 23);
 
-    // Only what was sent was cut: the thread the run hands back is whole.
-    const snapshot = result.events.find(
-      (event) => event.type === "MESSAGES_SNAPSHOT",
-    )!;
-    const stored = (snapshot.messages as Block[]).filter(
-      (message) => message.role === "tool",
-    );
+    // Only what was sent was cut: the thread the caller holds after the run is whole.
+    const stored = (
+      (await threadAfter(input, result.events)) as unknown as Block[]
+    ).filter((message) => message.role === "tool");
     assert.equal(stored.length, RESULTS);
     for (let i = 0; i < RESULTS; i += 1)
       assert.equal(stored[i]!.content, resultBody(i));
@@ -402,6 +410,52 @@ test("Claude: every request carries context editing and its beta, with the whole
   }
 });
 
+/*
+ * CLEARED LATE ON A LARGE WINDOW. The same thread, about 210,000 tokens as the engine estimates it,
+ * on a model OpenBot says has a 1M window (`openbotContextWindow`): Claude Code keeps everything on
+ * such a model until about 367,000 tokens, so nothing here is cleared, and Anthropic is told the
+ * same trigger. With no window said, 100,000 as before (the tests above).
+ */
+test("A model with a 1M window: nothing is cleared until about 367,000 tokens, on any provider", async () => {
+  const provider = await fakeProvider(
+    behindWindow(1_000_000, OPENAI_TOO_LONG, lookupOnce),
+  );
+  try {
+    const input = longThread();
+    input.forwardedProps = {
+      openbotModel: OPENAI_MODEL,
+      openbotContextWindow: 1_000_000,
+    };
+    await stepAndContinue(openAIEnv(provider.base), input, resultBody(RESULTS));
+    for (const request of provider.requests) {
+      const { whole, notes } = shape(request.body);
+      assert.equal(notes.length, 0, "nothing cleared");
+      assert.ok(whole.length >= RESULTS, "every result whole");
+    }
+  } finally {
+    await provider.close();
+  }
+  const claude = await fakeProvider(
+    behindWindow(1_000_000, ANTHROPIC_TOO_LONG, lookupOnce),
+  );
+  try {
+    const input = longThread();
+    input.forwardedProps = {
+      openbotModel: CLAUDE_MODEL,
+      openbotContextWindow: 1_000_000,
+    };
+    await stepAndContinue(anthropicEnv(claude.base), input, "a short result");
+    for (const request of claude.requests)
+      assert.deepEqual(
+        (request.body.context_management as typeof CONTEXT_EDITING).edits[0]
+          ?.trigger,
+        { type: "input_tokens", value: 367_000 },
+      );
+  } finally {
+    await claude.close();
+  }
+});
+
 test("Claude behind a proxy that refuses context editing: cleared here instead, and remembered for the process", async () => {
   const provider = await fakeProvider(
     behindWindow(
@@ -432,8 +486,8 @@ test("Claude behind a proxy that refuses context editing: cleared here instead, 
         ),
       );
       const { whole, notes } = shape(request.body);
-      assert.equal(whole.length, 12);
-      assert.equal(notes.length, 48);
+      assert.equal(whole.length, 22);
+      assert.equal(notes.length, 38);
     }
   } finally {
     await provider.close();
@@ -454,7 +508,7 @@ test("A smaller window: the refused call is retried cleared harder, and the run 
     // run after the hand-back starts there and is not refused first: a long task carried on step
     // after step is refused once, not once a step.
     assert.equal(provider.requests.length, 3);
-    assert.equal(shape(provider.requests[0]!.body).whole.length, 12);
+    assert.equal(shape(provider.requests[0]!.body).whole.length, 22);
     const retried = shape(provider.requests[1]!.body);
     assert.deepEqual(retried.whole, [
       "call_0",
@@ -603,6 +657,109 @@ test("A Bot with no tools is not offered recall_earlier_results", async () => {
       ),
     );
     assert.equal(provider.requests[0]!.body.tools, undefined);
+  } finally {
+    await provider.close();
+  }
+});
+
+/*
+ * THE CLEARING BOUNDARY HOLDS STILL BETWEEN CLEARINGS. Found in the waste audit after 1.2.7: past
+ * the trigger every step cleared all but the last ten results, so each new result pushed one more
+ * out and what the provider had cached changed on every step of a long task. A 200-step task, each
+ * step a run of its own as the server carries it on, with results from 1,000 to 12,000 characters:
+ * what one step sends is exactly the start of what the next sends, except on the few steps that
+ * clear, and each of those clears down to the low watermark.
+ */
+test("A 200-step task: the cleared prefix changes only when the trigger is passed again, not on every step", async () => {
+  const STEPS = 200;
+  const provider = await fakeProvider(() => ({ text: "ok" }));
+  const body = (i: number) =>
+    JSON.stringify({
+      page: i,
+      rows: Array.from({ length: 20 + ((i * 37) % 150) }, (_, row) => ({
+        id: `row-${i}-${row}`,
+        etag: `${(i * 2654435761 + row * 40503) % 4294967296}`.padStart(
+          10,
+          "0",
+        ),
+        status: row % 3 ? "open" : "closed",
+      })),
+    });
+  const base = conversation();
+  const thread: Record<string, unknown>[] = [
+    ...(base.messages as Record<string, unknown>[]).slice(0, 2),
+    { id: "u1", role: "user", content: "Read every page of the register." },
+  ];
+  try {
+    await withEngine({ env: openAIEnv(provider.base) }, async (engine) => {
+      for (let i = 0; i < STEPS; i += 1) {
+        thread.push(
+          {
+            id: `a${i}`,
+            role: "assistant",
+            content: "",
+            toolCalls: [
+              {
+                id: `call_${i}`,
+                type: "function",
+                function: {
+                  name: "lookup",
+                  arguments: JSON.stringify({ q: `page ${i}` }),
+                },
+              },
+            ],
+          },
+          {
+            id: `t${i}`,
+            role: "tool",
+            toolCallId: `call_${i}`,
+            content: body(i),
+          },
+        );
+        const result = await run(
+          engine,
+          conversation({
+            runId: `run-${i}`,
+            messages: [...thread],
+            tools: [LOOKUP],
+            forwardedProps: { openbotModel: OPENAI_MODEL },
+          }),
+        );
+        assert.equal(runEnd(result.events).type, "RUN_FINISHED");
+      }
+    });
+    assert.equal(provider.requests.length, STEPS);
+    const sent = provider.requests.map(
+      (request) => request.body.messages as Block[],
+    );
+    const tokens = (messages: Block[]) => JSON.stringify(messages).length / 2.3;
+    let changed = 0;
+    for (let step = 1; step < STEPS; step += 1) {
+      const before = sent[step - 1]!;
+      const now = sent[step]!;
+      const kept = before.every(
+        (message, index) =>
+          JSON.stringify(message) === JSON.stringify(now[index]),
+      );
+      if (kept) continue;
+      changed += 1;
+      // A step that clears frees a stretch: what it sends is well under what the step before sent.
+      assert.ok(
+        tokens(now) < tokens(before) - 20_000,
+        `step ${step} cleared a stretch, not one result`,
+      );
+    }
+    // The task passed the trigger many times over (about 1.4 million characters of results); the
+    // prefix changed only on the steps that cleared a stretch.
+    assert.ok(
+      JSON.stringify(sent.at(-1)).length < JSON.stringify(thread).length / 4,
+    );
+    assert.ok(changed >= 3, `the task cleared ${changed} times`);
+    assert.ok(changed <= STEPS / 10, `the prefix changed on ${changed} steps`);
+    // The last ten results always went whole.
+    const last = shape(provider.requests.at(-1)!.body).results;
+    for (let i = STEPS - 10; i < STEPS; i += 1)
+      assert.equal(last.get(`call_${i}`), body(i));
   } finally {
     await provider.close();
   }

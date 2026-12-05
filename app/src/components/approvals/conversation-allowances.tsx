@@ -1,15 +1,16 @@
 import { approvalPhrase } from "@openbot/shared/tool-name";
-import { IconCircleCheck } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { IconCircleCheck, IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   type ActionKind,
-  approvalInboxOptions,
   type ConversationGrant,
+  conversationGrantsOptions,
   revokeConversationGrantMutationOptions,
 } from "@/lib/approvals";
-import { queryClient } from "@/query-client";
+import { useHiddenAllowances } from "@/lib/hidden-allowances";
 import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
 
 /** A kind of action, as the start of a sentence about where it is allowed. */
 const KIND_WORDS: Record<ActionKind, string> = {
@@ -35,29 +36,43 @@ function allowedWords(grant: ConversationGrant): string {
   return phrase.charAt(0).toUpperCase() + phrase.slice(1);
 }
 
+/** What the one quiet line says for the lines the person hid. Short enough for a phone. */
+function hiddenWords(count: number, othersShown: boolean): string {
+  const more = othersShown ? "more " : "";
+  return count === 1
+    ? `1 ${more}action is allowed here.`
+    : `${count} ${more}actions are allowed here.`;
+}
+
 /**
  * What the person allowed for this conversation, above its composer: one line per action, each with
- * Turn off. Read from the same inbox the approval cards are, so a card answered with "Allow for this
- * conversation" shows its line here as soon as the inbox is read again.
+ * Turn off and an X. Read from the same inbox the approval cards are, so a card answered with "Allow
+ * for this conversation" shows its line here as soon as the inbox is read again.
  *
- * Turned off, the next such action in this conversation asks again. Nothing at all when nothing is
- * allowed here.
+ * Turned off, the next such action in this conversation asks again. Hidden with the X, it stays
+ * allowed and only its line goes, in this browser (`useHiddenAllowances`). Nothing else lists what
+ * a conversation allows, so the hidden ones fold into one quiet line with Show, which brings their
+ * lines back to turn off. Nothing at all when nothing is allowed here.
  */
 export function ConversationAllowances({ threadId }: { threadId: string }) {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(conversationGrantsOptions());
   const revoke = useMutation(
     revokeConversationGrantMutationOptions(queryClient),
   );
-  const grants = (inbox.data?.conversationGrants ?? []).filter(
+  const grants = (inbox.data ?? []).filter(
     (grant) => grant.threadId === threadId,
   );
+  const { hidden, hide, show } = useHiddenAllowances(
+    grants.map((grant) => grant.id),
+  );
   if (grants.length === 0) return null;
+  const shown = grants.filter((grant) => !hidden.has(grant.id));
   return (
     <section
       aria-label="Allowed in this conversation"
       className="flex flex-col gap-1 pb-2"
     >
-      {grants.map((grant) => {
+      {shown.map((grant) => {
         const action = allowedWords(grant);
         return (
           <div
@@ -82,9 +97,45 @@ export function ConversationAllowances({ threadId }: { threadId: string }) {
             >
               Turn off
             </Button>
+            <Button
+              aria-label={`Hide: ${action}`}
+              className="shrink-0"
+              onClick={() => hide(grant.id)}
+              size="icon-xs"
+              title="Hide. It stays allowed."
+              variant="ghost"
+            >
+              <IconX />
+            </Button>
           </div>
         );
       })}
+      {hidden.size > 0 ? (
+        // The way back to Turn off for a hidden line: one line for all of them, drawn as the lines
+        // are but with no box, so it reads as quieter than they do.
+        <div className="flex min-w-0 items-center gap-2 rounded-lg border border-transparent py-1 pr-1 pl-2.5 text-sm">
+          <IconCircleCheck
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <p className="min-w-0 flex-1 truncate text-muted-foreground">
+            {hiddenWords(hidden.size, shown.length > 0)}
+          </p>
+          <Button
+            aria-label={
+              hidden.size === 1
+                ? "Show the hidden action"
+                : `Show the ${hidden.size} hidden actions`
+            }
+            className="shrink-0"
+            onClick={() => show([...hidden])}
+            size="xs"
+            variant="ghost"
+          >
+            Show
+          </Button>
+        </div>
+      ) : null}
       {revoke.error ? (
         <p className="text-destructive text-sm" role="alert">
           {failureSaid(revoke.error)}

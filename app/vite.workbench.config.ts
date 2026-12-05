@@ -15,7 +15,10 @@ import {
   workbenchPort,
 } from "../desktop/workbench/server";
 import { routeCodeSplittingOptions } from "./vite.config";
-import { readDesktopPageScripts } from "./workbench/rustScripts";
+import {
+  desktopPagesModule,
+  readDesktopPageScripts,
+} from "./workbench/rustScripts";
 
 // The ports, the busy-port message and the no-restart plugin are the desktop workbench's own, so
 // the two servers never disagree on a port or a message.
@@ -96,7 +99,7 @@ function desktopPages(): Plugin {
     },
     load(id) {
       if (id !== RESOLVED_DESKTOP_PAGES) return null;
-      return `export const DESKTOP_PAGE_SCRIPTS = ${JSON.stringify(readDesktopPageScripts(repoRoot))};`;
+      return desktopPagesModule(readDesktopPageScripts(repoRoot));
     },
   };
 }

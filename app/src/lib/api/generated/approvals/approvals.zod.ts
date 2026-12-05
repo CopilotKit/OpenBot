@@ -1428,7 +1428,7 @@ export const GetApprovalModeResponse = zod
   .describe("How one conversation asks.");
 
 /**
- * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
+ * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
  * @summary Take a step on a Bot's computer, asking first when it must
  */
 
@@ -1498,25 +1498,45 @@ export const RunComputerStepBody = zod.object({
         .describe(
           "The call's arguments, equal to the ones the call in the messages carries. Any JSON value.",
         ),
-      messages: zod.array(
-        zod.record(zod.string(), zod.unknown()).describe("An AG-UI message."),
-      ),
+      messages: zod
+        .array(
+          zod.record(zod.string(), zod.unknown()).describe("An AG-UI message."),
+        )
+        .optional()
+        .describe(
+          "The conversation's messages, as the client holds them. Left out, with state, context and forwardedProps, the step is sent by reference.",
+        ),
       state: zod
         .unknown()
         .optional()
-        .describe("The run's state. Any JSON value."),
-      context: zod.array(
-        zod
-          .record(zod.string(), zod.unknown())
-          .describe("An AG-UI context entry."),
-      ),
+        .describe("The run's state. Any JSON value. Not sent by reference."),
+      context: zod
+        .array(
+          zod
+            .record(zod.string(), zod.unknown())
+            .describe("An AG-UI context entry."),
+        )
+        .optional()
+        .describe("The run's context. Sent with messages, and only with them."),
       forwardedProps: zod
         .unknown()
         .optional()
-        .describe("What the client forwards to the run. Any JSON value."),
+        .describe(
+          "What the client forwards to the run. Any JSON value. Not sent by reference.",
+        ),
+      answers: zod
+        .array(
+          zod
+            .record(zod.string(), zod.unknown())
+            .describe("An AG-UI tool message."),
+        )
+        .optional()
+        .describe(
+          "Only by reference: the answers the client gave, since the run ended, to the run's other calls (the steps before this one in the same breath), as AG-UI tool messages in the order it gave them. Each one answers a call the run made. One the server already holds is left as the server holds it.",
+        ),
     })
     .describe(
-      "The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI's own, so each one is an open object here and is checked as AG-UI checks it.",
+      "The conversation a computer step was called in, as the client holds it: an AG-UI run input, with the call the step answers. The messages are AG-UI's own, so each one is an open object here and is checked as AG-UI checks it. Or, where the deployment answer says computerStepsByReference, by reference: the run, the call and its arguments, with no messages, state, context or forwardedProps. The server then reads the conversation from what it kept of the run as it ended (its messages, state, context and forwardedProps) and adds the answers sent. Sent with messages, it needs context too, as always.",
     ),
 });
 

@@ -252,6 +252,7 @@ jobs:
         working-directory: desktop
         env:
           APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos' && '-' || '' }}
+          OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID: ${{ vars.OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID }}
           BUNDLED_CLI: ${{ steps.cli.outputs.bundled }}
           BUNDLED_HELPER: ${{ steps.helper.outputs.bundled }}
           PINNED_MANIFEST: ${{ steps.pinned.outputs.path }}
@@ -357,6 +358,31 @@ jobs:
       - name: Rust regression tests
         run: cargo test --locked --lib --bins
         working-directory: desktop/src-tauri
+      # The real app, in its real window, signed in at an OpenBot's own origin with that OpenBot's
+      # session cookie, quit and launched again, still signed in: WKWebView's and WebView2's own
+      # persistent cookie stores, which no mock has. Against the OpenBot stand-in, with a debug build
+      # (its test seams are debug-only) under an identifier and a home of its own.
+      - name: Window sign-in survives a quit and a relaunch
+        if: matrix.platform == 'macos' || matrix.platform == 'windows'
+        shell: bash
+        working-directory: desktop/src-tauri
+        timeout-minutes: 20
+        env:
+          OPENBOT_E2E_LOGS: ${{ runner.temp }}/window-e2e
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          cargo build --locked
+          app=target/debug/openbot-desktop
+          if [ "$PLATFORM" = windows ]; then app="$app.exe"; fi
+          # Relative: the test runs in this folder, and a Windows path is not bash's.
+          OPENBOT_E2E_APP="$app" cargo test --locked --lib window_e2e -- --ignored --nocapture
+      - name: Keep the window sign-in run's logs
+        if: failure() && (matrix.platform == 'macos' || matrix.platform == 'windows')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-e2e-logs-${{ matrix.platform }}
+          path: ${{ runner.temp }}/window-e2e
+          if-no-files-found: ignore
       # The binary run as the Recorder's browsers run it: the native messaging host Chrome starts, and
       # the install that writes its manifests. The host name and extension id come from
       # shared/recorder-extension.json, which the Rust reads at compile time.

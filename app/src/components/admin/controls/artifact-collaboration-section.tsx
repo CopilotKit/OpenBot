@@ -1,12 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { IconUsers } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
@@ -43,9 +41,6 @@ export function ArtifactCollaborationSection() {
           ) : null}
           <PageRows>
             <Item size="sm">
-              <ItemMedia variant="icon">
-                <IconUsers />
-              </ItemMedia>
               <ItemContent>
                 <ItemTitle>Show who has an artifact open</ItemTitle>
                 <ItemDescription className="line-clamp-none">

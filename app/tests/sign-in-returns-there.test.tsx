@@ -172,7 +172,9 @@ class FakeServers {
       });
     if (path.startsWith("/files/")) {
       const font = join(
-        packageDir("@fontsource-variable/inter"),
+        // The app's own face (app/src/styles.css); Inter is no longer installed, so this served
+        // no font at all and the page was measured in the browser's fallback.
+        packageDir("@fontsource-variable/figtree"),
         "files",
         path.split("/").pop() ?? "",
       );
@@ -601,6 +603,41 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
             expect(servers.asked).toEqual([
               `${servers.origin}/settings/api-keys?from=desktop`,
             ]);
+          },
+        );
+      }, 90_000);
+
+      /*
+       * A page too long to carry: home with 1,000 Chinese characters handed to its box, 9,000 once
+       * encoded. The sign-in is asked to come back to home with a short handle, and home opens with
+       * every word. It was refused as a return path, so the person landed on home with none.
+       */
+      test(`${way}: home with a long non-Latin ?ask= opened signed out comes back with its words, through a short return address, in ${engine}`, async () => {
+        const ask = "请把上周的销售数据整理成表格并发给团队"
+          .repeat(60)
+          .slice(0, 1000);
+        await withBrowser(
+          way,
+          engine,
+          `/?ask=${encodeURIComponent(ask)}`,
+          async (page, servers) => {
+            await page.waitForURL(`${servers.origin}/sign**`);
+            await signIn(page, way);
+            await home(page);
+            await page.locator("[data-app-ask]").waitFor();
+            await shoot(page, `sign-in-lands-${way}-long-ask-${engine}`);
+            expect(await page.locator("[data-app-ask]").textContent()).toBe(
+              ask,
+            );
+            expect(new URL(page.url()).searchParams.get("ask")).toBe(ask);
+            expect(new URL(page.url()).searchParams.has("openbot-return")).toBe(
+              false,
+            );
+            expect(servers.asked).toHaveLength(1);
+            expect(servers.asked[0]?.length).toBeLessThanOrEqual(2048);
+            expect(servers.asked[0]).toMatch(
+              new RegExp(`^${servers.origin}/\\?openbot-return=[0-9a-f]{18}$`),
+            );
           },
         );
       }, 90_000);

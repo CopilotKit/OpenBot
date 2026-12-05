@@ -1,4 +1,3 @@
-import { IconArchive, IconBuilding, IconTrash } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -10,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
+import { IconArchive, IconTrash } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { LeaveOrganizationDialog } from "@/components/organizations/organization-settings-page";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -56,19 +55,24 @@ import {
   reauthenticationRequired,
   sameEmail,
   samePhrase,
+  settledByLeaving,
   settledInItsSettings,
+  WINDOWS_COMPUTER_STILL_THERE,
 } from "@/lib/account-deletion/queries";
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { ClientError } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
+import { ownOrganizationsQueryOptions } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 
 const ORGANIZATION_SETTINGS = "/settings/organization";
+const ADMIN_COMPUTERS = "/admin/computers";
 const GENERAL_SETTINGS = "/settings";
 
 /**
@@ -142,7 +146,7 @@ export function DeleteAccountSection() {
       ) : blockers.length > 0 ? (
         <PageRows>
           {blockers.map((blocker, index) => (
-            <Fragment key={blocker.organizationId}>
+            <Fragment key={`${blocker.organizationId}:${blocker.reason}`}>
               <BlockerRow blocker={blocker} />
               {index !== blockers.length - 1 && <Separator />}
             </Fragment>
@@ -165,15 +169,13 @@ export function DeleteAccountSection() {
 /** One organization that stops the account being deleted, and the one thing to do there. */
 function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
   const [leaving, setLeaving] = useState(false);
+  const adminThere = useAdminOf(blocker.organizationId);
   const organization = {
     id: blocker.organizationId,
     name: blocker.organizationName,
   };
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        <IconBuilding />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle>
           <span className="truncate">{blocker.organizationName}</span>
@@ -182,55 +184,86 @@ function BlockerRow({ blocker }: { blocker: AccountDeletionBlocker }) {
           {blockerWords(blocker)}
         </ItemDescription>
       </ItemContent>
-      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them. */}
-      <ItemActions className="max-sm:basis-full max-sm:pl-11">
-        {settledInItsSettings(blocker) ? (
-          <OpenOrganizationSettings organizationId={blocker.organizationId} />
-        ) : (
-          <>
-            <Button
-              onClick={() => setLeaving(true)}
-              size="sm"
-              variant="outline"
-            >
-              Leave organization
-            </Button>
-            <LeaveOrganizationDialog
-              onLeft={() =>
-                void queryClient.invalidateQueries({
-                  queryKey: accountDeletionKeys.all,
-                })
-              }
-              onOpenChange={setLeaving}
-              open={leaving}
-              organization={organization}
-              returnTo="/settings"
+      {/* Under the words on a phone, as on Organization's members: a button beside them squeezes them.
+          A blocker with nothing to do here (a Windows computer, for somebody who isn't an admin there)
+          has no actions at all, so its row keeps no empty line under the words. */}
+      {settledInItsSettings(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
+          <OpenInOrganization
+            label="Open its settings"
+            organizationId={blocker.organizationId}
+            to={ORGANIZATION_SETTINGS}
+          />
+        </ItemActions>
+      ) : blocker.reason === "windows_computer" ? (
+        adminThere ? (
+          <ItemActions className="max-sm:basis-full">
+            <OpenInOrganization
+              label="Open Computers"
+              organizationId={blocker.organizationId}
+              to={ADMIN_COMPUTERS}
             />
-          </>
-        )}
-      </ItemActions>
+          </ItemActions>
+        ) : null
+      ) : settledByLeaving(blocker) ? (
+        <ItemActions className="max-sm:basis-full">
+          <Button onClick={() => setLeaving(true)} size="sm" variant="outline">
+            Leave organization
+          </Button>
+          <LeaveOrganizationDialog
+            onLeft={() =>
+              void queryClient.invalidateQueries({
+                queryKey: accountDeletionKeys.all,
+              })
+            }
+            onOpenChange={setLeaving}
+            open={leaving}
+            organization={organization}
+            returnTo="/settings"
+          />
+        </ItemActions>
+      ) : null}
     </Item>
   );
 }
 
 /**
- * An organization's settings, where its owner makes someone else an owner or deletes it. The
- * settings are the one the person works in, so another one is switched to first, as the account
- * menu switches.
+ * Whether the person is an admin (or the owner) of an organization, as the list of their
+ * organizations says: Computers, where a Windows computer is removed or forgotten, is an admin's,
+ * and sends anybody else home. Where OpenBot keeps one organization and lists none, the one they
+ * work in, as they are signed in to it.
  */
-function OpenOrganizationSettings({
+function useAdminOf(organizationId: string): boolean {
+  const mine = useQuery(ownOrganizationsQueryOptions()).data;
+  const user = useQuery(currentUserQueryOptions()).data;
+  const current = useCurrentOrganizationId();
+  const listed = mine?.organizations.find((one) => one.id === organizationId);
+  if (listed) return isOrganizationAdmin(listed.role);
+  return organizationId === current && isOrganizationAdmin(user?.role);
+}
+
+/**
+ * A page of an organization: its settings, where its owner makes someone else an owner or deletes
+ * it, or Computers, where its admin removes or forgets a Windows computer. Both are the one the
+ * person works in, so another one is switched to first, as the account menu switches.
+ *
+ * The page is opened once the switch has finished, never as the switch's `leave`: that runs before
+ * the app changes over, so Admin's gate would read the person as they are in the organization being
+ * left, and send somebody who is only a member there home.
+ */
+function OpenInOrganization({
+  label,
   organizationId,
+  to,
 }: {
+  label: string;
   organizationId: string;
+  to: typeof ORGANIZATION_SETTINGS | typeof ADMIN_COMPUTERS;
 }) {
   const navigate = useNavigate();
   const current = useCurrentOrganizationId();
-  const open = () => navigate({ to: ORGANIZATION_SETTINGS });
-  const switching = useMutation(
-    switchOrganizationMutationOptions(queryClient, async () => {
-      await open();
-    }),
-  );
+  const open = () => navigate({ to });
+  const switching = useMutation(switchOrganizationMutationOptions(queryClient));
   return (
     <div className="flex flex-col items-end gap-1 max-sm:items-start">
       <Button
@@ -238,12 +271,14 @@ function OpenOrganizationSettings({
         onClick={() =>
           organizationId === current
             ? void open()
-            : switching.mutate(organizationId)
+            : void switching.mutateAsync(organizationId).then(open, () => {
+                // Said under the button, from the mutation's error.
+              })
         }
         size="sm"
         variant="outline"
       >
-        {switching.isPending ? "Opening…" : "Open its settings"}
+        {switching.isPending ? "Opening…" : label}
       </Button>
       {switching.error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -285,6 +320,7 @@ export function DeleteAccountDialog({
   const { reset } = request;
   const signOutNow = useMutation(signOutMutationOptions(queryClient));
   const signOut = useSignOut();
+  const navigate = useNavigate();
   // Signed in again at their provider without signing out, and back here (reauthenticate.ts); where
   // there is no provider to send them to, signed out to sign in again.
   const signInAgain = useMutation({
@@ -329,18 +365,23 @@ export function DeleteAccountDialog({
           const out = await signOutNow
             .mutateAsync()
             .catch(() => ({ leaving: false }));
-          if (!out.leaving) accountDeletionDeps.openSignIn();
+          if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
         },
         onError: (error) => {
-          // An organization stops it: the section behind lists it now, with what to do.
+          // An organization, or a Windows computer in one, stops it: the section behind lists it
+          // now, with what to do. A server from before it listed Windows computers sends no
+          // blockers with that refusal, so the dialog stays open on its sentence instead.
           if (
             error instanceof ClientError &&
-            error.code === ACCOUNT_DELETION_BLOCKED
+            (error.code === ACCOUNT_DELETION_BLOCKED ||
+              (error.code === WINDOWS_COMPUTER_STILL_THERE &&
+                Array.isArray(error.body?.blockers) &&
+                error.body.blockers.length > 0))
           )
             onOpenChange(false);
           // The sign-in ended with the request, as it does once the account is gone: to sign-in.
           if (error instanceof ClientError && error.status === 401)
-            accountDeletionDeps.openSignIn();
+            accountDeletionDeps.openSignIn(navigate);
         },
       },
     );

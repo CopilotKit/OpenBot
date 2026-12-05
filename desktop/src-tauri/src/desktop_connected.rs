@@ -6,12 +6,21 @@ The work is in `openbot_desktop_lib::connected`. This is the wiring: the choice 
 `connection.json`, the sign-in started and cancelled, the relay started and stopped with the window
 pointed at it, and the sentence kept for the setup window when a sign-in ends.
 
+An OpenBot that signs the window in itself (`connected::window`) is shown another way: the window
+loads that OpenBot's own origin, and keeps OpenBot's own session cookie there, as a browser does.
+No relay and no token of this app's. The person signs in in their browser, and the window trades
+the code it brings back for the cookie (`connect_window_now`). This app's own calls to that OpenBot
+carry the window's cookie (`signed_in_now`). An OpenBot that doesn't, and a sign-in made through
+the relay before, go on through the relay until the person next signs in.
+
 While the choice is to be connected, nothing of an installation on this computer is started, read
 or written: `is_connected` is what every such path asks first.
 */
 
 use crate::{Problem, Shell};
+use openbot_desktop_lib::connected::window::{self, WindowCredentials, WindowSignIn};
 use openbot_desktop_lib::connected::{address, choice, credentials, relay, sign_in, Kind};
+use openbot_desktop_lib::move_to_cloud as moving;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -23,6 +32,12 @@ pub const NOTHING_HERE: &str = "This app is connected to an OpenBot that runs so
 
 /// Told to the setup window while OpenBot shows in connected mode: `{ kind, message }`.
 pub const ENDED_EVENT: &str = "connection-ended";
+
+/// How `sign_in_refused`'s refusal starts when the sign-in is kept because OpenBot could not be
+/// asked: no answer, a 5xx, a 429. The page waits for OpenBot, and asks again.
+pub const KEPT_UNREACHABLE: &str = "unreachable";
+/// And when OpenBot takes the sign-in: the page's refusal is not the sign-in's, and it asks again.
+pub const KEPT_SIGNED_IN: &str = "signed-in";
 
 /// The connection this session holds, and what the setup window is to be told next.
 #[derive(Default)]
@@ -44,16 +59,48 @@ pub struct State {
     /// needs an OpenBot to sign in to, which the library's tests have and these do not.
     #[cfg(test)]
     relay_for_test: Mutex<Option<String>>,
+    /// The OpenBot the window shows at its own origin, signed in with its own session cookie
+    /// (`connected::window`). None while it shows none that way.
+    window: Mutex<Option<WindowShowing>>,
+    /// Page loads on the window's origin: how many the main window started, and the latest one
+    /// whose page answered (`page_alive`). A load the page never answers from is a window that
+    /// sits on the webview's own error page (`watch_window_load`).
+    loads: Mutex<(u64, u64)>,
+    /// About is asking which account the window is signed in as (`learn_account`).
+    learning: std::sync::atomic::AtomicBool,
+    /// When the window was last sent back through the relay's entry by itself, in the last minute
+    /// (`enter_relay_again`).
+    entered_again: Mutex<Vec<std::time::Instant>>,
+    /// The window's cookies, in a test: the mock webview keeps none.
+    #[cfg(test)]
+    pub(crate) jar_for_test: Mutex<Option<TestJar>>,
+    /// How many sign-outs this run has begun (`sign_out_with`, "Use this computer" and Change
+    /// included), counted as each one starts: a sign-in's report of this installation
+    /// (`desktop_move`) is not sent once another sign-out has begun since that sign-in.
+    sign_outs: std::sync::atomic::AtomicU64,
 }
+
+/// The window's cookies in a test, by name and value (`use_jar_for_test`).
+#[cfg(test)]
+pub(crate) type TestJar = Arc<Mutex<Vec<(String, String)>>>;
 
 struct Live {
     relay: relay::Relay,
     session: Arc<sign_in::Session>,
 }
 
+/// The OpenBot the window shows at its own origin.
+#[derive(Clone)]
+struct WindowShowing {
+    address: String,
+    window: WindowSignIn,
+}
+
 struct SignedInAs {
     address: String,
     email: String,
+    /// The release that OpenBot said it runs, in the same answer, when it gave one.
+    version: Option<String>,
 }
 
 /// What the setup window shows when it loads after a connection ended, or after Settings asked to
@@ -114,6 +161,14 @@ fn keep<R: tauri::Runtime>(
     let written = config_dir(app)
         .ok_or_else(|| "the app has no configuration folder".to_owned())
         .and_then(|dir| choice::write(&dir, chosen).map_err(|error| error.to_string()));
+    // Connected is first kept once a connection worked, or once the window's own sign-in came
+    // back from the browser: setup on this computer ended with it, whether or not the connection
+    // was counted (`openbot_connect` `completed`, Move to Cloud). An organization switch
+    // (`set_organization_now`) and a window sign-in let go (`forget_window_sign_in`) keep a choice
+    // that was already connected, so setup had already ended, and ending it again changes nothing.
+    if written.is_ok() && chosen.mode == choice::Mode::Connected {
+        crate::desktop_telemetry::setup_ended(app);
+    }
     written.map_err(|detail| {
         Problem::with(
             "OpenBot couldn't save your choice on this computer. Try again.",
@@ -126,7 +181,42 @@ fn keep<R: tauri::Runtime>(
 /// on record is to. Then nothing of this computer's own installation is touched.
 pub fn is_connected<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     state(app).connected.live.lock().unwrap().is_some()
+        || state(app).connected.window.lock().unwrap().is_some()
         || chosen(app).mode == choice::Mode::Connected
+}
+
+/// The origin the window shows OpenBot at, signed in with OpenBot's own cookie, while it does.
+pub fn window_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    state(app)
+        .connected
+        .window
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|showing| showing.window.origin.clone())
+}
+
+fn window_showing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<WindowShowing> {
+    state(app).connected.window.lock().unwrap().clone()
+}
+
+/// The origin of the OpenBot the window shows while connected: the relay's, or that OpenBot's own
+/// when the window signed in there.
+pub fn shown_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    relay_origin(app).or_else(|| window_origin(app))
+}
+
+/**
+Whether setup on this computer already ended with a connection to an OpenBot that runs elsewhere:
+the choice on record is to be connected, which is first kept only once a connection has worked
+(`connect_now`, and the move to OpenBot Cloud's `keep_moved_choice`) or, for the window's own
+sign-in, once the browser sign-in came back, just before the page trades its code
+(`connect_window_now`). The first screen shown in that state (Sign in again, or the choice asked
+for again from Settings) is shown again, not a setup starting. False with no shell state, as in a
+test of the telemetry command alone.
+*/
+pub fn setup_ended_with_connection<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.try_state::<Shell>().is_some() && chosen(app).mode == choice::Mode::Connected
 }
 
 /// The relay's origin, `http://127.0.0.1:<port>`, while the window shows OpenBot through it.
@@ -158,7 +248,97 @@ fn relay_entry<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
         .map(|live| live.relay.entry())
 }
 
-/// The address of the OpenBot the window shows through the relay, while it does.
+/// Whether the window at `url` sits on the relay's refusal: on the relay's origin, at the page load
+/// the relay refused last (`relay::Relay::refused_page`).
+fn on_the_relays_refusal<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) -> bool {
+    state(app)
+        .connected
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|live| live.relay.origin() == url.origin().ascii_serialization())
+        .and_then(|live| live.relay.refused_page())
+        .is_some_and(|refused| refused == url.path())
+}
+
+/// How many times a minute the window is sent back through the relay's entry by itself, at most,
+/// and how long after the last time, at least. A window whose cookie never sticks is not sent round
+/// in circles; opening it again (`show_window`) always enters again.
+const ENTERED_AGAIN_AT_MOST: usize = 3;
+const ENTERED_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/**
+The relay refused the window's page, or a request of its page, for want of the run's cookie: the
+window goes back through the relay's entry, at the page `at` it was on, and the entry hands it the
+cookie again, so the page loads. Before, the window stayed on the relay's refusal, "This relay is
+for the OpenBot window.", a page with no script, until the app quit (1.2.0-rc.5, connected to
+OpenBot Cloud). `why` is for the log. Whether the window was sent.
+*/
+fn enter_relay_again<R: tauri::Runtime>(app: &tauri::AppHandle<R>, at: &str, why: &str) -> bool {
+    let Some(entry) = state(app)
+        .connected
+        .live
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|live| live.relay.entry_to(at))
+    else {
+        return false;
+    };
+    {
+        let shell = state(app);
+        let mut entered = shell.connected.entered_again.lock().unwrap();
+        let now = std::time::Instant::now();
+        entered.retain(|at| now.duration_since(*at) < std::time::Duration::from_secs(60));
+        if entered
+            .last()
+            .is_some_and(|last| now.duration_since(*last) < ENTERED_AGAIN_AFTER)
+        {
+            return false;
+        }
+        if entered.len() >= ENTERED_AGAIN_AT_MOST {
+            log::warn!(
+                "[connect] the relay refused {why} again after the window entered {} times in a \
+                 minute; it stays as it is until it is opened again",
+                entered.len()
+            );
+            return false;
+        }
+        entered.push(now);
+    }
+    log::info!("[connect] the relay refused {why}; the window enters it again");
+    // The entry holds the run's secret: never logged.
+    navigate(app, &entry).is_ok()
+}
+
+/// A page load in the main window ended. On the relay's refusal (`on_the_relays_refusal`), the
+/// window goes back through the entry at that page by itself (`enter_relay_again`).
+pub fn watch_relay_load<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    url: &tauri::Url,
+    finished: bool,
+) {
+    if finished && on_the_relays_refusal(app, url) {
+        enter_relay_again(app, url.path(), "the window's page load");
+    }
+}
+
+/// The relay heard the window's page ask without the run's cookie (`Ended::WindowLostItsCookie`):
+/// while the window shows a page on the relay's origin, it enters again at that page.
+fn window_lost_its_cookie<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(at) = app
+        .get_webview_window("main")
+        .and_then(|window| window.url().ok())
+        .filter(|url| relay_origin(app).as_deref() == Some(&*url.origin().ascii_serialization()))
+    else {
+        return;
+    };
+    enter_relay_again(app, at.path(), "a request of the window's page");
+}
+
+/// The address of the OpenBot the window shows, through the relay or at its own origin, while it
+/// does.
 pub fn connected_address<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
     state(app)
         .connected
@@ -167,6 +347,163 @@ pub fn connected_address<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option
         .unwrap()
         .as_ref()
         .map(|live| live.session.address().to_owned())
+        .or_else(|| window_showing(app).map(|showing| showing.address))
+}
+
+/// How the app is signed in to the OpenBot the window shows: this app's own sign-in, which the
+/// relay carries, or the window's own session cookie.
+#[derive(Clone)]
+pub(crate) enum SignedInNow {
+    Token(Arc<sign_in::Session>),
+    Window(WindowCredentials),
+}
+
+impl SignedInNow {
+    /// What this app's own calls to that OpenBot carry: a token, refreshed by a deadline; or the
+    /// window's cookies, read at each call, with the window's `Origin`.
+    pub(crate) fn credentials(&self) -> Box<dyn moving::Credentials> {
+        match self {
+            SignedInNow::Token(session) => Box::new(moving::SignedIn(session.clone())),
+            SignedInNow::Window(cookies) => Box::new(cookies.clone()),
+        }
+    }
+
+    /// Whether the sign-in has ended, by `until`: a token that can't be had any more, or a window
+    /// holding no session.
+    pub(crate) fn ended_by(&self, until: std::time::Instant) -> bool {
+        use moving::{CredentialFailure, Credentials};
+        let failed = match self {
+            SignedInNow::Token(session) => session
+                .access_by(Some(until))
+                .map(|_| ())
+                .map_err(CredentialFailure::of_sign_in),
+            SignedInNow::Window(cookies) => cookies.header().map(|_| ()),
+        };
+        matches!(failed, Err(CredentialFailure::NoCredential(_)))
+    }
+
+    /// The headers a request to that OpenBot carries now, for Get Troubleshooting Logs….
+    fn headers(&self) -> Result<Vec<(&'static str, String)>, String> {
+        match self {
+            SignedInNow::Token(session) => session
+                .access()
+                .map(openbot_desktop_lib::connected::about::bearer)
+                .map_err(|problem| problem.said),
+            SignedInNow::Window(cookies) => match (cookies.cookies)() {
+                Ok(Some(cookie)) => {
+                    Ok(vec![("cookie", cookie), ("origin", cookies.origin.clone())])
+                }
+                Ok(None) => Err("the window holds no session".to_owned()),
+                Err(error) => Err(error),
+            },
+        }
+    }
+}
+
+/// The address of the OpenBot the window shows, and how the app is signed in to it, while it
+/// shows one.
+pub(crate) fn signed_in_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<(String, SignedInNow)> {
+    if let Some(session) = live_session(app) {
+        return Some((session.address().to_owned(), SignedInNow::Token(session)));
+    }
+    let showing = window_showing(app)?;
+    Some((
+        showing.address,
+        SignedInNow::Window(window_credentials(app, &showing.window.origin)),
+    ))
+}
+
+/// The window's session at `origin`, as this app's own calls carry it.
+fn window_credentials<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    origin: &str,
+) -> WindowCredentials {
+    let reading = app.clone();
+    let at = origin.to_owned();
+    WindowCredentials {
+        origin: origin.to_owned(),
+        cookies: Arc::new(move || read_cookies(&reading, &at)),
+    }
+}
+
+/**
+The window's cookies for `origin`, as the `Cookie` header a browser sends there: None when it holds
+none. Read from the window's own store (`cookies_for_url`), HttpOnly ones included, on whatever
+thread asks, never the window's own: on Windows that read waits on the window's thread.
+*/
+fn read_cookies<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    origin: &str,
+) -> Result<Option<String>, String> {
+    #[cfg(test)]
+    if let Some(jar) = state(app).connected.jar_for_test.lock().unwrap().clone() {
+        return Ok(window::cookie_header(jar.lock().unwrap().clone()));
+    }
+    let cookies = window_cookies(app, origin, window::sent_to)?;
+    Ok(window::cookie_header(cookies.into_iter().map(|cookie| {
+        (cookie.name().to_owned(), cookie.value().to_owned())
+    })))
+}
+
+/// The cookies in the window's store that `keep` says are `origin`'s. Every cookie in the store is
+/// read and sorted here (`window::sent_to`): the webview's own lookup by address misses an
+/// origin at an IP address.
+fn window_cookies<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    origin: &str,
+    keep: fn(&str, &window::StoredCookie) -> bool,
+) -> Result<Vec<tauri::webview::Cookie<'static>>, String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or("the OpenBot window is not there")?;
+    let cookies = window.cookies().map_err(|error| error.to_string())?;
+    Ok(cookies
+        .into_iter()
+        .filter(|cookie| {
+            keep(
+                origin,
+                &window::StoredCookie {
+                    name: cookie.name().to_owned(),
+                    value: String::new(),
+                    domain: cookie.domain().map(str::to_owned),
+                    path: cookie.path().map(str::to_owned),
+                    secure: cookie.secure().unwrap_or(false),
+                },
+            )
+        })
+        .collect())
+}
+
+/// Every cookie the window holds for `origin`, deleted: OpenBot's session cookie and the page's
+/// own. Each that can't be is logged.
+fn delete_cookies<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
+    #[cfg(test)]
+    if let Some(jar) = state(app).connected.jar_for_test.lock().unwrap().clone() {
+        jar.lock().unwrap().clear();
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let cookies = match window_cookies(app, origin, window::belongs_to) {
+        Ok(cookies) => cookies,
+        Err(error) => {
+            log::warn!("[connect] could not read the window's cookies to delete them: {error}");
+            return;
+        }
+    };
+    let count = cookies.len();
+    for cookie in cookies {
+        if let Err(error) = window.delete_cookie(cookie) {
+            log::warn!("[connect] could not delete one of the window's cookies: {error}");
+        }
+    }
+    log::info!(
+        "[connect] deleted the window's {count} cookie(s) for {}",
+        openbot_desktop_lib::connected::host_of(origin)
+    );
 }
 
 /// The sign-in of the OpenBot the window shows through the relay, while it does: what the
@@ -198,18 +535,12 @@ pub fn about<R: tauri::Runtime>(
 ) -> openbot_desktop_lib::troubleshooting::Ask<openbot_desktop_lib::connected::about::About> {
     let address = address_now(app);
     let organization = chosen(app).organization_id;
-    let session = state(app)
-        .connected
-        .live
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|live| live.session.clone());
+    let signed_in = signed_in_now(app).map(|(_, signed_in)| signed_in);
     Box::new(move |deadline| {
         let Some(address) = address else {
             return Ok(None);
         };
-        let token = session.map(|session| move || session.access().map_err(|problem| problem.said));
+        let token = signed_in.map(|signed_in| move || signed_in.headers());
         Ok(Some(openbot_desktop_lib::connected::about::ask(
             &address,
             organization.as_deref(),
@@ -221,9 +552,10 @@ pub fn about<R: tauri::Runtime>(
     })
 }
 
-/// Whether `url` is a page the relay serves: OpenBot's own, from the OpenBot it is connected to.
+/// Whether `url` is OpenBot's own page, from the OpenBot the app is connected to: one the relay
+/// serves, or one at that OpenBot's own origin when the window signed in there.
 pub fn is_relay_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) -> bool {
-    relay_origin(app).is_some_and(|origin| origin == url.origin().ascii_serialization())
+    shown_origin(app).is_some_and(|origin| origin == url.origin().ascii_serialization())
 }
 
 /**
@@ -242,9 +574,9 @@ pub fn leaves_for_browser<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     destination: &tauri::Url,
 ) -> Option<bool> {
-    let relay = relay_origin(app)?;
+    let shown = shown_origin(app)?;
     let stays = !matches!(destination.scheme(), "http" | "https")
-        || destination.origin().ascii_serialization() == relay
+        || destination.origin().ascii_serialization() == shown
         || crate::on_setup_page(app, destination)
         || crate::outside_links::loads_in_a_frame(destination);
     Some(!stays)
@@ -270,6 +602,8 @@ pub fn connection_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>, for_setup: b
     let signed_in = for_setup.then(|| {
         chosen.connected_to().is_some_and(|address| {
             state(app).connected.live.lock().unwrap().is_some()
+                // The window signed in at OpenBot's own origin, and keeps its cookie there.
+                || chosen.window_origin().is_some()
                 || store(app).get(address).is_ok_and(|saved| saved.is_some())
         })
     });
@@ -472,13 +806,16 @@ pub fn show_connected_at<R: tauri::Runtime>(
     {
         return navigate(app, &entry);
     }
+    if let Some(origin) = window_origin(app).filter(|_| relay::app_page(to)) {
+        return navigate(app, &format!("{origin}{to}"));
+    }
     let chosen = chosen(app);
     let Some(address) = chosen.connected_to() else {
         return Err(Problem::plain(
             "OpenBot isn't connected to an address. Choose where OpenBot runs.",
         ));
     };
-    let metadata = address::probe(address)?;
+    let metadata = probe_saved(address)?;
     let session = sign_in::resume(address, &metadata, store(app))?;
     show(
         app,
@@ -512,7 +849,8 @@ pub async fn sign_out_of_openbot<R: tauri::Runtime>(
 }
 
 /// Back to OpenBot on this computer: signed out, the choice switched, and the setup window, which
-/// carries on as it does for an installation here.
+/// carries on as it does for an installation here. A setup starts at its first screen, as at a
+/// first launch (`desktop_telemetry::launched`), so a quit before `activated` is `setup_abandoned`.
 #[tauri::command]
 pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(), Problem> {
     blocking(move || {
@@ -522,6 +860,8 @@ pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> R
         chosen.organization_id = None;
         keep(&app, &chosen)?;
         log::info!("[connect] the choice is OpenBot on this computer");
+        // A setup starts here, from the first screen, as at a first launch.
+        crate::desktop_telemetry::launched(&app);
         crate::refresh_menus(&app);
         crate::show_setup(app).map_err(Problem::from)
     })
@@ -532,6 +872,270 @@ pub async fn use_this_computer<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> R
 #[tauri::command]
 pub async fn take_connection_notice<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Option<Notice> {
     state(&app).connected.notice.lock().unwrap().take()
+}
+
+/**
+OpenBot's page was refused as not signed in: whether the sign-in has ended, decided by asking
+OpenBot (`sign_in::Session::check_refused`). Ended only when OpenBot itself refused it, and then as
+when the relay finds it ended (`session_ended`): forgotten, the relay stopped, and the setup window
+saying why. Anything else keeps it, and the refusal says which (`KEPT_UNREACHABLE`,
+`KEPT_SIGNED_IN`).
+*/
+pub fn sign_in_refused_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    let Some(session) = live_session(app) else {
+        return Err(format!(
+            "{KEPT_UNREACHABLE}: OpenBot isn't showing through this app, so the sign-in is kept"
+        ));
+    };
+    match session.check_refused() {
+        Ok(()) => Err(format!(
+            "{KEPT_SIGNED_IN}: the OpenBot at {} takes this sign-in",
+            session.host()
+        )),
+        Err(problem)
+            if openbot_desktop_lib::connected::kind_of(&problem) == Some(Kind::SessionEnded) =>
+        {
+            log::info!(
+                "[connect] the page was refused, and the OpenBot at {} has ended the sign-in: {}",
+                session.host(),
+                problem.detail.as_deref().unwrap_or("")
+            );
+            session_ended(app, session.host());
+            Ok(())
+        }
+        Err(problem) => {
+            log::info!(
+                "[connect] the page was refused, and the sign-in is kept: {}",
+                problem.detail.as_deref().unwrap_or(&problem.said)
+            );
+            Err(format!("{KEPT_UNREACHABLE}: {}", problem.said))
+        }
+    }
+}
+
+/**
+OpenBot's sign-in screen in the window, at that OpenBot's own origin, asked to sign in
+(`sign_in_with_browser`): the person signs in in their browser, as Connect has them do, and the
+window goes to OpenBot's page that trades the code for the session cookie, and then to `next`, a
+path on that origin (home when none). Answers once the window is on its way there. Refused with
+the problem's kind first (`sign-in-cancelled: …`), and the window stays where it is.
+*/
+pub fn sign_in_with_browser_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    next: Option<&str>,
+    opened: &std::sync::atomic::AtomicBool,
+) -> Result<(), Problem> {
+    let next = window::valid_next(next).map_err(|detail| {
+        Problem::with(
+            "OpenBot couldn't sign you in from that page. Try again.",
+            detail,
+        )
+    })?;
+    let chosen = chosen(app);
+    let Some(address) = chosen.connected_to() else {
+        return Err(Problem::plain(
+            "OpenBot isn't connected to an address. Choose where OpenBot runs.",
+        ));
+    };
+    let metadata = probe_saved(address)?;
+    connect_window_now(app, address, &metadata, opened, &next)
+}
+
+/**
+OpenBot's page, at the window's own origin, asks for one of its own addresses in the person's
+browser (`open_in_browser`): a hosted OpenBot's sign-in renewal, which leaves for OpenBot by
+CopilotKit's own sign-in and can't from the window. Opened only when `url` is on exactly the origin
+the window shows OpenBot at, over https, and asked from a page there (`from`). Never another host,
+never the relay's page, never with no window signed in.
+*/
+pub fn open_window_address_in_browser<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    from: Option<&tauri::Url>,
+    url: &str,
+) -> Result<(), String> {
+    let refused = |why: &str| {
+        log::warn!("[connect] the page's address was not opened in the browser: {why}");
+        Err("OpenBot can only open its own pages in your browser.".to_owned())
+    };
+    let Some(origin) = window_origin(app) else {
+        return refused("the window shows no OpenBot at its own origin");
+    };
+    if from
+        .map(|from| from.origin().ascii_serialization())
+        .as_deref()
+        != Some(origin.as_str())
+    {
+        return refused("asked from a page that is not the window's origin");
+    }
+    let Ok(asked) = reqwest::Url::parse(url) else {
+        return refused("not an address");
+    };
+    let secure = asked.scheme() == "https"
+        // The real app's tests run OpenBot on this computer, in a debug build only.
+        || (cfg!(debug_assertions)
+            && asked.scheme() == "http"
+            && asked
+                .host_str()
+                .is_some_and(|host| host == "127.0.0.1" || host == "[::1]"));
+    let plain = asked.username().is_empty() && asked.password().is_none();
+    if !secure || !plain || asked.origin().ascii_serialization() != origin {
+        return refused("not an address on the window's own origin over https");
+    }
+    log::info!(
+        "[connect] opening {}{} in the browser for the page",
+        openbot_desktop_lib::connected::host_of(&origin),
+        asked.path()
+    );
+    open_in_browser(asked.as_str())
+}
+
+/// Why OpenBot's page could not trade the code for the window's session (`window_sign_in_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowRefusal {
+    /// OpenBot answered 400: the code was unknown, used, past its two minutes, or bound to another
+    /// verifier.
+    InvalidCode,
+    /// OpenBot answered with any other refusal.
+    Refused,
+    /// No answer came.
+    Unreachable,
+}
+
+impl WindowRefusal {
+    fn kind(self) -> Kind {
+        match self {
+            WindowRefusal::InvalidCode => Kind::SignInExpired,
+            WindowRefusal::Refused => Kind::SignInFailed,
+            WindowRefusal::Unreachable => Kind::Unreachable,
+        }
+    }
+}
+
+/**
+OpenBot's page could not trade the code for the window's session: the window holds none. Its
+sign-in is let go here, and the setup window shows the first screen at that address, saying why,
+with Sign in again.
+*/
+pub fn window_sign_in_failed_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    reason: WindowRefusal,
+) -> Result<(), String> {
+    let chosen = chosen(app);
+    let Some(address) = chosen.connected_to() else {
+        return Err("OpenBot isn't connected to an address.".into());
+    };
+    let host = openbot_desktop_lib::connected::host_of(address);
+    log::warn!("[connect] the window could not sign in at {host}: {reason:?}");
+    forget_window_sign_in(app);
+    forget_account(app);
+    crate::refresh_menus(app);
+    let kind = reason.kind();
+    let notice = Notice {
+        kind: kind.id(),
+        message: Some(kind.said(&host)),
+    };
+    *state(app).connected.notice.lock().unwrap() = Some(notice.clone());
+    crate::show_setup(app.clone())?;
+    let _ = app.emit(ENDED_EVENT, notice);
+    Ok(())
+}
+
+/**
+A page load in the main window began (`Started`) or ended (`Finished`) on the window's own origin,
+while it shows OpenBot there. The page answers from every load it really shows (`page_alive`, from
+the window's appearance it reports as it draws); a load the webview could not make sits on its own
+error page, from which no page answers. So a few seconds after it ended, or longer after it began,
+a load the page never answered from asks OpenBot: out of reach, the setup window comes back, says
+it is reconnecting, and opens OpenBot again once it answers. A slow page on a network that works is
+left to finish.
+*/
+pub fn watch_window_load<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    url: &tauri::Url,
+    finished: bool,
+) {
+    if window_origin(app).as_deref() != Some(url.origin().ascii_serialization().as_str()) {
+        return;
+    }
+    let load = {
+        let shell = state(app);
+        let mut loads = shell.connected.loads.lock().unwrap();
+        if !finished {
+            loads.0 += 1;
+        }
+        loads.0
+    };
+    let wait = if finished {
+        WINDOW_LOAD_FINISHED_WAIT
+    } else {
+        WINDOW_LOAD_STARTED_WAIT
+    };
+    let app = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("window-load-watch".into())
+        .spawn(move || {
+            std::thread::sleep(wait);
+            let answered = state(&app).connected.loads.lock().unwrap().1 >= load;
+            let Some(showing) = window_showing(&app).filter(|_| !answered) else {
+                return;
+            };
+            let host = openbot_desktop_lib::connected::host_of(&showing.address);
+            match probe_saved(&showing.address) {
+                Err(problem)
+                    if openbot_desktop_lib::connected::kind_of(&problem)
+                        == Some(Kind::Unreachable) =>
+                {
+                    log::info!(
+                        "[connect] the window's page never arrived and {host} is out of reach; \
+                         reconnecting from the setup window"
+                    );
+                    stop_window(&app);
+                    if let Err(error) = crate::show_setup(app.clone()) {
+                        log::warn!("[connect] could not show setup to reconnect: {error}");
+                    }
+                }
+                _ => log::info!("[connect] the window's page is slow to arrive from {host}"),
+            }
+        });
+}
+
+/// How long after a load on the window's origin ended its page has to answer.
+const WINDOW_LOAD_FINISHED_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(300)
+} else {
+    std::time::Duration::from_secs(5)
+};
+/// And after it began, for a load that never ends.
+const WINDOW_LOAD_STARTED_WAIT: std::time::Duration = if cfg!(test) {
+    std::time::Duration::from_millis(1500)
+} else {
+    std::time::Duration::from_secs(25)
+};
+
+/// A page at `url` answered: when it is on the window's origin, the latest load there shows a page.
+pub fn page_alive<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
+    if window_origin(app).as_deref() != Some(url.origin().ascii_serialization().as_str()) {
+        return;
+    }
+    {
+        let shell = state(app);
+        let mut loads = shell.connected.loads.lock().unwrap();
+        loads.1 = loads.0;
+    }
+    // At a launch the window's store may not have its cookies loaded until a page has used it
+    // (WKWebView, MEASURED): About asks again once the page is up, if it couldn't before.
+    if let Some(showing) = window_showing(app).filter(|_| signed_in_as(app).is_none()) {
+        let learning = &state(app).connected.learning;
+        if !learning.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            learn_account(
+                app,
+                &showing.address,
+                SignedInNow::Window(window_credentials(app, &showing.window.origin)),
+                chosen(app).organization_id.as_deref(),
+            );
+        }
+    }
 }
 
 /// The setup window's next `take_connection_notice` says to open at the choice of where OpenBot
@@ -596,6 +1200,10 @@ fn connect_now<R: tauri::Runtime>(
     opened: &std::sync::atomic::AtomicBool,
 ) -> Result<(), Problem> {
     let (address, metadata) = address::check(typed)?;
+    // That OpenBot signs the window in itself: no relay, and no token of this app's.
+    if metadata.window.is_some() {
+        return connect_window_now(app, &address, &metadata, opened, "/");
+    }
     let attempt = Arc::new(sign_in::Attempt::default());
     if let Some(earlier) = state(app)
         .connected
@@ -649,13 +1257,258 @@ fn connect_now<R: tauri::Runtime>(
     shown
 }
 
+/**
+Sign the window in at the OpenBot at `address`, whose metadata says it signs the window in itself
+(`connected::window`), and show it there at the app's page `next`.
+
+The person signs in in their browser, which comes back with a one-time code. Then, before the
+window signs in as anybody: an OpenBot on this computer is stopped, as Connect stops it; the
+window's session there, if it holds one, is ended at OpenBot and its cookies deleted (OpenBot
+refuses to put another person in a window that is signed in, and the person may be another); and
+a sign-in of this app's own at that address, which the relay showed, is let go. The choice is kept
+as the window's sign-in, and the window goes to OpenBot's own page, which trades the code for the
+session cookie and goes on to `next`. Should it fail there, the page says so
+(`window_sign_in_failed`).
+*/
+fn connect_window_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    metadata: &address::Metadata,
+    opened: &std::sync::atomic::AtomicBool,
+    next: &str,
+) -> Result<(), Problem> {
+    let Some(window) = metadata.window.clone() else {
+        return Err(Kind::TooOld.problem(
+            &openbot_desktop_lib::connected::host_of(address),
+            "the metadata names no window sign-in",
+        ));
+    };
+    let host = openbot_desktop_lib::connected::host_of(address);
+    let attempt = begin_attempt(app);
+    let code = window::sign_in_with_browser(&window, &host, &attempt, sign_in::WAIT, |to| {
+        opened.store(true, std::sync::atomic::Ordering::SeqCst);
+        open_in_browser(to)
+    });
+    end_attempt(app, &attempt);
+    let code = code?;
+    stop_local_first(app)?;
+
+    let before = chosen(app);
+    if let (Some(earlier), Some(at)) = (before.window_origin(), before.connected_to()) {
+        if earlier != window.origin {
+            end_window_session(app, at, earlier, true);
+        }
+    }
+    end_window_session(app, address, &window.origin, true);
+    if live_session(app).is_some() || store(app).get(address).is_ok_and(|kept| kept.is_some()) {
+        stop_relay(app);
+        let mut quiet = metadata.clone();
+        quiet.end_session_endpoint = None;
+        let let_go = sign_in::sign_out_saved(address, Some(&quiet), &store(app), |_| Ok(()));
+        if let Err(problem) = let_go {
+            log::warn!(
+                "[connect] could not let go of the relay's sign-in: {}",
+                problem.detail.unwrap_or(problem.said)
+            );
+        }
+    }
+    keep(app, &choice::window_signed_in_at(address, &window.origin))?;
+    let installation = window_installation_id(app, address, &window);
+    if installation.is_some() {
+        log::info!("[connect] the window signs in at {host}, with this installation's id");
+    } else {
+        log::info!("[connect] the window signs in at {host}, without the installation's id");
+    }
+    show_window_at(
+        app,
+        address,
+        &window,
+        &window::signed_in_address(&window, &code, next, installation.as_deref()),
+    )
+}
+
+/**
+This installation's usage-data id for the window's sign-in page to tell OpenBot Cloud with its own
+session (`recordDesktopInstallation`), or None. Only when both the address signed in to and the
+origin the window's page runs on are OpenBot Cloud itself (`cloud::links_installation`: never its
+staging copy, never a company's OpenBot), since the page sends it to its own origin; and only while
+the person shares usage data (`desktop_telemetry::installation_id`). A launch that resumes a saved
+sign-in never comes here, so never hands it over.
+*/
+fn window_installation_id<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    window: &window::WindowSignIn,
+) -> Option<String> {
+    use openbot_desktop_lib::connected::cloud::links_installation;
+    if !(links_installation(address) && links_installation(&window.origin)) {
+        return None;
+    }
+    crate::desktop_telemetry::installation_id(app)
+}
+
+/// A sign-in waiting for the browser, kept for Cancel in place of any earlier one, which is
+/// cancelled.
+fn begin_attempt<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Arc<sign_in::Attempt> {
+    let attempt = Arc::new(sign_in::Attempt::default());
+    if let Some(earlier) = state(app)
+        .connected
+        .attempt
+        .lock()
+        .unwrap()
+        .replace(attempt.clone())
+    {
+        earlier.cancel();
+    }
+    attempt
+}
+
+/// That sign-in is no longer waiting.
+fn end_attempt<R: tauri::Runtime>(app: &tauri::AppHandle<R>, attempt: &Arc<sign_in::Attempt>) {
+    let shell = state(app);
+    let mut waiting = shell.connected.attempt.lock().unwrap();
+    if waiting
+        .as_ref()
+        .is_some_and(|waiting| Arc::ptr_eq(waiting, attempt))
+    {
+        *waiting = None;
+    }
+}
+
+/**
+The OpenBot at `address` in the window at its own origin, signed in there with its own cookie, at
+`to` (an address on that origin). The window's pages there are OpenBot's own, given exactly what
+the relay's are given, and nothing else is (`trust_window_origin`).
+*/
+fn show_window_at<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    window: &WindowSignIn,
+    to: &str,
+) -> Result<(), Problem> {
+    stop_relay(app);
+    stop_window(app);
+    *state(app).connected.window.lock().unwrap() = Some(WindowShowing {
+        address: address.to_owned(),
+        window: window.clone(),
+    });
+    crate::trust_window_origin(app, &window.origin);
+    crate::refresh_menus(app);
+    learn_account(
+        app,
+        address,
+        SignedInNow::Window(window_credentials(app, &window.origin)),
+        chosen(app).organization_id.as_deref(),
+    );
+    log::info!(
+        "[connect] showing the OpenBot at {} in the window, at its own address",
+        openbot_desktop_lib::connected::host_of(address)
+    );
+    navigate(app, to)?;
+    crate::bring_to_front(app, "OpenBot is showing");
+    Ok(())
+}
+
+/// The window no longer shows OpenBot at its own origin: its pages there are no longer OpenBot's.
+fn stop_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let showing = state(app).connected.window.lock().unwrap().take();
+    if let Some(showing) = showing {
+        forget_origin(app, &showing.window.origin);
+    }
+}
+
+/**
+The window's session at `origin` ended: at OpenBot first when `at_openbot` (Better Auth's own
+sign-out, with the window's cookies and its `Origin`, as the page's Sign out does), and then every
+cookie the window holds there deleted, whatever OpenBot answered or if it didn't.
+*/
+fn end_window_session<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    origin: &str,
+    at_openbot: bool,
+) {
+    if at_openbot {
+        match read_cookies(app, origin) {
+            Ok(Some(cookie)) => {
+                if let Err(error) = window::sign_out(address, origin, &cookie) {
+                    log::warn!("[connect] could not sign the window out at OpenBot: {error}");
+                }
+            }
+            Ok(None) => {}
+            Err(error) => log::warn!("[connect] could not read the window's cookies: {error}"),
+        }
+    }
+    delete_cookies(app, origin);
+}
+
 /// The person's own browser, where they are signed in to their accounts: where the sign-in goes,
 /// and where sign-out ends that browser's session at the OpenBot. Never opened by a test.
+///
+/// A debug build run by an end-to-end test (`OPENBOT_DESKTOP_TEST_BROWSER`) writes each address
+/// to that file instead, for the test to open as the person's browser would. A release binary never
+/// reads the variable.
 fn open_in_browser(address: &str) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if let Some(file) = std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER") {
+        use std::io::Write;
+        return std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+            .and_then(|mut opened| writeln!(opened, "{address}"))
+            .map_err(|error| error.to_string());
+    }
     if cfg!(test) {
-        return Err("a test opens no browser".into());
+        return test_browser(address);
     }
     tauri_plugin_opener::open_url(address, None::<&str>).map_err(|error| error.to_string())
+}
+
+/// What a test's browser does with an address the app opens (`use_browser_for_test`). With none,
+/// a test opens no browser.
+#[cfg(test)]
+type TestBrowser = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+#[cfg(test)]
+static TEST_BROWSER: Mutex<Option<TestBrowser>> = Mutex::new(None);
+
+#[cfg(test)]
+fn test_browser(address: &str) -> Result<(), String> {
+    let browser = TEST_BROWSER.lock().unwrap().clone();
+    match browser {
+        Some(browser) => browser(address),
+        None => Err("a test opens no browser".into()),
+    }
+}
+
+#[cfg(not(test))]
+fn test_browser(_address: &str) -> Result<(), String> {
+    Err("a test opens no browser".into())
+}
+
+/// The browser a test gives the app, until the guard is dropped. Tests that use one run one at a
+/// time (the guard holds a lock).
+#[cfg(test)]
+pub(crate) fn use_browser_for_test(
+    browser: impl Fn(&str) -> Result<(), String> + Send + Sync + 'static,
+) -> UsingBrowser {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let held = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *TEST_BROWSER.lock().unwrap() = Some(Arc::new(browser));
+    UsingBrowser(held)
+}
+
+/// A test's browser in use (`use_browser_for_test`).
+#[cfg(test)]
+pub(crate) struct UsingBrowser(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+
+#[cfg(test)]
+impl Drop for UsingBrowser {
+    fn drop(&mut self) {
+        *TEST_BROWSER.lock().unwrap() = None;
+    }
 }
 
 fn show_connected_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
@@ -669,7 +1522,10 @@ fn show_connected_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()
             "OpenBot isn't connected to an address. Choose where OpenBot runs.",
         ));
     };
-    let metadata = address::probe(address)?;
+    if let Some(origin) = chosen.window_origin() {
+        return show_window_saved(app, address, origin);
+    }
+    let metadata = probe_saved(address)?;
     let session = sign_in::resume(address, &metadata, store(app))?;
     show(
         app,
@@ -677,6 +1533,68 @@ fn show_connected_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<()
         chosen.organization_id.as_deref(),
         "/",
     )
+}
+
+/**
+The window signed in at `origin` for the OpenBot at `address`, shown again: at launch, after the
+setup window, and after a page load that never arrived.
+
+That OpenBot is asked first, as for a sign-in of this app's own (`probe_saved`): offline, or not
+answering, is `unreachable`, the sign-in is kept, and the setup window says it is reconnecting
+and opens it again by itself. The window never loads a page it can't reach, which would leave it
+on the webview's own error page. An OpenBot that no longer signs the window in at that origin has
+no use for its cookie: the window's sign-in is let go there, and the person signs in again.
+*/
+fn show_window_saved<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    address: &str,
+    origin: &str,
+) -> Result<(), Problem> {
+    let host = openbot_desktop_lib::connected::host_of(address);
+    let metadata = probe_saved(address)?;
+    let Some(window) = metadata.window.filter(|window| window.origin == origin) else {
+        log::info!("[connect] {host} no longer signs the window in at its own address");
+        forget_window_sign_in(app);
+        return Err(Kind::SessionEnded.problem(
+            &host,
+            "the metadata no longer names the window's sign-in at its origin",
+        ));
+    };
+    show_window_at(app, address, &window, &format!("{origin}/"))
+}
+
+/// The window's sign-in no longer on record: the address stays, and the next launch asks the
+/// person to sign in. Its cookies are left to whoever asked.
+fn forget_window_sign_in<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    stop_window(app);
+    let mut chosen = chosen(app);
+    if chosen.window.take().is_some() {
+        if let Err(problem) = keep(app, &chosen) {
+            log::warn!(
+                "[connect] could not forget the window's sign-in: {}",
+                problem.detail.unwrap_or(problem.said)
+            );
+        }
+    }
+}
+
+/**
+The OpenBot on record, asked again before its saved sign-in is used. It was an OpenBot when the
+person signed in to it, so an answer that isn't one is something in between (a Wi-Fi network's
+sign-in page, a proxy's error page) and is said as out of reach: the sign-in is kept, and the setup
+window waits for that OpenBot (`App.tsx`) and never shows it as signed out.
+*/
+pub(crate) fn probe_saved(saved: &str) -> Result<address::Metadata, Problem> {
+    address::probe(saved).map_err(|problem| {
+        if openbot_desktop_lib::connected::kind_of(&problem) == Some(Kind::NotOpenBot) {
+            Kind::Unreachable.problem(
+                &openbot_desktop_lib::connected::host_of(saved),
+                problem.detail.unwrap_or(problem.said),
+            )
+        } else {
+            problem
+        }
+    })
 }
 
 /// Start the relay for `session` and point the window at it, at the app's page `to`.
@@ -700,6 +1618,7 @@ fn show<R: tauri::Runtime>(
                 },
             );
         }
+        relay::Ended::WindowLostItsCookie => window_lost_its_cookie(&listening),
     })
     .map_err(|detail| {
         Problem::with(
@@ -710,6 +1629,7 @@ fn show<R: tauri::Runtime>(
     let origin = relay.origin();
     let entry = relay.entry_to(to);
     stop_relay(app);
+    stop_window(app);
     *state(app).connected.live.lock().unwrap() = Some(Live {
         relay,
         session: session.clone(),
@@ -718,7 +1638,12 @@ fn show<R: tauri::Runtime>(
     // rest, exactly as for an OpenBot this computer runs.
     crate::trust_owned_app(app, &origin);
     crate::refresh_menus(app);
-    learn_account(app, session, organization);
+    learn_account(
+        app,
+        session.address(),
+        SignedInNow::Token(session.clone()),
+        organization,
+    );
     log::info!("[connect] showing the OpenBot at {host}");
     // First to the relay's entry, which gives the window this run's cookie and sends it on.
     navigate(app, &entry)?;
@@ -735,23 +1660,26 @@ account, and nothing else waits on it.
 */
 fn learn_account<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    session: Arc<sign_in::Session>,
+    address: &str,
+    signed_in: SignedInNow,
     organization: Option<&str>,
 ) {
     use openbot_desktop_lib::move_to_cloud::{their_own_organization, Api};
     let app = app.clone();
     let organization = organization.map(str::to_owned);
+    let address = address.to_owned();
     std::thread::spawn(move || {
-        let address = session.address().to_owned();
-        let credentials = Box::new(crate::desktop_move::SessionCredentials(session));
+        let credentials = signed_in.credentials();
         let cloud = match &organization {
             Some(organization) => Api::at(&address, credentials, organization),
             None => Api::open(&address, credentials, their_own_organization),
         };
-        match cloud.and_then(|cloud| cloud.account()) {
+        match cloud.and_then(|cloud| cloud.account_and_version()) {
             // Only while that sign-in still shows: one signed out meanwhile is not named.
-            Ok(account) if connected_address(&app).as_deref() == Some(address.as_str()) => {
-                remember_account(&app, &address, &account.email)
+            Ok((account, version))
+                if connected_address(&app).as_deref() == Some(address.as_str()) =>
+            {
+                remember_account(&app, &address, &account.email, version.as_deref())
             }
             Ok(_) => {}
             Err(detail) => log::warn!(
@@ -759,18 +1687,25 @@ fn learn_account<R: tauri::Runtime>(
                 openbot_desktop_lib::connected::host_of(&address)
             ),
         }
+        state(&app)
+            .connected
+            .learning
+            .store(false, std::sync::atomic::Ordering::SeqCst);
     });
 }
 
-/// The account the app is signed in to at `address`, for About, which is built again to say it.
+/// The account the app is signed in to at `address`, and the release that OpenBot runs when it
+/// said, for About, which is built again to say them.
 pub(crate) fn remember_account<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     address: &str,
     email: &str,
+    version: Option<&str>,
 ) {
     *state(app).connected.signed_in_as.lock().unwrap() = Some(SignedInAs {
         address: address.to_owned(),
         email: email.to_owned(),
+        version: version.map(str::to_owned),
     });
     crate::refresh_menus(app);
 }
@@ -793,6 +1728,22 @@ pub fn signed_in_as<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Stri
         .as_ref()
         .filter(|known| known.address == address)
         .map(|known| known.email.clone())
+}
+
+/// The release the OpenBot the app is connected to runs, as it said with the account. None on
+/// this computer, before it has said, and for an answer from another address than the one on
+/// record.
+pub fn connected_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    let chosen = chosen(app);
+    let address = chosen.connected_to()?;
+    state(app)
+        .connected
+        .signed_in_as
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|known| known.address == address)
+        .and_then(|known| known.version.clone())
 }
 
 fn navigate<R: tauri::Runtime>(app: &tauri::AppHandle<R>, to: &str) -> Result<(), Problem> {
@@ -825,6 +1776,14 @@ fn forget_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
         .retain(|trusted| trusted != origin);
 }
 
+/// How many sign-outs this run has begun (`sign_out_with`).
+pub(crate) fn sign_outs<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> u64 {
+    state(app)
+        .connected
+        .sign_outs
+        .load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Sign out of the OpenBot on record: revoked there as far as it answers, forgotten here, and the
 /// relay stopped. The address stays. The next sign-in names no organisation: it works in the one
 /// the person picks as they sign in (`choice::signed_in_at`).
@@ -833,15 +1792,60 @@ fn forget_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
 /// is sent there, the same browser the sign-in went through (`open_in_browser`): it stays signed in
 /// otherwise, and the next person's sign-in on this computer would come back as this one.
 pub fn sign_out_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    sign_out_with(app, true);
+}
+
+/**
+The page's own Sign out, while the window is signed in at OpenBot's own origin: the page has ended
+the session at OpenBot itself (Better Auth's sign-out), so nothing more is asked of OpenBot here;
+the window's cookies there are deleted. Through the relay, the same as `sign_out_now`.
+*/
+pub fn sign_out_after_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    sign_out_with(app, false);
+}
+
+/// Sign out, asking OpenBot to end the window's session first when `at_openbot`.
+fn sign_out_with<R: tauri::Runtime>(app: &tauri::AppHandle<R>, at_openbot: bool) {
+    // Counted before anything is revoked: from here, nothing more is told about an earlier sign-in.
+    state(app)
+        .connected
+        .sign_outs
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if let Some(attempt) = state(app).connected.attempt.lock().unwrap().take() {
         attempt.cancel();
+    }
+    let showing = window_showing(app);
+    let on_record = chosen(app);
+    let window = showing
+        .map(|showing| (showing.address, showing.window.origin))
+        .or_else(|| {
+            on_record
+                .connected_to()
+                .zip(on_record.window_origin())
+                .map(|(address, origin)| (address.to_owned(), origin.to_owned()))
+        });
+    if let Some((address, origin)) = window {
+        // The page's Sign out has already ended the session at OpenBot; any other asks it here.
+        end_window_session(app, &address, &origin, at_openbot);
+        forget_window_sign_in(app);
+        log::info!(
+            "[connect] signed the window out of {}",
+            openbot_desktop_lib::connected::host_of(&address)
+        );
+        forget_account(app);
+        crate::refresh_menus(app);
+        return;
     }
     let live = state(app).connected.live.lock().unwrap().take();
     let chosen = chosen(app);
     match live {
         Some(live) => {
             forget_origin(app, &live.relay.origin());
-            if let Err(problem) = live.session.sign_out(open_in_browser) {
+            // The browser is sent to end its own session, and never waited on.
+            if let Err(problem) = live
+                .session
+                .sign_out(sign_in::without_waiting(open_in_browser))
+            {
                 log::warn!(
                     "[connect] could not forget the sign-in: {}",
                     problem.detail.unwrap_or(problem.said)
@@ -855,7 +1859,7 @@ pub fn sign_out_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     address,
                     metadata.as_ref(),
                     &store(app),
-                    open_in_browser,
+                    sign_in::without_waiting(open_in_browser),
                 ) {
                     log::warn!(
                         "[connect] could not forget the sign-in: {}",
@@ -917,7 +1921,7 @@ pub fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         return;
     };
     let current = window.url().ok();
-    let destination = match relay_origin(app) {
+    let destination = match shown_origin(app) {
         Some(origin) => origin.parse::<tauri::Url>().ok(),
         None => crate::setup_destination(app).ok(),
     };
@@ -925,7 +1929,28 @@ pub fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         let already_showing = current
             .as_ref()
             .is_some_and(|current| crate::same_window_app(current, &destination));
-        if !already_showing {
+        // On the relay's origin is not always showing OpenBot: on the relay's refusal, the window
+        // goes back through the entry at the page it was on. Before, it was left there, and opening
+        // it again from the Dock never got the person back (1.2.0-rc.5).
+        let refused = current
+            .as_ref()
+            .filter(|current| on_the_relays_refusal(app, current));
+        if let Some(refused) = refused {
+            log::info!(
+                "[connect] the window was on the relay's refusal; it enters the relay again"
+            );
+            let entry = state(app)
+                .connected
+                .live
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|live| live.relay.entry_to(refused.path()))
+                .and_then(|entry| entry.parse::<tauri::Url>().ok());
+            if let Some(entry) = entry {
+                let _ = window.navigate(entry);
+            }
+        } else if !already_showing {
             // Onto the relay through its entry, which hands the window its cookie on the way.
             let entry = relay_entry(app).and_then(|entry| entry.parse::<tauri::Url>().ok());
             let _ = window.navigate(entry.unwrap_or(destination));
@@ -948,6 +1973,7 @@ pub fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         attempt.cancel();
     }
     stop_relay(app);
+    stop_window(app);
     log::info!("[quit] connected to an OpenBot that runs elsewhere; nothing to stop here");
 }
 
@@ -961,6 +1987,42 @@ pub fn sign_out_from_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     });
 }
 
+/**
+A debug build run by an end-to-end test of the real app (`OPENBOT_DESKTOP_TEST_CONNECT`): at
+launch, the app connects to that address as Connect does, with no setup page to press it (a debug
+build has none of its own), or, signed in already, shows it as a launch does. A release binary never
+reads the variable.
+*/
+#[cfg(debug_assertions)]
+pub fn connect_at_launch_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, address: String) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let signed_in = chosen(&app).window_origin().is_some();
+        log::info!("[connect] a test launch, signed in already: {signed_in}");
+        let shown = if signed_in {
+            show_connected_now(&app)
+        } else {
+            connect_now(&app, &address, &std::sync::atomic::AtomicBool::new(false))
+        };
+        openbot_desktop_lib::logging::outcome(
+            "connect test launch",
+            std::time::Instant::now(),
+            &shown,
+        );
+    });
+}
+
+/// The window's cookie store, in a test: the mock webview keeps none. What the window holds for
+/// its origin, by name and value.
+#[cfg(test)]
+pub(crate) fn use_jar_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Arc<Mutex<Vec<(String, String)>>> {
+    let jar = Arc::new(Mutex::new(Vec::new()));
+    *state(app).connected.jar_for_test.lock().unwrap() = Some(jar.clone());
+    jar
+}
+
 #[cfg(test)]
 pub(crate) fn use_for_test<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -971,9 +2033,114 @@ pub(crate) fn use_for_test<R: tauri::Runtime>(
     *state(app).connected.store.lock().unwrap() = Some(store);
 }
 
+/// As `show` leaves things for `session`, with a real relay in front of it, without the window
+/// going anywhere: what a test of the page's commands needs. Returns the relay's origin.
+#[cfg(test)]
+pub(crate) fn show_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    session: Arc<sign_in::Session>,
+) -> String {
+    let relay = relay::Relay::start(session.clone(), None, |_| {}).unwrap();
+    let origin = relay.origin();
+    *state(app).connected.live.lock().unwrap() = Some(Live { relay, session });
+    crate::trust_owned_app(app, &origin);
+    origin
+}
+
 /// As `show` leaves things once a relay is up at `origin`: taken to be showing, and trusted.
 #[cfg(test)]
 pub(crate) fn showing_for_test<R: tauri::Runtime>(app: &tauri::AppHandle<R>, origin: &str) {
     *state(app).connected.relay_for_test.lock().unwrap() = Some(origin.to_owned());
     crate::trust_owned_app(app, origin);
+}
+
+#[cfg(test)]
+mod installation_tests {
+    use super::*;
+
+    fn window_at(origin: &str) -> WindowSignIn {
+        WindowSignIn {
+            sign_in_endpoint: format!("{origin}/api/auth/window/sign-in"),
+            origin: origin.to_owned(),
+        }
+    }
+
+    /**
+    The window's sign-in page is handed this installation's id only when the address signed in to
+    and the window's origin, where the page sends it, are both OpenBot Cloud itself, and only while
+    the person shares usage data. Never OpenBot Cloud's staging copy, never a company's OpenBot.
+    */
+    #[test]
+    fn the_window_hands_the_id_only_to_openbot_cloud_while_sharing() {
+        if crate::test_support::isolated_process(
+            "desktop_connected::installation_tests::the_window_hands_the_id_only_to_openbot_cloud_while_sharing",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        openbot_desktop_lib::usage_data::set_off(false);
+        let app = tauri::test::mock_builder()
+            .manage(crate::desktop_telemetry::DesktopTelemetry::for_tests(
+                crate::test_support::temp_root("window-installation-id"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let id = crate::desktop_telemetry::installation_id(app).unwrap();
+        let given =
+            |address: &str, origin: &str| window_installation_id(app, address, &window_at(origin));
+
+        assert_eq!(
+            given("https://api.open.bot", "https://my.open.bot"),
+            Some(id.clone())
+        );
+        for (address, origin) in [
+            (
+                "https://api-staging.open.bot",
+                "https://my-staging.open.bot",
+            ),
+            (
+                "https://openbot.example.com",
+                "https://my.openbot.example.com",
+            ),
+            ("https://openbot.example.com", "https://openbot.example.com"),
+            // Either side not OpenBot Cloud's own is enough to hand nothing over.
+            ("https://api.open.bot", "https://my-staging.open.bot"),
+            ("https://api-staging.open.bot", "https://my.open.bot"),
+            ("https://api.open.bot", "https://my.open.bot:8443"),
+            ("http://127.0.0.1:3000", "http://127.0.0.1:3001"),
+        ] {
+            assert_eq!(given(address, origin), None, "{address} {origin}");
+        }
+
+        // Usage data off: nothing, even for OpenBot Cloud.
+        openbot_desktop_lib::usage_data::set_off(true);
+        assert_eq!(given("https://api.open.bot", "https://my.open.bot"), None);
+        openbot_desktop_lib::usage_data::set_off(false);
+        std::env::set_var("DO_NOT_TRACK", "1");
+        assert_eq!(given("https://api.open.bot", "https://my.open.bot"), None);
+        std::env::remove_var("DO_NOT_TRACK");
+        assert_eq!(
+            given("https://api.open.bot", "https://my.open.bot"),
+            Some(id)
+        );
+    }
+
+    /// The window's address is built with what the gate gave, and every sign-in of the window comes
+    /// through `connect_window_now`: Connect's (the first screen, Sign in again, Settings' Change)
+    /// and the window's own sign-in screen. None resumes a saved sign-in.
+    #[test]
+    fn every_window_sign_in_is_built_with_the_gates_answer() {
+        let source = include_str!("desktop_connected.rs");
+        let code = &source[..source.find("mod installation_tests").unwrap()];
+        assert_eq!(code.matches("window::signed_in_address(").count(), 1);
+        assert!(code.contains(
+            "&window::signed_in_address(&window, &code, next, installation.as_deref()),"
+        ));
+        assert!(code.contains("let installation = window_installation_id(app, address, &window);"));
+        assert_eq!(code.matches("connect_window_now(app, ").count(), 2);
+        assert_eq!(code.matches("window_installation_id(app, ").count(), 1);
+    }
 }

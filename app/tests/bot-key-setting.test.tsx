@@ -284,6 +284,6 @@ test("anyone who can't manage the Bot reads whether a key is set, and is linked 
 
 test("a Bot that runs inside OpenBot has no Key row", async () => {
   const view = draw({ ...BOT, endpoint: null, builtIn: true });
-  expect(await view.findByRole("link", { name: /^Name/ })).toBeTruthy();
+  expect(await view.findByLabelText("Name")).toBeTruthy();
   expect(view.queryByRole("heading", { name: "Connection" })).toBeNull();
 });

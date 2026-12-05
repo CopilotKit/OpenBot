@@ -8,7 +8,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, within } from "@testing-library/react";
 import { MemoryList } from "@/components/memory/memories";
 import { answerBotsList } from "./bots-api";
 import {
@@ -117,9 +117,10 @@ test("an imported memory names the Bot whose source read it in, and links to whe
     "Read in by Research Bot from Google Drive: List files · Open record · Turn off or remove this source",
   );
   // The record itself, said once: the source's name is on the line above, not repeated here.
-  expect(
-    view.getByText("Q4 launch plan · Imported · needs review"),
-  ).toBeTruthy();
+  const record = view.getByText(/^Q4 launch plan · Imported/);
+  expect(record.textContent).toBe("Q4 launch plan · ImportedNeeds review");
+  // "Needs review" is a label of its own, not lower-case words at the end of the line.
+  expect(within(record).getByText("Needs review")).toBeTruthy();
   const manage = view.getByRole("link", {
     name: "Turn off or remove this source",
   });

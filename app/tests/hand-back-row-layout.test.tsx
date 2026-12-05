@@ -12,8 +12,9 @@ import { test } from "./renderer-crash";
  *
  * Found in the end-to-end run at 390 wide: the person took control from the conversation, and under the Bot's page
  * the line beside Hand back read "You have control. Click and type on t…", the reason the Bot handed over the wheel
- * cut off with it, and a tall blank band sat between the page and that row. The sentence now wraps, and the row sits
- * right under the page. A wide window keeps the wheel in its column beside the page.
+ * cut off with it, and a tall blank band sat between the page and that row. The sentence now wraps. The Bot's browser
+ * is the window now, over the app: Hand back is in its toolbar, and the sentence is a line of the browser's own under
+ * it, over the page, at any width.
  *
  * Rendered in a real browser, because where a line breaks and how tall a column of flexible boxes comes out are the
  * browser's to decide. The view is the real `ComputerView` (bot-screen-record-layout.fixture.tsx), opened full size,
@@ -243,36 +244,74 @@ async function measured(page: Page, said: string) {
     const handBack = [...view.querySelectorAll("button")].find(
       (button) => button.textContent?.trim() === "Hand back",
     );
-    // The browser window around the Bot's page, the space it is given, and the card that holds them.
+    // The Bot's page, and the browser window around it that the line and Hand back are drawn in.
     const screen = view.querySelector('[style*="aspect-ratio"]');
     const frame = screen?.closest(".overflow-clip") as HTMLElement | null;
-    const space = frame?.parentElement;
-    const card = space?.parentElement;
-    const wheel = space?.nextElementSibling;
-    if (!line || !handBack || !frame || !space || !card || !wheel) return null;
-    const lineBox = line.getBoundingClientRect();
+    if (!line || !handBack || !screen || !frame) return null;
+    const box = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        top: Math.round(rect.top),
+        bottom: Math.round(rect.bottom),
+        left: Math.round(rect.left),
+        right: Math.round(rect.right),
+      };
+    };
     return {
       window: { width: innerWidth, height: innerHeight },
       // Cut short: the text is wider than the box it is drawn in.
       clipped: line.scrollWidth > line.clientWidth + 1,
-      line: {
-        left: Math.round(lineBox.left),
-        right: Math.round(lineBox.right),
-      },
-      handBack: {
-        left: Math.round(handBack.getBoundingClientRect().left),
-        right: Math.round(handBack.getBoundingClientRect().right),
-      },
-      frame: {
-        bottom: Math.round(frame.getBoundingClientRect().bottom),
-        right: Math.round(frame.getBoundingClientRect().right),
-      },
-      wheel: {
-        top: Math.round(wheel.getBoundingClientRect().top),
-        left: Math.round(wheel.getBoundingClientRect().left),
-      },
-      // The card's own gap between the space and the wheel's column.
-      gap: Number.parseFloat(getComputedStyle(card).rowGap) || 0,
+      line: box(line),
+      handBack: box(handBack),
+      frame: box(frame),
+      screen: box(screen),
+    };
+  }, said);
+}
+
+/**
+ * The window's top row, the Bot's name, its tab, + and Close, against the rows under it. Each is a vertical centre, or
+ * the edge a row starts or ends at.
+ */
+async function topRow(page: Page, said: string) {
+  return page.evaluate((text) => {
+    const view = document.querySelector(
+      '[aria-label="The Bot\'s screen"]',
+    ) as HTMLElement;
+    const tab = view.querySelector('[role="tab"]');
+    const tabs = view.querySelector('[role="tablist"]');
+    // Whose browser it is, drawn before the tabs: the Bot's avatar, then its name.
+    const start = tabs?.previousElementSibling;
+    const name = [...(start?.querySelectorAll("span") ?? [])].find(
+      (span) =>
+        span.children.length === 0 &&
+        span.textContent?.trim() === "Fernhill Guide",
+    );
+    const avatar = name?.previousElementSibling;
+    const add = view.querySelector('[aria-label="New tab"]');
+    const close = view.querySelector('[aria-label="Close the Bot\'s screen"]');
+    const handBack = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Hand back",
+    );
+    const line = [...view.querySelectorAll("span")].find(
+      (span) => span.textContent?.trim() === text,
+    );
+    if (!tab || !avatar || !name || !add || !close || !handBack || !line)
+      return null;
+    const middle = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    };
+    const rect = (element: Element) => element.getBoundingClientRect();
+    return {
+      tab: middle(tab),
+      name: middle(name),
+      add: middle(add),
+      close: middle(close),
+      avatarLeft: rect(avatar).left,
+      lineLeft: rect(line).left,
+      closeRight: rect(close).right,
+      handBackRight: rect(handBack).right,
     };
   }, said);
 }
@@ -286,33 +325,29 @@ async function shoot(page: Page, name: string) {
 describe.skipIf(!asked)("the row with Hand back", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const) {
-      test(`on a phone says its whole sentence and sits right under the Bot's page, in ${engine}, ${theme}`, async () => {
+      test(`on a phone says its whole sentence in the browser, under Hand back and over the page, in ${engine}, ${theme}`, async () => {
         const page = await open(engine, theme, { width: 390, height: 844 });
         try {
           await shoot(page, `hand-back-row-${engine}-${theme}-390`);
           const at = await measured(page, SAID);
           expect(at).not.toBeNull();
           if (!at) return;
-          expect({
-            // The whole sentence, the Bot's reason with it: none of it cut off.
-            clipped: at.clipped,
-            // No blank band: the row starts the card's own gap under the Bot's browser, and no further (a pixel's
-            // rounding aside).
-            blankUnderPage: Math.max(
-              0,
-              at.wheel.top - at.frame.bottom - at.gap - 1,
-            ),
-          }).toEqual({ clipped: false, blankUnderPage: 0 });
-          // Wrapped inside the window, beside Hand back.
-          expect(at.line.left).toBeGreaterThanOrEqual(0);
-          expect(at.line.right).toBeLessThanOrEqual(at.handBack.left);
+          // The whole sentence, the Bot's reason with it: none of it cut off.
+          expect(at.clipped).toBe(false);
+          // Wrapped inside the window and the browser's frame.
+          expect(at.line.left).toBeGreaterThanOrEqual(at.frame.left);
+          expect(at.line.right).toBeLessThanOrEqual(at.frame.right);
+          expect(at.frame.right).toBeLessThanOrEqual(at.window.width);
           expect(at.handBack.right).toBeLessThanOrEqual(at.window.width);
+          // A line of the browser's own: under its toolbar, where Hand back is, and over the page.
+          expect(at.line.top).toBeGreaterThanOrEqual(at.handBack.bottom);
+          expect(at.line.bottom).toBeLessThanOrEqual(at.screen.top);
         } finally {
           await page.close();
         }
       }, 60_000);
 
-      test(`in a wide window stays in its column beside the Bot's page, in ${engine}, ${theme}`, async () => {
+      test(`in a wide window keeps Hand back in the browser's toolbar, the sentence under it, in ${engine}, ${theme}`, async () => {
         const page = await open(engine, theme, { width: 1440, height: 900 });
         try {
           await shoot(page, `hand-back-row-${engine}-${theme}-1440`);
@@ -320,7 +355,35 @@ describe.skipIf(!asked)("the row with Hand back", () => {
           expect(at).not.toBeNull();
           if (!at) return;
           expect(at.clipped).toBe(false);
-          expect(at.wheel.left).toBeGreaterThan(at.frame.right);
+          // In the window's own frame, above the page: no column beside it any more.
+          expect(at.handBack.right).toBeLessThanOrEqual(at.frame.right);
+          expect(at.handBack.bottom).toBeLessThanOrEqual(at.line.top);
+          expect(at.line.bottom).toBeLessThanOrEqual(at.screen.top);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      /*
+       * Found on the window's first look: the Bot's name, + and Close sat 3 to 5px above the tab's label, each centred
+       * on the row and then lifted by a padding under it, while the tab sits on the row's floor. The avatar started 4px
+       * left of the sentence under the toolbar, and Close ended 4px right of Hand back.
+       */
+      test(`in a wide window lines its top row up with the tab and with the rows under it, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, { width: 1440, height: 900 });
+        try {
+          const at = await topRow(page, SAID);
+          expect(at).not.toBeNull();
+          if (!at) return;
+          // One centre line: the tab's label, whose browser it is, + and Close.
+          expect(Math.abs(at.name - at.tab)).toBeLessThanOrEqual(1);
+          expect(Math.abs(at.add - at.tab)).toBeLessThanOrEqual(1);
+          expect(Math.abs(at.close - at.tab)).toBeLessThanOrEqual(1);
+          // The avatar starts where the sentence under the toolbar does; Close ends where Hand back does.
+          expect(Math.abs(at.avatarLeft - at.lineLeft)).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(at.closeRight - at.handBackRight),
+          ).toBeLessThanOrEqual(1);
         } finally {
           await page.close();
         }

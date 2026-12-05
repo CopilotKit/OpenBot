@@ -29,6 +29,7 @@ import {
   failureSaid,
   loadFailure,
 } from "@/lib/load-failure";
+import { searchText } from "@/lib/search-text";
 import {
   askWhatIf,
   checkWhatIf,
@@ -42,11 +43,14 @@ import { whatIfVocabularyQueryOptions } from "@/lib/what-if/queries";
  * hands over (lib/what-if/handover.ts), so the admin can change one thing and check again. `action`
  * is the same as JSON in the address, as a link from before the hand-over, or from a tab that keeps
  * nothing, carries it.
+ *
+ * Both are read as the text they were in the address (`searchText`): the router reads every value as
+ * JSON, and an all-digit handle, bare, arrived as a number and failed the page.
  */
 export const Route = createFileRoute("/_authed/admin/what-if")({
   validateSearch: z.object({
-    action: z.string().optional(),
-    from: z.string().max(64).optional(),
+    action: z.preprocess(searchText, z.string().optional()),
+    from: z.preprocess(searchText, z.string().max(64).optional()),
   }),
   component: WhatIfPage,
 });

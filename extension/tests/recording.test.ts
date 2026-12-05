@@ -99,6 +99,8 @@ const openbot = {
   learningRefusal: null as { status: number; body: object } | null,
   /** Every report of what the Recorder is doing, as OpenBot received it. */
   activity: [] as unknown[],
+  /** While set, OpenBot answers a report with this instead of keeping it. */
+  activityAnswer: null as { status: number; body: object } | null,
 };
 const meBody = {
   user: ada,
@@ -119,6 +121,7 @@ function resetOpenBot() {
   openbot.me = { status: 200, body: meBody };
   openbot.learningRefusal = null;
   openbot.activity = [];
+  openbot.activityAnswer = null;
 }
 
 let server: ReturnType<typeof Bun.serve>;
@@ -162,7 +165,14 @@ beforeAll(() => {
         );
       if (route === "POST /api/v2/organizations/default/recorder/activity") {
         openbot.activity.push(await request.json());
-        return signedOut() ?? new Response(null, { status: 204 });
+        return (
+          signedOut() ??
+          (openbot.activityAnswer
+            ? Response.json(openbot.activityAnswer.body, {
+                status: openbot.activityAnswer.status,
+              })
+            : new Response(null, { status: 204 }))
+        );
       }
       if (
         route ===
@@ -988,6 +998,7 @@ test("a failure once the document started rolls everything back, and the documen
   expect(content.messages.at(-1)).toEqual({
     type: "background.capture",
     active: false,
+    idle: true,
   });
   expect(network.running.size).toBe(0);
   expect(active()).toBeUndefined();
@@ -1022,6 +1033,7 @@ test("Stop queues the outcome in the document, and the recording waits as a drai
   expect(content.messages).toContainEqual({
     type: "background.capture",
     active: false,
+    idle: true,
   });
   expect(network.calls).toContain("stop");
   doc?.postMessage({
@@ -1353,6 +1365,7 @@ test("Stop while Record still injects the content script waits for Record to fin
   expect(content.messages.at(-1)).toEqual({
     type: "background.capture",
     active: false,
+    idle: true,
   });
   expect((await state()).phase).toBe("idle");
 });
@@ -2629,23 +2642,43 @@ const meChecks = () =>
   openbot.calls.filter(
     (call) => call.path === "/api/v2/organizations/default/recorder/me",
   );
+const reports = () =>
+  openbot.calls.filter(
+    (call) => call.path === "/api/v2/organizations/default/recorder/activity",
+  );
 
-test("while a recording runs OpenBot is asked every 30 s whether its connection stands, and a browser revoked in OpenBot ends the recording as signed out", async () => {
+/*
+ * While a recording ran, OpenBot was asked twice every 30 s: who the connection is (recorder/me), and what the Recorder
+ * is doing (recorder/activity). Both pass the same Recorder guard with the same token, and the report already ends the
+ * recording on a signed-out answer, so the identity check was a second request saying nothing the first did not.
+ */
+test("while a recording runs its 30 s report is the one request OpenBot gets, and a browser revoked in OpenBot ends the recording as signed out", async () => {
   const id = await record();
   const document = doc;
+  // Record reports as its phase changes; from then on, every 30 s.
+  await until(() => reports().length > 0, "the report Record sends");
+  await settle();
+  const started = reports().length;
+  const asked = openbot.calls.length;
   await advance(29_999);
-  expect(meChecks()).toEqual([]);
+  await settle();
+  expect(reports()).toHaveLength(started);
   await advance(1);
-  await until(() => meChecks().length === 1, "the first check");
-  expect(meChecks()[0]?.auth).toBe("Bearer obr_one");
-  await advance(30_000);
-  await until(() => meChecks().length === 2, "the second check");
+  await until(() => reports().length === started + 1, "the first 30 s report");
+  expect(reports().at(-1)?.auth).toBe("Bearer obr_one");
+  // Two minutes of recording: one report every 30 s, and nothing else asked.
+  await advance(90_000);
+  await until(() => reports().length === started + 4, "a report every 30 s");
+  await settle();
+  expect(openbot.calls.slice(asked)).toEqual(reports().slice(started));
+  expect(meChecks()).toEqual([]);
   expect((await state()).phase).toBe("recording");
 
-  // The person revokes this browser in OpenBot's Settings: the next check ends the recording through the sign-out path.
+  // The person revokes this browser in OpenBot's Settings: the next report ends the recording through the sign-out path.
   openbot.revoked.add("obr_one");
   await advance(30_000);
   await until(async () => (await state()).phase === "idle", "the stop");
+  expect(meChecks()).toEqual([]);
   expect(storedConnection()).toBeUndefined();
   expect(fake.storage.local.get("notice")).toMatchObject({
     kind: "signed-out",
@@ -2663,14 +2696,19 @@ test("while a recording runs OpenBot is asked every 30 s whether its connection 
     { recordingId: id, kept: { waitingForReconnect: true } },
   ]);
 
-  // Nothing records any more, so nothing is checked.
-  const checks = meChecks().length;
+  // Nothing records any more, so nothing is reported every 30 s.
+  await settle();
+  const after = openbot.calls.length;
   await advance(90_000);
-  expect(meChecks()).toHaveLength(checks);
+  await settle();
+  expect(openbot.calls).toHaveLength(after);
 });
 
-test("a connection check that cannot reach OpenBot, or gets an error page, is no sign-out: the recording goes on and the next check asks again", async () => {
+test("a report that cannot reach OpenBot, or gets an error page, is no sign-out: the recording goes on and the next report asks again", async () => {
   await record();
+  await until(() => reports().length > 0, "the report Record sends");
+  await settle();
+  const started = reports().length;
   const realFetch = globalThis.fetch;
   const refused: string[] = [];
   globalThis.fetch = Object.assign(
@@ -2680,26 +2718,27 @@ test("a connection check that cannot reach OpenBot, or gets an error page, is no
     },
     { preconnect: realFetch.preconnect },
   );
-  // The 30 s report of what the Recorder is doing fails the same way, and changes nothing either.
-  const refusedChecks = () =>
-    refused.filter((url) =>
-      url.endsWith("/api/v2/organizations/default/recorder/me"),
-    );
   try {
     await advance(30_000);
-    await until(() => refusedChecks().length === 1, "the check that fails");
+    await until(() => refused.length === 1, "the report that fails");
   } finally {
     globalThis.fetch = realFetch;
   }
-  expect(refusedChecks()).toEqual([
-    `${origin}/api/v2/organizations/default/recorder/me`,
+  expect(refused).toEqual([
+    `${origin}/api/v2/organizations/default/recorder/activity`,
   ]);
   expect((await state()).phase).toBe("recording");
   expect(storedConnection()?.token).toBe("obr_one");
 
-  openbot.me = { status: 503, body: { error: "OpenBot is restarting." } };
+  openbot.activityAnswer = {
+    status: 503,
+    body: { error: "OpenBot is restarting." },
+  };
   await advance(30_000);
-  await until(() => meChecks().length === 1, "the check OpenBot answers 503");
+  await until(
+    () => reports().length === started + 1,
+    "the report OpenBot answers 503",
+  );
   await settle();
   expect((await state()).phase).toBe("recording");
   expect(storedConnection()?.token).toBe("obr_one");
@@ -2707,18 +2746,25 @@ test("a connection check that cannot reach OpenBot, or gets an error page, is no
   expect(sentToDocument("offscreen.halt")).toEqual([]);
 
   await advance(30_000);
-  await until(() => meChecks().length === 2, "the next check");
+  await until(() => reports().length === started + 2, "the next report");
   expect((await state()).phase).toBe("recording");
+  expect(meChecks()).toEqual([]);
 });
 
-test("the connection check follows the recording through Start over, and stops with Stop", async () => {
+test("the 30 s report follows the recording through Start over, and stops with Stop", async () => {
   await record();
   expect(await page({ type: "page.restart" })).toEqual({ ok: true });
+  await settle();
+  const before = reports().length;
   await advance(30_000);
-  await until(() => meChecks().length === 1, "the check after Start over");
+  await until(() => reports().length > before, "the report after Start over");
   await page({ type: "page.stop" });
-  await advance(60_000);
-  expect(meChecks()).toHaveLength(1);
+  await settle();
+  const stopped = reports().length;
+  await advance(90_000);
+  await settle();
+  expect(reports()).toHaveLength(stopped);
+  expect(meChecks()).toEqual([]);
 });
 
 test("a keep-alive that finds the connection signed out stops the recording at once and halts the document's streams for its token", async () => {
@@ -3186,6 +3232,7 @@ test("events from a tab that is not being recorded are ignored", async () => {
   expect(other.messages).toContainEqual({
     type: "background.capture",
     active: false,
+    idle: true,
   });
 });
 
@@ -3209,6 +3256,7 @@ test("a content script that says hello learns whether to capture", async () => {
   expect(other.messages[0]).toEqual({
     type: "background.capture",
     active: false,
+    idle: true,
   });
 });
 

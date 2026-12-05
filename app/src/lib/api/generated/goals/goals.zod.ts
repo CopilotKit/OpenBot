@@ -74,6 +74,12 @@ export const ListGoalsResponse = zod.object({
             .string()
             .nullable()
             .describe("What its newest run said, or null."),
+          running: zod
+            .boolean()
+            .optional()
+            .describe(
+              "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+            ),
           subscriptions: zod.array(
             zod
               .object({
@@ -262,6 +268,12 @@ export const CreateGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -446,6 +458,12 @@ export const UpdateGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -606,6 +624,12 @@ export const PauseGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -727,6 +751,12 @@ export const ResumeGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({
@@ -848,6 +878,12 @@ export const CompleteGoalResponse = zod.object({
         .string()
         .nullable()
         .describe("What its newest run said, or null."),
+      running: zod
+        .boolean()
+        .optional()
+        .describe(
+          "Whether one of its runs is queued or running now. A screen that follows its runs reads them while this is true and stops when it is false. A run waiting on the person is not running. Absent from a server that does not say, where a client reads the runs to know.",
+        ),
       subscriptions: zod.array(
         zod
           .object({

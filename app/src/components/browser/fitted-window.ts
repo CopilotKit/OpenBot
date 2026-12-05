@@ -35,6 +35,23 @@ export function fittedWidth(
 }
 
 /**
+ * A window's laid-out width and height to the fraction of a pixel, before transforms: its computed size, its border
+ * included (the app's boxes are all `border-box`). `offsetWidth` and `offsetHeight` round to whole pixels, and its page
+ * is rarely a whole number of pixels tall (its width over the page's shape). The bars worked out from a rounded height
+ * were off by up to half a pixel, a little differently at each width, and in WebKit the window could flip between two
+ * widths a pixel apart for good, never coming to rest.
+ */
+function laidOut(element: HTMLElement): { width: number; height: number } {
+  const style = getComputedStyle(element);
+  const width = Number.parseFloat(style.width);
+  const height = Number.parseFloat(style.height);
+  return {
+    width: Number.isFinite(width) ? width : element.offsetWidth,
+    height: Number.isFinite(height) ? height : element.offsetHeight,
+  };
+}
+
+/**
  * The width at which a browser window shows its whole page with nothing blank inside it (`fittedWidth`).
  *
  * The browser behind the window has a fixed shape (`ratio`), so its page is drawn at that shape. A window that simply
@@ -91,7 +108,8 @@ export function useFittedWidth(
       };
       if (space.width <= 0 || space.height <= 0 || browser.clientWidth <= 0)
         return;
-      let fittedHeight = inner.offsetHeight;
+      const box = laidOut(inner);
+      let fittedHeight = box.height;
       if (browser !== inner) {
         const top = inner.getBoundingClientRect().top;
         const bottom = browser.getBoundingClientRect().bottom;
@@ -106,7 +124,7 @@ export function useFittedWidth(
       const next = fittedWidth(
         {
           space,
-          frameWidth: inner.offsetWidth,
+          frameWidth: box.width,
           pageWidth: browser.clientWidth,
           fittedHeight,
         },
@@ -153,8 +171,9 @@ export function useFullWidthHeight(
         Number.parseFloat(style.paddingRight);
       if (spaceWidth <= 0 || inner.clientWidth <= 0) return;
       // The page spans the window's inner width; the window's border is beside it and its bars above it.
-      const beside = inner.offsetWidth - inner.clientWidth;
-      const bars = inner.offsetHeight - inner.clientWidth / ratio;
+      const box = laidOut(inner);
+      const beside = box.width - inner.clientWidth;
+      const bars = box.height - inner.clientWidth / ratio;
       const next = Math.ceil((spaceWidth - beside) / ratio + bars);
       setHeight((current) => (current === next ? current : next));
     };

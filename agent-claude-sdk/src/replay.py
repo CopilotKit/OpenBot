@@ -6,12 +6,15 @@ thread, so a restart, or the 30-minute idle eviction, leaves the Bot answering t
 alone. The worker also builds its options once, so context and grants changed after the first run
 never reached it. Here each query gets a fresh worker, built from this run's input, and the
 conversation as its prompt: all of it, or as much as fits `REPLAY_BUDGET_TOKENS`, always with the
-person's first and latest messages (see `conversation_content`).
+person's first and latest messages, and what does not fit condensed rather than dropped (see
+`conversation_content`).
 
 Client-tool continuations do not take this path: the adapter resolves their PostToolUse hook in the
-same SDK query that emitted the tool use. The exceptions are answered by a fresh query from here: a
-model-endpoint step sent other tools than that query holds, and a result whose query is no longer
-running (it outlived the query's bound, or the process restarted); see `OpenBotClaudeAgentAdapter.run`.
+same SDK query that emitted the tool use, adding to it any tool the step brings that it does not
+hold (`OpenBotClaudeAgentAdapter._hold_step`). The exceptions are answered by a fresh query from
+here: a result whose query is no longer running (it outlived the query's bound, or the process
+restarted), a step after the person wrote again, and a step whose tools could not be added to the
+running query; see `OpenBotClaudeAgentAdapter.run`.
 """
 
 import asyncio
@@ -39,7 +42,11 @@ logger = logging.getLogger(__name__)
 # How long a query may go without an event: the model endpoint's own, and the full harness's through
 # upstream's `query_timeout_seconds`, which defaults to 300 seconds. A client tool or the person can
 # take longer than that; a result that arrives after its query ended is answered by a replay (see
-# `adapter.run`).
+# `adapter.run`), so the bound never cuts the work short: it frees a Claude Code process that is
+# only waiting, and the replay carries the plan and what was said (`digest_block`). It is the same
+# five minutes Claude Code gives a network tool that sends nothing before it gives up on the call
+# (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`, code.claude.com, Environment variables), and a query that
+# is still working pushes it back with every event.
 MODEL_QUERY_TIMEOUT_SECONDS = 300
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
@@ -78,9 +85,66 @@ REPLAY_BUDGET_TOKENS = 100_000
 # under 145,000 tokens for everything measured, which leaves the rest of a 200K window for the
 # instructions, the tools and the turn's own work.
 CHARS_PER_TOKEN = 1.5
+# The most real tokens one estimated token was, of everything measured above: 145,000 for 100,000.
+WORST_TOKENS_PER_ESTIMATE = 1.45
+
+# WHERE A LONG RUN CLEARS, AS EVERY OPENBOT ENGINE SETS IT (shared/context-window.ts): late, close
+# to the window of the model the run is on, as Claude Code compacts (about 167,000 on a 200K window,
+# about 367,000 on its 400K `auto` window of a 1M model), and 100,000 where nobody says the window.
+UNKNOWN_WINDOW_TRIGGER_TOKENS = 100_000
+AUTO_WINDOW_TOKENS = 400_000
+WINDOW_RESERVE_TOKENS = 33_000
+# How the server says the window of the model it chose for the run, beside `openbotModel`.
+CONTEXT_WINDOW_PROP = "openbotContextWindow"
+# Below that point, the room this harness keeps for Claude Code's own prompt and tools, the Bot's
+# tool schemas, its role and context, and the turn's own work: what the budget left on a 200K window.
+REPLAY_HEADROOM_TOKENS = 22_000
+
+
+def context_window_of(value):
+    """A context window in tokens, or None for anything that is not one."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return None
+    if isinstance(value, (int, float)) and math.isfinite(value) and 1_000 <= value <= 100_000_000:
+        return int(value)
+    return None
+
+
+def clear_trigger_for(window):
+    """Past how many input tokens a run on a model with this window makes room."""
+    tokens = context_window_of(window)
+    if tokens is None:
+        return UNKNOWN_WINDOW_TRIGGER_TOKENS
+    filled = min(tokens, AUTO_WINDOW_TOKENS)
+    return max(filled - WINDOW_RESERVE_TOKENS, filled // 2)
+
+
+def replay_budget(window):
+    """How much of the thread a query replays, in estimated tokens, on a model with this window.
+
+    The most the replay may really be, at the worst ratio measured, is what is left below the point
+    every engine makes room at once the headroom is kept: 100,000 on a 200K window, as before, and
+    on a 1M window about 238,000, which is never past where Claude Code itself would compact. Never
+    less than `REPLAY_BUDGET_TOKENS`, which every window this harness runs at holds.
+    """
+    room = (clear_trigger_for(window) - REPLAY_HEADROOM_TOKENS) / WORST_TOKENS_PER_ESTIMATE
+    return max(REPLAY_BUDGET_TOKENS, int(room))
 # The most visual tokens one image costs on any current model: a 2,576 px long edge on Claude 4.7
 # and later (https://platform.claude.com/docs/en/build-with-claude/vision).
 IMAGE_TOKENS = 4_784
+# How much of a replay over its budget is kept for the messages it leaves out, condensed: what the
+# person and the Bot said, with the tools called between (see `digest_block`). A plan, the person's
+# decisions and what the Bot found run to a few thousand tokens on a long task; this keeps a few
+# hundred such lines, and the newest steps keep the rest of the budget.
+DIGEST_TOKENS = 15_000
+# How much of one left-out message's words the digest keeps: a plan or a finding whole, the start
+# of a long report.
+DIGEST_WORDS_CHARS = 1_500
 # What is kept of an older tool result when the thread is over the budget; see `fit_to_budget`.
 # Enough for the head of a listing or a document and the ids in it.
 OLD_RESULT_CHARS = 4_000
@@ -188,7 +252,9 @@ def as_sent_to_model(input_data):
     )
 
 
-def conversation_content(messages, model_only=True, fit_results=False, recall=False):
+def conversation_content(
+    messages, model_only=True, fit_results=False, recall=False, budget=REPLAY_BUDGET_TOKENS
+):
     """Replay completed history as labelled data; keep attached images as images.
 
     ClaudeSDKClient.query accepts user input, not an arbitrary assistant history.
@@ -202,10 +268,13 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
 
     A thread over `REPLAY_BUDGET_TOKENS` is fitted to it: older tool results are cut, then
     cleared, keeping the newest `KEEP_WHOLE_RESULTS` whole (`fit_to_budget`), then the oldest
-    messages are left out (`replay_start`), and the replay says so where they were. The person's
-    first message is always kept: it is the request a long task is being carried out under, and a
-    few short replies later ("skip that one, go on") are meaningless without it. So is their
-    latest: a turn hundreds of steps long leaves out its own oldest steps, never what it answers.
+    messages are left out of the replay whole (`replay_plan`) and condensed where they were
+    (`digest_block`): what the person and the Bot said stays, in order, with the tools called
+    between them named. Left out whole, they took the Bot's own words with them, and a plan it
+    wrote early in a long task was gone. The person's first message is always kept whole: it is
+    the request a long task is being carried out under, and a few short replies later ("skip that
+    one, go on") are meaningless without it. So is their latest: a turn hundreds of steps long
+    condenses its own oldest steps, never what it answers.
 
     No tool result is replayed longer than `RESULT_CHARS`. `fit_results` is the retry after the
     model refused the turn as too long (see `OpenBotClaudeAgentAdapter._pump`): every tool result
@@ -213,6 +282,8 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
     it was smaller than the budget assumes.
 
     `recall` says the run offers `recall_earlier_results`, which a cleared result then names.
+
+    `budget` is the run's (`replay_budget`): larger on a model the server says has a larger window.
     """
     kept = [
         message
@@ -224,6 +295,7 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
     entries = fit_to_budget(
         kept,
         [_entry_blocks(_cut_result(message, RESULT_CHARS), strict=model_only) for message in kept],
+        budget=budget,
         cut_all=fit_results,
         recall=recall,
     )
@@ -234,42 +306,42 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
         }
     ]
     first = _first_request(kept)
-    start, skipped = replay_plan(
-        kept,
-        [estimated_tokens(blocks) for blocks in entries],
-        pinned=first,
-    )
+    costs = [estimated_tokens(blocks) for blocks in entries]
+    start, skipped = replay_plan(kept, costs, budget=budget, pinned=first)
+    if start or skipped:
+        # Over the budget even with results cleared: room is kept for what is condensed, and for
+        # the lines that open and may close the replay.
+        frame = estimated_tokens([*content, {"type": "text", "text": HISTORY_ENDS}])
+        start, skipped = replay_plan(
+            kept, costs, budget=budget - DIGEST_TOKENS - frame, pinned=first
+        )
+    pinned = first is not None and first < start
+    earlier = [index for index in range(start) if not (pinned and index == first)]
+    # Shared when both are condensed; the turn under way holds the plan being carried out.
+    earlier_room = DIGEST_TOKENS // 3 if skipped else DIGEST_TOKENS
     if start:
-        pinned = first is not None and first < start
         if pinned:
             content.extend(entries[first])
-        left_out = start - (1 if pinned else 0)
+    if earlier:
         content.append(
-            {
-                "type": "text",
-                "text": (
-                    f"The person's first message is above. {left_out} other earlier messages in "
-                    "this conversation are not shown: they were left out to fit the context window. "
-                    "If you are asked about something that is not shown, say you can no longer see it."
-                    if pinned
-                    else f"Earlier messages in this conversation are not shown: the {start} oldest "
-                    "were left out to fit the context window. If you are asked about something "
-                    "that is not below, say you can no longer see it."
-                ),
-            }
+            digest_block(
+                [kept[index] for index in earlier],
+                earlier_room,
+                recall,
+                "The person's first message is above. The earlier messages that followed it"
+                if pinned
+                else "The earliest messages of this conversation",
+            )
         )
     for index in range(start, len(entries)):
         if skipped and index == skipped.start:
             content.append(
-                {
-                    "type": "text",
-                    "text": (
-                        f"The person's latest message is above. The {len(skipped)} oldest "
-                        "messages of this turn since then, earlier tool calls and their results, "
-                        "are not shown: they were left out to fit the context window. The newest "
-                        "steps of this turn follow."
-                    ),
-                }
+                digest_block(
+                    [kept[step] for step in skipped],
+                    DIGEST_TOKENS - (earlier_room if earlier else 0),
+                    recall,
+                    "The person's latest message is above. The oldest steps of this turn since then",
+                )
             )
         if index in skipped:
             continue
@@ -281,6 +353,108 @@ def conversation_content(messages, model_only=True, fit_results=False, recall=Fa
 
 # Closes a replay that would otherwise end on a block Claude Code takes for a command.
 HISTORY_ENDS = "That is the end of the conversation history."
+
+
+def _words(message):
+    """What a message says in words: its text, or the text parts of a message sent as parts."""
+    content = message.model_dump(by_alias=True, exclude_none=True).get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        return "\n".join(
+            part.get("text", "") for part in content if part.get("type") == "text"
+        ).strip()
+    return ""
+
+
+def _shortened(text):
+    if len(text) <= DIGEST_WORDS_CHARS:
+        return text
+    return f"{text[:DIGEST_WORDS_CHARS]} [the rest of this message was cut to make room]"
+
+
+def _called(names):
+    """The tools a run of steps called, in the order first called, counted: `read ×3, send`."""
+    counted = {}
+    for name in names:
+        counted[name] = counted.get(name, 0) + 1
+    return ", ".join(name if times == 1 else f"{name} ×{times}" for name, times in counted.items())
+
+
+def condensed(messages):
+    """The left-out messages as digest lines: every word said, every tool called, no results.
+
+    One JSON line per message the person or the Bot said something in, cut to its first
+    `DIGEST_WORDS_CHARS`, and one per run of tool calls between them, naming the tools. A tool's
+    result is never in it: results are what the window cannot hold, and a cleared one is read back
+    by recall. The Bot's own words are where it writes its plan, what it found and what it decided.
+    """
+    lines, calls = [], []
+
+    def flush():
+        if calls:
+            lines.append(json.dumps({"role": "assistant", "called": _called(calls)}))
+            calls.clear()
+
+    for message in messages:
+        if message.role == "tool":
+            continue
+        for call in getattr(message, "tool_calls", None) or []:
+            calls.append(call.function.name)
+        words = _words(message)
+        if words and message.role in ("user", "assistant", "system"):
+            flush()
+            lines.append(json.dumps({"role": message.role, "content": _shortened(words)}))
+    flush()
+    return lines
+
+
+def _fit_lines(lines, room):
+    """`lines` within `room` characters: the oldest half and the newest half, the middle counted.
+
+    A plan is usually written near the start of the work, and where it stands now near the end, so
+    a digest still too long keeps both ends and says how many lines between them it left out.
+    """
+    if sum(len(line) + 1 for line in lines) <= room:
+        return lines
+    room -= 120  # The line that counts what was left out.
+    head, tail, used = [], [], 0
+    first, last = 0, len(lines) - 1
+    while first <= last and used + len(lines[first]) + 1 <= room // 2:
+        used += len(lines[first]) + 1
+        head.append(lines[first])
+        first += 1
+    while last >= first and used + len(lines[last]) + 1 <= room:
+        used += len(lines[last]) + 1
+        tail.insert(0, lines[last])
+        last -= 1
+    gap = last - first + 1
+    return [*head, f"[{gap} more lines like these were left out here to make room.]", *tail]
+
+
+def digest_block(messages, room_tokens, recall, opening):
+    """The text block that stands where `messages` were left out of a replay over its budget.
+
+    Claude Code summarizes older history near its context limit, "keeping your most recent
+    exchanges and key decisions intact" (code.claude.com, How the agent loop works). A replay is one
+    prompt, built again by every query from the thread the server sends, so a summary written by a
+    model would be written again on every query, slower and paid for each time. This keeps what such
+    a summary is for, without a model call: every word the person and the Bot said, in order, with
+    the tools it called between them named, and the steps said to be done, so none is done again.
+    """
+    lines = condensed(messages)
+    head = (
+        f"{opening} are condensed below to fit the context window: what the person and you said, "
+        "in order, a long message cut to its start, and the tools you called between them. "
+        "Their results are not shown. Those steps were done: do not do them again."
+        + (
+            f" Call {RECALL} with a few words to read one of their results back."
+            if recall
+            else " If you need one of their results, call the tool again."
+        )
+    )
+    room = int(room_tokens * CHARS_PER_TOKEN) - len(head) - 1
+    return {"type": "text", "text": "\n".join([head, *_fit_lines(lines, max(room, 0))])}
 
 
 def _read_as_a_command(block):
@@ -671,8 +845,8 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
     )
     # A fresh worker receives the current Bot instructions and granted schemas.
     # Tool-boundary HTTP continuations consume this still-running query instead
-    # of creating a second worker or changing its identity, unless the model
-    # endpoint sends them other tools than this query holds (see `adapter.run`).
+    # of creating a second worker or changing its identity; a tool one brings is
+    # added to it (see `adapter._hold_step`).
     options = adapter.build_options(input_data, thread)
     prompt_file = system_prompt_in_file(options)
     worker = SessionWorker(thread, options)
@@ -696,6 +870,12 @@ async def run_replayed_query(adapter, input_data, fit_results=False):
                     model_only=model_only,
                     fit_results=fit_results,
                     recall=any(tool.name == RECALL for tool in input_data.tools or []),
+                    # Larger on a model the server says has a larger window (`replay_budget`).
+                    budget=replay_budget(
+                        (input_data.forwarded_props or {}).get(CONTEXT_WINDOW_PROP)
+                        if isinstance(input_data.forwarded_props, dict)
+                        else None
+                    ),
                 ),
             },
             "parent_tool_use_id": None,

@@ -26,6 +26,7 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
+import { clearTriggerFor } from "../../shared/context-window.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
@@ -34,6 +35,7 @@ import { withContextEditing } from "./context-room.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
 import { withProgressUpdates } from "./progress-updates.ts";
+import { withPromptCache } from "./prompt-cache.ts";
 import { ChatCompletionsWithSignatures } from "./thought-signatures.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -79,6 +81,11 @@ export type RunModel = {
   organization?: string;
   /** The run's own stop, which cancels a Claude plan's query. */
   signal?: AbortSignal;
+  /**
+   * The context window of the model the server chose, when it says (`openbotContextWindow`): where
+   * the run clears its old tool results (context-room.ts).
+   */
+  contextWindow?: number;
 };
 
 export const ROUTES = new Set([
@@ -226,12 +233,14 @@ export function modelBaseUrl(env: Env): string | undefined {
 }
 
 /**
- * The client's own retries: two, as the Python integrations default to, and none for a run the
- * server retries itself, where one rate limit asked again several times over without the wait is
- * worse than handing it back. LangChain JS would otherwise retry six times.
+ * The client's own retries: none. A failed call is asked again in one place, the run's step
+ * (`retry.ts`), which also asks again an answer that broke part way, which no client does, and says
+ * so to the person while it waits. Left on too, a provider that kept failing was asked thirty times
+ * where it should be asked ten, and LangChain JS would otherwise retry six times on its own. A run
+ * the server retries itself (`openbotSendOnce`) is asked once.
  */
-function retries(run: RunModel): number {
-  return run.sendOnce ? 0 : 2;
+function retries(_run: RunModel): number {
+  return 0;
 }
 
 function openAIModel(model: string, run: RunModel, env: Env): BaseChatModel {
@@ -282,25 +291,30 @@ function thinksByDefault(model: string): boolean {
 function anthropicModel(model: string, run: RunModel, env: Env): BaseChatModel {
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim() || undefined;
   // Anthropic clears old tool results on its side, so a long run stays inside the window
-  // (context-room.ts), and a model that writes progress updates between tool calls is asked for
-  // their text, so a long job shows its lines (progress-updates.ts); each unless a proxy at this
-  // address has already refused it.
-  return withContextEditing(
-    withProgressUpdates(
-      new ChatAnthropic({
-        model,
-        apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-        maxRetries: retries(run),
-        ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-        ...(ANTHROPIC_EFFORTS.has(run.effort)
-          ? { outputConfig: { effort: run.effort as never } }
-          : {}),
-        // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
-        // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
-        // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
-        // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
-        ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
-      }),
+  // (context-room.ts), a model that writes progress updates between tool calls is asked for
+  // their text, so a long job shows its lines (progress-updates.ts), and each step reads the
+  // prefix the step before it wrote from Anthropic's prompt cache (prompt-cache.ts); each unless a
+  // proxy at this address has already refused it.
+  return withPromptCache(
+    withContextEditing(
+      withProgressUpdates(
+        new ChatAnthropic({
+          model,
+          apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+          maxRetries: retries(run),
+          ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+          ...(ANTHROPIC_EFFORTS.has(run.effort)
+            ? { outputConfig: { effort: run.effort as never } }
+            : {}),
+          // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
+          // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
+          // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
+          // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
+          ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
+        }),
+      ),
+      // Late on a large window, as Claude Code compacts (shared/context-window.ts).
+      clearTriggerFor(run.contextWindow),
     ),
   );
 }

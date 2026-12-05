@@ -10,8 +10,14 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Responder, fakeProvider } from "./fake-provider.ts";
-import { conversation, run, WEATHER_TOOL, withEngine } from "./helpers.ts";
+import { fakeProvider, type Responder } from "./fake-provider.ts";
+import {
+  conversation,
+  run,
+  threadAfter,
+  WEATHER_TOOL,
+  withEngine,
+} from "./helpers.ts";
 
 const BETA = "thinking-display-updates-2026-08-18";
 const CONTEXT_EDITING_BETA = "context-management-2025-06-27";
@@ -122,11 +128,13 @@ test("A progress update is one line of the step's words before its call; an empt
       starts[0]!.messageId,
       events[at("TOOL_CALL_START")]!.parentMessageId,
     );
-    // The run's snapshot keeps the line, so it is still there once the run ends.
-    const snapshot = events.findLast(
-      (event) => event.type === "MESSAGES_SNAPSHOT",
-    )?.messages as { role: string; content?: string; toolCalls?: unknown[] }[];
-    const step = snapshot.at(-1)!;
+    // The caller's thread keeps the line, so it is still there once the run ends.
+    const thread = (await threadAfter(ask("claude-opus-5-5"), events)) as {
+      role: string;
+      content?: string;
+      toolCalls?: unknown[];
+    }[];
+    const step = thread.at(-1)!;
     assert.equal(step.role, "assistant");
     assert.equal(step.content, LINE);
     assert.equal(step.toolCalls?.length, 1);
@@ -149,10 +157,15 @@ test("A model not asked for progress updates shows no thinking, as before", asyn
     assert.ok(
       !result.events.some((event) => event.type.startsWith("TEXT_MESSAGE")),
     );
-    const snapshot = result.events.findLast(
-      (event) => event.type === "MESSAGES_SNAPSHOT",
-    )?.messages as { content?: string }[];
-    assert.equal(snapshot.at(-1)!.content, "");
+    // The step is its call alone, with no words.
+    const thread = (await threadAfter(ask("claude-opus-5"), result.events)) as {
+      role: string;
+      content?: string;
+      toolCalls?: unknown[];
+    }[];
+    assert.equal(thread.at(-1)!.role, "assistant");
+    assert.ok(!thread.at(-1)!.content);
+    assert.equal(thread.at(-1)!.toolCalls?.length, 1);
   } finally {
     await provider.close();
   }

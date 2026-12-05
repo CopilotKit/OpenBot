@@ -103,6 +103,15 @@ if (import.meta.main) {
       desktop.map((path) => `./${path.slice("desktop/".length)}`),
       { cwd: "desktop", env: browserEnv },
     ),
+    // Match the desktop browser job's WebKit coverage for test-only edits too.
+    await runGroup(
+      "Changed desktop setup-window test, in WebKit",
+      ["bun", "test", "-t", "the key field and the tab row"],
+      desktop
+        .filter((path) => path === "desktop/src/setupLayout.browser.test.ts")
+        .map((path) => `./${path.slice("desktop/".length)}`),
+      { cwd: "desktop", env: { ...browserEnv, OPENBOT_APP_ENGINE: "webkit" } },
+    ),
   ];
   if (results.some((passed) => !passed)) process.exitCode = 1;
 }

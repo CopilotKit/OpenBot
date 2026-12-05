@@ -50,7 +50,10 @@ import {
 } from "@/components/ui/tooltip";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { setBotPausedMutationOptions } from "@/lib/bot-lifecycle/mutations";
@@ -129,9 +132,8 @@ function RailUserMenu() {
             disabled={signOut.isPending}
             onClick={async () => {
               const { leaving } = await signOut.mutateAsync();
-              if (!leaving) await navigate({ to: "/sign" });
+              if (!leaving) await openSignedOutPage(navigate);
             }}
-            variant="destructive"
           >
             <IconLogout />
             Sign out

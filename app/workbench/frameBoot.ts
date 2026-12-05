@@ -14,7 +14,13 @@ import {
 import { forceTheme, watchTheme } from "../../desktop/workbench/frameTheme";
 import { getListBotsResponseMock } from "../src/lib/api/generated/bots/bots.msw";
 import { createAgentStreams } from "./api/agentStream";
-import { agentsForBots, BOTS_ROUTE, extraHandlers } from "./api/extraHandlers";
+import { getListComputersResponseMock } from "../src/lib/api/generated/computers/computers.msw";
+import {
+  agentsForBots,
+  BOTS_ROUTE,
+  computersForStatus,
+  extraHandlers,
+} from "./api/extraHandlers";
 import { installFakeApi } from "./api/fakeApi";
 import { generatedHandlers } from "./api/handlers";
 import { pageFallback } from "./pageDefaults";
@@ -41,13 +47,11 @@ function message(value: unknown): string {
   return String(value);
 }
 
-function runPageScript(script: { name: string; code: string }): void {
+function runPageScript(script: { name: string; run: () => void }): void {
   try {
-    // Desktop puts these scripts into the page as text, so the frame runs them as text too. An
-    // indirect eval runs them in the global scope, as Desktop does.
-    // biome-ignore lint/complexity/noCommaOperator: the indirect eval needs `(0, eval)`.
-    // biome-ignore lint/security/noGlobalEval: the scripts come from the Desktop's Rust source.
-    (0, eval)(script.code);
+    // Desktop puts these scripts into the page as text. The page's Trusted Types refuse an eval of
+    // text, so the virtual module compiles each into a function (`desktopPagesModule`).
+    script.run();
   } catch (error) {
     console.error(
       `Workbench: the desktop page script ${script.name} failed.`,
@@ -136,6 +140,12 @@ function boot(): void {
         source: "extra",
         handlers: extraHandlers({
           agents: () => scene.start.agents ?? agentsForBots(api, botsPath),
+          computers: () =>
+            computersForStatus(
+              api,
+              `/api/v2/organizations/${organization}/computers`,
+              getListComputersResponseMock().computers,
+            ),
         }),
       },
       { source: "spec", handlers: generatedHandlers() },

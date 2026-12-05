@@ -13,7 +13,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
-import { type Failure, failureOf, isHeld } from "@/lib/load-failure";
+import { type Failure, failureOf } from "@/lib/load-failure";
 
 export type AgentVisibility = BotVisibility;
 
@@ -96,8 +96,19 @@ async function everyBot(
 }
 
 /**
+ * How long a list of Bots is taken as current. Every change made here reads it again (each Bot
+ * write invalidates `agentKeys.all`), as does the conversation socket's `bots` hint, which says a
+ * Bot changed somewhere else. Within this, a screen or an avatar that mounts uses the list already
+ * read; past it, the next one to mount reads it again.
+ */
+export const BOT_LIST_FRESH_MS = 5 * 60_000;
+
+/**
  * The Bots a screen lists. `scope` is `caller` everywhere a person sees, picks or talks to a Bot,
  * and `organization` on Admin's screens only (`useBotListScope`, lib/agents/list-scope.tsx).
+ *
+ * NOT READ AGAIN ON EVERY MOUNT. Each avatar, reply and picker that shows a Bot holds this list, and
+ * with no `staleTime` each one that mounted read the whole list again, page by page.
  */
 export function agentListQueryOptions(
   hidden = false,
@@ -106,6 +117,7 @@ export function agentListQueryOptions(
   return queryOptions({
     queryKey: agentKeys.list(hidden, scope),
     queryFn: (): Promise<AgentProfile[]> => everyBot(hidden, scope),
+    staleTime: BOT_LIST_FRESH_MS,
   });
 }
 
@@ -124,20 +136,19 @@ export function agentQueryOptions(agentId: string) {
 /**
  * Whether a Bot is, right now, not one this person can use: the read of it answers "not found".
  *
- * A verdict about this moment, asked when a message to the Bot was refused, so it is not cached and
- * it fails closed: only the API's own 404 says the Bot is gone. A read that could not be made, or a
- * server that broke, says nothing about the Bot, and answers false.
- *
- * Except OpenBot holding off (a move, or the organization's database briefly out of reach): that
- * refusal is thrown as it came, so the caller can say the server's sentence calmly (`failedRunReason`).
+ * A verdict about this moment, asked when a message to the Bot was refused, so it is not cached:
+ * only the API's own 404 says the Bot is gone, and only a read that answered says it is still there.
+ * A read that could not be made, or a server that broke, says nothing about the Bot, and is thrown
+ * as it came, so the caller claims neither (`failedRunReason`). OpenBot holding off (a move, or the
+ * organization's database briefly out of reach) is thrown the same way, and said calmly.
  */
 export async function botNoLongerUsable(agentId: string): Promise<boolean> {
   try {
     await getBot(organizationId(), agentId);
     return false;
   } catch (error) {
-    if (isHeld(error)) throw error;
-    return error instanceof ClientError && error.status === 404;
+    if (error instanceof ClientError && error.status === 404) return true;
+    throw error;
   }
 }
 

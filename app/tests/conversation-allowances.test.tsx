@@ -61,6 +61,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  localStorage.clear();
   grants = [];
   revoked.length = 0;
 });
@@ -114,11 +115,93 @@ test("another conversation's answer isn't shown here", async () => {
   const view = draw("thread-1");
   await settleReactWork();
   await waitFor(() =>
-    expect(queryClient.getQueryData(["approvals"])).toBeTruthy(),
+    expect(queryClient.getQueryData(["approvals", "grants"])).toBeTruthy(),
   );
   expect(
     view.queryByRole("region", { name: "Allowed in this conversation" }),
   ).toBeNull();
+});
+
+/*
+ * FROM DOGFOODING, 2026-12-02: "these notifications should get an x to dismiss button." The lines
+ * piled up for the life of a conversation, and the only way to clear one was Turn off, which takes
+ * the permission back.
+ */
+test("the X hides a line and keeps the action allowed", async () => {
+  grants = [
+    slackSend,
+    {
+      ...slackSend,
+      id: "grant-3",
+      toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
+      scope: "composio-gmail",
+    },
+  ];
+  const view = draw("thread-1");
+  const section = await view.findByRole("region", {
+    name: "Allowed in this conversation",
+  });
+  fireEvent.click(
+    view.getByRole("button", { name: "Hide: Send message on Slack" }),
+  );
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: "Turn off: Send message on Slack" }),
+    ).toBeNull(),
+  );
+  expect(section.textContent).not.toContain("Send message on Slack");
+  // The other line stays, and the hidden one is counted on one quiet line.
+  expect(section.textContent).toContain("Send email on Gmail");
+  expect(section.textContent).toContain("1 more action is allowed here.");
+  await settleReactWork();
+  expect(revoked).toEqual([]);
+  expect(grants.map((grant) => grant.id)).toEqual(["grant-1", "grant-3"]);
+});
+
+test("a hidden line stays hidden after a reload, and Show brings it back to turn off", async () => {
+  grants = [slackSend];
+  let view = draw("thread-1");
+  fireEvent.click(
+    await view.findByRole("button", { name: "Hide: Send message on Slack" }),
+  );
+  await view.findByRole("button", { name: "Show the hidden action" });
+
+  // A reload: nothing held in the page, only what the browser kept.
+  cleanup();
+  queryClient.clear();
+  view = draw("thread-1");
+  const section = await view.findByRole("region", {
+    name: "Allowed in this conversation",
+  });
+  expect(section.textContent).toContain("1 action is allowed here.");
+  expect(
+    view.queryByRole("button", { name: "Turn off: Send message on Slack" }),
+  ).toBeNull();
+  expect(revoked).toEqual([]);
+
+  // A new grant in the same conversation shows its own line.
+  grants = [
+    slackSend,
+    {
+      ...slackSend,
+      id: "grant-4",
+      toolRef: "composio-slack/SLACK_ADD_REACTION",
+    },
+  ];
+  await queryClient.invalidateQueries();
+  await view.findByRole("button", { name: /^Hide: / });
+  expect(
+    view.queryByRole("button", { name: "Hide: Send message on Slack" }),
+  ).toBeNull();
+
+  // Show brings the hidden line back, with Turn off.
+  fireEvent.click(view.getByRole("button", { name: "Show the hidden action" }));
+  fireEvent.click(
+    await view.findByRole("button", {
+      name: "Turn off: Send message on Slack",
+    }),
+  );
+  await waitFor(() => expect(revoked).toEqual(["grant-1"]));
 });
 
 test("a step on a website says the kind it allows there, not every click", async () => {

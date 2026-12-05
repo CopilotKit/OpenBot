@@ -271,9 +271,12 @@ test("a roster that never loaded says so, not that you have no Bots", async () =
 });
 
 test("a failed refetch keeps the roster it already had, not the error", async () => {
-  queryClient.setQueryData(agentKeys.list(false), [
-    bot({ id: "mine", name: "Mine" }),
-  ]);
+  // A roster read long enough ago that the page reads it again as it opens.
+  queryClient.setQueryData(
+    agentKeys.list(false),
+    [bot({ id: "mine", name: "Mine" })],
+    { updatedAt: 0 },
+  );
   global.fetch = (async () =>
     new Response(null, { status: 500 })) as unknown as typeof fetch;
   const view = draw();

@@ -1,11 +1,3 @@
-import {
-  IconAlertTriangleFilled,
-  IconChevronRight,
-  IconCircleCheckFilled,
-  IconCloud,
-  IconExternalLink,
-  IconSparkles,
-} from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -18,6 +10,14 @@ import {
 } from "react";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { CopyButton } from "@/components/copy-button";
+import {
+  IconAlertTriangleFilled,
+  IconChevronRight,
+  IconCircleCheckFilled,
+  IconCloud,
+  IconExternalLink,
+  IconSparkles,
+} from "@/components/icons";
 import {
   CHATGPT_DEAD_PAGE,
   ChatGptCodeSteps,
@@ -89,6 +89,7 @@ import {
   loginsHere,
   personalLogins,
   providerById,
+  SIGN_IN_MODELS,
   sharedLogins,
   signInRetired,
   signInWords,
@@ -116,6 +117,7 @@ import type {
 } from "@/lib/api/generated/model";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { desktopSignInsQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { markFor } from "@/lib/marks";
@@ -306,19 +308,29 @@ function loginLabel(login: AiConnectionLogin): string {
   }
 }
 
+const NO_SIGN_INS: readonly string[] = [];
+
 /** The ways in this chooser offers for a provider. */
-function loginsFor(provider: AiProvider, mode: ChooserMode) {
+function loginsFor(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
   if (mode.kind === "personal" || mode.kind === "adding")
     return personalLogins(provider, mode.signIns);
   if (mode.share && !mode.inDesktop)
     return sharedLogins(provider, mode.share.signIns);
-  return loginsHere(provider, mode.inDesktop);
+  return loginsHere(provider, mode.inDesktop, served);
 }
 
 /** The provider row's second line: the setup window's, where its sign-in is offered here. */
-function providerSummary(provider: AiProvider, mode: ChooserMode) {
+function providerSummary(
+  provider: AiProvider,
+  mode: ChooserMode,
+  served: readonly string[],
+) {
   if (mode.kind === "organization" && mode.inDesktop) return provider.summary;
-  return isSignIn(loginsFor(provider, mode)[0] ?? null)
+  return isSignIn(loginsFor(provider, mode, served)[0] ?? null)
     ? provider.summary
     : provider.keySummary;
 }
@@ -428,7 +440,9 @@ export function ChooseConnection({
     serverRun && inDesktopWindow ? "browser" : "code";
   const [providerId, setProviderId] = useState<AiProvider["id"] | null>(null);
   const provider = providerById(providerId);
-  const logins = provider ? loginsFor(provider, mode) : [];
+  // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
+  const served = useQuery(desktopSignInsQueryOptions()).data ?? NO_SIGN_INS;
+  const logins = provider ? loginsFor(provider, mode, served) : [];
   const [login, setLogin] = useState<AiConnectionLogin | null>(null);
   const kept = keptSignIn(mode, provider, login);
   // The admin's own sign-in, offered first in the list when it can be shared as it is.
@@ -504,7 +518,7 @@ export function ChooseConnection({
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
-    const nextLogins = next ? loginsFor(next, mode) : [];
+    const nextLogins = next ? loginsFor(next, mode, served) : [];
     /*
      * Fixing one connection opens on its own way in, and so does choosing a connected one in the
      * list, which replaces it; anything else on the provider's first.
@@ -521,7 +535,12 @@ export function ChooseConnection({
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
     setApiKey("");
     setBaseUrl(nextPreset?.baseUrl ?? "");
-    setModel(nextKept?.model ?? nextPreset?.model ?? "");
+    setModel(
+      nextKept?.model ??
+        nextPreset?.model ??
+        (next ? SIGN_IN_MODELS[next.id] : "") ??
+        "",
+    );
     setUseSaved(true);
     setSignedIn(nextKept !== null);
     setSignInFailure(null);
@@ -572,6 +591,8 @@ export function ChooseConnection({
     (provider && login === "oauth" ? ownModel(provider.id) : null) ??
     kept?.model ??
     preset?.model ??
+    // No address of its own to take one from: the model new Bots run on, as AI Gateway names it.
+    (provider ? SIGN_IN_MODELS[provider.id] : undefined) ??
     ""
   ).trim();
 
@@ -756,7 +777,9 @@ export function ChooseConnection({
         // Otherwise the browser comes back to Desktop, and it finishes on its own.
         await finishPlanSignIn(plan);
       } else {
-        const begun = await beginProviderSignIn();
+        const begun = await beginProviderSignIn(
+          provider.id as "xai" | "cloudflare",
+        );
         if (!current()) {
           void cancelProviderSignIn(begun.attemptId).catch(() => {});
           return;
@@ -949,7 +972,16 @@ export function ChooseConnection({
           aria-label="AI provider"
           className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
         >
-          {(provider ? [provider] : AI_PROVIDERS).map((row) => {
+          {(provider
+            ? [provider]
+            : // A row with no way in this page can offer (Cloudflare signs in through Desktop)
+              // would open onto nothing, so it is listed only once it is connected.
+              AI_PROVIDERS.filter(
+                (row) =>
+                  loginsFor(row, mode, served).length > 0 ||
+                  adding?.connected.some((one) => one.provider === row.id),
+              )
+          ).map((row) => {
             // In the list, one already connected reads as connected (adding several).
             const entry = provider
               ? undefined
@@ -996,7 +1028,7 @@ export function ChooseConnection({
                   </ItemTitle>
                   <ItemDescription>
                     {!entry ? (
-                      providerSummary(row, mode)
+                      providerSummary(row, mode, served)
                     ) : entry.ready ? (
                       describeConnection(entry, adding?.owner)?.summary
                     ) : (
@@ -1310,6 +1342,8 @@ const SIGN_IN_SAYS: Record<string, string> = {
   openai:
     "OpenAI opens in your browser. It finishes on its own once you approve.",
   xai: "Authorize OpenBot to use models available to your xAI account.",
+  cloudflare:
+    "Choose one Cloudflare account in your browser and approve the request. Model calls go through that account's AI Gateway and are billed to its credits.",
 };
 
 /**

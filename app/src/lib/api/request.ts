@@ -6,7 +6,7 @@
  * carries the session the way every other request in the app does, and a refusal reaches a screen as
  * the same `ClientError` with the server's own sentence, or the `fallback` the caller named.
  */
-import { clientRequest } from "@/lib/client";
+import { clientRequest, type UploadProgress } from "@/lib/client";
 
 /** What a caller of a generated function may add to the request it makes. */
 export type ApiRequestOptions = RequestInit & {
@@ -21,6 +21,24 @@ export type ApiRequestOptions = RequestInit & {
    * trail an export holds.
    */
   onResponse?: (response: Response) => void;
+  /**
+   * The answer the caller already holds, with the ETag it came with: sent as If-None-Match, and a 304
+   * (the page unchanged) is answered with it, so an unchanged page costs no body. See
+   * `revalidated` in lib/api/revalidated.ts.
+   */
+  kept?: { etag: string; body: unknown };
+  /**
+   * `false` for a best-effort write that a refusal must leave as it is: a hosted sign-in needing
+   * renewal (401 `HOSTED_SIGN_IN_RENEWAL_REQUIRED`) starts no renewal, and the write is not kept to be
+   * sent again. The window's report of a Desktop installation (lib/auth/window-session.ts).
+   */
+  renew?: false;
+  /**
+   * Told how many bytes of the body have gone out, as they go: a file's part on a slow connection,
+   * whose tile shows how far it has got. The request is then sent with XMLHttpRequest, the one way a
+   * browser reports an upload's progress (`sendFollowingUpload` in lib/client.ts).
+   */
+  onUploadProgress?: UploadProgress;
 };
 
 /**
@@ -63,9 +81,22 @@ export async function apiRequest<T>(
   url: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const { fallback, onResponse, ...init } = options;
-  const response = await clientRequest(url, init, fallback);
+  const { fallback, onResponse, kept, renew, onUploadProgress, ...init } =
+    options;
+  if (kept) {
+    const headers = new Headers(init.headers);
+    headers.set("If-None-Match", kept.etag);
+    init.headers = headers;
+  }
+  const response = await clientRequest(
+    url,
+    init,
+    fallback,
+    renew,
+    onUploadProgress,
+  );
   onResponse?.(response);
+  if (response.status === 304 && kept) return kept.body as T;
   if (response.status === 204) return undefined as T;
   const type = response.headers.get("content-type") ?? "";
   if (TEXT_ANSWERS.some((answer) => type.startsWith(answer))) {

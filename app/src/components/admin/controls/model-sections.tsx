@@ -1,20 +1,16 @@
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Fragment, useState } from "react";
+import { HarnessMark } from "@/components/agents/harness-mark";
 import {
-  IconBrain,
   IconBuilding,
   IconChartBar,
   IconChevronRight,
   IconCloud,
   IconCube,
-  IconKey,
   IconSearch,
-  IconShieldLock,
   IconSparkles,
-  IconUsers,
 } from "@/components/icons";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
-import { HarnessMark } from "@/components/agents/harness-mark";
 import {
   PageEmpty,
   PageRows,
@@ -414,9 +410,6 @@ export function ModelChoiceSection() {
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconBrain />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {open
@@ -473,9 +466,6 @@ function OwnModelsChoice({
       ) : (
         <PageRows>
           <Item size="sm">
-            <ItemMedia variant="icon">
-              <IconUsers />
-            </ItemMedia>
             <ItemContent>
               <ItemTitle>
                 {allowed
@@ -533,9 +523,6 @@ export function ModelAllowlistSection() {
           <>
             <PageRows>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconShieldLock />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Only allowed models</ItemTitle>
                   <ItemDescription>
@@ -567,9 +554,6 @@ export function ModelAllowlistSection() {
                 render={<button onClick={() => setOpen(true)} type="button" />}
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconKey />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Allowed models</ItemTitle>
                   <ItemDescription>
@@ -620,9 +604,6 @@ function TeamsWithOwnModelsRow() {
     <>
       <Separator />
       <Item size="sm">
-        <ItemMedia variant="icon">
-          <IconUsers />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Teams with their own list</ItemTitle>
           <ItemDescription className="line-clamp-none">
@@ -772,7 +753,11 @@ export function AllowedModelsDialog({
             // With nothing listed and nothing searched for, the note above says why. A listing that
             // is still on its way, or couldn't be read, is no answer to a search either.
             (listsModels ? available.data !== undefined : needle) ? (
-              <PageEmpty icon={IconSearch} title="No matches" />
+              <PageEmpty icon={IconSearch} title="No matches">
+                {needle
+                  ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                  : null}
+              </PageEmpty>
             ) : null
           ) : (
             <div className="flex flex-col gap-px">
@@ -800,7 +785,7 @@ export function AllowedModelsDialog({
                      * listing doesn't have is titled by its full name, which is all it has.
                      */}
                     {modelFacts(model.name === defaultName, model.model) ? (
-                      <ItemDescription className="text-xs">
+                      <ItemDescription>
                         {modelFacts(model.name === defaultName, model.model)}
                       </ItemDescription>
                     ) : null}
@@ -945,9 +930,6 @@ export function ModelUsageSection({ team }: { team: boolean }) {
             <div key={`${row.model}-${row.source}`}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconChartBar />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{usageModelName(row.model, nameOf)}</ItemTitle>
                   <ItemDescription>

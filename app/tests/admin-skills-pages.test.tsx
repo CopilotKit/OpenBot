@@ -165,7 +165,7 @@ function renderAt(path: string) {
     path: "/admin/skills/$slug",
     component: function One() {
       const { slug } = one.useParams();
-      return <SkillPage slug={slug} />;
+      return <SkillPage place="admin" slug={slug} />;
     },
   });
   const router = createRouter({
@@ -316,9 +316,7 @@ describe("a skill's page", () => {
   test("deleting asks first, then goes back to the list", async () => {
     const { view, router } = renderAt("/admin/skills/triage");
     const user = userEvent.setup({ document });
-    await user.click(
-      await view.findByRole("button", { name: /^Delete People can.t run it/ }),
-    );
+    await user.click(await view.findByRole("button", { name: "Delete skill" }));
     expect(writes).toEqual([]);
     const dialog = await view.findByRole("dialog");
     expect(within(dialog).getByText("Delete Triage the inbox?")).toBeTruthy();

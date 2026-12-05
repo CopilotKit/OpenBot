@@ -484,26 +484,45 @@ describe("self-serve enrollment", () => {
 
 describe("reading the agent's own Secret", () => {
   test("an API server refusal is not an absent Secret: a Role not created yet never sends the agent enrolling again", async () => {
-    const { Kube, CommandFailed } = await import("../src/kube");
+    const { Kube, KubeApiError } = await import("../src/kube");
     const { KubeSecretStore } = await import("../src/enroll");
-    const answer = (stderr: string) =>
-      new KubeSecretStore(
-        new Kube(async (command) => {
-          throw new CommandFailed([...command], 1, stderr);
-        }),
+    const { FakeKubeApi } = await import("./fake-kube-api");
+    const apiPki = makePki(installId, ["127.0.0.1"]);
+    const api = new FakeKubeApi(apiPki);
+    await api.start();
+    try {
+      const store = new KubeSecretStore(
+        new Kube(api.kubeConfig()),
         "openbot-system",
         "openbot-agent-credentials",
       );
-    // What kubectl prints while the RoleBinding exists and its Role does not, yet.
-    const forbidden = answer(
-      'Error from server (Forbidden): secrets "openbot-agent-credentials" is forbidden: User "system:serviceaccount:openbot-system:openbot-agent" cannot get resource "secrets" in API group "" in the namespace "openbot-system": RBAC: role.rbac.authorization.k8s.io "openbot-agent" not found',
-    );
-    expect(
-      await forbidden.read().catch((error: Error) => error),
-    ).toBeInstanceOf(CommandFailed);
-    const absent = answer(
-      'Error from server (NotFound): secrets "openbot-agent-credentials" not found',
-    );
-    expect(await absent.read()).toBeNull();
+      // What the API server answers while the RoleBinding exists and its Role does not, yet.
+      api.intercept = (request) =>
+        request.kind === "Secret"
+          ? Response.json(
+              {
+                kind: "Status",
+                apiVersion: "v1",
+                metadata: {},
+                status: "Failure",
+                message:
+                  'secrets "openbot-agent-credentials" is forbidden: User "system:serviceaccount:openbot-system:openbot-agent" cannot get resource "secrets" in API group "" in the namespace "openbot-system": RBAC: role.rbac.authorization.k8s.io "openbot-agent" not found',
+                reason: "Forbidden",
+                details: { name: "openbot-agent-credentials", kind: "secrets" },
+                code: 403,
+              },
+              { status: 403 },
+            )
+          : undefined;
+      expect(await store.read().catch((error: Error) => error)).toBeInstanceOf(
+        KubeApiError,
+      );
+      // The Secret is simply not there yet: the API server's 404 NotFound.
+      api.intercept = undefined;
+      expect(await store.read()).toBeNull();
+    } finally {
+      api.stop();
+      rmSync(apiPki.directory, { recursive: true, force: true });
+    }
   });
 });

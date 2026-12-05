@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The Windows computer can't do this now: a recording is already running, or none is, or the Windows computer refused. Or the Idempotency-Key was already used for a different request.
+ * The Windows computer can't do this now: a recording is already running, or none is, or the Windows computer refused, or OpenBot manages the caller's Windows computer. Or the Idempotency-Key was already used for a different request.
  */
 export type WindowsComputerConflictResponse = Problem;

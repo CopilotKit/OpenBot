@@ -2,14 +2,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { LiveScreen } from "@/components/computer/live-screen";
-import {
-  IconDeviceDesktop,
-  IconPlayerRecord,
-  IconPlayerStop,
-  IconPointer,
-  IconRobot,
-  IconX,
-} from "@/components/icons";
+import { IconDeviceDesktop, IconX } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -33,7 +26,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -288,7 +280,7 @@ export function WindowsComputerView({
               The screen takes everything but a column beside it for who is using it (under it in a narrow window),
               as large as the window allows at a desktop's shape; in a short window the card grows and scrolls.
             */}
-            <div className="relative m-auto flex min-h-[calc(100svh-1rem)] w-full min-w-0 shrink-0 flex-col gap-4 rounded-xl border border-border bg-background p-3 shadow-2xl sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)] lg:flex-row">
+            <div className="relative m-auto flex min-h-[calc(100svh-1rem)] w-full min-w-0 shrink-0 flex-col gap-4 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-2xl sm:min-h-[calc(100svh-2rem)] lg:h-[calc(100svh-2rem)] lg:flex-row">
               <div className="flex justify-end lg:absolute lg:top-3 lg:right-3 lg:z-10">
                 <button
                   aria-label="Close your Windows computer's screen"
@@ -416,9 +408,6 @@ function ControlRow({
   const changeError = take.error ?? release.error;
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {control.human ? <IconPointer /> : <IconRobot />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{control.title}</ItemTitle>
         <ItemDescription className="line-clamp-none">
@@ -462,9 +451,6 @@ function RecordingRow({ computer }: { computer: WindowsComputer }) {
   return (
     <PageRows>
       <Item size="sm">
-        <ItemMedia variant="icon">
-          {active ? <IconPlayerStop /> : <IconPlayerRecord />}
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{active ? "Recording" : "Record a task"}</ItemTitle>
           <ItemDescription className="line-clamp-none">

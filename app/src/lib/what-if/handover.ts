@@ -12,7 +12,7 @@ import type { WhatIfAction } from "@openbot/shared/what-if";
  * One action at a time: the next hand-over takes its place.
  */
 
-const KEY = "openbot-what-if-handover";
+export const HANDOVER_KEY = "openbot-what-if-handover";
 
 /** What the page does, kept here so a test can stand in for the browser. */
 export const handoverDeps = {
@@ -23,7 +23,8 @@ export const handoverDeps = {
       return null;
     }
   },
-  handle: (): string => {
+  /** Twelve random hex digits. */
+  random: (): string => {
     const bytes = new Uint8Array(6);
     crypto.getRandomValues(bytes);
     return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
@@ -43,9 +44,14 @@ export function handOver(action: WhatIfAction): {
   const json = JSON.stringify(action);
   const storage = handoverDeps.storage();
   if (storage) {
-    const handle = handoverDeps.handle();
+    /*
+     * Never JSON. The router reads every search value as JSON, so a bare hex handle that happened to
+     * be all digits (about one in 280) or digits around an `e` came back a number, and the link
+     * wrote it quoted. A leading letter keeps every handle the text it is, written as it is.
+     */
+    const handle = `w${handoverDeps.random()}`;
     try {
-      storage.setItem(KEY, JSON.stringify({ handle, action: json }));
+      storage.setItem(HANDOVER_KEY, JSON.stringify({ handle, action: json }));
       return { from: handle };
     } catch {
       // Full or refused: the address carries it instead.
@@ -58,7 +64,9 @@ export function handOver(action: WhatIfAction): {
 export function handedOver(handle: string | undefined): string | undefined {
   if (!handle) return undefined;
   try {
-    const kept = JSON.parse(handoverDeps.storage()?.getItem(KEY) ?? "null") as {
+    const kept = JSON.parse(
+      handoverDeps.storage()?.getItem(HANDOVER_KEY) ?? "null",
+    ) as {
       handle?: unknown;
       action?: unknown;
     } | null;

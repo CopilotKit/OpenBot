@@ -143,7 +143,7 @@ desktop that will never answer. See `desktop/src-tauri/src/desktop_host_access.r
 
 ### Teach a Bot
 
-You can also teach a Bot a task in its own browser: take control of it and press **Record**. The recording goes to your
+You can also teach a Bot a task in its own browser: take control of it and press **Record** at the end of its address bar. The recording goes to your
 own Learning space. The team edition refuses Record on a computer its Bots share, because another
 Bot's shell could read the Recorder's connection there. Here every Bot on the one computer is yours,
 so `scripts/start.sh` and the desktop start it as yours (`COMPUTER_PERSON_ID`) and the server allows

@@ -219,10 +219,14 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   expect(card.textContent).toContain(WHY);
   await view.findByRole("img", { name: "1 thing needs you" });
 
-  await user.type(
-    await view.findByRole("textbox", { name: "Message" }),
-    ANSWER,
-  );
+  // The box says what is sent next answers it, and a screen reader calls it the same.
+  const composer = () =>
+    view.container.querySelector('form[data-slot="composer"]');
+  const box = await view.findByRole("textbox", { name: "Type your answer" });
+  expect(composer()?.textContent).toContain("Type your answer…");
+  expect(composer()?.textContent).not.toContain("Ask anything");
+
+  await user.type(box, ANSWER);
   await user.click(view.getByRole("button", { name: "Send message" }));
 
   // What they sent is the answer to the question, not a new message to every Bot.
@@ -241,4 +245,7 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   );
   await view.findByText(ANSWER);
   await view.findByText(REPLY);
+  // And the box is a message box again.
+  await view.findByRole("textbox", { name: "Message" });
+  expect(composer()?.textContent).toContain("Ask anything");
 });

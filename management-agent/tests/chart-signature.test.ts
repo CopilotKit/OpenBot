@@ -8,8 +8,8 @@
  * chart that verifies goes on to be pinned as before.
  *
  * The agent runs as it does on a cluster, through a real heartbeat over mutual TLS to the fake
- * management service; kubectl is scripted, holding Flux's objects in memory and answering as
- * source-controller does: a `reconcile.fluxcd.io/requestedAt` request is answered with Ready and
+ * management service; the Kubernetes API is fake-kube-api.ts, holding Flux's objects, with
+ * Flux's controllers answering as source-controller does: a `reconcile.fluxcd.io/requestedAt` request is answered with Ready and
  * SourceVerified conditions (reason VerificationError for a chart the key does not verify,
  * Succeeded for one it does), each carrying the generation it judged, and `lastHandledReconcileAt`
  * set to the request (fluxcd.io/flux/components/source/ocirepositories, "Verification"). The real
@@ -26,13 +26,14 @@ import {
   test,
 } from "bun:test";
 import { rmSync } from "node:fs";
-import { releaseManifestDigest } from "../../shared/management-contract";
 import published from "../../shared/fixtures/releases/published-v1.1.0.json";
+import { releaseManifestDigest } from "../../shared/management-contract";
 import { ManagementAgent } from "../src/agent";
 import { ManagementClient } from "../src/client";
 import { AgentConfig, type ReadyAgent } from "../src/config";
-import { CommandFailed, Kube } from "../src/kube";
+import { Kube } from "../src/kube";
 import { internalReleaseUrl } from "../src/status";
+import { FakeKubeApi, type KubeObject } from "./fake-kube-api";
 import {
   FakeManagementService,
   makePki,
@@ -43,19 +44,15 @@ const TEST_TIMEOUT_MS = 60_000;
 const installId = "6d1f0c2a-8e4b-4c7a-9f3e-5b2a1d0e9c84";
 const SIGNED = `sha256:${"5".repeat(64)}`;
 const UNSIGNED = `sha256:${"e".repeat(64)}`;
-const SOURCE = "ocirepositories.source.toolkit.fluxcd.io";
-const RELEASE = "helmreleases.helm.toolkit.fluxcd.io";
 const MANIFEST = JSON.stringify(published);
 
 let pki: TestPki;
 let fleet: FakeManagementService;
 let url = "";
 let internalStatus: Mock<typeof fetch>;
-const kubeconfig = process.env.KUBECONFIG;
+const apis: FakeKubeApi[] = [];
 
 beforeAll(async () => {
-  // The server's Deployment is read through a real kubectl; never against a cluster someone uses.
-  process.env.KUBECONFIG = "/nonexistent/openbot-agent-chart-signature-test";
   pki = makePki(installId, ["127.0.0.1"]);
   fleet = new FakeManagementService(pki, installId);
   url = `https://127.0.0.1:${await fleet.start()}`;
@@ -73,60 +70,24 @@ beforeAll(async () => {
 });
 afterAll(() => {
   internalStatus.mockRestore();
+  for (const api of apis) api.stop();
   fleet.stop();
   rmSync(pki.directory, { recursive: true, force: true });
-  if (kubeconfig === undefined) delete process.env.KUBECONFIG;
-  else process.env.KUBECONFIG = kubeconfig;
 });
 
-interface FluxObject {
-  kind: string;
-  metadata: {
-    name: string;
-    generation: number;
-    annotations?: Record<string, string>;
-  };
-  spec: Record<string, unknown> & {
-    ref?: { digest?: string };
-    suspend?: boolean;
-    verify?: unknown;
-  };
-  status?: Record<string, unknown>;
-}
-
-/** A JSON merge patch (RFC 7386), as `kubectl patch --type=merge` applies it. */
-function merge(
-  target: Record<string, unknown>,
-  patch: Record<string, unknown>,
-): Record<string, unknown> {
-  const out = { ...target };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) delete out[key];
-    else if (typeof value === "object" && !Array.isArray(value))
-      out[key] = merge(
-        (out[key] as Record<string, unknown>) ?? {},
-        value as Record<string, unknown>,
-      );
-    else out[key] = value;
-  }
-  return out;
-}
-
 /**
- * kubectl as the API server and Flux's controllers answer it. Charts whose digest is in `signed`
- * verify; every other chart is refused for its signature.
+ * A Kubernetes API (fake-kube-api.ts) with Flux's controllers beside it. Charts whose digest is in
+ * `signed` verify; every other chart is refused for its signature.
  */
-function cluster(signed: Set<string>) {
-  const objects = new Map<string, FluxObject>();
-  const commands: string[][] = [];
-  let state: Record<string, string> | null = null;
-  const key = (resource: string, name: string) =>
-    `${resource.startsWith("ocirepositor") ? SOURCE : RELEASE}/${name}`;
+async function cluster(signed: Set<string>) {
+  const api = new FakeKubeApi(pki);
+  apis.push(api);
+  await api.start();
 
   /** What source-controller or helm-controller writes after acting on a request. */
-  function reconcile(resource: string, object: FluxObject, token: string) {
+  function reconcile(object: KubeObject, token: string) {
     const generation = object.metadata.generation;
-    if (resource.startsWith("ocirepositor")) {
+    if (object.kind === "OCIRepository") {
       if (object.spec.suspend) return;
       const digest = object.spec.ref?.digest ?? "";
       const verified = !object.spec.verify || signed.has(digest);
@@ -180,7 +141,7 @@ function cluster(signed: Set<string>) {
       return;
     }
     // helm-controller: it attempts only a chart its source has stored.
-    const source = objects.get(`${SOURCE}/openbot`);
+    const source = api.object("OCIRepository", "openbot-system", "openbot");
     const stored = source?.status?.artifact as { digest?: string } | undefined;
     if (!stored || stored.digest !== source?.spec.ref?.digest) {
       object.status = {
@@ -207,102 +168,31 @@ function cluster(signed: Set<string>) {
           type: "Ready",
           status: "False",
           reason: "InstallFailed",
-          message: "the scripted cluster runs no workloads",
+          message: "the fake cluster runs no workloads",
           observedGeneration: generation,
         },
       ],
     };
   }
 
-  const exec = async (
-    command: readonly string[],
-    options: { input?: string } = {},
-  ) => {
-    commands.push([...command]);
-    const args = command.slice(1);
-    const text = args.join(" ");
-    if (text.includes("apply --server-side")) {
-      const object = JSON.parse(options.input ?? "{}");
-      // Server-side apply by one field manager: the keys it sends, beside the others.
-      if (object.metadata?.name === "openbot-agent-state")
-        state = { ...state, ...object.data };
-      return "";
-    }
-    if (text.includes("get configmap openbot-agent-state")) {
-      if (!state)
-        throw new CommandFailed(
-          [...command],
-          1,
-          "Error from server (NotFound)",
-        );
-      return JSON.stringify({ data: state });
-    }
-    if (args[0] === "create") {
-      const object = JSON.parse(options.input ?? "{}") as FluxObject;
-      object.metadata.generation = 1;
-      const resource = object.kind === "OCIRepository" ? SOURCE : RELEASE;
-      objects.set(`${resource}/${object.metadata.name}`, object);
-      return "";
-    }
-    const verb = args[2];
-    const resource = args[3] ?? "";
-    const name = args[4] ?? "";
-    if (
-      /ocirepositor|helmrelease/.test(resource) ||
-      /ocirepositor|helmrelease/.test(args[4] ?? "")
-    ) {
-      // annotate --overwrite <resource> <name> ...
-      const [res, nm] =
-        verb === "annotate" ? [args[4] ?? "", args[5] ?? ""] : [resource, name];
-      const object = objects.get(key(res, nm));
-      if (verb === "get") {
-        if (!object)
-          throw new CommandFailed(
-            [...command],
-            1,
-            `Error from server (NotFound): ${res} "${nm}" not found`,
-          );
-        return JSON.stringify(object);
-      }
-      if (!object)
-        throw new CommandFailed(
-          [...command],
-          1,
-          "Error from server (NotFound)",
-        );
-      if (verb === "patch") {
-        const patch = JSON.parse(args[args.indexOf("--patch") + 1] ?? "{}");
-        const before = JSON.stringify(object.spec);
-        Object.assign(
-          object,
-          merge(object as unknown as Record<string, unknown>, patch),
-        );
-        if (JSON.stringify(object.spec) !== before)
-          object.metadata.generation += 1;
-        return "";
-      }
-      if (verb === "annotate") {
-        const values = args.slice(6);
-        object.metadata.annotations = { ...object.metadata.annotations };
-        for (const value of values) {
-          const [k, v] = value.split("=");
-          object.metadata.annotations[k ?? ""] = v ?? "";
-        }
-        const token =
-          object.metadata.annotations["reconcile.fluxcd.io/requestedAt"];
-        if (token) reconcile(res, object, token);
-        return "";
-      }
-    }
-    if (/ get (deployment|statefulset|pod)s? /.test(` ${text} `))
-      return JSON.stringify({ items: [] });
-    return "{}";
+  // A controller acts on a `reconcile.fluxcd.io/requestedAt` it has not handled yet.
+  api.onWrite = (object) => {
+    if (object.kind !== "OCIRepository" && object.kind !== "HelmRelease")
+      return;
+    const token =
+      object.metadata.annotations?.["reconcile.fluxcd.io/requestedAt"];
+    if (token && object.status?.lastHandledReconcileAt !== token)
+      reconcile(object, token);
   };
   return {
-    kube: new Kube(exec),
-    commands,
-    objects,
-    state: () => state,
+    kube: new Kube(api.kubeConfig()),
+    requests: api.requests,
+    source: (name: string) =>
+      api.object("OCIRepository", "openbot-system", name),
+    state: () =>
+      api.object("ConfigMap", "openbot-system", "openbot-agent-state")?.data as
+        | Record<string, string>
+        | undefined,
   };
 }
 
@@ -366,60 +256,63 @@ async function until(done: () => boolean, seconds = 20) {
   while (Date.now() < deadline && !done()) await Bun.sleep(100);
 }
 
-const pinnedProduct = (objects: Map<string, FluxObject>) =>
-  objects.get(`${SOURCE}/openbot`)?.spec.ref?.digest;
-const check = (objects: Map<string, FluxObject>) =>
-  objects.get(`${SOURCE}/openbot-signature-check`);
+type Cluster = Awaited<ReturnType<typeof cluster>>;
+const pinnedProduct = (c: Cluster) => c.source("openbot")?.spec.ref?.digest;
+const check = (c: Cluster) => c.source("openbot-signature-check");
+/** A request that asks Flux to look at the signature-check source again. */
+const askedToCheck = (request: Cluster["requests"][number]) =>
+  request.verb === "patch" &&
+  request.kind === "OCIRepository" &&
+  request.name === "openbot-signature-check" &&
+  JSON.stringify(request.body).includes("reconcile.fluxcd.io/requestedAt");
 
 describe("the product's chart signature, checked before anything is touched", () => {
   test(
     "an unsigned or wrongly signed chart is refused: nothing changes, and the heartbeat says why",
     async () => {
-      const { kube, commands, objects, state } = cluster(new Set([SIGNED]));
+      const c = await cluster(new Set([SIGNED]));
       const ready = agent();
       const management = new ManagementAgent(
         ready,
-        kube,
+        c.kube,
         new ManagementClient(url, ready.credentials),
         () => {},
       );
       await desire(UNSIGNED);
       await management.tick();
       await until(
-        () =>
-          check(objects)?.spec.suspend === true ||
-          pinnedProduct(objects) === UNSIGNED,
+        () => check(c)?.spec.suspend === true || pinnedProduct(c) === UNSIGNED,
       );
       await management.settle();
 
       // Flux was asked about this chart, with the install's key, and said no.
-      expect(check(objects)?.spec.ref?.digest).toBe(UNSIGNED);
-      expect(check(objects)?.spec.verify).toEqual({
+      expect(check(c)?.spec.ref?.digest).toBe(UNSIGNED);
+      expect(check(c)?.spec.verify).toEqual({
         provider: "cosign",
         secretRef: { name: "openbot-agent-cosign" },
       });
       // Nothing of the product was touched: its source is still on the placeholder, suspended;
       // no first install recorded, no journal, no pins, nothing scaled.
-      expect(pinnedProduct(objects)).not.toBe(UNSIGNED);
-      expect(objects.get(`${SOURCE}/openbot`)?.spec.suspend).toBe(true);
+      expect(pinnedProduct(c)).not.toBe(UNSIGNED);
+      expect(c.source("openbot")?.spec.suspend).toBe(true);
       expect(
-        JSON.parse(state()?.["state.json"] ?? "{}").firstInstall ?? null,
+        JSON.parse(c.state()?.["state.json"] ?? "{}").firstInstall ?? null,
       ).toBeNull();
-      expect(state()?.["journal.json"]).toBeUndefined();
+      expect(c.state()?.["journal.json"]).toBeUndefined();
+      expect(c.requests.some((r) => r.name === "openbot-agent-pins")).toBe(
+        false,
+      );
       expect(
-        commands.some((c) => c.join(" ").includes("openbot-agent-pins")),
+        c.requests.some(
+          (r) =>
+            r.kind === "Deployment" && r.verb !== "get" && r.verb !== "list",
+        ),
       ).toBe(false);
-      expect(commands.some((c) => c.includes("scale"))).toBe(false);
       // The check object pulls nothing more once it has answered.
-      expect(check(objects)?.spec.suspend).toBe(true);
+      expect(check(c)?.spec.suspend).toBe(true);
 
       // The next heartbeat says why, and the chart is not pulled again at once.
-      const requests = () =>
-        commands.filter(
-          (c) =>
-            c.includes("annotate") && c.includes("openbot-signature-check"),
-        ).length;
-      const asked = requests();
+      const asked = c.requests.filter(askedToCheck).length;
       await management.tick();
       await management.settle();
       const journal = fleet.heartbeats.at(-1)?.upgrade.journal ?? "";
@@ -431,7 +324,7 @@ describe("the product's chart signature, checked before anything is touched", ()
         "does not verify with this install's chart key",
       );
       expect(journal).toContain("no matching signatures");
-      expect(requests()).toBe(asked);
+      expect(c.requests.filter(askedToCheck).length).toBe(asked);
       fleet.desired = null;
     },
     TEST_TIMEOUT_MS,
@@ -440,37 +333,32 @@ describe("the product's chart signature, checked before anything is touched", ()
   test(
     "a chart signed with the install's key is checked first, then pinned and installed",
     async () => {
-      const { kube, commands, objects } = cluster(new Set([SIGNED]));
+      const c = await cluster(new Set([SIGNED]));
       const ready = agent();
       const management = new ManagementAgent(
         ready,
-        kube,
+        c.kube,
         new ManagementClient(url, ready.credentials),
         () => {},
       );
       await desire(SIGNED);
       await management.tick();
-      await until(() => pinnedProduct(objects) === SIGNED);
+      await until(() => pinnedProduct(c) === SIGNED);
 
-      expect(check(objects)?.spec.ref?.digest).toBe(SIGNED);
-      expect(pinnedProduct(objects)).toBe(SIGNED);
-      expect(objects.get(`${SOURCE}/openbot`)?.spec.verify).toEqual({
+      expect(check(c)?.spec.ref?.digest).toBe(SIGNED);
+      expect(pinnedProduct(c)).toBe(SIGNED);
+      expect(c.source("openbot")?.spec.verify).toEqual({
         provider: "cosign",
         secretRef: { name: "openbot-agent-cosign" },
       });
       // The check came first: Flux answered about the chart before the product's source moved.
-      const at = (match: (line: string) => boolean) =>
-        commands.findIndex((c) => match(c.join(" ")));
-      const checked = at(
-        (line) =>
-          line.includes("annotate") && line.includes("openbot-signature-check"),
-      );
-      const pinned = at(
-        (line) =>
-          line.includes("patch") &&
-          line.includes(` openbot --type=merge`) &&
-          line.includes(SIGNED) &&
-          line.includes(SOURCE),
+      const checked = c.requests.findIndex(askedToCheck);
+      const pinned = c.requests.findIndex(
+        (r) =>
+          r.verb === "patch" &&
+          r.kind === "OCIRepository" &&
+          r.name === "openbot" &&
+          JSON.stringify(r.body).includes(SIGNED),
       );
       expect(checked).toBeGreaterThanOrEqual(0);
       expect(pinned).toBeGreaterThan(checked);

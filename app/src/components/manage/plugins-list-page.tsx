@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import * as React from "react";
 import {
   IconApps,
   IconBrandGoogleDrive,
@@ -5,12 +8,9 @@ import {
   IconChevronRight,
   IconCircleCheck,
   IconPlug,
-  IconPlus,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import * as React from "react";
 import {
+  PageAddButton,
   PageEmpty,
   PageRows,
   PageSection,
@@ -22,7 +22,6 @@ import {
   usePendingRequestCounts,
 } from "@/components/plugins/access-requests";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -188,14 +187,9 @@ export function PluginsListPage({
        */
       action={
         mayAddServer ? (
-          <Button
-            render={(props) => <Link {...props} to="/admin/plugins/new" />}
-            size="sm"
-            variant="outline"
-          >
-            <IconPlus />
+          <PageAddButton link={{ to: "/admin/plugins/new" }}>
             Add custom MCP
-          </Button>
+          </PageAddButton>
         ) : undefined
       }
       description="Connect services for your company, then choose which Bots can use each service’s tools."

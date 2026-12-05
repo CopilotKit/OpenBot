@@ -1,8 +1,8 @@
 import type { Message } from "@ag-ui/core";
-import { IconX } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { IconX } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Questionnaire,
@@ -19,15 +19,25 @@ import {
   QuestionnaireTitle,
 } from "@/components/ui/questionnaire";
 import {
-  type ApprovalInboxData,
-  approvalInboxOptions,
+  type ApprovalQueueData,
+  approvalQueueOptions,
   dismissPersonQuestionMutationOptions,
 } from "@/lib/approvals";
 import { type Failure, failureSaid } from "@/lib/load-failure";
 import { ANSWER_PREFIX } from "@/lib/question-answer";
 import { queryClient } from "@/query-client";
 
-export type WaitingQuestion = ApprovalInboxData["questions"][number];
+export type WaitingQuestion = ApprovalQueueData["questions"][number];
+
+/**
+ * What the message box says while a question waits above it, and what a screen reader calls it:
+ * what the person sends next is their answer. Without it the box said "Ask anything" under the
+ * question, and a person reading the card looked for somewhere else to answer it.
+ */
+export const ANSWER_PROMPT = {
+  placeholder: "Type your answer…",
+  label: "Type your answer",
+} as const;
 
 /**
  * The question this conversation's Bot is waiting on, if one is: the newest open question asked in
@@ -37,13 +47,13 @@ export function useConversationQuestion(
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {
-  const inbox = useQuery(approvalInboxOptions());
+  const inbox = useQuery(approvalQueueOptions());
   return conversationQuestion(inbox.data, channelId, threadId);
 }
 
 /** The newest open question asked in this conversation, from an inbox read. */
 export function conversationQuestion(
-  inbox: ApprovalInboxData | undefined,
+  inbox: ApprovalQueueData | undefined,
   channelId: string,
   threadId: string,
 ): WaitingQuestion | undefined {
@@ -181,7 +191,7 @@ function QuestionParts({
             <QuestionnaireChoices className="gap-1.5">
               {part.options.map((option) => (
                 <QuestionnaireChoice
-                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card dark:bg-card"
+                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card"
                   key={option}
                   value={option}
                 >
@@ -192,7 +202,7 @@ function QuestionParts({
           ) : null}
           <QuestionnaireInput
             aria-label={`${part.header}, in your own words`}
-            className="min-h-9 bg-card dark:bg-card"
+            className="min-h-9 bg-card"
             placeholder={
               part.options ? "Or answer in your own words" : "Your answer"
             }
@@ -259,11 +269,11 @@ export function QuestionNotice({
           <span className="font-medium text-foreground">{botName}</span> is
           waiting on your answer
         </p>
-        <p className="whitespace-pre-wrap text-sm leading-snug">
+        <p className="whitespace-pre-wrap text-sm leading-snug [overflow-wrap:anywhere]">
           {question.question}
         </p>
         {question.why ? (
-          <p className="whitespace-pre-wrap text-muted-foreground text-sm">
+          <p className="whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">
             {question.why}
           </p>
         ) : null}

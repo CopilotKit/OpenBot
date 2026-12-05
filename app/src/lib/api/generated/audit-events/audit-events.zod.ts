@@ -34,12 +34,22 @@ export const listAuditEventsQueryExcludeEventTypeRegExp = new RegExp(
 export const listAuditEventsQueryExcludeCallsMax = 4096;
 
 export const listAuditEventsQueryExcludeCallsRegExp = new RegExp("^[^\\x00]*$");
+export const listAuditEventsQueryChangeOutcomeMax = 4096;
+
+export const listAuditEventsQueryChangeOutcomeRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const listAuditEventsQueryActorUserIdMax = 4096;
 
 export const listAuditEventsQueryActorUserIdRegExp = new RegExp("^[^\\x00]*$");
 export const listAuditEventsQueryInitiatorKindMax = 4096;
 
 export const listAuditEventsQueryInitiatorKindRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const listAuditEventsQueryCredentialKindMax = 4096;
+
+export const listAuditEventsQueryCredentialKindRegExp = new RegExp(
   "^[^\\x00]*$",
 );
 export const listAuditEventsQueryTargetTypeMax = 4096;
@@ -102,6 +112,14 @@ export const ListAuditEventsQueryParams = zod.object({
     .describe(
       "Leave out the app calls of these tools that succeeded, separated by commas: calls whose change has an event of its own. A call that failed is kept.",
     ),
+  changeOutcome: zod
+    .string()
+    .max(listAuditEventsQueryChangeOutcomeMax)
+    .regex(listAuditEventsQueryChangeOutcomeRegExp)
+    .optional()
+    .describe(
+      "Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.",
+    ),
   actorUserId: zod
     .string()
     .max(listAuditEventsQueryActorUserIdMax)
@@ -114,7 +132,15 @@ export const ListAuditEventsQueryParams = zod.object({
     .regex(listAuditEventsQueryInitiatorKindRegExp)
     .optional()
     .describe(
-      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.",
+      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
+    ),
+  credentialKind: zod
+    .string()
+    .max(listAuditEventsQueryCredentialKindMax)
+    .regex(listAuditEventsQueryCredentialKindRegExp)
+    .optional()
+    .describe(
+      "Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.",
     ),
   targetType: zod
     .string()
@@ -207,13 +233,25 @@ export const ListAuditEventsResponse = zod.object({
           initiatorKind: zod
             .string()
             .describe(
-              "What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.",
+              "What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company's directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.",
             ),
           initiatorId: zod
             .string()
             .nullable()
             .describe(
-              "Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.",
+              "Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.",
+            ),
+          credentialKind: zod
+            .string()
+            .nullish()
+            .describe(
+              "What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot's own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.",
+            ),
+          credentialId: zod
+            .string()
+            .nullish()
+            .describe(
+              "Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.",
             ),
           eventType: zod
             .string()
@@ -280,6 +318,11 @@ export const exportAuditEventsQueryExcludeCallsMax = 4096;
 export const exportAuditEventsQueryExcludeCallsRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const exportAuditEventsQueryChangeOutcomeMax = 4096;
+
+export const exportAuditEventsQueryChangeOutcomeRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
 export const exportAuditEventsQueryActorUserIdMax = 4096;
 
 export const exportAuditEventsQueryActorUserIdRegExp = new RegExp(
@@ -288,6 +331,11 @@ export const exportAuditEventsQueryActorUserIdRegExp = new RegExp(
 export const exportAuditEventsQueryInitiatorKindMax = 4096;
 
 export const exportAuditEventsQueryInitiatorKindRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+export const exportAuditEventsQueryCredentialKindMax = 4096;
+
+export const exportAuditEventsQueryCredentialKindRegExp = new RegExp(
   "^[^\\x00]*$",
 );
 export const exportAuditEventsQueryTargetTypeMax = 4096;
@@ -335,6 +383,14 @@ export const ExportAuditEventsQueryParams = zod.object({
     .describe(
       "Leave out the app calls of these tools that succeeded, separated by commas: calls whose change has an event of its own. A call that failed is kept.",
     ),
+  changeOutcome: zod
+    .string()
+    .max(exportAuditEventsQueryChangeOutcomeMax)
+    .regex(exportAuditEventsQueryChangeOutcomeRegExp)
+    .optional()
+    .describe(
+      "Also the events whose change did not simply happen, whatever their type, separated by commas: `failed` (it was tried and did not happen) or `unknown` (it was started and nobody could confirm how it ended). With `eventType`, an event matches either; every other filter still applies. Leaving it out changes nothing.",
+    ),
   actorUserId: zod
     .string()
     .max(exportAuditEventsQueryActorUserIdMax)
@@ -347,7 +403,15 @@ export const ExportAuditEventsQueryParams = zod.object({
     .regex(exportAuditEventsQueryInitiatorKindRegExp)
     .optional()
     .describe(
-      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory or handoff.",
+      "Events started in any of these ways, separated by commas: person, deployment, routine, responsibility, memory, handoff, directory or unknown.",
+    ),
+  credentialKind: zod
+    .string()
+    .max(exportAuditEventsQueryCredentialKindMax)
+    .regex(exportAuditEventsQueryCredentialKindRegExp)
+    .optional()
+    .describe(
+      "Events whose call was signed in in any of these ways, separated by commas: session, api-key or app-token. Events with none recorded match none of them.",
     ),
   targetType: zod
     .string()
@@ -568,6 +632,12 @@ export const AskAuditEventsResponse = zod
         bot: zod.string().optional().describe("One Bot, by id."),
         actorUserId: zod.string().optional(),
         initiatorKind: zod.array(zod.string()).optional(),
+        credentialKind: zod
+          .array(zod.string())
+          .optional()
+          .describe(
+            "How the call was signed in, any of them: session, api-key or app-token.",
+          ),
         app: zod.array(zod.string()).optional(),
         tool: zod.array(zod.string()).optional(),
         effect: zod
@@ -706,13 +776,25 @@ export const ListDeploymentAuditEventsResponse = zod.object({
           initiatorKind: zod
             .string()
             .describe(
-              "What started it: person, deployment, routine, responsibility, memory or handoff. Read back as it was written, so an event from a later release may name another.",
+              "What started it: person, deployment, routine, responsibility, memory, handoff, directory (a company's directory, by SCIM) or unknown (nothing recorded what started it, which is never a person). Read back as it was written, so an event from a later release may name another.",
             ),
           initiatorId: zod
             .string()
             .nullable()
             .describe(
-              "Which routine, responsibility, memory or Bot started it. Null when a person or the deployment did.",
+              "Which routine, responsibility, memory, Bot or directory started it. Null when a person or the deployment did, or nothing recorded what did.",
+            ),
+          credentialKind: zod
+            .string()
+            .nullish()
+            .describe(
+              "What signed in the request it was written in: session (a person signed in to OpenBot), api-key or app-token (one of OpenBot's own apps). Read back as it was written, so an event from a later release may name another. Null where no request was signed in, such as a routine or a sweep, and on events from before it was recorded. Absent from servers older than this field.",
+            ),
+          credentialId: zod
+            .string()
+            .nullish()
+            .describe(
+              "Which API key, by its id, or which app, by its client id, made the call; for a session, the session's id. Never a key or a token. Null where credentialKind is.",
             ),
           eventType: zod
             .string()

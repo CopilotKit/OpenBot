@@ -14,6 +14,7 @@ import type {
   BotApp,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { HINTED_STALE_MS, hintsSent } from "@/lib/live/hinted";
 
 /**
  * What each work app is for the person looking, on one Bot, and the requests they file when only an
@@ -411,15 +412,18 @@ export function appAccessInboxQueryOptions(enabled: boolean, app?: string) {
 export const INBOX_POLL_MS = 30_000;
 
 /**
- * Every waiting request, kept fresh for as long as OpenBot is open: read again on a timer, out of
- * sight too, and when the window comes back to the front. The same key as the whole inbox, so the
- * Admin sidebar's count, the Requests on Admin, Apps, and the notice for a new request read one
- * answer. One watcher holds it (`AccessRequestWatch`); everything else reads what it keeps.
+ * Every waiting request, kept fresh for as long as OpenBot is open: read again when the server says a
+ * request was made or decided (its `grants` hint, heard out of sight too, which is when a notice is
+ * worth raising), and when the window comes back to the front. On a server that sends no such hint
+ * it is read on a timer, out of sight too, as before. The same key as the whole inbox, so the Admin
+ * sidebar's count, the Requests on Admin, Apps, and the notice for a new request read one answer. One
+ * watcher holds it (`AccessRequestWatch`); everything else reads what it keeps.
  */
 export function liveAppAccessInboxQueryOptions(enabled: boolean) {
   return queryOptions({
     ...appAccessInboxQueryOptions(enabled),
-    refetchInterval: INBOX_POLL_MS,
+    staleTime: HINTED_STALE_MS,
+    refetchInterval: () => (hintsSent("grants") ? false : INBOX_POLL_MS),
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: true,
   });

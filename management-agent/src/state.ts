@@ -19,13 +19,17 @@
 import { z } from "zod";
 import type { PromotionJournal } from "../../shared/kubernetes-promotion";
 import type { AcceptedDesiredState } from "../../shared/management-contract";
-import type { Kube } from "./kube";
+import { CONFIG_MAP, type Kube } from "./kube";
 
 const AcceptedDesired = z.strictObject({
   installId: z.uuid(),
   counter: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   signature: z.base64(),
 });
+
+function parseDesired(value: string | undefined) {
+  return value ? AcceptedDesired.parse(JSON.parse(value)) : null;
+}
 
 const Release = z.strictObject({
   version: z.string(),
@@ -90,7 +94,7 @@ export class StateStore {
   private async data() {
     const map = await this.kube.get<{ data?: Record<string, string> }>(
       this.namespace,
-      "configmap",
+      CONFIG_MAP,
       this.name,
     );
     return map?.data ?? {};
@@ -100,6 +104,17 @@ export class StateStore {
     state: AgentState;
     journal: PromotionJournal | null;
   }> {
+    const { state, journal } = await this.snapshot();
+    return { state, journal };
+  }
+
+  /** State, journal and the last desired state accepted, from one read of the ConfigMap. The
+   * desired state is read as `readDesired` reads it: an unreadable one throws when it is used. */
+  async snapshot(): Promise<{
+    state: AgentState;
+    journal: PromotionJournal | null;
+    desired: () => AcceptedDesiredState | null;
+  }> {
     const data = await this.data();
     return {
       state: data["state.json"]
@@ -108,6 +123,7 @@ export class StateStore {
       journal: data["journal.json"]
         ? (JSON.parse(data["journal.json"]) as PromotionJournal)
         : null,
+      desired: () => parseDesired(data["desired.json"]),
     };
   }
 
@@ -136,8 +152,7 @@ export class StateStore {
 
   /** The last signed desired state accepted, or null when none was (or a person removed it). */
   async readDesired(): Promise<AcceptedDesiredState | null> {
-    const value = (await this.data())["desired.json"];
-    return value ? AcceptedDesired.parse(JSON.parse(value)) : null;
+    return parseDesired((await this.data())["desired.json"]);
   }
 
   /**
@@ -147,9 +162,9 @@ export class StateStore {
   saveDesired(accepted: AcceptedDesiredState) {
     return this.serialized(async () => {
       const value = `${JSON.stringify(AcceptedDesired.parse(accepted), null, 2)}\n`;
-      const map = await this.kube.get(this.namespace, "configmap", this.name);
+      const map = await this.kube.get(this.namespace, CONFIG_MAP, this.name);
       if (map)
-        await this.kube.patch(this.namespace, "configmap", this.name, {
+        await this.kube.patch(this.namespace, CONFIG_MAP, this.name, {
           data: { "desired.json": value },
         });
       else await this.write({ "desired.json": value });

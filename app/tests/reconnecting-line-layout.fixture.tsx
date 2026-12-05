@@ -1,0 +1,145 @@
+import type { Message } from "@ag-ui/core";
+import {
+  AbstractAgent,
+  type BaseEvent,
+  CopilotKitProvider,
+  EventType,
+  type RunAgentInput,
+} from "@copilotkit/react-core/v2";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Observable, ReplaySubject } from "rxjs";
+import { ConversationView } from "@/components/channels/conversation-view";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useReconnecting } from "@/lib/copilot/reconnecting";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+
+/**
+ * A conversation whose Bot's model connection drops, as a page of its own for
+ * reconnecting-line-layout.test.tsx to bundle and load in a browser: the real conversation view and
+ * transcript, and a real AG-UI agent read by `useReconnecting`, as the conversation screen reads it.
+ * The test says what the run sends next with `window.__say(step)`.
+ *
+ * `?theme=dark` draws it in the dark theme.
+ */
+type Step = "dropped" | "back" | "words" | "more" | "finished";
+type Page = Window & { __say: (step: Step) => void };
+const page = window as unknown as Page;
+setCurrentOrganization("default");
+
+if (new URLSearchParams(location.search).get("theme") === "dark") {
+  document.documentElement.classList.add("dark");
+}
+
+class DroppingBot extends AbstractAgent {
+  private said = new ReplaySubject<BaseEvent>();
+  private ids = { threadId: "thread-1", runId: "run-1" };
+  constructor() {
+    super({
+      agentId: "bot",
+      threadId: "thread-1",
+      initialMessages: [
+        {
+          id: "asked",
+          role: "user",
+          content: "Summarize this quarter's numbers for the board.",
+        },
+      ],
+    });
+  }
+  run(input: RunAgentInput): Observable<BaseEvent> {
+    this.ids = { threadId: input.threadId, runId: input.runId };
+    this.say({ type: EventType.RUN_STARTED, ...this.ids });
+    return new Observable<BaseEvent>((subscriber) => {
+      const hearing = this.said.subscribe(subscriber);
+      return () => hearing.unsubscribe();
+    });
+  }
+  say(event: Record<string, unknown>) {
+    this.said.next(event as unknown as BaseEvent);
+  }
+  step(step: Step) {
+    if (step === "dropped")
+      this.say({
+        type: EventType.CUSTOM,
+        name: "openbot.reconnecting",
+        value: { attempt: 1, attempts: 4, retryInMs: 2000 },
+      });
+    if (step === "back")
+      this.say({
+        type: EventType.CUSTOM,
+        name: "openbot.reconnected",
+        value: {},
+      });
+    if (step === "words" || step === "more") {
+      const messageId = `said-${step}`;
+      this.say({
+        type: EventType.TEXT_MESSAGE_START,
+        messageId,
+        role: "assistant",
+      });
+      this.say({
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        messageId,
+        delta:
+          step === "words"
+            ? "Revenue grew 12% on last quarter, led by the two new enterprise contracts."
+            : "Costs held flat.",
+      });
+      this.say({ type: EventType.TEXT_MESSAGE_END, messageId });
+    }
+    if (step === "finished") {
+      this.say({ type: EventType.RUN_FINISHED, ...this.ids });
+      this.said.complete();
+    }
+  }
+}
+
+const bot = new DroppingBot();
+page.__say = (step) => bot.step(step);
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+
+function Conversation() {
+  const reconnecting = useReconnecting(bot);
+  const [messages, setMessages] = useState<Message[]>(() => [...bot.messages]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const subscription = bot.subscribe({
+      onRunInitialized: () => setBusy(true),
+      onRunFinalized: () => setBusy(false),
+      onMessagesChanged: ({ messages: now }) => setMessages([...now]),
+    });
+    void bot.runAgent().catch(() => undefined);
+    return () => subscription.unsubscribe();
+  }, []);
+  return (
+    <ConversationView
+      busy={busy}
+      channelId="channel-1"
+      messages={messages}
+      onSubmit={async () => {}}
+      pending={busy}
+      reconnecting={reconnecting}
+      stoppable={busy}
+    />
+  );
+}
+
+const root = document.getElementById("root");
+if (root) {
+  createRoot(root).render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider runtimeUrl="/api/copilotkit">
+        <TooltipProvider>
+          <div className="flex h-svh flex-col bg-background text-foreground">
+            <Conversation />
+          </div>
+        </TooltipProvider>
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+}

@@ -51,6 +51,47 @@ const watch = Bun.YAML.parse(
   readFileSync(join(WORKFLOWS, "ci-watch.yml"), "utf8"),
 ) as { on: { workflow_run: { workflows: string[] } } };
 
+type Leg = Record<string, unknown>;
+
+/**
+ * A matrix's legs as GitHub builds them: every combination of its arrays, less the `exclude`
+ * entries, then each `include` entry added to every leg whose values it keeps, or as a leg of its
+ * own when it keeps none. `include` and `exclude` are lists of legs, not axes.
+ */
+function legs(matrix: Record<string, unknown> | undefined): Leg[] {
+  const axes = Object.entries(matrix ?? {}).filter(
+    (entry): entry is [string, unknown[]] =>
+      entry[0] !== "include" &&
+      entry[0] !== "exclude" &&
+      Array.isArray(entry[1]),
+  );
+  const keys = new Set(axes.map(([key]) => key));
+  let built: Leg[] =
+    axes.length === 0
+      ? []
+      : axes.reduce<Leg[]>(
+          (legsSoFar, [key, values]) =>
+            legsSoFar.flatMap((leg) =>
+              values.map((value) => ({ ...leg, [key]: value })),
+            ),
+          [{}],
+        );
+  const matches = (leg: Leg, entry: Leg) =>
+    Object.entries(entry).every(([key, value]) => leg[key] === value);
+  const excluded = (matrix?.exclude ?? []) as Leg[];
+  built = built.filter((leg) => !excluded.some((entry) => matches(leg, entry)));
+  for (const entry of (matrix?.include ?? []) as Leg[]) {
+    const kept = built.filter((leg) =>
+      Object.entries(entry).every(
+        ([key, value]) => !keys.has(key) || leg[key] === value,
+      ),
+    );
+    if (kept.length > 0) for (const leg of kept) Object.assign(leg, entry);
+    else built.push({ ...entry });
+  }
+  return built.length > 0 ? built : [{}];
+}
+
 /**
  * The budget names a job reports under: its matrix expanded where the name uses it, and where a
  * part of the name is known only once the run starts, the wildcard every leg shares.
@@ -58,23 +99,38 @@ const watch = Bun.YAML.parse(
 function names(id: string, job: Job): string[] {
   const name = job.name ?? id;
   if (!name.includes(EXPRESSION)) return [name];
-  const [key, values] = Object.entries(job.strategy?.matrix ?? {})[0] ?? [];
-  const expanded = Array.isArray(values)
-    ? values.map((value) =>
-        name
-          .replaceAll(`${EXPRESSION} matrix.${key} }}`, String(value))
-          .replaceAll(
-            `${EXPRESSION} strategy.job-total }}`,
-            String(values.length),
-          ),
+  const all = legs(job.strategy?.matrix as Record<string, unknown>);
+  const expanded = all.map((leg) =>
+    Object.entries(leg)
+      .reduce(
+        (value, [key, choice]) =>
+          value.replaceAll(`${EXPRESSION} matrix.${key} }}`, String(choice)),
+        name,
       )
-    : [name];
+      .replaceAll(`${EXPRESSION} strategy.job-total }}`, String(all.length)),
+  );
   return [
     ...new Set(
       expanded.map((n) => (n.includes(EXPRESSION) ? wildcard(n) : jobKey(n))),
     ),
   ];
 }
+
+describe("a job's matrix legs", () => {
+  test("include and exclude are lists of legs, not axes", () => {
+    expect(legs({ shard: [1, 2] })).toEqual([{ shard: 1 }, { shard: 2 }]);
+    expect(
+      legs({ os: ["a", "b"], shard: [1, 2], exclude: [{ os: "b", shard: 2 }] }),
+    ).toHaveLength(3);
+    // An entry keeping a leg's values extends it; one keeping none is a leg of its own.
+    expect(
+      legs({
+        shard: [1, 2],
+        include: [{ shard: 1, big: true }, { shard: 3 }],
+      }),
+    ).toEqual([{ shard: 1, big: true }, { shard: 2 }, { shard: 3 }]);
+  });
+});
 
 describe("every job has a time limit", () => {
   for (const file of files) {

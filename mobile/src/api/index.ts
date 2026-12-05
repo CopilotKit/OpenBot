@@ -40,12 +40,14 @@ export {
   ApiError,
   chooseOrganization,
   DEPLOYMENT_ORGANIZATION_ID,
-  readDeployment,
   ME,
   ORGANIZATION_ID,
+  onOrganizationMoved,
   organizationAddress,
   organizationChoices,
   organizationsHeld,
+  readDeployment,
+  rereadOrganizations,
   setSignedInPerson,
 } from "./request";
 

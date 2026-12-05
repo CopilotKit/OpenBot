@@ -162,7 +162,9 @@ export type ContentToBackground = z.infer<typeof contentToBackgroundSchema>;
  * `background.capture` says whether a frame captures, and, for a tab the recording follows, what its recording mark
  * shows (content/indicator.ts): `site` is the site the tab shows, `excluded` that the person keeps it out of their
  * recordings (nothing there is captured), and `narrating` whether the Recorder hears them now (absent where it does not
- * hear them itself). Without `site`, no mark: nothing is being recorded in the tab.
+ * hear them itself). Without `site`, no mark: nothing is being recorded in the tab. `idle`: no recording follows the
+ * tab (it stopped, or never took the tab), so the frame closes its port until the service worker injects it again
+ * (content/port.ts): an open port would wake the worker each time Chrome stops it.
  */
 export type BackgroundToContent =
   | {
@@ -172,6 +174,7 @@ export type BackgroundToContent =
       site?: string;
       excluded?: boolean;
       narrating?: boolean;
+      idle?: true;
     }
   | { type: "background.notice"; show: boolean; actions: number };
 

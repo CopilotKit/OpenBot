@@ -16,9 +16,12 @@ import {
   DESIRED_STATE_TTL_SECONDS,
   type DesiredState,
   HEARTBEAT_PATH,
+  HELD_MANIFEST_HEADER,
   Heartbeat,
   HeartbeatReply,
+  heldManifestDigest,
   type MaintenanceWindow,
+  replyFor,
   type SignedDesiredState,
   signCommand,
   signDesiredState,
@@ -157,6 +160,10 @@ export function makePki(installId: string, hosts: string[]): TestPki {
 
 export class FakeManagementService {
   readonly heartbeats: Heartbeat[] = [];
+  /** The held manifest each heartbeat named (`HELD_MANIFEST_HEADER`), null where it named none. */
+  readonly held: (string | null)[] = [];
+  /** The size of each heartbeat reply's body, in bytes. */
+  readonly replyBytes: number[] = [];
   readonly results: CommandResult[] = [];
   readonly refused: string[] = [];
   desired: DesiredState | null = null;
@@ -283,6 +290,10 @@ export class FakeManagementService {
         return new Response("refused", { status: 400 });
       }
       this.heartbeats.push(parsed.data);
+      const held = heldManifestDigest(
+        request.headers.get(HELD_MANIFEST_HEADER),
+      );
+      this.held.push(held);
       const signed =
         this.signedDesired === undefined
           ? await this.signDesired()
@@ -297,12 +308,33 @@ export class FakeManagementService {
         paused: this.paused,
         commands: this.pending.splice(0),
       };
+      const full = HeartbeatReply.parse(reply);
+      // The signed desired state is one the service would sign (`signedDesired` is any value a
+      // test sends in its place), so `replyFor` sees it only when it parses as one.
+      const parsedSigned =
+        HeartbeatReply.shape.commands.element.safeParse(signed);
+      const lean = replyFor(
+        {
+          ...full,
+          commands: parsedSigned.success
+            ? [...full.commands, parsedSigned.data]
+            : full.commands,
+        },
+        held,
+      );
       const sent: { [key: string]: unknown; commands: unknown[] } = {
-        ...HeartbeatReply.parse(reply),
-        commands: [...reply.commands, ...(signed === null ? [] : [signed])],
+        ...lean,
+        commands:
+          parsedSigned.success || signed === null
+            ? lean.commands
+            : [...lean.commands, signed],
       };
       this.tamper?.(sent);
-      return Response.json(sent);
+      const text = JSON.stringify(sent);
+      this.replyBytes.push(new TextEncoder().encode(text).byteLength);
+      return new Response(text, {
+        headers: { "content-type": "application/json" },
+      });
     }
     const result = url.pathname.match(/^\/v1\/commands\/([^/]+)\/result$/);
     if (request.method === "POST" && result) {

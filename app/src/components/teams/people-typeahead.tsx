@@ -287,7 +287,7 @@ export function PeopleTypeahead({
       {open ? (
         <div
           aria-busy={fetching || undefined}
-          className="overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10"
+          className="overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
           data-slot="people-typeahead-results"
         >
           {found.error && !found.data ? (

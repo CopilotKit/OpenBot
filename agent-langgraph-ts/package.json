@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.5",
+    "rxjs": "7.8.1",
     "typescript": "5.9.3"
   }
 }

@@ -184,7 +184,6 @@ test("a finished turn folds its steps and what it said on the way into one Worke
   ).toBe(1);
   const fold = row.querySelector("details");
   expect(fold?.open).toBe(false);
-  expect(fold?.textContent).toContain(NARRATION);
   // The answer stands on its own, after the row.
   const answer = view.getByText(ANSWER);
   expect(row.contains(answer)).toBe(false);
@@ -192,9 +191,10 @@ test("a finished turn folds its steps and what it said on the way into one Worke
     row.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 
-  // It opens to the steps.
+  // It opens to the steps and the line said on the way, drawn once it is opened.
   await userEvent.click(view.getByText("Worked for 52s"));
   expect(fold?.open).toBe(true);
+  await waitFor(() => expect(fold?.textContent).toContain(NARRATION));
 });
 
 test("a turn the server has not listed says how many steps it took", async () => {

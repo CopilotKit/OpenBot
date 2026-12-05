@@ -1,5 +1,64 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>CopilotKit/renovate"],
-  "dependencyDashboard": false
+  "dependencyDashboard": false,
+  "enabledManagers": ["github-actions", "bun"],
+  "constraints": { "bun": "1.4.3" },
+  "prBodyTemplate": "{{{header}}}{{{table}}}{{{warnings}}}{{{notes}}}\n\n## Changelog\n\nnone\n\n## Upstream release notes\n\n{{{changelogs}}}{{{configDescription}}}{{{controls}}}{{{footer}}}",
+  "packageRules": [
+    {
+      "description": "The shared preset turns on automerge for GitHub Actions, which makes Renovate rebase the branch every time main moves. main needs a review and dismisses it on every push, so the pull request never merged and ran full CI on every push to main: 1,087 rebases of one pull request in November. Rebase only on a conflict, touch the branch only inside the preset's schedule, and let GitHub's auto-merge put it in the merge queue once it has its review.",
+      "matchManagers": ["github-actions"],
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "A new runner image (macos-15 to 26, ubuntu-24.04 to 26.04) changes the toolchain every job runs on, so it gets a pull request of its own and is never merged automatically.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "GitHub runner images",
+      "groupSlug": "github-runner-images",
+      "automerge": false
+    },
+    {
+      "description": "The shared preset leaves npm packages alone. Here the bun manager is on for one thing only, the group below: every other package stays as it is.",
+      "matchManagers": ["bun"],
+      "enabled": false
+    },
+    {
+      "description": "One pull request a week that moves the CopilotKit packages and the Vercel AI SDK to their newest minor or patch release, three days old at least so we are never the first to take one, with bun.lock. Labelled full-ci so CI plans every job, and the merge queue runs everything again before it lands. Majors stay a decision for a person: ai 7 needs @ai-sdk/* 4 and code changes.",
+      "matchManagers": ["bun"],
+      "matchFileNames": [
+        "package.json",
+        "app/package.json",
+        "shared/package.json",
+        "extension/package.json",
+        "management-agent/package.json",
+        "tokens/package.json"
+      ],
+      "matchPackageNames": ["@copilotkit/**", "ai", "@ai-sdk/**"],
+      "enabled": true,
+      "groupName": "CopilotKit runtime and AI SDK",
+      "groupSlug": "copilotkit-and-ai-sdk",
+      "schedule": ["* 20-23 * * 2", "* 0-3 * * 3"],
+      "minimumReleaseAge": "3 days",
+      "internalChecksFilter": "strict",
+      "rebaseWhen": "conflicted",
+      "updateNotScheduled": false,
+      "labels": ["full-ci"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Majors stay a decision for a person. This is its own rule because the one above has to enable the packages before their releases are looked up, and an update type is only known after.",
+      "matchManagers": ["bun"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
 }

@@ -23,6 +23,7 @@ import type {
   UpdateMemoryRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { hinted } from "@/lib/live/hinted";
 import { everyPage } from "@/lib/routines/queries";
 
 /** Memory is always the signed-in person's own: the API addresses them as `me`. */
@@ -56,6 +57,8 @@ export const memoriesQueryOptions = () =>
         });
         return { items: page.memories, nextCursor: page.nextCursor };
       }),
+    // Read again when the server says the person's memory changed (`memory`), not on a timer.
+    ...hinted("memory"),
   });
 
 /** Every source the person's Bots read facts in from. */
@@ -70,7 +73,9 @@ export const memorySourcesQueryOptions = () =>
         });
         return { items: page.sources, nextCursor: page.nextCursor };
       }),
-    refetchInterval: 15_000,
+    // A source's read moving on (synced, failed) is announced as a `memory` change: read again then,
+    // not every fifteen seconds.
+    ...hinted("memory"),
   });
 
 /** The read actions one Bot could read facts in from. */

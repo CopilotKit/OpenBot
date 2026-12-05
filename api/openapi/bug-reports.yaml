@@ -1,0 +1,621 @@
+# Bug reports: a person telling OpenBot's people that something went wrong, from the app. They say
+# what happened and what they expected, and may add a screenshot or a file. The server adds what
+# support needs to find the problem by itself, as the report is made: versions, the organization's
+# admins, the person's recent runs and the app's recent failed requests. None of that is ever
+# answered here: a person reads back only what they wrote, its status and their files.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/bug-reports:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Bug reports]
+      operationId: createBugReport
+      summary: Report a bug
+      description: >-
+        Report something that went wrong. The person says what happened
+        (whatHappened) and, if they like, what they expected, and may add up
+        to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text
+        (plain text, a log or JSON). A file may be up to 10 MB, and the files
+        together up to 25 MB; a larger one is refused with 413 and
+        PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is
+        read from its bytes, never
+        from its name or the type it was sent as, and a file of any other
+        type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is stored
+        without its metadata (EXIF, GPS and the like).
+
+
+        The app sends the page the person was on (pageUrl, its path with no
+        query) and what it knows of itself (client): its version, whether it
+        is the web app or OpenBot Desktop, the browser, and the requests that
+        failed in the last few minutes, by their X-Request-Id. The server
+        adds the rest itself, at the moment the report is made: OpenBot's
+        version, the person's runs in the last 30 minutes and how each
+        ended, and the organization's admins. None of it is answered back,
+        here or by getBugReport: it is for the people who look into the
+        report. Nothing secret and nothing anybody wrote in a conversation
+        is kept with it.
+
+
+        A person may report up to 10 bugs an hour; more is refused with 429
+        and RATE_LIMITED. The report starts as received.
+      security:
+        - webSession: []
+        - appOAuth: [bug-reports:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CreateBugReportRequest'
+            encoding:
+              client:
+                contentType: application/json
+      responses:
+        '201':
+          description: The report, received.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Location:
+              description: The report's address (getBugReport).
+              schema:
+                type: string
+              example: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugReport'
+              examples:
+                received:
+                  $ref: '#/components/examples/BugReportReceived'
+        '400':
+          $ref: '#/components/responses/InvalidBugReport'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/BugReportAttachmentType'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    get:
+      tags: [Bug reports]
+      operationId: listBugReports
+      summary: List bug reports
+      description: >-
+        The caller's own reports, newest first, each with its status, so a
+        person can see where each one stands. An admin may ask for every
+        report in the organization with scope=organization; anybody else is
+        refused that with 403. A missing cursor starts at the newest, and
+        nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [bug-reports:read]
+        - apiKey: []
+      parameters:
+        - name: scope
+          in: query
+          description: >-
+            mine (the default) for the caller's own reports; organization for
+            everybody's, for an admin.
+          schema:
+            type: string
+            enum: [mine, organization]
+            default: mine
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of reports.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugReportPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BugReportPageLast'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bug-reports/{reportId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BugReportId'
+    get:
+      tags: [Bug reports]
+      operationId: getBugReport
+      summary: Read a bug report
+      description: >-
+        One report: what the person wrote, its status and its files. Only
+        the person who made it and the organization's admins can read it;
+        to anybody else it is not found, the same answer as a report that
+        does not exist.
+      security:
+        - webSession: []
+        - appOAuth: [bug-reports:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The report.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BugReport'
+              examples:
+                received:
+                  $ref: '#/components/examples/BugReportReceived'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BugReportNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bug-reports/{reportId}/attachments/{attachmentId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BugReportId'
+      - $ref: '#/components/parameters/BugReportAttachmentId'
+    get:
+      tags: [Bug reports]
+      operationId: downloadBugReportAttachment
+      summary: Download a file of a bug report
+      description: >-
+        The bytes of a file added to a report, as it was stored (a picture
+        without its metadata), always as a download: Content-Disposition
+        attachment, X-Content-Type-Options nosniff and a sandboxing
+        Content-Security-Policy, so a browser never shows it as a page. Only
+        the person who made the report and the organization's admins can
+        download it; to anybody else it is not found.
+      security:
+        - webSession: []
+        - appOAuth: [bug-reports:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The file's bytes.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Content-Disposition:
+              description: Always attachment, with the file's name.
+              schema:
+                type: string
+              example: attachment; filename="screenshot.png"
+            X-Content-Type-Options:
+              description: Always nosniff.
+              schema:
+                type: string
+                const: nosniff
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BugReportNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/BugReportsUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    BugReportId:
+      name: reportId
+      in: path
+      required: true
+      description: The report's id.
+      schema:
+        type: string
+        format: uuid
+      example: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+    BugReportAttachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      description: The attachment's id, from the report's attachments.
+      schema:
+        type: string
+        format: uuid
+      example: 5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
+  schemas:
+    CreateBugReportRequest:
+      type: object
+      required: [whatHappened]
+      properties:
+        whatHappened:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          pattern: \S
+          description: What went wrong, in the person's words.
+        expected:
+          type: string
+          maxLength: 4000
+          description: What they expected to happen instead. Optional.
+        pageUrl:
+          type: string
+          maxLength: 2048
+          pattern: ^/[^?#]*$
+          description: >-
+            The page of the app the person was on: its path alone, such as
+            /bots/b_123/conversations/c_456, with no query and no fragment.
+        client:
+          $ref: '#/components/schemas/BugReportClient'
+        attachments:
+          type: array
+          maxItems: 3
+          description: >-
+            Up to 3 files, each up to 10 MB and 25 MB together: PNG, JPEG,
+            WebP, GIF, PDF, plain text, a log or JSON, read from their bytes.
+          items:
+            type: string
+            format: binary
+    BugReportClient:
+      type: object
+      description: >-
+        What the app knows of itself, sent as JSON in the client part.
+        Everything in it is optional, and a field the server doesn't know is
+        ignored.
+      properties:
+        appVersion:
+          type: string
+          maxLength: 64
+          description: The app's own version, such as 1.2.8.
+        platform:
+          type: string
+          enum: [web, desktop]
+          description: web for the web app in a browser, desktop for OpenBot Desktop.
+        userAgent:
+          type: string
+          maxLength: 512
+          description: The browser's user agent.
+        recentFailures:
+          type: array
+          maxItems: 20
+          description: >-
+            The app's requests to OpenBot that failed in the last few
+            minutes, newest first. The server matches each to its own record
+            by requestId.
+          items:
+            $ref: '#/components/schemas/BugReportClientFailure'
+    BugReportClientFailure:
+      type: object
+      description: One request of the app's that failed.
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When it failed.
+        method:
+          type: string
+          maxLength: 16
+          description: The request's method, such as POST.
+        path:
+          type: string
+          maxLength: 2048
+          description: The request's path, with no query.
+        status:
+          type: integer
+          minimum: 0
+          maximum: 599
+          description: The status it was answered with; 0 when it was never answered.
+        requestId:
+          type: string
+          maxLength: 128
+          description: The X-Request-Id it was answered with, or its problem's requestId.
+        code:
+          type: string
+          maxLength: 128
+          description: Its problem's code, where it had one.
+    BugReportStatus:
+      type: string
+      description: >-
+        Where a report stands: received (it arrived and nobody has looked at
+        it yet), looked-at (somebody is looking into it), fixed (a fix is
+        made) or closed (nothing more will be done). A later OpenBot may add
+        a status; read one you don't know as received.
+      x-extensible-enum: [received, looked-at, fixed, closed]
+    BugReportReporter:
+      type: object
+      description: The person who made the report.
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: [string, 'null']
+        email:
+          type: [string, 'null']
+    BugReportAttachment:
+      type: object
+      description: A file added to a report.
+      required: [id, name, contentType, bytes, url]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The file's name as it was sent, without any folders.
+        contentType:
+          type: string
+          minLength: 1
+          description: The type read from its bytes, such as image/png.
+        bytes:
+          type: integer
+          minimum: 0
+          description: Its size as stored.
+        url:
+          type: string
+          description: Where to download it (downloadBugReportAttachment).
+    BugReport:
+      type: object
+      description: >-
+        A bug report as the person who made it, and the organization's
+        admins, read it. What the server captured with it is never answered.
+      required:
+        - id
+        - number
+        - status
+        - whatHappened
+        - expected
+        - pageUrl
+        - reporter
+        - attachments
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          minimum: 1
+          description: >-
+            The report's number, counted up across this OpenBot, the one to
+            quote when talking about it.
+        status:
+          $ref: '#/components/schemas/BugReportStatus'
+        whatHappened:
+          type: string
+          minLength: 1
+        expected:
+          type: [string, 'null']
+        pageUrl:
+          type: [string, 'null']
+        reporter:
+          $ref: '#/components/schemas/BugReportReporter'
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/BugReportAttachment'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: When its status last changed, or when it was made.
+    BugReportPage:
+      type: object
+      required: [bugReports, nextCursor]
+      properties:
+        bugReports:
+          type: array
+          items:
+            $ref: '#/components/schemas/BugReport'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+  responses:
+    InvalidBugReport:
+      description: >-
+        A field is missing or malformed (VALIDATION_ERROR), or more than 3
+        files were sent (BUG_REPORT_TOO_MANY_ATTACHMENTS).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            noWhatHappened:
+              value:
+                type: https://open.bot/errors/validation-error
+                title: Request validation failed.
+                status: 400
+                detail: Say what went wrong.
+                code: VALIDATION_ERROR
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            tooManyFiles:
+              value:
+                type: https://open.bot/errors/bug-report-too-many-attachments
+                title: Too many files.
+                status: 400
+                detail: You can add up to 3 files to a bug report.
+                code: BUG_REPORT_TOO_MANY_ATTACHMENTS
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BugReportAttachmentType:
+      description: >-
+        A file is not a type a bug report takes, read from its bytes:
+        PNG, JPEG, WebP, GIF, PDF, plain text, a log or JSON.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notAllowed:
+              value:
+                type: https://open.bot/errors/bug-report-attachment-type
+                title: That type of file can't be added.
+                status: 415
+                detail: setup.png isn't a picture, a PDF or a text file. Add a screenshot (PNG, JPEG, WebP or GIF), a PDF, or a text, log or JSON file.
+                code: BUG_REPORT_ATTACHMENT_TYPE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BugReportNotFound:
+      description: >-
+        No report has that id in this organization, or the caller is neither
+        the person who made it nor an admin, or the report has no such file.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/bug-report-not-found
+                title: Bug report not found.
+                status: 404
+                detail: Couldn't find that bug report.
+                code: BUG_REPORT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BugReportsUnavailable:
+      description: OpenBot can't keep or read bug reports just now, such as while its file storage is unreachable.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/bug-reports-unavailable
+                title: Bug reports aren't available right now.
+                status: 503
+                detail: Couldn't send your bug report just now. Try again in a moment.
+                code: BUG_REPORTS_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BugReportReceived:
+      value:
+        id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+        number: 42
+        status: received
+        whatHappened: The Bot stopped answering halfway through and the page showed a red error.
+        expected: The Bot finishes its answer.
+        pageUrl: /bots/b_123/conversations/c_456
+        reporter:
+          id: usr_8d2f
+          name: Travis Example
+          email: travis@example.com
+        attachments:
+          - id: 5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
+            name: screenshot.png
+            contentType: image/png
+            bytes: 184320
+            url: /api/v2/organizations/default/bug-reports/0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f/attachments/5a1d9e2f-3b4c-4d6e-8f70-9a1b2c3d4e5f
+        createdAt: '2026-12-02T18:04:11.000Z'
+        updatedAt: '2026-12-02T18:04:11.000Z'
+    BugReportPageLast:
+      value:
+        bugReports:
+          - id: 0b6f3c1e-7d2a-4f5b-9c8e-1a2b3c4d5e6f
+            number: 42
+            status: looked-at
+            whatHappened: The Bot stopped answering halfway through and the page showed a red error.
+            expected: null
+            pageUrl: /bots/b_123/conversations/c_456
+            reporter:
+              id: usr_8d2f
+              name: Travis Example
+              email: travis@example.com
+            attachments: []
+            createdAt: '2026-12-02T18:04:11.000Z'
+            updatedAt: '2026-12-02T19:30:00.000Z'
+        nextCursor: null

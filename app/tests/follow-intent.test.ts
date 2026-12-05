@@ -75,6 +75,31 @@ test("a layout correction is not the person scrolling", () => {
   );
 });
 
+test("a layout correction the scroller took for the person asks for the end again", () => {
+  // The browser pulled the view up to fit a moment's shorter layout, and the scroller let go.
+  const letGo = { ...scroll(400, 1700, 800, false), letGoOfEnd: true };
+  expect(nextFollow(FOLLOWING, letGo)).toEqual({
+    state: FOLLOWING,
+    scrollToEnd: "auto",
+  });
+  // Paused, it stays paused: only the person brings it back.
+  expect(nextFollow(PAUSED, letGo)).toEqual({
+    state: PAUSED,
+    scrollToEnd: null,
+  });
+  // A scrollbar drag up is the person: it stops following, whatever the scroller did.
+  expect(nextFollow(FOLLOWING, { ...letGo, pointerDown: true }).state).toEqual(
+    PAUSED,
+  );
+  // Going down, or the scroller still holding on, is nothing to correct.
+  expect(
+    nextFollow(FOLLOWING, { ...scroll(1700, 400, 800), letGoOfEnd: true }),
+  ).toEqual({ state: FOLLOWING, scrollToEnd: null });
+  expect(
+    nextFollow(FOLLOWING, { ...scroll(400, 1700, 800), letGoOfEnd: false }),
+  ).toEqual({ state: FOLLOWING, scrollToEnd: null });
+});
+
 test("scrolling back down to within 80px resumes", () => {
   expect(nextFollow(PAUSED, scroll(900, 850, 60))).toEqual({
     state: FOLLOWING,

@@ -6,6 +6,8 @@ server is deterministic; these checks are protocol regressions, not live bot pro
 
 import asyncio
 import json
+import socket
+import struct
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -206,7 +208,11 @@ def boundary(monkeypatch):
                             )
                 if captured.get("text_with_tools"):
                     parts[0]["content"] = "Using the computer."
-            for part, reason in [*((part, None) for part in parts), ({}, finish)]:
+            cut = captured.get("cut")
+            frames = [*((part, None) for part in parts)]
+            if not cut:
+                frames.append(({}, finish))
+            for part, reason in frames:
                 chunk = {
                     "id": "response-proof",
                     "object": "chat.completion.chunk",
@@ -215,7 +221,24 @@ def boundary(monkeypatch):
                     "choices": [{"index": 0, "delta": part, "finish_reason": reason}],
                 }
                 self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+            if cut:
+                # The provider's stream breaks part way, after the call's arguments began: a TCP
+                # reset, as OpenBot Cloud's engine read one (`ECONNRESET`). No finish, no [DONE].
+                self.wfile.flush()
+                time.sleep(0.05)
+                self.connection.setsockopt(
+                    socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                )
+                self.connection.close()
+                self.close_connection = True
+                return
             self.wfile.write(b"data: [DONE]\n\n")
+
+        def finish(self):
+            try:
+                super().finish()
+            except OSError:
+                pass  # A connection this handler reset on purpose (`cut`).
 
         def log_message(self, *_args):
             pass
@@ -493,6 +516,35 @@ async def test_a_model_host_that_does_not_exist_is_told_the_same_way(boundary, m
         "OpenBot couldn't reach the AI model at openbot-model.invalid:48123. "
         "Check that it's running and the address is right."
     )
+
+
+@pytest.mark.asyncio
+async def test_a_stream_that_breaks_part_way_through_a_call_says_the_connection_dropped(boundary):
+    """Found on OpenBot Cloud, 2026-12-03: a Bot said a line and was writing a Google Slides deck
+    into a call's arguments when the provider's stream broke. The person read "The Bot stopped
+    before it finished answering. Try again." with no way on. The connection dropped, and the run
+    says so in the words the server tells as one, with Carry on (provider-refusal.ts)."""
+    boundary.update(text_with_tools=True, shape="interleaved", cut=True)
+    events = await run_protocol(
+        run_input(["GOOGLESLIDES_CREATE_SLIDES_MARKDOWN"]), allow_error=True
+    )
+    types = [event["type"] for event in events]
+    # What the person saw before it broke stays: the line and the call it was making.
+    assert "TEXT_MESSAGE_CONTENT" in types and "TOOL_CALL_START" in types, types
+    assert types.count("RUN_ERROR") == 1 and types[-1] == "RUN_ERROR", events[-1]
+    assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
+    assert events[-1]["metadata"] == {"errorCategory": "unknown"}
+    # An OpenAI-compatible base URL that is not OpenAI's names nobody.
+    assert events[-1]["message"] == (
+        "Connection dropped (ECONNRESET) before your model provider finished answering."
+    )
+    # Nothing ran: the call never finished, so it never reached OpenBot.
+    assert not boundary["callback"]
+
+    # Carry on: the next run answers.
+    boundary["cut"] = False
+    events = await run_protocol(run_input([]))
+    assert events[-1]["type"] == "RUN_FINISHED"
 
 
 def test_a_model_that_never_answers_in_time_is_unreachable_too():

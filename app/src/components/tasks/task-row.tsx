@@ -15,9 +15,9 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import {
   Item,
+  ItemActions,
   ItemContent,
   ItemDescription,
-  ItemFooter,
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
@@ -158,8 +158,9 @@ function canMarkDone(listed: ListedTask, settled = false): boolean {
  * and what it needs next, with Open to read it and reply there, Mark done or Reopen, and Try again
  * once it couldn't finish.
  *
- * The buttons sit on a line of their own rather than the row being a link, so no button is nested
- * inside one. Open is the primary action while the task has something to read or answer.
+ * The buttons sit on the right, as on every other row, and the row is not a link, so no button is
+ * nested inside one. Open is the primary action while the task has something to read or answer.
+ * Under the text, Open sat on the left of a finished task's row, where no other row puts an action.
  */
 export function TaskRow({
   listed,
@@ -238,69 +239,69 @@ export function TaskRow({
             </Link>
           </ItemDescription>
         ) : null}
-        <ItemFooter className="mt-2 flex-wrap justify-start">
-          {canTryAgain({ ...task, status }) ? (
-            <Button
-              disabled={busy}
-              onClick={() => {
-                // Bots can't run until a card is added: the dialog says why, in place of a run.
-                if (stopIfNeedsCard()) return;
-                again.mutate(task.id);
-              }}
-              size="sm"
-            >
-              {again.isPending ? "Starting…" : "Try again"}
-            </Button>
-          ) : null}
-          <Button
-            render={
-              <Link
-                params={{ channelId: task.channelId }}
-                to="/channel/$channelId"
-              />
-            }
-            size="sm"
-            variant={openFirst ? "default" : "outline"}
-          >
-            Open
-          </Button>
-          {canStop ? (
-            <Button
-              disabled={busy}
-              onClick={() => stop.mutate(task.id)}
-              size="sm"
-              variant="ghost"
-            >
-              <IconPlayerStop data-icon="inline-start" />
-              {stop.isPending ? "Stopping…" : "Stop"}
-            </Button>
-          ) : null}
-          {status === "resolved" ? (
-            <Button
-              disabled={busy}
-              onClick={() => resolve.mutate({ id: task.id, done: false })}
-              size="sm"
-              variant="outline"
-            >
-              {resolve.isPending ? "Reopening…" : "Reopen"}
-            </Button>
-          ) : canMarkDone(listed, settled) ? (
-            <Button
-              disabled={busy}
-              onClick={() => resolve.mutate({ id: task.id, done: true })}
-              size="sm"
-              variant="ghost"
-            >
-              {resolve.isPending ? "Saving…" : "Mark done"}
-            </Button>
-          ) : null}
-        </ItemFooter>
         {error ? (
           <p className="mt-1 text-destructive text-sm" role="alert">
             {failureSaid(error)}
           </p>
         ) : null}
       </ItemContent>
+      <ItemActions className="flex-wrap justify-end">
+        {canTryAgain({ ...task, status }) ? (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              // Bots can't run until a card is added: the dialog says why, in place of a run.
+              if (stopIfNeedsCard()) return;
+              again.mutate(task.id);
+            }}
+            size="sm"
+          >
+            {again.isPending ? "Starting…" : "Try again"}
+          </Button>
+        ) : null}
+        <Button
+          render={
+            <Link
+              params={{ channelId: task.channelId }}
+              to="/channel/$channelId"
+            />
+          }
+          size="sm"
+          variant={openFirst ? "default" : "outline"}
+        >
+          Open
+        </Button>
+        {canStop ? (
+          <Button
+            disabled={busy}
+            onClick={() => stop.mutate(task.id)}
+            size="sm"
+            variant="ghost"
+          >
+            <IconPlayerStop data-icon="inline-start" />
+            {stop.isPending ? "Stopping…" : "Stop"}
+          </Button>
+        ) : null}
+        {status === "resolved" ? (
+          <Button
+            disabled={busy}
+            onClick={() => resolve.mutate({ id: task.id, done: false })}
+            size="sm"
+            variant="outline"
+          >
+            {resolve.isPending ? "Reopening…" : "Reopen"}
+          </Button>
+        ) : canMarkDone(listed, settled) ? (
+          <Button
+            disabled={busy}
+            onClick={() => resolve.mutate({ id: task.id, done: true })}
+            size="sm"
+            variant="ghost"
+          >
+            {resolve.isPending ? "Saving…" : "Mark done"}
+          </Button>
+        ) : null}
+      </ItemActions>
     </Item>
   );
 }

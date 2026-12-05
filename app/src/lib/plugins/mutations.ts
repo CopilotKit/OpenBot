@@ -24,12 +24,15 @@ import type {
   ConnectAppRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { appGrantKeys } from "@/lib/app-grants/queries";
 import { ClientError } from "@/lib/client";
 import { desktopShell } from "@/lib/desktop/shell";
 import { enterpriseKeys } from "@/lib/enterprise/queries";
+import { teamGrantKeys } from "@/lib/team-grants/queries";
+import { connectsInWindow } from "./consent-tab";
 import { confirmOnReturn } from "./confirm-on-return";
 import { pluginKeys } from "./queries";
-import type { SharedUseApproval } from "./shared-use";
+import { type SharedUseApproval, sharedUseKeys } from "./shared-use";
 
 /**
  * Writes against what a deployment has installed: MCP servers, skills, and which Bots carry them.
@@ -86,6 +89,24 @@ export function invalidatePlugins(queryClient: QueryClient) {
      * connects or gives a Bot while the allowlist is on. Asked again, it shows both.
      */
     queryClient.invalidateQueries({ queryKey: enterpriseKeys.overview() }),
+  ]);
+}
+
+/**
+ * Refetch what an app being connected, turned on or given to a Bot changes: every plugin screen
+ * (`invalidatePlugins`: the app's access for each Bot, the apps, the person's connections, a Bot's
+ * grants and skills), what each Bot holds (`appGrantKeys`), what each team gives, and the requests to
+ * use a shared account. Nothing else a person has open moved, so nothing else is read again.
+ *
+ * It used to invalidate every query, with no filter: every read on screen at once (the Bots, the
+ * conversations, the approvals inbox, the routines, the computer), for one app.
+ */
+export function invalidateAppConnection(queryClient: QueryClient) {
+  return Promise.all([
+    invalidatePlugins(queryClient),
+    queryClient.invalidateQueries({ queryKey: appGrantKeys.all }),
+    queryClient.invalidateQueries({ queryKey: teamGrantKeys.all }),
+    queryClient.invalidateQueries({ queryKey: sharedUseKeys.requests() }),
   ]);
 }
 
@@ -246,6 +267,7 @@ export function connectAccountMutationOptions(
           await startConnect(serverId, {
             returnTo,
             shared,
+            inWindow: await connectsInWindow(context.client),
             fallback: "Couldn't connect that account.",
           }),
         ),
@@ -274,6 +296,7 @@ export function connectAnotherAccountMutationOptions(
           await startConnect(serverId, {
             returnTo,
             another: true,
+            inWindow: await connectsInWindow(context.client),
             fallback: "Couldn't connect that account.",
           }),
         ),
@@ -303,7 +326,8 @@ function confirmedOnReturn(
 /**
  * One press of Connect, at the person's own connection or, for a Shared app, the app's shared one.
  * Where the person comes back to is one of OpenBot's own pages: the app's page for admins, the
- * person's connection page, or OpenBot Desktop when the press came from its window.
+ * person's connection page, OpenBot Desktop when the press came from its window, or, embedded in
+ * another app's page, a page that closes the sign-in's own window (`inWindow`, lib/plugins/consent-tab.ts).
  */
 function startConnect(
   serverId: string,
@@ -312,6 +336,7 @@ function startConnect(
     fallback: string;
     shared?: boolean;
     another?: boolean;
+    inWindow?: boolean;
     values?: Record<string, string>;
   },
 ): Promise<ApiConnectionStart> {
@@ -322,7 +347,11 @@ function startConnect(
       organizationId(),
       serverId,
       {
-        returnTo: desktopShell() ? "desktop" : "apps",
+        returnTo: desktopShell()
+          ? "desktop"
+          : press.inWindow
+            ? "window"
+            : "apps",
         ...(press.values ? { values: press.values } : {}),
       },
       headers,
@@ -331,9 +360,11 @@ function startConnect(
   const body: ConnectAppRequest = {
     returnTo: desktopShell()
       ? "desktop"
-      : press.returnTo === "admin"
-        ? "apps"
-        : "connections",
+      : press.inWindow
+        ? "window"
+        : press.returnTo === "admin"
+          ? "apps"
+          : "connections",
     ...(press.another ? { anotherAccount: true } : {}),
     ...(press.values ? { values: press.values } : {}),
   };

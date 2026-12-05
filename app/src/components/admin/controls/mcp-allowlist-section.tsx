@@ -1,10 +1,5 @@
-import {
-  IconChevronRight,
-  IconKey,
-  IconPlug,
-  IconWorld,
-} from "@/components/icons";
 import { useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,12 +17,12 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { parsesAsUrl } from "@/lib/older-browsers";
 import { ControlsSection } from "./controls-section";
 
 /**
@@ -36,7 +31,7 @@ import { ControlsSection } from "./controls-section";
  * id rather than an address.
  */
 export function listedAddress(entry: string): string | null {
-  if (!URL.canParse(entry.trim())) return null;
+  if (!parsesAsUrl(entry.trim())) return null;
   const url = new URL(entry.trim());
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   return `${url.protocol}//${url.host.toLowerCase()}${url.pathname.replace(/\/+$/, "")}`;
@@ -103,9 +98,6 @@ export function McpAllowlistSection() {
           <>
             <PageRows>
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconPlug />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Only approved connectors</ItemTitle>
                   <ItemDescription>
@@ -149,9 +141,6 @@ export function McpAllowlistSection() {
                   <div key={server.id}>
                     <Separator />
                     <Item size="sm">
-                      <ItemMedia variant="icon">
-                        <IconKey />
-                      </ItemMedia>
                       <ItemContent>
                         <ItemTitle>{server.title}</ItemTitle>
                         <ItemDescription>
@@ -193,9 +182,6 @@ export function McpAllowlistSection() {
                 <div key={entry}>
                   <Separator />
                   <Item size="sm">
-                    <ItemMedia variant="icon">
-                      <IconWorld />
-                    </ItemMedia>
                     <ItemContent>
                       <ItemTitle>{new URL(entry).host}</ItemTitle>
                       <ItemDescription>
@@ -230,9 +216,6 @@ export function McpAllowlistSection() {
                 }
                 size="sm"
               >
-                <ItemMedia variant="icon">
-                  <IconWorld />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Approve a connector by its address</ItemTitle>
                   <ItemDescription>

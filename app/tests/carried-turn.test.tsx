@@ -11,10 +11,11 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -31,11 +32,13 @@ import {
   RUN_UNREACHABLE,
   UNANSWERED_RETRY_MS,
 } from "@/lib/copilot/quiet-run";
+import { TURN_CUT_OFF } from "@/lib/copilot/stopped-turn";
 import { queryClient } from "@/query-client";
 import { MY_CAPABILITIES_PATH } from "./admin-settings-api";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { openEveryFold } from "./open-folds";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -474,7 +477,27 @@ afterEach(() => {
   quietRunPeriod.ms = period;
   Object.assign(askTimes, times);
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
 });
+
+/**
+ * Until the turn's steps, opened as a person opens them, say `words`: a folded step draws what it
+ * holds once it is opened, and the steps come in as the run streams.
+ */
+async function stepSays(
+  view: ReturnType<typeof render>,
+  words: string | RegExp,
+  timeout = 15_000,
+) {
+  await waitFor(
+    () => {
+      openEveryFold(view.container);
+      view.getByText(words, { exact: typeof words === "string" });
+    },
+    { timeout },
+  );
+}
 afterAll(async () => {
   await settleReactWork();
   globalThis.fetch = originalFetch;
@@ -582,9 +605,9 @@ test("a turn the server carried on while this page slept shows every step and th
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  // Every step, drawn from the result the server gave it.
-  view.getByText(SAVED, { exact: true });
-  view.getByText(PRINTED, { exact: true });
+  // Every step, drawn from the result the server gave it, as it reads opened.
+  await stepSays(view, SAVED);
+  await stepSays(view, PRINTED);
   // No notice, no Carry on, and nothing run here or asked of the Bot again.
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
@@ -644,7 +667,7 @@ test("a turn the server carries on in a run of its own is followed here while it
   await send(view, ASKED);
 
   // The server's run streams in here: its step, drawn from its result, while the Bot still works.
-  await view.findByText(PRINTED, { exact: true }, { timeout: 15_000 });
+  await stepSays(view, PRINTED);
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
   expect(view.queryByText(DONE)).toBeNull();
 
@@ -655,7 +678,7 @@ test("a turn the server carries on in a run of its own is followed here while it
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(SAVED, { exact: true });
+  await stepSays(view, SAVED);
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
@@ -716,7 +739,7 @@ test("a run whose stream is lost here while it goes on is rejoined and followed 
       expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull(),
     { timeout: 15_000 },
   );
-  view.getByText(PRINTED, { exact: true });
+  await stepSays(view, PRINTED);
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(LOST)).toBeNull();
   expect(stepsRunHere).toBe(0);
@@ -783,8 +806,8 @@ test("a run going on the server whose stream here goes silent is joined again, a
   await send(view, ASKED);
 
   // While the server's run still works: both steps, drawn from their results, and Stop still up.
-  await view.findByText(PRINTED, { exact: true }, { timeout: 15_000 });
-  view.getByText(SAVED, { exact: true });
+  await stepSays(view, PRINTED);
+  await stepSays(view, SAVED);
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
   expect(view.queryByText(DONE)).toBeNull();
   // Nothing said of a stop, and the run was not stopped: it is the server's still.
@@ -1016,11 +1039,7 @@ test("between two runs of a turn the server carries, the conversation stays work
   };
   const view = render(app());
   await send(view, ASKED);
-  await view.findByText(
-    /computer_write_file answered .*numbers\.txt/,
-    {},
-    { timeout: 15_000 },
-  );
+  await stepSays(view, /computer_write_file answered .*numbers\.txt/);
   // The socket says the server is carrying the turn on; no run is going yet.
   view.rerender(app(CARRYING));
   await new Promise((resolve) => setTimeout(resolve, 800));
@@ -1052,7 +1071,7 @@ test("between two runs of a turn the server carries, the conversation stays work
   });
   endLive();
   expect(await view.findByText(DONE, {}, { timeout: 15_000 })).toBeTruthy();
-  view.getByText(PRINTED, { exact: true });
+  await stepSays(view, PRINTED);
 
   // The turn is over: the conversation is free again.
   view.rerender(app());
@@ -1063,6 +1082,104 @@ test("between two runs of a turn the server carries, the conversation stays work
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
+}, 30_000);
+
+/*
+ * FOUND ON OPENBOT CLOUD (Travis, dogfooding). The server running a turn went away: this page's next
+ * request got no answer and the turn said "The Bot stopped before it finished because OpenBot's
+ * backend stopped answering", with Carry on. Another server took the turn up (`carried-turn-claimed`)
+ * and the conversation's work said so, but the notice stayed over it, and Carry on, refused while the
+ * server had the turn, did nothing at all. While the server carries the turn the conversation reads
+ * as working, with no notice and no Carry on, and a turn it carries to its answer says nothing of
+ * having stopped.
+ */
+test("a turn cut off here that the server carries on reads as working, with no notice or Carry on, and ends on its answer", async () => {
+  let whole: Message[] = [];
+  let asked = 0;
+  onRun = (input) => {
+    asked += 1;
+    // The page's next request, carrying the step's result: the server it went to is gone.
+    if (asked > 1) throw new TypeError("Failed to fetch");
+    const person = input.messages.filter((message) => message.role === "user");
+    whole = wholeTurn(person);
+    stored = whole.slice(0, person.length + 1);
+    endings.set(input.runId, "succeeded");
+    // The run ends on a step this page takes, as a step on the person's computer does.
+    return sse([
+      { type: "RUN_STARTED", threadId: input.threadId, runId: input.runId },
+      ...said("about", ABOUT_TO),
+      {
+        type: "TOOL_CALL_START",
+        toolCallId: "save",
+        toolCallName: "computer_write_file",
+        parentMessageId: "about",
+      },
+      {
+        type: "TOOL_CALL_ARGS",
+        toolCallId: "save",
+        delta: JSON.stringify({ path: SAVED, contents: "1000\n234" }),
+      },
+      { type: "TOOL_CALL_END", toolCallId: "save" },
+      { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
+    ]);
+  };
+  const view = render(app());
+  await send(view, ASKED);
+  const notice = await view.findByTestId(
+    "transcript-stopped",
+    {},
+    { timeout: 15_000 },
+  );
+  expect(notice.textContent).toContain(TURN_CUT_OFF);
+  expect(within(notice).getByRole("button", { name: "Carry on" })).toBeTruthy();
+  expect(runs).toHaveLength(2);
+
+  // Another server takes the turn up: the conversation's work says so, before its run starts.
+  view.rerender(app(CARRYING));
+  await waitFor(() =>
+    expect(view.queryByTestId("transcript-stopped")).toBeNull(),
+  );
+  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
+  expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
+
+  // Its run streams in here, to the answer.
+  live = { runId: "carried-on", events: [], followers: new Set() };
+  await waitFor(() => expect(live?.followers.size ?? 0).toBeGreaterThan(0), {
+    timeout: 15_000,
+  });
+  // Still working, and still nothing says it stopped.
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  for (const event of serverStep(
+    "add",
+    "computer_run_command",
+    { command: COMMAND },
+    "adds",
+    { ok: true, exitCode: 0, stdout: PRINTED },
+  ))
+    emit(event);
+  for (const event of said("done", DONE)) emit(event);
+  stored = whole;
+  endings.set("carried-on", "succeeded");
+  emit({
+    type: "RUN_FINISHED",
+    threadId: channel.threadId,
+    runId: "carried-on",
+  });
+  endLive();
+  expect(await view.findByText(DONE, {}, { timeout: 15_000 })).toBeTruthy();
+
+  // The server is done: free again, and the turn it finished does not say it stopped.
+  view.rerender(app());
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  // Nothing asked of the Bot again from here.
+  expect(runs).toHaveLength(2);
 }, 30_000);
 
 /*
@@ -1091,11 +1208,7 @@ async function stopInTheGap() {
   };
   const view = render(app());
   await send(view, ASKED);
-  await view.findByText(
-    /computer_write_file answered .*numbers\.txt/,
-    {},
-    { timeout: 15_000 },
-  );
+  await stepSays(view, /computer_write_file answered .*numbers\.txt/);
   view.rerender(app(CARRYING));
   // No run is going, and the person can still stop the turn.
   const stop = await view.findByRole(

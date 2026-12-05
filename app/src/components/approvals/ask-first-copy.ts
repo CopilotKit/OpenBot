@@ -32,3 +32,19 @@ export const ASK_FIRST_TITLE = "Extra vigilant";
 
 export const ASK_FIRST_DESCRIPTION =
   "Require your approval for every change to your apps, websites, and files, including routine edits and updates.";
+
+/*
+ * The same setting on Settings → Approvals, asked as the question it answers: which changes a Bot
+ * asks before. Onboarding offers it as one switch, Extra vigilant, and the words above stay its own.
+ * Here it is a select beside the other "when does a Bot ask" rows, and "Extra vigilant: Risky
+ * changes" read as a contradiction.
+ */
+export const ASK_BEFORE_TITLE = "Ask before";
+
+export const ASK_BEFORE_DESCRIPTION =
+  "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.";
+
+export const ASK_BEFORE_LABELS = {
+  risky: "Risky changes",
+  every: "Every change",
+} as const;

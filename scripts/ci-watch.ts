@@ -285,7 +285,46 @@ function jobsOf(repository: string, runId: number): Job[] {
   }
 }
 
-type Issue = { number: number; title: string; state: string };
+export type Issue = { number: number; title: string; state: string };
+
+/**
+ * Of the issues with this title, the one every run writes to: the oldest. Two runs that each found
+ * none and opened one at the same moment both settle on the older, and the newer is closed.
+ */
+export function keeperOf(issues: Issue[], title: string): Issue | undefined {
+  return issues
+    .filter((issue) => issue.title === title)
+    .sort((a, b) => a.number - b.number)[0];
+}
+
+/** Every issue with this label, open or closed, every page of them. */
+function labelled(repository: string, label: string): Issue[] {
+  return json<Issue[][]>([
+    "--paginate",
+    "--slurp",
+    `repos/${repository}/issues?labels=${label}&state=all&per_page=100`,
+  ]).flat();
+}
+
+/** Adds the comment to an issue, reopening it when it was closed. */
+function commentOn(repository: string, issue: Issue, comment: string) {
+  if (issue.state === "closed") {
+    gh([
+      `repos/${repository}/issues/${issue.number}`,
+      "--method",
+      "PATCH",
+      "-f",
+      "state=open",
+    ]);
+  }
+  gh([
+    `repos/${repository}/issues/${issue.number}/comments`,
+    "--method",
+    "POST",
+    "-f",
+    `body=${comment}`,
+  ]);
+}
 
 function upsertIssue(
   repository: string,
@@ -295,9 +334,7 @@ function upsertIssue(
   comment: string,
   dryRun: boolean,
 ): string {
-  const found = json<Issue[]>([
-    `repos/${repository}/issues?labels=${label}&state=all&per_page=100&sort=updated`,
-  ]).find((issue) => issue.title === title);
+  const found = keeperOf(labelled(repository, label), title);
   if (dryRun) {
     return found
       ? `would comment on #${found.number} (${found.state}): ${title}`
@@ -315,24 +352,32 @@ function upsertIssue(
       "-f",
       `labels[]=${label}`,
     ]);
+    // Watched runs end close together, and each is watched by its own run of this script, so two
+    // can both find no issue and both open one. The newer closes itself into the older.
+    const keeper = keeperOf(labelled(repository, label), title);
+    if (keeper && keeper.number !== created.number) {
+      commentOn(repository, keeper, comment);
+      gh([
+        `repos/${repository}/issues/${created.number}/comments`,
+        "--method",
+        "POST",
+        "-f",
+        `body=Opened at the same moment as #${keeper.number}, which tracks this. Closed here.`,
+      ]);
+      gh([
+        `repos/${repository}/issues/${created.number}`,
+        "--method",
+        "PATCH",
+        "-f",
+        "state=closed",
+        "-f",
+        "state_reason=not_planned",
+      ]);
+      return `commented on #${keeper.number}, opened at the same moment as #${created.number}: ${title}`;
+    }
     return `opened #${created.number}: ${title}`;
   }
-  if (found.state === "closed") {
-    gh([
-      `repos/${repository}/issues/${found.number}`,
-      "--method",
-      "PATCH",
-      "-f",
-      "state=open",
-    ]);
-  }
-  gh([
-    `repos/${repository}/issues/${found.number}/comments`,
-    "--method",
-    "POST",
-    "-f",
-    `body=${comment}`,
-  ]);
+  commentOn(repository, found, comment);
   return `${found.state === "closed" ? "reopened" : "commented on"} #${found.number}: ${title}`;
 }
 

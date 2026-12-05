@@ -7,6 +7,7 @@ import {
   type AuthProviderId,
   authProvidersQueryOptions,
 } from "@/lib/auth/queries";
+import { inDesktopCookieMode } from "@/lib/desktop/window-sign-in";
 
 /**
  * SIGNING IN AGAIN, WITHOUT SIGNING OUT, to do something that needs a recent sign-in (deleting the
@@ -83,7 +84,9 @@ export async function signInAgainAtProvider(
   queryClient: QueryClient,
   person: { email: string; providers?: string[] },
 ): Promise<boolean> {
-  if (await connectedThroughDesktop(queryClient)) return false;
+  // OpenBot Desktop's window signs in only in the person's own browser (lib/desktop/window-sign-in.ts).
+  if (inDesktopCookieMode() || (await connectedThroughDesktop(queryClient)))
+    return false;
   const options = await queryClient
     .ensureQueryData(authProvidersQueryOptions())
     .catch(() => reauthenticationDeps.signInOptionsAsNobody())

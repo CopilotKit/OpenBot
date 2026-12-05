@@ -1,12 +1,7 @@
 import { ruleTitle } from "@openbot/shared/tool-name";
-import {
-  IconChevronRight,
-  IconLock,
-  IconPlus,
-  IconShieldCheck,
-} from "@/components/icons";
 import { type UseMutationResult, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,7 +19,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -71,6 +65,7 @@ export function LabelSelect<T extends string>({
   labels,
   value,
   disabled,
+  className,
   onChange,
 }: {
   id?: string;
@@ -79,6 +74,8 @@ export function LabelSelect<T extends string>({
   labels: Record<T, string>;
   value: T;
   disabled?: boolean;
+  /** The trigger's own classes, for where it sits in a row. */
+  className?: string;
   onChange: (value: T) => void;
 }) {
   return (
@@ -89,7 +86,7 @@ export function LabelSelect<T extends string>({
       }}
       value={value}
     >
-      <SelectTrigger aria-label={label} id={id}>
+      <SelectTrigger aria-label={label} className={className} id={id}>
         <SelectValue>{labels[value]}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -124,6 +121,12 @@ function forBot(name: string): string | null {
   if (!name) return null;
   return name === GONE_BOT ? "for a Bot no longer here" : `for ${name}`;
 }
+
+/**
+ * A rule's behaviour on a phone: as wide as its words, and never wider than the row, where its words
+ * give way before they run out of it.
+ */
+const PHONE_SELECT = "max-sm:min-w-0 max-sm:max-w-full";
 
 /** A rule saved from a folder's card is on the id OpenBot gave that folder (`host-access/broker.ts`). */
 const FOLDER_GRANT = "host-grant-";
@@ -194,26 +197,38 @@ export function RuleRow({
     .join(" ");
   return (
     <Item size="sm">
-      <ItemMedia variant="icon">
-        {locked ? <IconLock /> : <IconShieldCheck />}
-      </ItemMedia>
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
         {match ? (
-          <ItemDescription className="line-clamp-none break-all">
+          // A site, a folder or an address has nowhere to break, so it may break anywhere; words keep
+          // whole, so "for Expense Review" never reads "for E xpense Review".
+          <ItemDescription className="line-clamp-none wrap-anywhere">
             {match}
           </ItemDescription>
         ) : null}
         {locked ? <ItemDescription>Locked</ItemDescription> : null}
       </ItemContent>
-      <ItemActions>
+      {/*
+       * A behaviour and Remove are too much beside a rule on a phone, so there they take a line of
+       * their own under it, as a team's people take theirs under a name. The longest behaviour,
+       * "Ask before taking action (organization rule)", is nearly that line's width on its own, so
+       * Remove wraps under it when the two don't fit side by side.
+       */}
+      <ItemActions className="max-sm:basis-full max-sm:flex-wrap">
+        {/* Locked, the same select, shown and not changeable: one control on every row. */}
         {locked ? (
-          <span className="text-muted-foreground text-sm">
-            {labels[rule.behaviour]}
-          </span>
+          <LabelSelect
+            className={PHONE_SELECT}
+            disabled
+            label={`Behaviour for ${title}`}
+            labels={labels}
+            onChange={() => undefined}
+            value={rule.behaviour}
+          />
         ) : (
           <>
             <LabelSelect
+              className={PHONE_SELECT}
               disabled={disabled}
               label={`Behaviour for ${title}`}
               labels={labels}
@@ -293,9 +308,6 @@ export function RuleForm({
   return (
     <>
       <Item render={<button onClick={show} type="button" />} size="sm">
-        <ItemMedia variant="icon">
-          <IconPlus />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>{label}</ItemTitle>
           <ItemDescription>

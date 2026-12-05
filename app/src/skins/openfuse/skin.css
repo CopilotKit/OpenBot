@@ -65,7 +65,8 @@
   );
   --openfuse-pill: var(--card);
   --openfuse-pill-border: var(--border);
-  --openfuse-handle: var(--border);
+  /* A sheet's grab handle is a mark to find, not a line: secondary text, as the scrollbar's thumb. */
+  --openfuse-handle: var(--muted-foreground);
   --openfuse-quiet: var(--muted-foreground);
   --openfuse-green-dot: var(--success);
   --openfuse-green-ring: color-mix(in oklab, var(--success) 25%, transparent);

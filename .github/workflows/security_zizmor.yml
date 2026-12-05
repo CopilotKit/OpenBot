@@ -26,9 +26,11 @@ on:
     # Catch findings introduced by newly-published advisories even in a week when no workflow changed.
     - cron: "0 9 * * 1"
 
+# A pull request's newer push cancels the run before it. Every commit on main keeps its own run, and
+# a scheduled run is never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -49,7 +51,7 @@ jobs:
       - name: Run zizmor
         # `min-severity: low` blocks on the broadest set of findings without flagging
         # hypothetical-only informational notes.
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           min-severity: low
           advanced-security: false

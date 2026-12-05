@@ -1,42 +1,109 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
-import {
-  Button,
-  RefreshControl,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { everyBot, loadApprovalInbox, ME, ORGANIZATION_ID } from "../src/api";
+import { Button } from "heroui-native/button";
+import { TextArea } from "heroui-native/text-area";
+import { TextField } from "heroui-native/text-field";
+import { type ReactNode, useEffect, useState } from "react";
+import { View } from "react-native";
+import { ME, ORGANIZATION_ID } from "../src/api";
 import {
   decideApproval,
   respondToQuestion,
 } from "../src/api/generated/approvals/approvals";
 import {
   type ApprovalChange,
+  approvalCaption,
   approvalChange,
   approvalChoices,
   approvalDetails,
   approvalTitle,
-  DECISION_LABELS,
+  decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
 import { authClient } from "../src/auth";
-import { colors } from "../src/ui";
+import { hideItem, ItemRow, startItem, TaskRow } from "../src/check-ins";
+import {
+  BotOrb,
+  cn,
+  EmptyState,
+  ListRow,
+  Notice,
+  RowGlyph,
+  ScrollScreen,
+  Text,
+  Toggle,
+} from "../src/components";
+import { IconBell } from "../src/icons";
+import { pushTurnedOn, registerPush } from "../src/notifications";
+import { queries } from "../src/queries";
+import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
+import { usePull } from "../src/use-pull";
+
+/** The name over one kind of what waits, on the line the rows' words start on. */
+function Kind({ children }: { children: string }) {
+  return (
+    <Text
+      variant="caption"
+      tone="muted"
+      accessibilityRole="header"
+      className="px-4 pt-6 pb-1 font-medium"
+    >
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * Notifications: everything that waits on the person, and the switch that has this phone told. The switch is the
+ * first row while this phone isn't told, and goes once it is: it is there to be turned on, and a phone turns its
+ * notifications off in its own settings. Under it, by kind: what the person's Bots want to do and asked first about, each with only
+ * the answers the server takes, and the questions they asked; what the Bots' check-ins found that the person
+ * hasn't started or hidden; and the tasks started from those that wait on the person. Each is a row like a
+ * chat's, under its Bot's orb. A notification opens it, at the approval or question it is about, which is
+ * ringed. It was two places, the approval inbox and the Needs you tab.
+ */
 export default function ApprovalsScreen() {
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
   const { data: session, isPending } = authClient.useSession();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const load = useCallback(() => loadApprovalInbox(), []);
-  const inbox = useLoad(load, Boolean(session));
+  // Undefined until this phone has said, so the switch doesn't show for a moment on a phone that is told.
+  const [pushOn, setPushOn] = useState<boolean>();
+  const [turningOn, setTurningOn] = useState(false);
+  // Said as it is on this phone, not as it was before the app last started.
+  useEffect(() => {
+    void pushTurnedOn()
+      .then(setPushOn)
+      .catch(() => {});
+  }, []);
+  /** The switch moves at once; the row goes once the phone and OpenBot have it, and the switch goes back if not. */
+  function turnOnNotifications() {
+    setTurningOn(true);
+    setError("");
+    void registerPush()
+      .then(() => setPushOn(true))
+      .catch((failure) =>
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "Couldn't turn on notifications. Try again.",
+        ),
+      )
+      .finally(() => setTurningOn(false));
+  }
+  // The same reads as the tab's badge (../src/waiting-count.ts), so the two always agree: read again when the
+  // socket says what waits on the person changed, and on a pull.
+  const inbox = useLoad(queries.approvalInbox(), Boolean(session));
+  const action = useAction();
+  const items = useLoad(queries.checkIns(), Boolean(session));
+  const tasks = useLoad(queries.waitingTasks(), Boolean(session));
+  const pull = usePull(inbox.refresh, items.refresh, tasks.refresh);
   // Each Bot by its name: the list carries only its id.
-  const loadBots = useCallback(() => everyBot(), []);
-  const bots = useLoad(loadBots, Boolean(session));
+  const bots = useLoad(queries.bots(), Boolean(session));
   const botName = (id: string) => bots.data?.find((bot) => bot.id === id)?.name;
+  const botSeed = (id: string) =>
+    bots.data?.find((bot) => bot.id === id)?.avatarSeed || id;
   if (!session && !isPending) return <Redirect href="/" />;
   async function decide(id: string, decision: PhoneDecision) {
     setBusy(id);
@@ -72,108 +139,251 @@ export default function ApprovalsScreen() {
       setBusy("");
     }
   }
+  const pending = inbox.data?.requests.filter(
+    (request) => request.status === "pending",
+  );
+  const questions = inbox.data?.questions ?? [];
+  const found = items.data ?? [];
+  const waiting = tasks.data ?? [];
+  const asked = (pending?.length ?? 0) + questions.length;
+  const read = Boolean(inbox.data && items.data && tasks.data);
+  const empty = read && !asked && !found.length && !waiting.length;
+  const problem =
+    error ||
+    action.error ||
+    inbox.error ||
+    items.error ||
+    tasks.error ||
+    undefined;
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: 20, gap: 16 }}
-      refreshControl={
-        <RefreshControl
-          refreshing={inbox.pending}
-          onRefresh={() => {
-            void inbox.refresh();
-          }}
-        />
-      }
+    // Rows run the width of the screen, as the Chats and Bots lists do.
+    <ScrollScreen
+      className="gap-0 px-0 pt-2"
+      refreshing={pull.refreshing}
+      onRefresh={pull.onRefresh}
     >
-      <Text style={{ fontSize: 24, fontWeight: "600" }}>
-        Questions and approvals
-      </Text>
-      {(error || inbox.error) && (
-        <Text accessibilityRole="alert" style={{ color: "#b42318" }}>
-          {error || inbox.error}
-        </Text>
-      )}
-      {inbox.data?.requests
-        .filter((request) => request.status === "pending")
-        .map((request) => {
-          // In the web card's words: what the Bot wants to do, why it asks, and what would change.
-          const change = approvalChange(request.action.target);
-          const details = change ? [] : approvalDetails(request.action.args);
-          return (
-            <View
-              key={request.id}
-              style={{
-                gap: 10,
-                borderWidth: request.id === requestId ? 2 : 1,
-                borderColor: "#9ca3af",
-                borderRadius: 8,
-                padding: 14,
+      {problem ? (
+        <View className="px-4 pb-2">
+          <Notice message={problem} />
+        </View>
+      ) : null}
+      {pushOn === false ? (
+        <ListRow
+          leading={<RowGlyph icon={IconBell} />}
+          title="Allow notifications"
+          description="Get told when a Bot finishes or needs you."
+          trailing={
+            <Toggle
+              value={turningOn}
+              onValueChange={(on) => {
+                if (on && !turningOn) turnOnNotifications();
               }}
-            >
-              <Text style={{ fontWeight: "600" }}>
-                {approvalTitle(request.action, botName(request.action.botId))}
+              label="Allow notifications"
+            />
+          }
+        />
+      ) : null}
+      {asked ? <Kind>Approvals and questions</Kind> : null}
+      {pending?.map((request, index) => {
+        // In the web card's words: what the Bot wants to do, why it asks, and what would change.
+        const change = approvalChange(request.action.target);
+        const details = change ? [] : approvalDetails(request.action.args);
+        const choices = approvalChoices(request.action);
+        // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
+        // when the server takes them, quieter under them.
+        const lasting = (choice: PhoneDecision) =>
+          choice === "allow_always" || choice === "allow_conversation";
+        const main = choices.filter((choice) => !lasting(choice));
+        const standing = choices.filter(lasting);
+        const name = botName(request.action.botId);
+        return (
+          <Item
+            key={request.id}
+            first={index === 0}
+            highlighted={request.id === requestId}
+            seed={botSeed(request.action.botId)}
+            name={name ?? "Bot"}
+          >
+            <Text variant="label">{approvalTitle(request.action, name)}</Text>
+            {approvalCaption(request.action) ? (
+              <Text tone="muted" className="text-sm leading-5">
+                {approvalCaption(request.action)}
               </Text>
-              {request.action.policy?.reason ? (
-                <Text style={{ color: colors.muted }}>
-                  {request.action.policy.reason}
-                </Text>
-              ) : null}
-              {change ? <ChangeRows change={change} /> : null}
-              {details.map((line) => (
-                <Text key={line.label}>
-                  <Text style={{ color: colors.muted }}>{line.label}: </Text>
-                  {line.value}
-                </Text>
-              ))}
-              {/* Only the answers the server takes: no "Always allow" where it always asks. */}
-              {approvalChoices(request.action).map((choice) => (
+            ) : null}
+            {change ? <ChangeRows change={change} /> : null}
+            {details.length > 0 ? (
+              <View className="mt-1 gap-1.5">
+                {details.map((line) => (
+                  <View key={line.label} className="flex-row gap-3">
+                    <Text tone="muted" className="w-20 text-sm leading-5">
+                      {line.label}
+                    </Text>
+                    <Text className="flex-1 text-sm leading-5">
+                      {line.value}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            {/* Only the answers the server takes: no "Always allow" where it always asks. */}
+            <View className="mt-2 flex-row gap-2">
+              {main.map((choice) => (
                 <Button
                   key={choice}
-                  disabled={Boolean(busy)}
-                  title={DECISION_LABELS[choice]}
+                  size="sm"
+                  className="flex-1"
+                  variant={choice === "deny" ? "secondary" : "primary"}
+                  isDisabled={Boolean(busy)}
                   onPress={() => {
                     void decide(request.id, choice);
                   }}
-                />
+                >
+                  {decisionLabel(request.action, choice)}
+                </Button>
               ))}
             </View>
-          );
-        })}
-      {inbox.data?.questions?.map((question) => (
-        <View
+            {standing.map((choice) => (
+              <Button
+                key={choice}
+                size="sm"
+                variant="ghost"
+                isDisabled={Boolean(busy)}
+                onPress={() => {
+                  void decide(request.id, choice);
+                }}
+              >
+                {decisionLabel(request.action, choice)}
+              </Button>
+            ))}
+          </Item>
+        );
+      })}
+      {questions.map((question, index) => (
+        <Item
           key={question.id}
-          style={{
-            gap: 10,
-            borderWidth: question.id === requestId ? 2 : 1,
-            borderColor: "#9ca3af",
-            borderRadius: 8,
-            padding: 14,
-          }}
+          first={!pending?.length && index === 0}
+          highlighted={question.id === requestId}
+          seed={botSeed(question.botId)}
+          name={botName(question.botId) ?? "Bot"}
         >
-          <Text style={{ fontWeight: "600" }}>{question.botId}</Text>
-          <Text>{question.question}</Text>
-          {question.why && <Text>{question.why}</Text>}
-          <TextInput
-            accessibilityLabel="Your answer"
-            multiline
-            placeholder="Your answer"
-            value={answers[question.id] ?? ""}
-            onChangeText={(answer) =>
-              setAnswers((current) => ({ ...current, [question.id]: answer }))
-            }
-            style={{ borderWidth: 1, padding: 10 }}
-          />
-          <Button
-            disabled={Boolean(busy) || !answers[question.id]?.trim()}
-            title="Send answer"
-            onPress={() => {
-              void respond(question.id);
-            }}
-          />
-        </View>
+          <Text variant="caption" tone="muted">
+            {botName(question.botId) ?? "A Bot"} asks
+          </Text>
+          <Text variant="label">{question.question}</Text>
+          {question.why ? (
+            <Text tone="muted" className="text-sm leading-5">
+              {question.why}
+            </Text>
+          ) : null}
+          <View className="mt-2 gap-2">
+            <TextField>
+              <TextArea
+                accessibilityLabel="Your answer"
+                placeholder="Your answer"
+                value={answers[question.id] ?? ""}
+                onChangeText={(answer) =>
+                  setAnswers((current) => ({
+                    ...current,
+                    [question.id]: answer,
+                  }))
+                }
+              />
+            </TextField>
+            <Button
+              size="sm"
+              className="self-end"
+              isDisabled={Boolean(busy) || !answers[question.id]?.trim()}
+              onPress={() => {
+                void respond(question.id);
+              }}
+            >
+              {busy === question.id ? "Sending…" : "Send answer"}
+            </Button>
+          </View>
+        </Item>
       ))}
-      {inbox.data?.requests.every((request) => request.status !== "pending") &&
-        !inbox.data.questions?.length && <Text>No pending requests.</Text>}
-    </ScrollView>
+      {found.length > 0 ? (
+        <>
+          <Kind>From check-ins</Kind>
+          {found.map((item) => (
+            <ItemRow
+              key={item.id}
+              item={item}
+              botName={botName(item.botId) ?? "A Bot"}
+              seed={botSeed(item.botId)}
+              busy={action.busy}
+              onStart={() => {
+                void action.run(`start:${item.id}`, async () => {
+                  await startItem(item);
+                  void items.refresh();
+                  void tasks.refresh();
+                });
+              }}
+              onHide={() => {
+                void action.run(`hide:${item.id}`, async () => {
+                  await hideItem(item);
+                  await items.refresh();
+                });
+              }}
+            />
+          ))}
+        </>
+      ) : null}
+      {waiting.length > 0 ? (
+        <>
+          <Kind>Tasks</Kind>
+          {waiting.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              botName={botName(task.botId) ?? "A Bot"}
+              seed={botSeed(task.botId)}
+            />
+          ))}
+        </>
+      ) : null}
+      {empty ? (
+        <EmptyState
+          icon={IconBell}
+          title="Nothing needs you"
+          description="When a Bot asks you something or finds something for you, it shows up here."
+        />
+      ) : null}
+    </ScrollScreen>
+  );
+}
+
+/**
+ * One approval or question, as a chat's row: the Bot's orb, and what it asks beside it. A hairline
+ * parts it from the one above, from the text's edge as the platform's lists draw it. The one a
+ * notification opened is ringed in the scheme's `ring`.
+ */
+function Item({
+  seed,
+  name,
+  first,
+  highlighted,
+  children,
+}: {
+  seed: string;
+  name: string;
+  first: boolean;
+  highlighted: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <View>
+      {first ? null : <View className="ml-17 h-px bg-border" />}
+      <View
+        className={cn(
+          "flex-row gap-3 px-4 py-4",
+          highlighted && "mx-2 rounded-lg border-2 border-focus px-2",
+        )}
+      >
+        <BotOrb seed={seed} name={name} size={40} />
+        <View className="flex-1 gap-1">{children}</View>
+      </View>
+    </View>
   );
 }
 
@@ -183,56 +393,42 @@ export default function ApprovalsScreen() {
  */
 function ChangeRows({ change }: { change: ApprovalChange }) {
   return (
-    <View style={{ gap: 10 }}>
+    <View className="gap-2">
       <Text>{change.summary}</Text>
       {change.rows.length > 0 ? (
-        <View
-          style={{
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 8,
-          }}
-        >
+        <View className="overflow-hidden rounded-md border border-border">
           {change.rows.map((row, index) => (
             <View
               key={row.label}
-              style={{
-                gap: 4,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                borderTopWidth: index === 0 ? 0 : 1,
-                borderTopColor: colors.border,
-              }}
+              className={cn(
+                "gap-1 px-3 py-2.5",
+                index > 0 && "border-t border-border",
+              )}
             >
-              <Text style={{ color: colors.muted, fontSize: 12 }}>
+              <Text variant="caption" tone="muted">
                 {row.label}
               </Text>
               <Text
-                style={{
-                  color: colors.muted,
-                  textDecorationLine:
-                    row.before === null ? "none" : "line-through",
-                }}
+                tone="muted"
+                className={cn(row.before !== null && "line-through")}
               >
                 {row.before ?? "Not set"}
               </Text>
-              <Text accessible={false} style={{ color: colors.muted }}>
+              <Text accessible={false} tone="muted">
                 ↓
               </Text>
-              <Text style={{ fontWeight: "600" }}>
-                {row.after ?? "Not set"}
-              </Text>
+              <Text className="font-semibold">{row.after ?? "Not set"}</Text>
             </View>
           ))}
         </View>
       ) : null}
       {change.affected ? (
-        <View style={{ gap: 2 }}>
-          <Text style={{ color: colors.muted, fontSize: 12 }}>
+        <View className="gap-0.5">
+          <Text variant="caption" tone="muted">
             {change.affected.summary}
           </Text>
           {change.affected.people.length > 0 ? (
-            <Text style={{ fontSize: 13 }}>
+            <Text className="text-sm">
               {change.affected.people.join(", ")}
               {change.affected.more > 0
                 ? ` and ${change.affected.more} more`

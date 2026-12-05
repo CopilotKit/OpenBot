@@ -47,3 +47,17 @@ test("a server added by URL and marked with an Entra scope is reached as the per
     ),
   ).toBe("person-entra");
 });
+
+test("a server added by URL and marked with the host's token endpoint is reached as the person asking, with no token to paste", () => {
+  expect(
+    connectionKindFor(
+      appBody({
+        id: "host-tools",
+        title: "Host tools",
+        provenance: "custom",
+        hostTokenEndpoint: "https://auth.example.com/oauth/token",
+      }),
+      undefined,
+    ),
+  ).toBe("person-host");
+});

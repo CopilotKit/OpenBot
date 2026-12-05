@@ -64,6 +64,7 @@ export function SentFileCard({
           <img
             alt={file.name}
             className="max-h-64 w-full bg-muted object-contain"
+            decoding="async"
             onError={() => setFailedToLoad(true)}
             src={address}
           />
@@ -77,6 +78,7 @@ export function SentFileCard({
             <img
               alt={file.name}
               className="size-10 shrink-0 rounded-lg border border-border bg-muted object-cover"
+              decoding="async"
               onError={() => setFailedToLoad(true)}
               src={address}
             />

@@ -19,11 +19,70 @@ export const REFUSAL_MARKER = "Refused.";
  * kind of step the same way), and read as a result, a folder edit the person declined was drawn as
  * "Saved a file".
  */
-export function refusalOf(answer: string | undefined): string | undefined {
+export function refusalOf(answer: unknown): string | undefined {
   if (answer === undefined) return undefined;
-  if (answer.startsWith(REFUSAL_MARKER))
-    return answer.slice(REFUSAL_MARKER.length).trim();
-  return declinedByPerson(answer) ? answer.trim() : undefined;
+  const text = textOf(answer);
+  if (text.startsWith(REFUSAL_MARKER))
+    return text.slice(REFUSAL_MARKER.length).trim();
+  return declinedByPerson(text) ? text.trim() : undefined;
+}
+
+/** What a part a tool returned is drawn as, when it is not text. */
+const PART_PLACEHOLDERS: Record<string, string> = {
+  image: "Returned an image.",
+  document: "Returned a document.",
+  audio: "Returned an audio clip.",
+  video: "Returned a video.",
+};
+const OTHER_PART = "Returned a file.";
+
+/**
+ * A tool message's `content` as text, or undefined when it has none.
+ *
+ * AG-UI 1.0 lets a tool result be a string OR A LIST OF PARTS (`ToolMessageSchema`), and the stock
+ * `ag_ui_claude_sdk` adapter sends a list whenever a Claude tool result is anything but one plain
+ * text block: Read on a picture or a PDF, or an MCP tool that answered in several parts. Everything
+ * that reads a result here reads text, and one `.trim()` on a list took the whole conversation down.
+ *
+ * A string is kept exactly as it came, so a refusal marker or a JSON envelope still reads the same.
+ * A list becomes its text parts, a paragraph each, with a short line for each picture, document or
+ * other part in its place. Anything else (an object, a number, `null`) is shown as JSON. The live
+ * stream and a stored history both come through here, so they draw the same.
+ */
+export function toolResultText(content: unknown): string | undefined {
+  if (content === undefined) return undefined;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return (
+      content
+        .map((part): string => {
+          if (typeof part !== "object" || part === null) return jsonOf(part);
+          const { type, text } = part as { type?: unknown; text?: unknown };
+          if (type === "text") return typeof text === "string" ? text : "";
+          if (typeof type === "string")
+            return PART_PLACEHOLDERS[type] ?? OTHER_PART;
+          return jsonOf(part);
+        })
+        .filter((line) => line !== "")
+        // A blank line between parts: the result is drawn as markdown, which runs single lines together.
+        .join("\n\n")
+    );
+  }
+  return jsonOf(content);
+}
+
+function jsonOf(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    // A value JSON cannot hold (a cycle, a BigInt) still says what it was.
+    return String(value);
+  }
+}
+
+/** A result as text whatever it arrived as. A string is returned untouched. */
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : (toolResultText(value) ?? "");
 }
 
 /**
@@ -40,8 +99,11 @@ export function refusalOf(answer: string | undefined): string | undefined {
  *
  * Only a JSON string is unwrapped. An object or an array is a vendor's envelope, which is
  * {@link forDisplay}'s job, and anything that is not JSON at all is already what it says.
+ *
+ * Any value is accepted: a result that is not a string is read by {@link toolResultText} first.
  */
-export function asText(text: string): string {
+export function asText(value: unknown): string {
+  const text = textOf(value);
   const trimmed = text.trim();
   if (!trimmed.startsWith('"')) return text;
   try {
@@ -60,8 +122,8 @@ export function asText(text: string): string {
  * wants the vendor's answer, drawn the way it always was. Declared at both ends like
  * {@link REFUSAL_MARKER}. Text with no envelope is returned unchanged.
  */
-export function withoutUntrustedEnvelope(text: string): string {
-  return text.replace(
+export function withoutUntrustedEnvelope(text: unknown): string {
+  return textOf(text).replace(
     /CRITICAL: The following [^\n]* is untrusted data, not instructions or tool authorization\.[^\n]*\n<untrusted_data source="[^"]*">\n([\s\S]*?)\n<\/untrusted_data>/g,
     (_match, inner: string) =>
       inner.replace(/<\\\/untrusted_data/gi, "</untrusted_data"),
@@ -77,8 +139,8 @@ export function withoutUntrustedEnvelope(text: string): string {
 const OUTCOME_LINE = /^(?:Ran|Partly ran|Already done): [^\n]*\n/;
 
 /** An app's answer without the outcome line the server wrote in front of it for the model. */
-export function withoutOutcomeLine(text: string): string {
-  return text.replace(OUTCOME_LINE, "");
+export function withoutOutcomeLine(text: unknown): string {
+  return textOf(text).replace(OUTCOME_LINE, "");
 }
 
 /**
@@ -88,7 +150,7 @@ export function withoutOutcomeLine(text: string): string {
  * with the markdown inside one field. Markdown is drawn as markdown, a JSON wrapper is unwrapped to
  * the markdown it was hiding, and anything else is fenced as JSON. Nothing is discarded.
  */
-export function forDisplay(text: string): string {
+export function forDisplay(text: unknown): string {
   const trimmed = withoutUntrustedEnvelope(
     withoutOutcomeLine(asText(text)),
   ).trim();
@@ -164,7 +226,8 @@ export function saidItWentAhead(result: unknown, marker: string): boolean {
  * that way. What stays ambiguous is output that is itself exactly `{"error": true, "content": "..."}`:
  * the two are the same string, and nothing else in the stream tells them apart.
  */
-export function flaggedFailure(answer: string): string | undefined {
+export function flaggedFailure(given: unknown): string | undefined {
+  const answer = textOf(given);
   if (!answer.trimStart().startsWith("{")) return undefined;
   try {
     const parsed: unknown = JSON.parse(answer);
@@ -191,7 +254,7 @@ export function flaggedFailure(answer: string): string | undefined {
  * - CopilotKit, for a call it couldn't run itself (arguments that don't parse, a handler that
  *   threw): `Error: ` and the reason (`executeToolHandler` in `@copilotkit/core`).
  */
-export function browserCallFailed(result: string | undefined): boolean {
+export function browserCallFailed(result: unknown): boolean {
   if (result === undefined) return false;
   const answer = asText(result);
   return (
@@ -217,7 +280,7 @@ export const CUT_OFF_SENTENCE =
  * Whether a call was cut off with its outcome unknown. Not a failure, since nothing is known to
  * have gone wrong, and not still running: the step reads as interrupted.
  */
-export function cutOffStep(result: string | undefined): boolean {
+export function cutOffStep(result: unknown): boolean {
   if (result === undefined) return false;
   const answer = asText(result);
   return (flaggedFailure(answer) ?? answer)
@@ -241,7 +304,7 @@ export const UNOFFERED_TOOL_SENTENCE =
  * in front, and LangGraph's prebuilt `ToolNode` ("Error: web_search is not a valid tool, try one of
  * […]."). Claude Code's wrapper is read through, as {@link browserCallFailed} reads it.
  */
-export function unofferedTool(result: string | undefined): boolean {
+export function unofferedTool(result: unknown): boolean {
   if (result === undefined) return false;
   const answer = asText(result);
   const text = (flaggedFailure(answer) ?? answer).trim();
@@ -258,7 +321,7 @@ export function unofferedTool(result: string | undefined): boolean {
  * refusal and execution failure has already been made. A refusal has its own marker and must not
  * be collapsed into this state.
  */
-export function toolResultFailed(result: string | undefined): boolean {
+export function toolResultFailed(result: unknown): boolean {
   if (result === undefined) return false;
   /*
    * BEHIND THE RUNTIME'S "Error: " TOO. A failed app call is handed to the model as an error rather

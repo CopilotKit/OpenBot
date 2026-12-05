@@ -5,7 +5,9 @@ Every new query answers from the whole thread the server sent; see `replay`.
 ag-ui-claude-sdk 0.1.5 returns a placeholder from its MCP tool, then sends
 the client's real result as a new user prompt. A synchronous PostToolUse hook
 replaces that placeholder before Claude sees it. AG-UI requests consume
-segments of the same running SDK query, resolving hooks by tool-use ID.
+segments of the same running SDK query, resolving hooks by tool-use ID, and a
+step that brings tools the query does not hold, or may call none, carries on
+the same query too (`_hold_step`), so its conversation and cache carry on.
 
 It also keeps a failed tool call failed in the history that ends the turn; see
 `_keep_failures`, and passes a reply Claude Code recovered from a broken stream on once; see
@@ -25,7 +27,7 @@ import json
 import logging
 import os
 import re
-from contextlib import suppress
+from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
@@ -284,6 +286,12 @@ READ_TOOL_NOTE = (
     "at the path the result names. For files on your computer, use your computer's tools."
 )
 
+# What the model is told when it calls a tool on the last step of a turn, which may call none.
+ANSWER_NOW = (
+    "No more tools can be used in this turn. Answer the person now with what you have, and say "
+    "what is left undone."
+)
+
 # What a person is told when Claude Code never started, in place of the process error.
 START_FAILED = (
     "This Bot couldn't start, so it didn't answer. Send your message again, and restart "
@@ -454,8 +462,25 @@ class _ClientBoundary:
 
 
 @dataclass
+class _ThreadLock:
+    """The lock the runs of one thread take turns on, and how many runs hold or wait on it."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    runs: int = 0
+
+
+@dataclass
 class _Turn:
+    # Every tool the query holds, by the name it is offered by: what it started with and what
+    # steps since added (`_add_tools`).
     tool_names: set[str]
+    tools: dict = field(default_factory=dict)
+    # The tools the step under way offered. On the model endpoint a call to any other is refused.
+    step_tools: set[str] = field(default_factory=set)
+    # The step under way may call no tool: the model is told to answer.
+    answer_only: bool = False
+    # The `ag_ui` MCP server the query holds, which a step adds tools to.
+    server: object = None
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     results: dict[str, asyncio.Future] = field(default_factory=dict)
     offered: set[str] = field(default_factory=set)
@@ -819,7 +844,7 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         super().__init__(*args, **kwargs)
         self._model_only = model_only
         self._turns: dict[str, _Turn] = {}
-        self._segment_locks: dict[str, asyncio.Lock] = {}
+        self._segment_locks: dict[str, _ThreadLock] = {}
 
     def build_options(self, input_data=None, thread_id=None):
         # Read before the model endpoint drops its forwarded props: the server's choice of model
@@ -863,8 +888,6 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                     options.system_prompt, instructions
                 )
         tool_names = {tool.name for tool in input_data.tools} if input_data else set()
-        # The name each tool is offered by, for one Claude Code calls by a name cut to fit.
-        by_callable = offered_names(tool_names)
         # Upstream allows each `ag_ui` tool by name, and the SDK passes the list to Claude Code as
         # one `--allowedTools` argument, so it grew with every tool a Bot holds. A Bot offered all
         # of HubSpot, Notion and Calendar is offered hundreds. The `ag_ui` server holds exactly this
@@ -880,11 +903,21 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 **options.mcp_servers,
                 "ag_ui": _results_kept_inline(input_data),
             }
+            # The server this query holds, which a later step adds tools to (`_add_tools`).
+            building = self._turns.get(thread_id)
+            if building is not None:
+                building.server = options.mcp_servers["ag_ui"].get("instance")
+
+        def held():
+            """The tools the query holds: what it started with, and any a step added since."""
+            turn = self._turns.get(thread_id)
+            return turn.tool_names if turn is not None else tool_names
 
         async def client_result(input_data, tool_use_id, context):
             turn = self._turns.get(thread_id)
             name = input_data.get("tool_name", "").removeprefix(AG_UI_TOOL_PREFIX)
-            if by_callable.get(name, name) not in tool_names:
+            holding = held()
+            if offered_names(holding).get(name, name) not in holding:
                 return {}
             if turn is None or turn.cancelled:
                 raise asyncio.CancelledError("The client tool query was cancelled")
@@ -919,26 +952,39 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             ],
         }
         if self._model_only:
-            options.tools = []  # SDK 0.2.152 maps this to --tools "": no Bash/Read/Edit.
+            # No Bash, Read, Edit or any other of Claude Code's own tools. Only `ToolSearch`, which
+            # finds and loads the definition of a tool the step already offers, as on a full Bot
+            # (see `TOOL_SEARCH`): without it every app tool a step offers went with every request
+            # in full, 133,798 tokens up front against 27,932 in the measurement there.
+            options.tools = [TOOL_SEARCH]
+            if not (os.environ.get(ENABLE_TOOL_SEARCH) or "").strip():
+                options.env[ENABLE_TOOL_SEARCH] = "true"
             options.setting_sources = []
             options.strict_mcp_config = True
             options.permission_mode = "dontAsk"
-            options.allowed_tools = [AG_UI_TOOLS] if tool_names else []
+            options.allowed_tools = [AG_UI_TOOLS, TOOL_SEARCH] if tool_names else [TOOL_SEARCH]
             options.mcp_servers = {
                 name: server
                 for name, server in options.mcp_servers.items()
                 if name == "ag_ui"
             }
-            offered = {f"{AG_UI_TOOL_PREFIX}{callable_name(name)}" for name in tool_names}
 
             async def only_offered(input_data, tool_use_id, context):
-                if input_data.get("tool_name") in offered:
+                """Only a tool the step under way offers, and the search that loads one."""
+                turn = self._turns.get(thread_id)
+                step = turn.step_tools if turn is not None else tool_names
+                name = input_data.get("tool_name")
+                if name == TOOL_SEARCH and not (turn is not None and turn.answer_only):
+                    return {}
+                if name in {f"{AG_UI_TOOL_PREFIX}{callable_name(offered)}" for offered in step}:
                     return {}
                 return {
                     "hookSpecificOutput": {
                         "hookEventName": "PreToolUse",
                         "permissionDecision": "deny",
-                        "permissionDecisionReason": "Built-in Bots may only call tools supplied by the OpenBot server.",
+                        "permissionDecisionReason": ANSWER_NOW
+                        if turn is not None and turn.answer_only
+                        else "Built-in Bots may only call tools supplied by the OpenBot server.",
                     }
                 }
 
@@ -1274,13 +1320,18 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         to a posted Slack update called `SLACK_UPDATES_A_SLACK_MESSAGE`, which it did not hold, and
         five minutes of work ended on an error. Nothing of such a call is passed on, so the server
         only ever hears of calls to tools it offered, and the person reads the model's answer.
+
+        The same goes for a tool the query holds and this step did not offer (`_hold_step`), which
+        the hook refuses, and for Claude Code's own tool search, which it answers itself.
         """
         if not self._model_only:
             return False
         if event.type == EventType.TOOL_CALL_START:
-            if event.tool_call_name in turn.tool_names:
+            if event.tool_call_name in turn.step_tools:
                 return False
             turn.not_held.add(event.tool_call_id)
+            if event.tool_call_name == TOOL_SEARCH:
+                return True
             logger.warning(
                 "Claude called a tool this step did not offer; Claude Code answers it: %s",
                 event.tool_call_name,
@@ -1318,133 +1369,230 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
     async def run(self, input_data):
         # Instructions and data apart before anything reads the run. See `as_sent_to_model`.
         input_data = as_sent_to_model(input_data)
-        thread_id, run_id = input_data.thread_id, input_data.run_id
+        thread_id = input_data.thread_id
         # A query this run carries on sends its calls with this run's token from now.
         refresh(thread_id)
-        lock = self._segment_locks.setdefault(thread_id, asyncio.Lock())
-        async with lock:
-            answer_only = (
-                self._model_only
-                and (input_data.forwarded_props or {}).get("openbotAnswerOnly") is True
-            )
-            turn = self._turns.get(thread_id)
-            if turn is not None and turn.task.done():
-                self._turns.pop(thread_id)
-                turn = None
-            if turn is not None and all(
-                turn.result(tool_id).done() for tool_id in turn.delivered
-            ):
-                # Nothing it handed out is still waiting for a result, so this query can take no
-                # more: it ran out of time while the browser or the person had the step, and is
-                # still shutting down. A run only ever finds a live query between its client steps.
-                await self.interrupt(thread_id)
-                turn = None
-            # An SDK query keeps the tools it started with. On the model endpoint the server
-            # decides each step's tools, and a step that is sent other tools than the running
-            # query holds is answered by a fresh query replaying the real collected results:
-            # the last step is sent none, and a step after `search_tools` is sent what it found.
-            # Resumed instead, the query never holds a found tool, and Claude called it by the
-            # name in the search's text, which is no tool it was given.
-            # A person who wrote after the pending call is answered by a fresh query from the
-            # whole thread. The browser closes a call it will never finish (Stop, a reload, a
-            # tool it only draws) with an "interrupted" result and sends the new message after
-            # it; resuming the waiting query took only that result, so the Bot carried on as if
-            # nothing had been said, and the turn's snapshot then dropped the person's words
-            # from the thread. A continuation that carries only tool results still resumes.
-            person_spoke = (
-                turn is not None
-                and bool(input_data.messages)
-                and input_data.messages[-1].role == "user"
-            )
-            # A full Bot's query is replaced the same way when it is sent a tool it does not hold:
-            # what OpenBot's own search found for it. FOUND ON WINDOWS: a Bot on this harness,
-            # registered as an ordinary endpoint, searched with `search_tools`, was told it could
-            # call SLACK_SEND_MESSAGE from its next step, and was sent it; the resumed query did not
-            # hold it, so Claude Code's ToolSearch found "No matching deferred tools" and the call
-            # was "No such tool available". The Bot posted with another tool, or not at all.
-            incoming = {tool.name for tool in input_data.tools}
-            replaced = answer_only or person_spoke or (
-                turn is not None
-                and (
-                    incoming != turn.tool_names
-                    if self._model_only
-                    else bool(incoming - turn.tool_names)
-                )
-            )
-            if replaced:
-                await self.interrupt(thread_id)
-                turn = None
-            if answer_only:
-                input_data = input_data.model_copy(update={"tools": []})
+        # The runs of one thread take turns. The lock is let go with the last run waiting on it:
+        # kept, a harness held one for every conversation, subagent and routine run it had ever
+        # answered. A query left waiting on the browser needs none; the run that answers it takes
+        # a new one.
+        lock = self._segment_locks.get(thread_id)
+        if lock is None:
+            lock = self._segment_locks[thread_id] = _ThreadLock()
+        lock.runs += 1
+        try:
+            # Closed with this run, so a request that closes ends its query here and now (see the
+            # end of `_run_segment`), not whenever the generator is collected.
+            async with lock.lock, aclosing(self._run_segment(input_data)) as segment:
+                async for event in segment:
+                    yield event
+        finally:
+            lock.runs -= 1
+            if not lock.runs and self._segment_locks.get(thread_id) is lock:
+                del self._segment_locks[thread_id]
 
-            yield RunStartedEvent(thread_id=thread_id, run_id=run_id)
-            if turn is not None:
-                incoming = {
-                    message.tool_call_id: message.content
-                    for message in input_data.messages
-                    if message.role == "tool"
-                    and message.tool_call_id in turn.delivered
-                    and not turn.result(message.tool_call_id).done()
-                }
-                if not incoming:
-                    yield RunErrorEvent(
-                        message="This Claude query is waiting for its client tool result; no matching tool-use ID was supplied."
+    async def _run_segment(self, input_data):
+        thread_id, run_id = input_data.thread_id, input_data.run_id
+        answer_only = (
+            self._model_only
+            and (input_data.forwarded_props or {}).get("openbotAnswerOnly") is True
+        )
+        turn = self._turns.get(thread_id)
+        if turn is not None and turn.task.done():
+            self._turns.pop(thread_id)
+            turn = None
+        if turn is not None and all(
+            turn.result(tool_id).done() for tool_id in turn.delivered
+        ):
+            # Nothing it handed out is still waiting for a result, so this query can take no
+            # more: it ran out of time while the browser or the person had the step, and is
+            # still shutting down. A run only ever finds a live query between its client steps.
+            await self.interrupt(thread_id)
+            turn = None
+        # A person who wrote after the pending call is answered by a fresh query from the whole
+        # thread. The browser closes a call it will never finish (Stop, a reload, a tool it only
+        # draws) with an "interrupted" result and sends the new message after it; resuming the
+        # waiting query took only that result, so the Bot carried on as if nothing had been
+        # said, and the turn's snapshot then dropped the person's words from the thread. A
+        # continuation that carries only tool results resumes.
+        person_spoke = (
+            turn is not None
+            and bool(input_data.messages)
+            and input_data.messages[-1].role == "user"
+        )
+        if person_spoke or (turn is not None and not await self._hold_step(turn, input_data)):
+            await self.interrupt(thread_id)
+            turn = None
+        if answer_only and turn is None:
+            input_data = input_data.model_copy(update={"tools": []})
+
+        yield RunStartedEvent(thread_id=thread_id, run_id=run_id)
+        if turn is not None:
+            incoming = self._pending_results(turn, input_data)
+            if not incoming:
+                yield RunErrorEvent(
+                    message="This Claude query is waiting for its client tool result; no matching tool-use ID was supplied."
+                )
+                return
+            await self._follow_model_choice(thread_id, turn, input_data)
+            turn.latest = input_data
+            for tool_id, content in incoming.items():
+                turn.result(tool_id).set_result(content)
+            # Parallel client tools may return in separate HTTP requests.
+            if any(not turn.result(tool_id).done() for tool_id in turn.delivered):
+                yield RunFinishedEvent(thread_id=thread_id, run_id=run_id)
+                return
+        else:
+            # A tool result whose query is no longer running is answered by a fresh query that
+            # replays the thread, the call and its result included, as a replaced model step is.
+            # A query is bounded (`run_replayed_query`), and the person deciding a step OpenBot
+            # asked them about routinely takes longer than that bound; a restart ends one too.
+            # Refused, the run ended with an error nobody was shown and the Bot never answered
+            # the person's decision.
+            chosen = run_model(input_data.forwarded_props)
+            turn = _Turn(
+                tool_names={tool.name for tool in input_data.tools},
+                tools={tool.name: tool for tool in input_data.tools},
+                step_tools={tool.name for tool in input_data.tools},
+                answer_only=answer_only,
+                model=chosen[0] if chosen else None,
+                latest=input_data,
+            )
+            self._turns[thread_id] = turn
+            turn.task = asyncio.create_task(self._pump(input_data, turn))
+
+        released = False
+        try:
+            while True:
+                event = await turn.queue.get()
+                if event is None:
+                    raise RuntimeError(
+                        "Claude query ended without a terminal event"
                     )
-                    return
-                await self._follow_model_choice(thread_id, turn, input_data)
-                turn.latest = input_data
-                for tool_id, content in incoming.items():
-                    turn.result(tool_id).set_result(content)
-                # Parallel client tools may return in separate HTTP requests.
-                if any(not turn.result(tool_id).done() for tool_id in turn.delivered):
+                if isinstance(event, _ClientBoundary):
+                    turn.delivered.update(event.tool_ids)
+                    released = True
                     yield RunFinishedEvent(thread_id=thread_id, run_id=run_id)
                     return
-            else:
-                # A tool result whose query is no longer running is answered by a fresh query that
-                # replays the thread, the call and its result included, as a replaced model step is.
-                # A query is bounded (`run_replayed_query`), and the person deciding a step OpenBot
-                # asked them about routinely takes longer than that bound; a restart ends one too.
-                # Refused, the run ended with an error nobody was shown and the Bot never answered
-                # the person's decision.
-                chosen = run_model(input_data.forwarded_props)
-                turn = _Turn(
-                    tool_names={tool.name for tool in input_data.tools},
-                    model=chosen[0] if chosen else None,
-                    latest=input_data,
-                )
-                self._turns[thread_id] = turn
-                turn.task = asyncio.create_task(self._pump(input_data, turn))
+                if event.type == EventType.RUN_STARTED:
+                    continue
+                # The SDK query keeps its original run ID internally; each HTTP
+                # continuation is nevertheless a new AG-UI run to its consumer.
+                update = {"run_id": run_id, "thread_id": thread_id}
+                yield event.model_copy(update=update)
+                if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
+                    released = True
+                    await turn.task
+                    self._turns.pop(thread_id, None)
+                    return
+        finally:
+            if not released:
+                # A run whose request closed is cancelled here again at every await, which
+                # stopped this at its first one and left the query running with nobody to
+                # answer it. In a task of its own, the query is ended all the same.
+                await finish_regardless(self.interrupt(thread_id))
 
-            released = False
-            try:
-                while True:
-                    event = await turn.queue.get()
-                    if event is None:
-                        raise RuntimeError(
-                            "Claude query ended without a terminal event"
-                        )
-                    if isinstance(event, _ClientBoundary):
-                        turn.delivered.update(event.tool_ids)
-                        released = True
-                        yield RunFinishedEvent(thread_id=thread_id, run_id=run_id)
-                        return
-                    if event.type == EventType.RUN_STARTED:
-                        continue
-                    # The SDK query keeps its original run ID internally; each HTTP
-                    # continuation is nevertheless a new AG-UI run to its consumer.
-                    update = {"run_id": run_id, "thread_id": thread_id}
-                    yield event.model_copy(update=update)
-                    if event.type in (EventType.RUN_FINISHED, EventType.RUN_ERROR):
-                        released = True
-                        await turn.task
-                        self._turns.pop(thread_id, None)
-                        return
-            finally:
-                if not released:
-                    # A run whose request closed is cancelled here again at every await, which
-                    # stopped this at its first one and left the query running with nobody to
-                    # answer it. In a task of its own, the query is ended all the same.
-                    await finish_regardless(self.interrupt(thread_id))
+    @staticmethod
+    def _pending_results(turn, input_data):
+        """The results this run brings for calls the query handed out and still waits on."""
+        return {
+            message.tool_call_id: message.content
+            for message in input_data.messages
+            if message.role == "tool"
+            and message.tool_call_id in turn.delivered
+            and not turn.result(message.tool_call_id).done()
+        }
+
+    async def _hold_step(self, turn, input_data):
+        """Fit the running query to this step's tools, keeping it; False when it has to be replaced.
+
+        The server decides each step's tools. A step after `search_tools` is sent what the search
+        found, and on the model endpoint the last step is sent none (`openbotAnswerOnly`). An SDK
+        query keeps the tools it started with, so every such step used to stop Claude Code and
+        start a new one from the thread flattened into one message: a new process, and the whole
+        conversation sent again with nothing of it cached.
+        - A tool the query does not hold is added to it (`_add_tools`). Resumed without it, the
+          query never held a found tool: FOUND ON WINDOWS, a Bot told it could call
+          SLACK_SEND_MESSAGE from its next step got "No such tool available" and posted with
+          another tool, or not at all; and on the model endpoint Claude called the name in the
+          search's text, which is no tool it was given.
+        - On the model endpoint a tool it holds and the step does not offer stays listed, so the
+          conversation's prefix stays as it was, and a call to it is refused (`build_options`,
+          `only_offered`) and never reaches the server (`_not_held`). On the last step that is
+          every tool, and the model is told to answer.
+        A full Bot keeps every tool it was given, as before.
+        """
+        answer_only = (
+            self._model_only
+            and (input_data.forwarded_props or {}).get("openbotAnswerOnly") is True
+        )
+        offered = {} if answer_only else {tool.name: tool for tool in input_data.tools}
+        if not self._pending_results(turn, input_data):
+            # Nothing here for the query to carry on with. Sent other tools, the step is answered
+            # by a new query from the thread, as it always was; otherwise it is refused below.
+            names = set(offered)
+            return not (
+                answer_only
+                or (
+                    names != turn.tool_names
+                    if self._model_only
+                    else bool(names - turn.tool_names)
+                )
+            )
+        added = {name: tool for name, tool in offered.items() if name not in turn.tool_names}
+        if added and not await self._add_tools(turn, input_data, added):
+            return False
+        if self._model_only:
+            turn.step_tools = set(offered)
+            turn.answer_only = answer_only
+        else:
+            turn.step_tools = set(turn.tool_names)
+        return True
+
+    async def _add_tools(self, turn, input_data, added):
+        """Add tools to the `ag_ui` server a running query holds, and have Claude Code list them.
+
+        Claude Code reads an MCP server's tools when it connects to it, and the SDK passes on no
+        `tools/list_changed` from an in-process server (sdk_mcp_bridge.py in claude-agent-sdk
+        0.2.182), nor can it reconnect one ("SDK servers should be handled in print.ts"). Turned
+        off and on (`toggle_mcp_server`), Claude Code connects to it again and lists what it holds
+        now, while the call that waits on this step keeps waiting. The server is the same object,
+        built again for the larger set (`_results_kept_inline`), so a tool keeps its annotations
+        and whether it loads upfront.
+
+        Measured live on the API: the query called the added tool on its next request, and with
+        the tool search on that request read the whole conversation before it from the cache.
+        """
+        thread_id = input_data.thread_id
+        server = turn.server
+        worker = (self._workers.get(thread_id) or {}).get("worker")
+        client = getattr(worker, "_client", None)
+        if server is None or client is None:
+            return False
+        tools = {**turn.tools, **added}
+        grown = _results_kept_inline(
+            input_data.model_copy(
+                update={
+                    "tools": list(tools.values()),
+                    "state": None if self._model_only else input_data.state,
+                }
+            )
+        )["instance"]
+        try:
+            for method in ("tools/list", "tools/call"):
+                entry = grown.get_request_handler(method)
+                server.add_request_handler(method, entry.params_type, entry.handler)
+            await client.toggle_mcp_server("ag_ui", False)
+            await client.toggle_mcp_server("ag_ui", True)
+        except Exception as error:  # Replaced instead, as before: a new query from the thread.
+            logger.warning(
+                "Could not add tools to the running Claude query; starting a new one: %s",
+                type(error).__name__,
+            )
+            return False
+        turn.tools = tools
+        turn.tool_names = set(tools)
+        return True
 
     async def _follow_model_choice(self, thread_id, turn, input_data):
         """Move a running query to the model a tool result's run was sent with.

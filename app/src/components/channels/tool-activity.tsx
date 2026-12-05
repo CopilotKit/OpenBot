@@ -5,12 +5,14 @@ import {
   readConnectPrompt,
   SHOW_APP_ACCESS_TOOL,
 } from "@openbot/shared/connect-prompt";
+import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
 import {
   READ_RESULT_PART,
   withoutPartNote,
 } from "@openbot/shared/read-result-part";
 import { RECALL_EARLIER_RESULTS } from "@openbot/shared/recall-earlier-results";
 import { researchRoleOfTool } from "@openbot/shared/research";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import {
   readSubagentResult,
   SUBAGENT_TOOL,
@@ -51,6 +53,7 @@ import {
   IconLoader2,
   IconPlug,
   IconSearch,
+  IconSend,
   IconSubtask,
   IconTerminal2,
   IconTool,
@@ -106,7 +109,7 @@ import type { VisibleChatItem } from "./chat-messages";
 import { codingOutcome, lookStep } from "./coding-tool-cards";
 import { ResearchResults } from "./research-results";
 import { SubtaskLiveLine, SubtaskStep } from "./subtask-step";
-import { ToolLine } from "./tool-line";
+import { ToolLine, useDrawnOnceOpened } from "./tool-line";
 
 type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
@@ -220,10 +223,32 @@ const COMPUTER_WORK: ReadonlySet<string> = new Set([
   "computer_write_file",
 ]);
 
+/**
+ * A send that delivered nothing: answered, and not with a file.
+ *
+ * FOLDED WITH THE WORK AROUND IT, as a failed command is. FOUND IN DOGFOODING: a Bot drew a picture
+ * with code, sent it before the file was written ("There's no file at out/kite.png in the
+ * workspace"), tried an absolute path ("/app/out/kite.png isn't a file in the workspace"), wrote the
+ * file and sent it. The two misses stood as amber and red lines of their own between its commands,
+ * right above the file that did arrive, and read as the request having failed. Claude Code and
+ * ChatGPT keep a step that was tried and tried again inside the one line of work ("Ran 3 commands",
+ * "Worked for 20s"); so here a send that sent nothing is a row of that line and one of its issues,
+ * and only a file that arrived is a card in view.
+ *
+ * A send still under way, or held for the person's approval, has no answer yet and keeps its own
+ * line, so an approval never sits behind a fold. A send on its own is still drawn as its own line.
+ */
+function sentNothing(item: ToolItem): boolean {
+  // From the Bot's computer (`computer_send_file`), or by its contents (`send_file`).
+  if (!isSendFileTool(item.toolCall.function.name)) return false;
+  return readOutcome(item.result)?.ok === false;
+}
+
 function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
   if (isBrowserStep(item)) return true;
   const name = item.toolCall.function.name;
   if (COMPUTER_WORK.has(name)) return true;
+  if (sentNothing(item)) return true;
   const args = item.toolCall.function.arguments;
   if (codingLook(name, args) !== null) return true;
   /*
@@ -303,6 +328,20 @@ export function asksThePerson(result: string | undefined): boolean {
  * each of them, and those are different questions with different buttons.
  */
 function cardApp(item: ToolItem): string | null {
+  /*
+   * Read over every row on every render of the transcript, outside any row's boundary, so a throw
+   * here blanked the page (a Read of a picture did, its result a list of parts). A row it cannot
+   * read draws no card and is kept.
+   */
+  try {
+    return cardAppOf(item);
+  } catch (error) {
+    console.error("[transcript] a step's card could not be read", error);
+    return null;
+  }
+}
+
+function cardAppOf(item: ToolItem): string | null {
   if (item.result === undefined) return null;
   const answer = asText(item.result);
   const prompt = answer.startsWith(REFUSAL_MARKER)
@@ -372,6 +411,8 @@ type StepKind =
   // A command the Bot ran on its computer, and a file it saved there.
   | "command"
   | "saved"
+  // A file it tried to send the person that never arrived. See `sentNothing`.
+  | "send"
   // Part of the work given to a subagent: a fresh run of the same Bot. See `SubtaskStep`.
   | "subtask";
 
@@ -416,6 +457,12 @@ export type StepDetails = {
    * has drawn a run of them as one row. Unset for every other step.
    */
   rereads?: number;
+  /**
+   * The attached file a step read part of, by its id, and how many parts: one for a single read,
+   * more once `foldRereads` has drawn a run of reads of the same file as one row. Unset for every
+   * other step.
+   */
+  attachment?: { id: string; name?: string; parts: number };
   /** A command's terminal block, which its row opens to. See `commandCall`. */
   terminal?: ReturnType<typeof commandCall>;
   /** A subtask's own facts, which its row reads to find and draw the steps it took. */
@@ -424,6 +471,8 @@ export type StepDetails = {
     task?: string;
     /** Null while it works, after a turn that stopped before it answered, or when it was refused. */
     result: SubagentResult | null;
+    /** Another of the person's Bots it was given to, by name, as the call named it. */
+    bot?: string;
   };
 };
 
@@ -550,6 +599,7 @@ function detailsOf(
   if (name === SUBAGENT_TOOL) return subtaskDetails(step, args);
   if (COMPUTER_WORK.has(name))
     return computerStepDetails(step, name, args, live);
+  if (isSendFileTool(name)) return sendStepDetails(step, name, args);
   const look = codingLook(name, step.toolCall.function.arguments);
   if (look !== null) {
     // Running whenever it has no result: whether the turn still is, the step's status says.
@@ -617,6 +667,22 @@ function detailsOf(
         : { kind: "tool" }),
     };
   }
+  if (name === READ_ATTACHMENT_TOOL) {
+    // A part of a file attached to the conversation, named by the file's name the answer carries.
+    const id =
+      typeof args.attachment_id === "string" ? args.attachment_id : step.id;
+    const fileName = attachmentReadName(answer);
+    return {
+      ...outcome,
+      kind: "file",
+      label:
+        (refused ? ownToolAttempt(name) : null) ??
+        readToolName(name, outcome.pending).label,
+      ...(fileName ? { detail: fileName } : {}),
+      attachment: { id, ...(fileName ? { name: fileName } : {}), parts: 1 },
+      pages: 0,
+    };
+  }
   if (!name.startsWith("mcp__"))
     return {
       ...outcome,
@@ -682,6 +748,20 @@ function detailsOf(
     connector: connectorName(server),
     appId: server,
   };
+}
+
+/**
+ * The name of the attached file a `read_attachment` step read part of, from the server's answer
+ * (`{ attachment_id, name, offset, text, next_offset, total_length }`), or undefined while it runs or
+ * when it was refused. One reading for a step on a line of its own and one folded with others.
+ */
+export function attachmentReadName(
+  answer: string | undefined,
+): string | undefined {
+  const read = objectOf(answer);
+  return typeof read.name === "string" && read.name.trim()
+    ? read.name.trim()
+    : undefined;
 }
 
 /**
@@ -780,6 +860,9 @@ function subtaskDetails(
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
       result,
+      ...(typeof args.bot === "string" && args.bot.trim()
+        ? { bot: args.bot.trim() }
+        : {}),
     },
   };
 }
@@ -867,6 +950,59 @@ function computerStepDetails(
   };
 }
 
+/**
+ * A send that delivered nothing, as a row of the line of work it folded into (`sentNothing`): what
+ * was tried, the file it was aimed at and why nothing arrived, as its own line said them. The
+ * contents a Bot sent with `send_file` are never read here.
+ */
+function sendStepDetails(
+  step: ToolItem,
+  name: string,
+  args: Record<string, unknown>,
+): StepDetails {
+  const outcome = readOutcome(step.result);
+  const pending = outcome === null;
+  const refused = outcome?.refused === true;
+  const starting = outcome?.ok === false && outcome.starting === true;
+  const failed = outcome?.ok === false && !refused && !starting;
+  // The path on the computer, or the name a file sent with its contents was given.
+  const given = [args.path, args.name]
+    .find(
+      (value): value is string => typeof value === "string" && !!value.trim(),
+    )
+    ?.trim();
+  const reason =
+    refused || failed
+      ? outcomeForPerson(String(outcome?.reason ?? ""))
+      : starting
+        ? STILL_STARTING_DETAIL
+        : "";
+  // The server's sentence already names the file ("There's no file at out/kite.png ..."): once.
+  const file = given?.split(/[\\/]/).pop();
+  const detail =
+    file && reason.includes(file)
+      ? reason
+      : [given, reason].filter(Boolean).join(" · ");
+  const tried = ownToolAttempt(name) ?? "Send a file";
+  return {
+    id: step.id,
+    kind: "send",
+    label: pending
+      ? (ownToolLabel(name, true) ?? "Sending a file")
+      : starting
+        ? `${tried}, not done yet`
+        : refused || failed
+          ? tried
+          : (ownToolLabel(name) ?? "Sent a file"),
+    ...(detail ? { detail } : {}),
+    pending,
+    failed,
+    refused,
+    pages: 0,
+    inputs: [],
+  };
+}
+
 function joinPhrases(phrases: string[]): string {
   if (phrases.length <= 1) return phrases[0] ?? "";
   return `${phrases.slice(0, -1).join(", ")} and ${phrases.at(-1)}`;
@@ -907,6 +1043,10 @@ function rereadsPhrase(count: number, running: boolean): string {
  * it read back was for the model), so the one row stands for all of them. Only rereads next to each
  * other join: any other step between them ends the run. One that was blocked, didn't work or was cut
  * off keeps its own row, so its status still reads beside it.
+ *
+ * A run of reads of one attached file is one row the same way: "Read an attached file", beside it
+ * "notes.txt, in 8 parts". A Bot reads a large file part by part, and each part is not news to the
+ * person, who attached the file.
  */
 export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
   const folded: StepDetails[] = [];
@@ -915,8 +1055,31 @@ export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
     !step.failed &&
     !step.refused &&
     !step.interrupted;
+  const readsOfOneFile = (last: StepDetails, step: StepDetails) =>
+    last.attachment !== undefined &&
+    step.attachment?.id === last.attachment.id &&
+    [last, step].every(
+      (read) => !read.failed && !read.refused && !read.interrupted,
+    );
   for (const step of steps) {
     const last = folded.at(-1);
+    if (last && step.attachment && readsOfOneFile(last, step)) {
+      const parts = (last.attachment?.parts ?? 1) + step.attachment.parts;
+      const name = step.attachment.name ?? last.attachment?.name;
+      const pending = last.pending || step.pending;
+      folded[folded.length - 1] = {
+        ...last,
+        label: readToolName(READ_ATTACHMENT_TOOL, pending).label,
+        ...(name ? { detail: `${name}, in ${parts} parts` } : {}),
+        pending,
+        attachment: {
+          id: step.attachment.id,
+          ...(name ? { name } : {}),
+          parts,
+        },
+      };
+      continue;
+    }
     if (!last || !joins(step) || !joins(last)) {
       folded.push(step);
       continue;
@@ -951,7 +1114,10 @@ export function summarise(all: readonly StepDetails[]): string {
   const of = (kind: StepKind) => steps.filter((step) => step.kind === kind);
   const phrases: string[] = [];
   // Claude Code's own words for a run of reads and searches.
-  const files = of("file").length;
+  // An attached file read in parts is one file read, however many parts it took.
+  const files = new Set(
+    of("file").map((step) => step.attachment?.id ?? step.id),
+  ).size;
   if (files) phrases.push(`read ${plural(files, "file", "files")}`);
   const patterns = of("pattern").length;
   if (patterns)
@@ -985,14 +1151,18 @@ export function summarise(all: readonly StepDetails[]): string {
   const saved = of("saved").length;
   if (saved)
     phrases.push(saved === 1 ? "saved a file" : `saved ${saved} files`);
+  // A send folds only when it delivered nothing (`sentNothing`), so it is said as what was tried.
+  const tried = of("send").length;
+  if (tried)
+    phrases.push(
+      tried === 1 ? "tried to send a file" : `tried to send ${tried} files`,
+    );
   const connectors = [
     ...new Set(of("connector").map((step) => step.connector ?? "")),
   ].filter(Boolean);
   if (connectors.length === 1) phrases.push(`used ${connectors[0]}`);
   else if (connectors.length > 1)
-    phrases.push(
-      `used ${plural(connectors.length, "connector", "connectors")}`,
-    );
+    phrases.push(`used ${plural(connectors.length, "app", "apps")}`);
   const subtasks = of("subtask").length;
   if (subtasks)
     phrases.push(subtasks === 1 ? "ran a subtask" : `ran ${subtasks} subtasks`);
@@ -1015,6 +1185,7 @@ const KIND_ICONS = {
   directory: IconFolder,
   command: IconTerminal2,
   saved: IconFilePlus,
+  send: IconSend,
   subtask: IconSubtask,
 } as const;
 
@@ -1138,6 +1309,8 @@ function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
 
 /** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
 function serverStepKind(name: string): StepKind {
+  // A part of an attached file read: a file, as the folded row draws it.
+  if (name === READ_ATTACHMENT_TOOL) return "file";
   if (!name.startsWith("mcp__")) return "tool";
   const [, server = "", ...rest] = name.split("__");
   return researchRoleOfTool(server, rest.join("__")) ?? "connector";
@@ -1299,9 +1472,15 @@ function StepFold({
   line: ReactNode;
   children: ReactNode;
 }) {
+  // What a step got back is drawn once the step is opened, as a line's is (`useDrawnOnceOpened`).
+  const contents = useDrawnOnceOpened(false);
   return (
-    <details className="tool-line min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-1.5">
+    <details className="tool-line min-w-0" onToggle={contents.onToggle}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is its details' own control; the press only draws what it opens to (`useDrawnOnceOpened`). */}
+      <summary
+        className="flex cursor-pointer list-none items-center gap-1.5"
+        onClick={contents.onSummaryClick}
+      >
         {/* The chevron every line that opens wears (`ToolLine`), a step inside one included. */}
         <span
           aria-hidden
@@ -1311,7 +1490,7 @@ function StepFold({
         </span>
         {line}
       </summary>
-      <div className="mt-1.5 pl-5">{children}</div>
+      {contents.drawn ? <div className="mt-1.5 pl-5">{children}</div> : null}
     </details>
   );
 }
@@ -1362,6 +1541,7 @@ export function StepOutput({
       </div>
       {long ? (
         <button
+          aria-expanded={open}
           className="mt-1 text-muted-foreground hover:text-foreground"
           onClick={() => setOpen(!open)}
           type="button"
@@ -1519,6 +1699,8 @@ export function ToolActivity({
     <>
       <ToolLine
         bare
+        // Its steps are drawn once it is opened: a long turn's run thousands. See `useDrawnOnceOpened`.
+        drawnWhenOpened
         icon={<IconStack marks={steps} />}
         openKey={group.id}
         live={live.length ? <WorkingNow steps={live} /> : undefined}

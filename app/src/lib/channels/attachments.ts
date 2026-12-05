@@ -14,6 +14,7 @@ export {
   type AttachmentLimits,
   type AttachmentPart,
   type AttachmentSource,
+  attachableFilesSentence,
   attachmentLimitsFrom,
   attachmentUrl,
   classifyAttachment,
@@ -30,12 +31,14 @@ export {
   mayBeTruncatedForModel,
   mediaTypeOf,
   namesNoFormat,
+  refusalAfterName,
   shouldClaimPaste,
 } from "@openbot/shared/attachments";
 
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import { getGetAttachmentUrl } from "@/lib/api/generated/conversations/conversations";
 import { organizationId } from "@/lib/api/request";
+import { apiUrl } from "@/lib/embed/config";
 
 /**
  * Where the browser reads an attachment's bytes from: the API's address for it.
@@ -50,6 +53,8 @@ export function attachmentAddress(stored: string): string {
   const prefix = storedAttachmentUrl("");
   if (!stored.startsWith(prefix)) return stored;
   const [id = "", query] = stored.slice(prefix.length).split("?", 2);
-  const address = getGetAttachmentUrl(organizationId(), decodeURIComponent(id));
+  const address = apiUrl(
+    getGetAttachmentUrl(organizationId(), decodeURIComponent(id)),
+  );
   return query === undefined ? address : `${address}?${query}`;
 }

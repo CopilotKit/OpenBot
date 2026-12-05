@@ -28,6 +28,7 @@ import {
   overviewResponse,
   SETTINGS_PATH,
 } from "./admin-settings-api";
+import { answerBotsList } from "./bots-api";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -152,6 +153,9 @@ function serving() {
       actionRecordRetentionDays: 90,
     });
     if (overview) return overview;
+    // Whose each Bot is comes from the list of Bots (check-in-owners.test.tsx); none here.
+    const listed = answerBotsList(input, init, { visible: [] });
+    if (listed) return listed;
     if (path.startsWith(`${CHECK_IN_USAGE_PATH}?days=`)) {
       const days = Number(path.split("=")[1]) as 7 | 30;
       const body: CheckInMetrics = {

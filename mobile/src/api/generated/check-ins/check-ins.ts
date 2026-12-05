@@ -234,7 +234,7 @@ export const getListCheckInItemsUrl = (
 };
 
 /**
- * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot's, so a client keeps its own check on each item's botId. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what check-ins found
  */
 export const listCheckInItems = async (

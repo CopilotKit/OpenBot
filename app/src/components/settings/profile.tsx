@@ -1,6 +1,6 @@
-import { IconChevronRight, IconUserCircle } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,13 +16,12 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { updateProfileNameMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { queryClient } from "@/query-client";
 import { failureSaid } from "@/lib/load-failure";
+import { queryClient } from "@/query-client";
 
 /**
  * Saves the person's display name, refreshes who they are, then runs `onSaved`. Shared by this form
@@ -109,9 +108,6 @@ export function NameRow() {
         render={<button onClick={() => setOpen(true)} type="button" />}
         size="sm"
       >
-        <ItemMedia variant="icon">
-          <IconUserCircle />
-        </ItemMedia>
         <ItemContent>
           <ItemTitle>Name</ItemTitle>
           <ItemDescription>{name || "Not set yet."}</ItemDescription>

@@ -153,6 +153,8 @@ export const getGetOrganizationPlanResponseMock = (): OrganizationPlan => ({
   required: true,
   status: "free",
   freeRunsUsedPercent: 42,
+  freeRunsUsed: 212,
+  freeRunsLimit: 500,
   trialEndsAt: null,
   renewsAt: null,
   addCardUrl: null,

@@ -147,7 +147,10 @@ Use a candidate to test what will become a release. The details are in
    upgrades from, its database transition, downtime and recovery. Publishing refuses a policy that
    names another version. Within one release, **Create release PR** moves only its `version`
    (`v0.3.0`, `v0.3.0-rc.1`, …).
-2. Make sure `CHANGELOG.md` has the release notes under `## Unreleased`.
+2. Make sure every pull request since the last release has its note under `## Changelog` in its
+   description, or `none` there: run **Create release PR** with `-f dry_run=true` and read the notes
+   it shows. To change one, edit that pull request's description; nobody edits `CHANGELOG.md`, which
+   the release writes. See [Where the notes come from](releasing.md#where-the-notes-come-from).
 3. Cut the first candidate from `main`:
 
    ```sh

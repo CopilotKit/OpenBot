@@ -89,7 +89,7 @@ const router = createRouter({
     appRoute.addChildren([
       createRoute({
         getParentRoute: () => appRoute,
-        path: "/teams/$teamId",
+        path: "/settings/teams/$teamId",
         component: TeamDetail,
       }),
     ]),

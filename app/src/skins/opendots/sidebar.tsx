@@ -39,7 +39,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { groupRoster } from "@/lib/agents/roster";
-import { signOutMutationOptions } from "@/lib/auth/mutations";
+import {
+  openSignedOutPage,
+  signOutMutationOptions,
+} from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
@@ -654,7 +657,7 @@ function UserRow() {
           label="Sign out"
           onClick={async () => {
             const { leaving } = await signOut.mutateAsync();
-            if (!leaving) await navigate({ to: "/sign" });
+            if (!leaving) await openSignedOutPage(navigate);
           }}
         >
           <IconLogout />

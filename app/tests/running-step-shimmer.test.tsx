@@ -3,8 +3,9 @@ import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import { settleReactWork } from "./settle-react-work";
@@ -52,6 +53,8 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  // A line a test opened is remembered for the page: the next test's starts folded.
+  forgetOpenedLines();
   queryClient.clear();
 });
 
@@ -143,6 +146,8 @@ test("the running app step shows one progress indicator until it has an answer",
 
   // Answered: the step stays in the group and its progress indicator goes away.
   view.rerender(transcript(run(true), true));
+  // The group folds once every step has its answer: opened, the step is in it, still.
+  fireEvent.click(await view.findByText("Used Gmail"));
   expect(
     view.getByText("Fetch thread messages").classList.contains(SHIMMER),
   ).toBe(false);

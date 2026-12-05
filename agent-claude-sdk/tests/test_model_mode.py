@@ -39,19 +39,22 @@ def test_model_mode_disables_native_and_ambient_tools():
         }
     )
     options = adapter.build_options(request, request.thread_id)
-    assert options.tools == []
+    # None of Claude Code's own tools but its tool search, which loads the definition of a tool
+    # the step offers (see test_query_kept_across_steps.py).
+    assert options.tools == ["ToolSearch"]
+    assert options.env["ENABLE_TOOL_SEARCH"] == "true"
     options.cli_path = "/not-executed/claude"
     command = SubprocessCLITransport(
         prompt="contract only", options=options
     )._build_command()
-    assert command[command.index("--tools") + 1] == ""
+    assert command[command.index("--tools") + 1] == "ToolSearch"
     assert options.strict_mcp_config is True
     assert options.setting_sources == []
     assert options.permission_mode == "dontAsk"
     assert set(options.mcp_servers) == {"ag_ui"}
-    # Claude Code may call the `ag_ui` server's tools, which are only the offered ones; the hook
-    # below is what refuses anything else.
-    assert options.allowed_tools == ["mcp__ag_ui__*"]
+    # Claude Code may call the `ag_ui` server's tools, which are only the offered ones, and search
+    # them; the hook below is what refuses anything else.
+    assert options.allowed_tools == ["mcp__ag_ui__*", "ToolSearch"]
     assert "You are Knowledge. Cite sources." in options.system_prompt
     assert "Discard Knowledge" not in options.system_prompt
 
@@ -61,6 +64,7 @@ def test_model_mode_disables_native_and_ambient_tools():
             await check({"tool_name": "mcp__ag_ui__knowledge_search"}, "granted", {})
             == {}
         )
+        assert await check({"tool_name": "ToolSearch"}, "search", {}) == {}
         for name in [
             "Bash",
             "Read",

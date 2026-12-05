@@ -9,6 +9,7 @@ import type {
   WebSocketRoute,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -466,12 +467,19 @@ describe.skipIf(!asked)("A Bot's screen on a high-resolution display", () => {
         // (e) A narrower window draws the screen smaller, and the computer is told the new size.
         const before = viewSizes(sent).length;
         await page.setViewportSize({ width: 1100, height: 800 });
+        /*
+         * The window comes to its new size over more than one layout, and the computer can be told a size on the way
+         * there, a pixel or more off the one it ends at. So the page is let come to rest first (`still`), and the size
+         * then waited for to the pixel, as it is checked below. Waited for with a pixel's leeway and no rest, the check
+         * below could run while the computer had been told a size on the way (WebKit on Linux, under CI's load).
+         */
+        await still(page);
         expect(
-          await settles(
-            async () =>
-              viewSizes(sent).length > before &&
-              (await toldItsSize(page, sent)),
-          ),
+          await settles(async () => {
+            const last = viewSizes(sent).at(-1);
+            if (viewSizes(sent).length <= before || !last) return false;
+            return last.width === Math.round((await measured(page)).width * 2);
+          }),
         ).toBe(true);
         const narrower = await measured(page);
         expect(narrower.width).toBeLessThan(at.width);

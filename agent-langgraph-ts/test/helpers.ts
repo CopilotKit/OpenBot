@@ -1,6 +1,13 @@
 /** Drive the engine as the server does: a real HTTP AG-UI run against `createEngine`. */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import {
+  AbstractAgent,
+  type BaseEvent,
+  type Message,
+  type RunAgentInput,
+} from "@ag-ui/client";
+import { from, type Observable } from "rxjs";
 import { createEngine, type ServerOptions } from "../src/server.ts";
 
 export const TOKEN = "engine-test-token";
@@ -103,6 +110,39 @@ export const WEATHER_TOOL = {
     required: ["city"],
   },
 };
+
+/** An agent that plays back a run's recorded events, so @ag-ui/client applies them as it would. */
+class Playback extends AbstractAgent {
+  private readonly recorded: Event[];
+  constructor(recorded: Event[], messages: Message[], threadId: string) {
+    super({ initialMessages: messages, threadId });
+    this.recorded = recorded;
+  }
+  run(_: RunAgentInput): Observable<BaseEvent> {
+    return from(this.recorded as unknown as BaseEvent[]);
+  }
+}
+
+/**
+ * The thread the caller holds after a run: the messages it sent, with the run's events applied by
+ * @ag-ui/client itself, as OpenBot's server and the browser apply them.
+ */
+export async function threadAfter(
+  input: Record<string, unknown>,
+  recorded: Event[],
+): Promise<Message[]> {
+  const agent = new Playback(
+    recorded,
+    structuredClone(input.messages as Message[]),
+    String(input.threadId),
+  );
+  await agent.runAgent({
+    runId: String(input.runId),
+    tools: [],
+    context: [],
+  });
+  return agent.messages;
+}
 
 export function types(list: Event[]): string[] {
   return list.map((event) => event.type);

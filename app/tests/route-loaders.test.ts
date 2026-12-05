@@ -51,9 +51,9 @@ import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as MemoryRoute } from "@/routes/_authed/_app/memory";
 import { Route as RoutinesRoute } from "@/routes/_authed/_app/routines";
 import { Route as SkillsRoute } from "@/routes/_authed/_app/skills";
-import { Route as TeamsRoute } from "@/routes/_authed/_app/teams";
 import { Route as AdminRoute } from "@/routes/_authed/admin/index";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/index";
+import { Route as TeamsRoute } from "@/routes/_authed/settings/teams";
 import { settleReactWork } from "./settle-react-work";
 
 /**

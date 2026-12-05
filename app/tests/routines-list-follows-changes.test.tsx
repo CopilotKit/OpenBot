@@ -17,11 +17,10 @@ import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { GoalRoutePage } from "@/components/responsibilities/goal-page";
 import { RoutinesList } from "@/components/routines/routines-list";
+import { applyHint } from "@/lib/live/apply-hints";
+import { HINT_FALLBACK_MS, noteKindsSent } from "@/lib/live/hinted";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
-import {
-  ROUTINES_REFETCH_MS,
-  type RoutineRecord,
-} from "@/lib/routines/queries";
+import type { RoutineRecord } from "@/lib/routines/queries";
 import { answerBotsList } from "./bots-api";
 import { answerScheduleLists, pathOf, ROUTINES_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
@@ -29,7 +28,8 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * The Routines list and a goal's page while they stay open: what changes on the server without
  * this screen (a run completes a goal and the server switches its schedule off, a Bot gives a goal a
- * schedule) reaches them within one interval, with no remount.
+ * schedule) reaches them on the server's hint (`routines`), with no remount; and, from a server that
+ * sends no hint, within one slow interval.
  *
  * The intervals are TanStack Query's own timers, moved by hand through its `timeoutManager`: only
  * the query's polls are held, and everything else (React, testing-library's waits) keeps real time.
@@ -164,9 +164,12 @@ function serving() {
   );
 }
 
+/** The client the page last drawn reads through, to hand it a hint as the socket would. */
+let client: QueryClient;
+
 /** Draws `page` alone, with a client of its own that doesn't retry. */
 function draw(page: () => ReactNode) {
-  const client = new QueryClient({
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const router = createRouter({
@@ -180,7 +183,8 @@ function draw(page: () => ReactNode) {
   );
 }
 
-test("the Routines list reads routines again at the goals' interval, so a goal's row follows the server", async () => {
+test("from a server that sends no hint, the Routines list reads routines again at the goals' slow interval, so a goal's row follows the server", async () => {
+  noteKindsSent([]);
   server.goals = [goal()];
   server.routines = [];
   serving();
@@ -193,11 +197,12 @@ test("the Routines list reads routines again at the goals' interval, so a goal's
   // A Bot gives the goal a schedule. Goals were read again every interval; routines were not, so
   // the row said "When you ask" until the page was opened again.
   server.routines = [routine()];
-  await act(async () => advance(ROUTINES_REFETCH_MS));
+  await act(async () => advance(HINT_FALLBACK_MS));
   await waitFor(() => expect(row.textContent).toContain("Weekdays at 09:00"));
 });
 
-test("a goal's page follows its schedules while it is open", async () => {
+test("a goal's page follows its schedules while it is open, on the server's hints and nothing else", async () => {
+  noteKindsSent(["routines", "activity"]);
   server.goals = [goal()];
   server.routines = [];
   serving();
@@ -207,9 +212,12 @@ test("a goal's page follows its schedules while it is open", async () => {
     expect(view.queryByText("Its events and triggers start it.")).toBeTruthy(),
   );
 
-  // A Bot gives it a schedule while the page is open.
+  // Nothing is polled: the server sends these hints.
+  expect([...intervals.values()]).toEqual([]);
+
+  // A Bot gives it a schedule while the page is open, and the server says so.
   server.routines = [routine()];
-  await act(async () => advance(ROUTINES_REFETCH_MS));
+  await act(async () => applyHint(client, { changed: ["routines"] }));
   await view.findByText("Starts it on a schedule · UTC");
   expect(
     view
@@ -220,10 +228,13 @@ test("a goal's page follows its schedules while it is open", async () => {
   // Its run meets the outcome: the goal completes, and the server switches its schedule off.
   server.goals = [goal({ status: "completed" })];
   server.routines = [routine({ enabled: false })];
-  await act(async () => advance(ROUTINES_REFETCH_MS));
+  await act(async () =>
+    applyHint(client, { changed: ["routines", "activity"] }),
+  );
   await view.findByText(
     "The goal is completed, so this schedule won't start it again.",
   );
   expect(view.queryByText("Starts it on a schedule · UTC")).toBeNull();
   expect(view.queryByRole("switch")).toBeNull();
+  noteKindsSent([]);
 });

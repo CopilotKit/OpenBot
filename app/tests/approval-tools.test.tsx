@@ -3,6 +3,7 @@ import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
+import { approvalsWaiting } from "@/lib/approvals";
 import { failedComputerCall } from "@/lib/computers/call";
 import { observeApprovalAgent } from "@/lib/copilot/approval-context";
 import { useFrontendTool } from "@/lib/copilot/approval-tools";
@@ -51,6 +52,18 @@ beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
+/**
+ * The server's `deployment` answer, which the gate reads once for whether it takes a step by
+ * reference. Answered here and kept out of what each test records: an OpenBot that doesn't say,
+ * unless a test says it does.
+ */
+const isDeployment = (path: unknown) => String(path).endsWith("/deployment");
+const deploymentAnswer = (byReference = false) =>
+  Response.json({
+    edition: "team",
+    ...(byReference ? { computerStepsByReference: true } : {}),
+  });
+
 const direct: unknown[] = [];
 function Tools() {
   useFrontendTool({
@@ -69,6 +82,7 @@ test("a change goes to the server's gate even when nothing about approvals has l
   const originalFetch = global.fetch;
   global.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (isDeployment(path)) return deploymentAnswer();
       posted.push({
         path: String(path),
         ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
@@ -166,8 +180,8 @@ test("a change goes to the server's gate even when nothing about approvals has l
     ]);
     expect(result).toEqual({ waiting: true });
     expect(stopped).toHaveLength(1);
-    // The card is drawn now, not on the inbox's next poll.
-    expect(invalidated).toEqual([{ queryKey: ["approvals"] }]);
+    // The card is drawn now, not on the server's hint: what waits on the person, not their settings.
+    expect(invalidated).toEqual([approvalsWaiting]);
   } finally {
     global.fetch = originalFetch;
   }
@@ -186,7 +200,8 @@ async function clickAgainstGate(
 ): Promise<unknown> {
   const originalFetch = global.fetch;
   global.fetch = Object.assign(
-    async (_url: unknown, init?: RequestInit) => answer(init),
+    async (url: unknown, init?: RequestInit) =>
+      isDeployment(url) ? deploymentAnswer() : answer(init),
     { preconnect: originalFetch.preconnect },
   );
   try {
@@ -409,6 +424,7 @@ async function navigateWith(
   const originalFetch = global.fetch;
   global.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0]) => {
+      if (isDeployment(path)) return deploymentAnswer();
       paths.push(String(path));
       return answer(String(path));
     },
@@ -610,5 +626,323 @@ test("needing a conversation is not read as stale refs", () => {
     needsConversation: true,
     notPerformed: true,
     reason: "This action needs your approval.",
+  });
+});
+
+/*
+ * A STEP GOES BY REFERENCE WHERE THE SERVER TAKES IT, AND COSTS THE SAME IN ANY CONVERSATION.
+ *
+ * Every step used to send the whole conversation to the gate, and again every 2 s while the computer
+ * started or the server ran the step: a 30-step browsing turn in a long thread sent its whole history
+ * about 60 times. Where the server says it keeps each run's conversation (`computerStepsByReference`
+ * on `deployment`), a step names its run and its call, with what this page answered the run's earlier
+ * calls since; the server reads the rest. Elsewhere the whole conversation goes, as it always did.
+ *
+ * Production-sized: hundreds of messages of a few thousand characters each, non-Latin text included.
+ */
+function TypeTools() {
+  useFrontendTool({
+    name: "computer_type",
+    description: "Type",
+    handler: async () => {
+      throw new Error("A change never goes straight to the computer.");
+    },
+  });
+  return null;
+}
+/** The client the SDK keeps with the handler from its first render; emptied before each test. */
+const referenceQueries = new QueryClient();
+
+const TYPE_ARGS = { ref: "e3", text: "Quarterly figures, 第三季度" };
+
+/** A long conversation: `count` messages of about 4,000 characters, with steps and their answers. */
+function longConversation(count: number): Record<string, unknown>[] {
+  const words = (i: number) =>
+    `Message ${i}: the report's summary, its tables and the notes on page ${i}, résumé 第${i}章. `.repeat(
+      50,
+    );
+  const messages: Record<string, unknown>[] = [];
+  for (let i = 0; messages.length < count; i++) {
+    messages.push({ id: `u${i}`, role: "user", content: words(i) });
+    messages.push({
+      id: `a${i}`,
+      role: "assistant",
+      content: words(i),
+      toolCalls: [
+        {
+          id: `old-call-${i}`,
+          type: "function",
+          function: {
+            name: "computer_snapshot",
+            arguments: "{}",
+          },
+        },
+      ],
+    });
+    messages.push({
+      id: `t${i}`,
+      role: "tool",
+      toolCallId: `old-call-${i}`,
+      content: words(i),
+    });
+  }
+  return messages.slice(0, count);
+}
+
+/**
+ * Runs the kept computer_type handler as the second step of one breath, in a conversation of `count`
+ * messages: the run asked to click and then to type, and this page already answered the click.
+ * Returns every body sent to the gate, and the step's answer.
+ */
+async function typeInLongConversation(
+  count: number,
+  options: {
+    byReference: boolean;
+    gate: (body: { conversation: Record<string, unknown> }) => Response;
+  },
+): Promise<{ bodies: string[]; result: unknown }> {
+  const bodies: string[] = [];
+  referenceQueries.clear();
+  const originalFetch = global.fetch;
+  global.fetch = Object.assign(
+    async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (isDeployment(path)) return deploymentAnswer(options.byReference);
+      if (String(path).includes("/approval-modes/"))
+        return Response.json({ asksEveryStep: false });
+      bodies.push(String(init?.body));
+      return options.gate(JSON.parse(String(init?.body)));
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  try {
+    render(
+      <QueryClientProvider client={referenceQueries}>
+        <TypeTools />
+      </QueryClientProvider>,
+    );
+    const tool = registered.find((entry) => entry.name === "computer_type");
+    const click = {
+      id: "click-first",
+      type: "function" as const,
+      function: { name: "computer_click", arguments: '{"ref":"e2"}' },
+    };
+    const type = {
+      id: "type-call",
+      type: "function" as const,
+      function: {
+        name: "computer_type",
+        arguments: JSON.stringify(TYPE_ARGS),
+      },
+    };
+    const history = longConversation(count);
+    // What the run streamed: one breath of two steps.
+    const breath = {
+      id: "breath",
+      role: "assistant",
+      content: "",
+      toolCalls: [click, type],
+    };
+    // What this page answered the first step with, after the run ended.
+    const clicked = {
+      id: "clicked",
+      role: "tool",
+      toolCallId: "click-first",
+      content: JSON.stringify({ ok: true, clicked: "e2" }),
+    };
+    const subscribers: {
+      onRunInitialized?: (input: {
+        messages: unknown[];
+        input: unknown;
+      }) => void;
+    }[] = [];
+    const agent = {
+      threadId: "long-thread",
+      state: { page: "https://example.com/report" },
+      messages: [...history, breath, clicked],
+      subscribe: (subscriber: (typeof subscribers)[number]) => {
+        subscribers.push(subscriber);
+        return { unsubscribe: () => undefined };
+      },
+    };
+    const stop = observeApprovalAgent(agent as never);
+    for (const subscriber of subscribers)
+      subscriber.onRunInitialized?.({
+        messages: history,
+        input: {
+          runId: "long-run",
+          threadId: "long-thread",
+          messages: history,
+          tools: [],
+          context: [{ description: "The page", value: "The report" }],
+          state: {},
+          forwardedProps: {},
+        },
+      });
+    try {
+      const result = await tool?.handler?.(TYPE_ARGS, {
+        agent,
+        toolCall: type,
+      } as never);
+      return { bodies, result };
+    } finally {
+      stop();
+    }
+  } finally {
+    global.fetch = originalFetch;
+  }
+}
+
+/** The gate running the step on its second ask, after saying the first time that it is running it. */
+const runningThenDone = () => {
+  let asked = 0;
+  return () =>
+    ++asked === 1
+      ? Response.json({
+          outcome: "taken",
+          threadId: "long-thread",
+          toolCallId: "type-call",
+          running: true,
+        })
+      : Response.json({
+          outcome: "done",
+          result: { ok: true, typed: "e3" },
+        });
+};
+
+test("by reference, a step in a long conversation sends a small body, the same size however long the conversation", async () => {
+  const short = await typeInLongConversation(30, {
+    byReference: true,
+    gate: runningThenDone(),
+  });
+  const long = await typeInLongConversation(600, {
+    byReference: true,
+    gate: runningThenDone(),
+  });
+  // Asked twice each (the server was running it the first time), and the Bot gets what it did.
+  expect(long.bodies).toHaveLength(2);
+  expect(long.result).toEqual({
+    ok: true,
+    typed: "e3",
+    finishedAt: expect.any(String),
+  });
+  // The run, the call, and the one answer this page gave since the run ended: never the conversation.
+  expect(JSON.parse(long.bodies[0] ?? "{}")).toEqual({
+    botId: "default",
+    conversation: {
+      runId: "long-run",
+      threadId: "long-thread",
+      toolCallId: "type-call",
+      toolName: "computer_type",
+      args: TYPE_ARGS,
+      answers: [
+        {
+          id: "clicked",
+          role: "tool",
+          toolCallId: "click-first",
+          content: JSON.stringify({ ok: true, clicked: "e2" }),
+        },
+      ],
+    },
+  });
+  for (const body of long.bodies) expect(body.length).toBeLessThan(1_000);
+  // Constant: 600 messages of 4,000 characters send exactly what 30 do.
+  expect(long.bodies).toEqual(short.bodies);
+});
+
+test("where the server doesn't take a step by reference, the whole conversation goes, as it always did", async () => {
+  const { bodies, result } = await typeInLongConversation(600, {
+    byReference: false,
+    gate: () =>
+      Response.json({ outcome: "done", result: { ok: true, typed: "e3" } }),
+  });
+  expect(bodies).toHaveLength(1);
+  const sent = JSON.parse(bodies[0] ?? "{}") as {
+    conversation: {
+      messages: { id: string }[];
+      state: unknown;
+      context: unknown;
+      answers?: unknown;
+    };
+  };
+  // Every message the page holds, the run's own and the answer it gave since, with the run's state.
+  expect(sent.conversation.messages).toHaveLength(602);
+  expect(sent.conversation.messages.at(-1)?.id).toBe("clicked");
+  expect(sent.conversation.state).toEqual({
+    page: "https://example.com/report",
+  });
+  expect(sent.conversation.context).toEqual([
+    { description: "The page", value: "The report" },
+  ]);
+  expect(sent.conversation.answers).toBeUndefined();
+  expect(bodies[0]?.length).toBeGreaterThan(600 * 4_000);
+  expect(result).toEqual({
+    ok: true,
+    typed: "e3",
+    finishedAt: expect.any(String),
+  });
+});
+
+test("a step the server kept nothing of the run for goes again once with the whole conversation", async () => {
+  let asked = 0;
+  const { bodies, result } = await typeInLongConversation(300, {
+    byReference: true,
+    gate: (body) => {
+      asked++;
+      if (!("messages" in body.conversation))
+        return new Response(
+          JSON.stringify({
+            type: "https://open.bot/errors/computer-step-conversation-needed",
+            title: "Send this step with its conversation.",
+            status: 409,
+            detail:
+              "OpenBot kept nothing of the run this step belongs to. Send it again with the whole conversation.",
+            code: "COMPUTER_STEP_CONVERSATION_NEEDED",
+            category: "conflict",
+            retryable: false,
+            requestId: "req_test",
+            traceId: "trace_test",
+          }),
+          {
+            status: 409,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      return Response.json({
+        outcome: "done",
+        result: { ok: true, typed: "e3" },
+      });
+    },
+  });
+  expect(asked).toBe(2);
+  expect(bodies[0]?.length).toBeLessThan(1_000);
+  expect(
+    (JSON.parse(bodies[1] ?? "{}") as { conversation: { messages: unknown[] } })
+      .conversation.messages,
+  ).toHaveLength(302);
+  expect(result).toEqual({
+    ok: true,
+    typed: "e3",
+    finishedAt: expect.any(String),
+  });
+});
+
+test("a server behind one that offers it, which refuses the body, gets the whole conversation", async () => {
+  const { bodies, result } = await typeInLongConversation(300, {
+    byReference: true,
+    gate: (body) =>
+      "messages" in body.conversation
+        ? Response.json({
+            outcome: "done",
+            result: { ok: true, typed: "e3" },
+          })
+        : problemResponse(400, "conversation.messages: Required"),
+  });
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0]?.length).toBeLessThan(1_000);
+  expect(bodies[1]?.length).toBeGreaterThan(300 * 4_000);
+  expect(result).toEqual({
+    ok: true,
+    typed: "e3",
+    finishedAt: expect.any(String),
   });
 });

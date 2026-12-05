@@ -7,7 +7,9 @@ import {
   failingTests,
   flakyAcrossRuns,
   flakyInRun,
+  type Issue,
   type Job,
+  keeperOf,
   overBudget,
   quiet,
 } from "./ci-watch";
@@ -114,4 +116,31 @@ describe("budgets", () => {
 
 test("text from a log pings nobody and closes no code span", () => {
   expect(quiet("@octocat said `hi`")).toBe("@​octocat said 'hi'");
+});
+
+describe("one issue per title", () => {
+  // Three runs of CI Watch for the runs of 2 December each found no "CI / verify" issue and each
+  // opened one: #2740, #2741 and #2742.
+  const title = "CI over budget: CI / verify";
+  const issues: Issue[] = [
+    { number: 2742, title, state: "open" },
+    { number: 2739, title: "CI over budget: CI / native types", state: "open" },
+    { number: 2741, title, state: "open" },
+    { number: 2740, title, state: "open" },
+  ];
+
+  test("every run writes to the oldest issue with the title, so runs that raced settle on one", () => {
+    expect(keeperOf(issues, title)?.number).toBe(2740);
+    expect(keeperOf(issues.slice(0, 1), title)?.number).toBe(2742);
+  });
+
+  test("a closed issue with the title is still the one written to, and reopened", () => {
+    expect(
+      keeperOf([{ number: 12, title, state: "closed" }, ...issues], title),
+    ).toEqual({ number: 12, title, state: "closed" });
+  });
+
+  test("no issue with the title is none", () => {
+    expect(keeperOf(issues, "CI over budget: CI / build")).toBeUndefined();
+  });
 });

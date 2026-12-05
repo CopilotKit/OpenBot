@@ -1,7 +1,7 @@
-import { IconChevronRight } from "@/components/icons";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAdminSections } from "@/components/admin/admin-sections";
 import { SharedComputersNotice } from "@/components/admin/shared-computers-notice";
+import { IconChevronRight } from "@/components/icons";
 import {
   PageRows,
   PageSection,
@@ -12,7 +12,6 @@ import {
   Item,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -90,9 +89,6 @@ function RouteComponent() {
                   render={(props) => <Link {...item.linkOptions} {...props} />}
                   size="sm"
                 >
-                  <ItemMedia variant="icon">
-                    <item.icon />
-                  </ItemMedia>
                   <ItemContent>
                     <ItemTitle>{item.title}</ItemTitle>
                     <ItemDescription>{item.description}</ItemDescription>

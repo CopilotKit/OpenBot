@@ -40,6 +40,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useBotListScope } from "@/lib/agents/list-scope";
+import { whoseSentence } from "@/lib/agents/owners";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { appsQueryOptions, catalogueQueryOptions } from "@/lib/apps/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
@@ -441,7 +442,12 @@ export function PluginBotPage({
   return (
     <PageShell
       backButton={back}
-      description={`Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`}
+      description={`${
+        // Under Admin, this can be any one person's copy of a Bot: say whose (lib/agents/owners.ts).
+        scope === "organization" && bot && whoseSentence(bot)
+          ? `${whoseSentence(bot)} `
+          : ""
+      }Which ${appTitle} actions ${botName} can call. Turning one off applies from the next call.`}
       title={`${botName} and ${appTitle}`}
     >
       {error ? (

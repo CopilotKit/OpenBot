@@ -23,6 +23,7 @@ import {
   type Event,
   pendingOf,
   run,
+  threadAfter,
   WEATHER_TOOL,
   withEngine,
 } from "./helpers.ts";
@@ -119,9 +120,10 @@ async function runJob(job: Job): Promise<{
             "RUN_FINISHED",
             `run ${runs}`,
           );
-          snapshot = result.events.findLast(
-            (event) => event.type === "MESSAGES_SNAPSHOT",
-          )?.messages as Record<string, unknown>[];
+          snapshot = (await threadAfter(
+            { ...input, runId: `run-${runs}` },
+            result.events,
+          )) as unknown as Record<string, unknown>[];
           const pending = pendingOf(result.events) ?? [];
           if (pending.length === 0) break;
           input = {
@@ -301,9 +303,10 @@ test("A Claude proxy that refuses a system message mid-thread: the job carries o
           assert.equal(result.events.at(-1)?.type, "RUN_FINISHED");
           const pending = pendingOf(result.events) ?? [];
           if (pending.length === 0) break;
-          const snapshot = result.events.findLast(
-            (event) => event.type === "MESSAGES_SNAPSHOT",
-          )?.messages as Record<string, unknown>[];
+          const snapshot = (await threadAfter(
+            { ...input, runId: `run-${runs}` },
+            result.events,
+          )) as unknown as Record<string, unknown>[];
           input = {
             ...input,
             messages: [

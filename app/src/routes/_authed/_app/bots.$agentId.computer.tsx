@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
+import { BotComputerState } from "@/components/bot-profile/computer-state";
 import { ComputersPage } from "@/components/manage/computers-page";
 import { WindowsComputerChoice } from "@/components/windows-computer/windows-computer-choice";
 
@@ -22,6 +23,7 @@ function ComputerPage() {
     >
       {(agent) => (
         <>
+          <BotComputerState agentId={agent.id} />
           <WindowsComputerChoice agentId={agent.id} />
           <ComputersPage agentId={agent.id} />
         </>

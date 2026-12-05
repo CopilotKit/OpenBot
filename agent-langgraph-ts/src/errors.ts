@@ -108,6 +108,15 @@ const NOT_CONNECTED = new Set([
   "EAI_AGAIN",
 ]);
 
+/**
+ * A connection that broke after the model's answer began, by the codes and words Node's and
+ * undici's fetch give it: undici's "terminated" around a socket's `ECONNRESET`, "other side closed"
+ * (`UND_ERR_SOCKET`), Node's "socket hang up". The same as the server's `BROKEN_SOCKET`.
+ */
+const CUT_CODES = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+const CUT_WORDS =
+  /^terminated$|other side closed|socket hang up|socket connection was closed unexpectedly/i;
+
 type Link = Record<string, unknown> & { message?: unknown; name?: unknown };
 
 /** The error and every error it was raised from. */
@@ -143,6 +152,57 @@ export function statusOf(link: Link): number | undefined {
     if (typeof value === "number" && value >= 400 && value <= 599) return value;
   }
   return undefined;
+}
+
+/**
+ * The status each provider answers a kind of error with, by the kind its error body names, read in
+ * order (a key named "invalid" is still a key): Anthropic's `type` (`overloaded_error` is its 529),
+ * OpenAI's `type` and `code`, Google's `status`. The same table as the server's `model-billing.ts`.
+ */
+const STATUS_OF_KIND: readonly [RegExp, number][] = [
+  [/billing_error|payment_required/, 402],
+  [/authentication|invalid_api_key|api_key_invalid|unauthenticated/, 401],
+  [/permission/, 403],
+  [/not_found/, 404],
+  [/request_too_large|payload_too_large/, 413],
+  [/rate_limit|insufficient_quota|resource_exhausted|too_many_requests/, 429],
+  [/overloaded/, 529],
+  [/unavailable/, 503],
+  [/timeout|deadline_exceeded/, 504],
+  [/server_error|api_error|internal/, 500],
+  [/invalid|bad_request|context_length|failed_precondition/, 400],
+];
+
+/**
+ * The status of a provider's error sent part way through a stream that began with a 200.
+ *
+ * Anthropic's SDK throws its `event: error` as an `APIError` with no status and the frame as its
+ * body (`{"type":"error","error":{"type":"overloaded_error",…}}`), and OpenAI's throws
+ * `data: {"error":{…}}` the same way. Only an error carrying a provider's body is read, and only by
+ * a kind the providers name: a socket's own `code` is not one.
+ */
+function streamedStatus(link: Link): number | undefined {
+  const body = bodyOf(link);
+  if (!body || typeof body !== "object") return undefined;
+  const nested = asRecord(body.error);
+  for (const value of [nested?.code, body.code])
+    if (typeof value === "number" && value >= 400 && value <= 599) return value;
+  const kind = [
+    body.type,
+    body.code,
+    body.status,
+    nested?.type,
+    nested?.code,
+    nested?.status,
+  ]
+    .filter(
+      (value): value is string =>
+        typeof value === "string" && value !== "error",
+    )
+    .join(" ")
+    .toLowerCase();
+  if (!kind) return undefined;
+  return STATUS_OF_KIND.find(([pattern]) => pattern.test(kind))?.[1];
 }
 
 /** The provider's error body, as each SDK keeps it. */
@@ -250,6 +310,44 @@ export function unreached(error: unknown): boolean {
 }
 
 /**
+ * The code of a connection to the model that broke part way through its answer, or undefined.
+ *
+ * FOUND ON OPENBOT CLOUD, 2026-12-03. A Bot on GPT-6.1 Terra had said a line and was writing a
+ * Google Slides deck into a call's arguments when OpenAI's stream broke 44 seconds in. The model
+ * gateway's answer broke with it, and this engine's fetch threw undici's `TypeError: terminated`,
+ * caused by `read ECONNRESET`. That has no status and is not a connection that never opened, so the
+ * run ended with `RUN_FAILED`, and the person read "The Bot stopped before it finished answering"
+ * with no way on.
+ *
+ * Inside a run the only connection is the model's: OpenBot's tools go back to the caller as
+ * pending calls, and the one tool answered here (recall) reads memory. A stop the caller asked for
+ * aborts, and is the caller's, not the connection's.
+ */
+export function droppedConnection(error: unknown): string | undefined {
+  const chain = links(error);
+  if (chain.some((link) => link.name === "AbortError")) return undefined;
+  for (const link of chain)
+    if (typeof link.code === "string" && CUT_CODES.has(link.code))
+      return link.code;
+  for (const link of chain)
+    if (typeof link.message === "string" && CUT_WORDS.test(link.message.trim()))
+      return link.message.trim();
+  return undefined;
+}
+
+/**
+ * The words a dropped connection ends the run with. The server reads "Connection dropped" as one
+ * (`connection_dropped` in provider-refusal.ts), as it reads Claude Code's "API Error: Connection
+ * dropped (ECONNRESET)", and tells the person the connection to their model dropped, with Carry
+ * on: the turn may already have done work, so it is carried on rather than sent again.
+ */
+export function droppedMessage(code: string, provider: string): string {
+  const who =
+    provider === "Your model provider" ? "your model provider" : provider;
+  return `Connection dropped (${code}) before ${who} finished answering.`;
+}
+
+/**
  * Where the model was dialled, as host and port only: a base URL can carry a user and password,
  * and some gateways put a key in the path. Nothing for OpenBot's own sign-in proxy, whose address
  * is OpenBot's and not the model's.
@@ -316,7 +414,8 @@ export function runFailure(
   }
 
   for (const link of chain) {
-    const status = statusOf(link);
+    // An error the provider sent part way through its stream has no status of its own.
+    const status = statusOf(link) ?? streamedStatus(link);
     if (status === undefined) continue;
     const words = providerWords(link);
     const category = categoryFor(
@@ -351,6 +450,17 @@ export function runFailure(
     return {
       message: unreachableMessage(shownAddress(context.baseUrl)),
       code: MODEL_UNREACHABLE,
+    };
+  }
+
+  const dropped = droppedConnection(error);
+  if (dropped) {
+    return {
+      message: droppedMessage(dropped, context.provider),
+      code: MODEL_REFUSED,
+      // Not `server_error`: behind OpenBot's sign-in proxy the server lets that category decide
+      // (`PROXY_DECIDES`), and the person would read that the provider is having problems.
+      category: "unknown",
     };
   }
 

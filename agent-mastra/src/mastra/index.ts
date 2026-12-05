@@ -23,6 +23,7 @@ import {
 } from "../../../shared/model-providers";
 import { signingFetch } from "./gemini-signatures";
 import { progressReminder } from "./progress-reminder";
+import { withPromptCache } from "./prompt-cache";
 import { withDefaultToolCallIndexes } from "./tool-call-index";
 
 /** The providers this Bot can drive: the ones whose SDK modules it loads below. */
@@ -66,10 +67,15 @@ async function buildModel(runKey?: string) {
     const { createAnthropic } = await import("@ai-sdk/anthropic");
     // Other harnesses accept an Anthropic origin; AI SDK expects the /v1 API prefix.
     const origin = (baseURL || "https://api.anthropic.com").replace(/\/+$/, "");
-    return createAnthropic({
-      baseURL: origin.endsWith("/v1") ? origin : `${origin}/v1`,
-      ...(key ? { apiKey: key } : {}),
-    })(model);
+    // Each step reads the prefix the step before it wrote from Anthropic's prompt cache
+    // (prompt-cache.ts).
+    return withPromptCache(
+      createAnthropic({
+        baseURL: origin.endsWith("/v1") ? origin : `${origin}/v1`,
+        ...(key ? { apiKey: key } : {}),
+      })(model),
+      origin,
+    );
   }
   const { createOpenAI } = await import("@ai-sdk/openai");
   const compatible =
@@ -141,7 +147,7 @@ function isContextEntry(entry: unknown): entry is ContextEntry {
 }
 
 /**
- * What the model is told: the base line, OpenBot's three model-visible entries in a fixed order,
+ * What the model is told: the base line, OpenBot's four model-visible entries in a fixed order,
  * then whatever the calling surface sent, as `description: value`.
  * Role and tool guidance come from this request only. Blank or duplicate entries add no guidance.
  *
@@ -176,6 +182,10 @@ export function buildOpenBotInstructions({
   const learnedSkills = nonBlankContext
     .filter((entry) => entry.description === "OpenBot learned skills")
     .map((entry) => entry.value.trim());
+  // Who the person is, which every Bot is told so it calls them "you" (`PERSON_CONTEXT`).
+  const person = nonBlankContext
+    .filter((entry) => entry.description === "OpenBot person")
+    .map((entry) => entry.value.trim());
   const callerInstructions = nonBlankContext
     .filter((entry) => !entry.description.startsWith("OpenBot "))
     .map((entry) =>
@@ -184,7 +194,12 @@ export function buildOpenBotInstructions({
         : entry.value.trim(),
     );
 
-  const instructions = [...guidance, ...learnedSkills, ...callerInstructions];
+  const instructions = [
+    ...guidance,
+    ...learnedSkills,
+    ...person,
+    ...callerInstructions,
+  ];
   if (instructions.length === 0) return openbotBaseInstructions;
   return [openbotBaseInstructions, ...instructions].join("\n\n");
 }

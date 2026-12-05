@@ -26,10 +26,12 @@ export function parseBuildVariant(
 export function viteConfigs(input: {
   variant: BuildVariant;
   root: string;
+  /** Where the build goes: extension/dist unless a test builds its own copy. */
+  outDir?: string;
 }): InlineConfig[] {
   const { variant, root } = input;
   const source = path.join(root, "extension", "src");
-  const outDir = path.join(root, "extension", "dist");
+  const outDir = input.outDir ?? path.join(root, "extension", "dist");
   const shared = {
     configFile: false,
     root: source,
@@ -107,20 +109,20 @@ function moveHtml(dist: string, from: string, to: string) {
   rmSync(source);
 }
 
-async function main() {
+/** Builds the unpacked extension into `outDir` (extension/dist by default) and checks it; resolves with its problems. */
+export async function buildExtension(input: {
+  variant: BuildVariant;
+  outDir?: string;
+  /** Vite's own build log: off for a test's build. */
+  quiet?: boolean;
+}): Promise<string[]> {
+  const { variant } = input;
   const root = path.resolve(import.meta.dir, "..", "..");
   const extension = path.join(root, "extension");
-  const dist = path.join(extension, "dist");
-  const requested = process.env.RECORDER_BUILD_VARIANT;
-  const variant = parseBuildVariant(requested);
-  if (variant === null) {
-    console.error(
-      `RECORDER_BUILD_VARIANT must be "release" or "e2e", got "${requested}"`,
-    );
-    process.exit(1);
-  }
+  const dist = input.outDir ?? path.join(extension, "dist");
 
-  for (const config of viteConfigs({ variant, root })) await build(config);
+  for (const config of viteConfigs({ variant, root, outDir: dist }))
+    await build(input.quiet ? { ...config, logLevel: "silent" } : config);
 
   for (const name of PAGES)
     moveHtml(dist, `pages/${name}/index.html`, `${name}.html`);
@@ -145,7 +147,19 @@ async function main() {
     `${JSON.stringify(buildManifest({ version: rootVersion, publicKey }), null, 2)}\n`,
   );
 
-  const problems = verifyDist(dist, { variant, rootVersion });
+  return verifyDist(dist, { variant, rootVersion });
+}
+
+async function main() {
+  const requested = process.env.RECORDER_BUILD_VARIANT;
+  const variant = parseBuildVariant(requested);
+  if (variant === null) {
+    console.error(
+      `RECORDER_BUILD_VARIANT must be "release" or "e2e", got "${requested}"`,
+    );
+    process.exit(1);
+  }
+  const problems = await buildExtension({ variant });
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);
     process.exit(1);

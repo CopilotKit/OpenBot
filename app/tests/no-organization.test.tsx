@@ -217,7 +217,9 @@ test("an app page answers with the page for somebody in no organization: the sen
   );
   expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(view.getByRole("button", { name: "Sign out" })).toBeTruthy();
-  expect(view.queryByText(/Something went wrong/)).toBeNull();
+  expect(
+    view.queryByText(/Something went wrong|This page couldn't be shown/),
+  ).toBeNull();
 });
 
 /** OpenBot Cloud's sign-in screen's way in (components/auth/cloud-sign-in.tsx). */
@@ -229,7 +231,9 @@ test("the sign-in screen shows as for anybody, with OpenBot Cloud's sign-in", as
   expect(signIn.getAttribute("href")).toBe(
     `/api/auth/hosted/sign-in?returnTo=${encodeURIComponent(location.origin)}`,
   );
-  expect(view.queryByText(/Something went wrong/)).toBeNull();
+  expect(
+    view.queryByText(/Something went wrong|This page couldn't be shown/),
+  ).toBeNull();
   // What it offers anybody was read as nobody, once the session's own read was not found.
   expect(requests).toContain("GET /api/v2/organizations/default/deployment");
 });

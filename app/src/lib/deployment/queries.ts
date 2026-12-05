@@ -22,6 +22,7 @@ import {
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
+import { noteKindsSent } from "@/lib/live/hinted";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
 /**
@@ -57,6 +58,12 @@ export type DeploymentCapabilities = {
    * what they use most of Admin under Settings too. A server from before the switch reads as `team`.
    */
   edition: "team" | "personal";
+  /**
+   * Whether an app's sign-in can come back to a page that closes the window it ran in
+   * (`returnTo: window`), which OpenBot embedded in another app's page asks for
+   * (lib/plugins/consent-tab.ts). Absent from a server older than it.
+   */
+  windowConnections?: boolean;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -84,6 +91,37 @@ export type DeploymentCapabilities = {
    * from that email, with no OpenBot link that accepts it.
    */
   hostedSignIn?: boolean;
+  /**
+   * The kinds of change this server sends as a hint on the conversation events socket. A list fed by
+   * one of them is read again on the hint instead of on a timer (`lib/live/hinted.ts`). Empty from a
+   * server that does not say, which every list is polled for, slowly.
+   */
+  dataChanged?: readonly string[];
+  /**
+   * Whether a Bot's computer step may go to the server's gate by reference: its run and its call,
+   * without the conversation, which the server reads from what it kept of the run
+   * (`frontendStepReference`). False from a server that doesn't say, which takes only the whole
+   * conversation.
+   */
+  computerStepsByReference?: boolean;
+  /**
+   * Whether a run may carry its tools, its context and its generative UI catalog by reference,
+   * each named by its hash once the server holds it (`lib/copilot/run-parts.ts`). False from a
+   * server that doesn't say, which takes only whole runs.
+   */
+  runPartsByReference?: boolean;
+  /**
+   * Whether, besides those, a run may name the large pieces of its state by hash: the server keeps
+   * the state every run ends on (`lib/copilot/run-parts.ts`). False from a server that doesn't say,
+   * which takes the state only whole.
+   */
+  runStateByReference?: boolean;
+  /**
+   * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
+   * even while it can't make one right now. False from a server that doesn't say, where those
+   * operations answer 404: a screen shows nothing about them and doesn't ask.
+   */
+  managedWindowsComputers?: boolean;
 };
 
 /**
@@ -179,6 +217,7 @@ export const deploymentKeys = {
   all: ["deployment"] as const,
   capabilities: () => ["deployment", "capabilities"] as const,
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
+  desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   compatibility: (app: CompatibleApp) =>
     [
       "deployment",
@@ -230,43 +269,97 @@ export function deploymentCompatibilityQueryOptions(
  *
  * Absent reads as today's 8MB and 1MB (`attachmentLimitsFrom`): an older server publishes nothing
  * and takes exactly those, so assuming more would pass files it then refuses.
+ *
+ * And whether a Bot reads the whole of a large text file (`attachmentsReadWhole`), read with them
+ * because it too changes when the server is upgraded. Absent is no: an older server hands a Bot the
+ * first 120,000 characters and nothing more, and the composer keeps warning that a file may be cut.
  */
 export function attachmentLimitsQueryOptions() {
   return queryOptions({
     queryKey: deploymentKeys.attachmentLimits(),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
-    queryFn: async ({ signal }): Promise<AttachmentLimits> => {
+    queryFn: async ({ signal }): Promise<AttachmentReading> => {
       const body = await readDeployment({
         signal,
         fallback: "Couldn't load how large a file may be.",
       });
-      return attachmentLimitsFrom(body.attachmentLimits);
+      return {
+        limits: attachmentLimitsFrom(body.attachmentLimits),
+        readsWhole: body.attachmentsReadWhole === true,
+        inParts: body.attachmentUploadsInParts === true,
+      };
     },
   });
 }
 
-/** The limits a composer screens a pick against, and how it asks for them again. */
-export type ComposerAttachmentLimits = {
+/**
+ * The model providers whose sign-in OpenBot Desktop runs and this server then serves
+ * (`desktopSignIns`). A sign-in Desktop runs is offered only where the server names it here: Desktop
+ * can be newer than the OpenBot it started, and signing a person in to a provider that OpenBot does
+ * not serve would end in every model call refused.
+ *
+ * Read again every so often, like the attachment limits, because the OpenBot can be upgraded while
+ * the page stays open. A server that doesn't say, or couldn't be read, names none.
+ */
+export function desktopSignInsQueryOptions() {
+  return queryOptions({
+    queryKey: deploymentKeys.desktopSignIns(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    queryFn: async ({ signal }): Promise<readonly string[]> => {
+      const body = await readDeployment({
+        signal,
+        fallback: "Couldn't load which sign-ins OpenBot serves.",
+      });
+      return body.desktopSignIns ?? [];
+    },
+  });
+}
+
+/** What a server says about attached files: how large each may be, and how much of one a Bot reads. */
+export type AttachmentReading = {
   limits: AttachmentLimits;
+  /** Whether a Bot can read the whole of a text file past the part it is first shown. */
+  readsWhole: boolean;
+  /**
+   * Whether a large file can be sent in parts (`attachmentUploadsInParts`), so a slow connection can
+   * still attach it. Read with the limits because it too changes when the server is upgraded, and
+   * asked when a file is sent (`uploadAttachment` in lib/channels/upload.ts), never from what a
+   * screen drew before the answer came. Absent is no: an older server takes each file in one request.
+   */
+  inParts?: boolean;
+};
+
+/** The limits a composer screens a pick against, and how it asks for them again. */
+export type ComposerAttachmentLimits = AttachmentReading & {
   /** Read the limits again, as after a refusal: the refusal may be the first sign they changed. */
   refresh: () => void;
+  /**
+   * True while the deployment answer is still on its way, so `limits` are only the defaults standing
+   * in for it: a pick is then screened once the answer is in (`attachmentLimitsNow`), never against
+   * these. Absent is false: limits given outright are the ones to screen with.
+   */
+  pending?: boolean;
 };
 
 /**
  * {@link attachmentLimitsQueryOptions} for a screen with a composer: the server's limits, and the
  * defaults while they load or when they could not be read. The defaults are the safe side, the
- * smallest any server takes.
+ * smallest any server takes, for drawing; a pick made while they load waits for the answer
+ * (`pending`).
  */
 export function useAttachmentLimits(): ComposerAttachmentLimits {
   const query = useQuery(attachmentLimitsQueryOptions());
   const { refetch } = query;
   return useMemo(
     () => ({
-      limits: query.data ?? DEFAULT_ATTACHMENT_LIMITS,
+      limits: query.data?.limits ?? DEFAULT_ATTACHMENT_LIMITS,
+      readsWhole: query.data?.readsWhole ?? false,
       refresh: () => void refetch(),
+      pending: query.isPending,
     }),
-    [query.data, refetch],
+    [query.data, query.isPending, refetch],
   );
 }
 
@@ -291,7 +384,15 @@ export function deploymentCapabilitiesQueryOptions() {
         signal,
         fallback: "Couldn't load what OpenBot can do.",
       });
+      const dataChanged = Array.isArray(body.dataChanged)
+        ? body.dataChanged.filter(
+            (kind): kind is string => typeof kind === "string",
+          )
+        : [];
+      // What the hint-fed lists poll for: only the kinds this server does not send.
+      noteKindsSent(dataChanged);
       return {
+        dataChanged,
         generativeUi: body.generativeUi === true,
         selfHostBanner: body.selfHostBanner === true,
         localEvaluation: body.localEvaluation === true,
@@ -303,6 +404,11 @@ export function deploymentCapabilitiesQueryOptions() {
         // The other way round from the rest: a server that doesn't say reads as having computers.
         botComputers: body.botComputers !== false,
         hostedSignIn: body.hostedSignIn === true,
+        computerStepsByReference: body.computerStepsByReference === true,
+        runPartsByReference: body.runPartsByReference === true,
+        runStateByReference: body.runStateByReference === true,
+        managedWindowsComputers: body.managedWindowsComputers === true,
+        windowConnections: body.windowConnections === true,
       };
     },
   });
@@ -361,6 +467,16 @@ export function useNoBotComputers(): boolean | undefined {
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   if (capabilities.isPending) return undefined;
   return capabilities.data?.botComputers === false;
+}
+
+/**
+ * Whether this OpenBot keeps the Windows computers it makes for people: true only once the server
+ * has said so. False while the answer is on its way, and from a server that doesn't say, so a screen
+ * asks for the list only where there is one.
+ */
+export function useManagesWindowsComputers(): boolean {
+  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
+  return capabilities.data?.managedWindowsComputers === true;
 }
 
 /** {@link offersMemory} for a route guard, which has the query client and no component. */

@@ -17,7 +17,8 @@ import {
 } from "@openbot/shared/generate-image";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { readBrief, readTaskReport } from "@openbot/shared/orchestration";
-import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import { READ_ATTACHMENT_TOOL } from "@openbot/shared/read-attachment";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import {
   answersTheModel,
@@ -59,6 +60,7 @@ import {
   IconClock,
   IconDownload,
   IconPhoto,
+  IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
 import {
@@ -136,6 +138,8 @@ import {
   type LinkedFile,
   markdownComponents,
   markdownPlugins,
+  REPLY_TYPESET_CLASS,
+  replyMarkdownComponents,
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
@@ -183,15 +187,21 @@ import {
 import { splitChatOrigin } from "./chat-origin";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
+import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { usePacedReveal } from "./paced-reveal";
+import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
 import { TeamBotConsentCard } from "./team-bot-consent";
-import { ReplyToolbar } from "./telemetry-assistant-message";
+import {
+  MakeArtifactToolbar,
+  ReplyToolbar,
+} from "./telemetry-assistant-message";
 import {
   ActivityAppMarks,
+  attachmentReadName,
   dropRepeatedAppCards,
   groupToolSteps,
   LiveConnectorStep,
@@ -203,7 +213,7 @@ import {
   useReportsDesktopActivity,
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
-import { ToolLine } from "./tool-line";
+import { DrawnWhenOpened, ToolLine } from "./tool-line";
 import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
@@ -281,16 +291,36 @@ type ChatTranscriptProps = {
    */
   onCarryOn?: () => void;
   /**
+   * Send the Bot the person's ask to keep one drawn answer as an artifact, drawn as "Make this an
+   * artifact" under each answer the Bot drew (`drawn-answers.ts`). Absent where nothing can be
+   * sent: no button is drawn.
+   */
+  onMakeArtifact?: (ask: string) => void;
+  /**
+   * The person dismissed `stopped` for this turn: it is not drawn, though the turn is still the one
+   * that stopped (its work stays unfolded, as it was under the notice).
+   */
+  stoppedDismissed?: boolean;
+  /** Dismiss `stopped`, drawn as a button on it and heard as Escape. Absent: it can't be dismissed. */
+  onDismissStopped?: () => void;
+  /**
    * Work this conversation is waiting on that is not this tab's run: a Bot it asked, a routine.
    * Drawn in the same slot as `Thinking`, under the last thing said, because that is where the
    * answer will appear.
    */
   working?: React.ReactNode;
+  /**
+   * The Bot is waiting to try its model again after the connection dropped (`useReconnecting`).
+   * While `busy`, the turn's live line says "Reconnecting…" in place of "Thinking", under whatever
+   * the Bot said last.
+   */
+  reconnecting?: boolean;
 };
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
+const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
 
 /*
  * HELD, NOT INERT, AND PER ROW. A read-only row has to stop every press in it, including ones no
@@ -403,12 +433,12 @@ export function RestoringTranscript() {
     // One announcement, with every bar hidden from it: nine empty shapes read aloud is worse.
     <div aria-label="Loading this conversation" role="status">
       <div aria-hidden="true" className="flex justify-end pb-7">
-        <Skeleton className="h-10 w-64 rounded-xl bg-muted/40 motion-reduce:animate-none" />
+        <Skeleton className="h-10 w-64 rounded-xl bg-foreground/6 motion-reduce:animate-none" />
       </div>
       <div aria-hidden="true" className="flex flex-col gap-3">
         {RESTORING_ANSWER_LINES.map((line) => (
           <Skeleton
-            className={`h-4 bg-muted/40 motion-reduce:animate-none ${line.width}`}
+            className={`h-4 bg-foreground/6 motion-reduce:animate-none ${line.width}`}
             key={line.id}
           />
         ))}
@@ -427,8 +457,13 @@ export function RestoringTranscript() {
  *
  * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
  * work is a tool call or a model that has not spoken yet.
+ *
+ * While the Bot waits to try its model again after the connection dropped, the same line says
+ * "Reconnecting…" (`reconnecting` on the transcript). Same line and same shimmer: the Bot is still
+ * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
+ * notice say so.
  */
-function Thinking() {
+function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
   return (
     <p
       className="tool-line-running text-muted-foreground text-sm"
@@ -436,7 +471,7 @@ function Thinking() {
       // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
       role="status"
     >
-      Thinking
+      {reconnecting ? "Reconnecting…" : "Thinking"}
     </p>
   );
 }
@@ -501,14 +536,21 @@ function useAllInView(
  * and the conversation is sent back to the model on the next turn, so the Bot would then read its
  * own obituary as something it had written.
  */
+/** Where Escape means something else: a field being typed in, or a menu or dialog it closes. */
+const ESCAPE_BELONGS_TO =
+  'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+
 function Stopped({
   reason,
   onCarryOn,
+  onDismiss,
   notice,
 }: {
   reason: Failure;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
+  /** Puts the notice down. See `onDismissStopped` on the transcript. */
+  onDismiss?: () => void;
   /** More about why, drawn under it. See `stoppedNotice` on the transcript. */
   notice?: React.ReactNode;
 }) {
@@ -518,6 +560,22 @@ function Stopped({
    */
   const held = isHeld(reason);
   /*
+   * Escape puts it down too, as it does a dialog: from its own buttons, or with nothing in
+   * particular focused. Not from a field being typed in, nor from a menu or a dialog open over the
+   * conversation, where Escape closes that.
+   */
+  useEffect(() => {
+    if (!onDismiss) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const at = event.target instanceof Element ? event.target : null;
+      if (at?.closest(ESCAPE_BELONGS_TO)) return;
+      onDismiss();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onDismiss]);
+  /*
    * The app's notice: one outlined row, its icon in the media tile, the sentence in the foreground
    * where it reads as words rather than as an error code in red, and the one way on beside it (on a
    * phone, under it). Drawn as plain red text it read as a fault in the screen, not as something the
@@ -525,12 +583,7 @@ function Stopped({
    */
   const row = (
     <Item
-      /*
-       * Card-filled, and framed in both themes as every card in a conversation is (the help-request
-       * card, `dark:border-border`): an outlined row drops its border in dark, and there the notice
-       * read as a filled block with no edge.
-       */
-      className="w-full bg-card dark:border-border"
+      className="w-full bg-card"
       data-held={held ? "" : undefined}
       data-testid="transcript-stopped"
       size="sm"
@@ -551,8 +604,11 @@ function Stopped({
           {failureSaid(reason)}
         </ItemDescription>
       </ItemContent>
-      {/* Nothing drawn when there is no way on: the actions below render nothing then. */}
-      <ItemActions className="empty:hidden max-sm:basis-full">
+      {/*
+       * Nothing drawn when there is no way on: the actions below render nothing then. On a phone
+       * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
+       */}
+      <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
         {held ? null : onCarryOn ? (
           <Button onClick={onCarryOn} size="sm" variant="outline">
             Carry on
@@ -566,6 +622,23 @@ function Stopped({
           </>
         )}
       </ItemActions>
+      {/*
+       * FOUND IN A USER STUDY ON OPENBOT CLOUD, 2026-12-01: the person tried to dismiss this notice
+       * and couldn't, because nothing here did. Dismiss puts it down for this turn; typing to the
+       * Bot still carries on.
+       */}
+      {onDismiss ? (
+        <Button
+          aria-label="Dismiss"
+          className="-mr-1"
+          onClick={onDismiss}
+          size="icon-sm"
+          title="Dismiss"
+          variant="ghost"
+        >
+          <IconX />
+        </Button>
+      ) : null}
     </Item>
   );
   return notice ? (
@@ -917,7 +990,10 @@ function ArrivalsLive({
  */
 function useArrivedLive(happenedAt?: string): boolean {
   const liveRef = useContext(ArrivalsLiveContext);
+  // Drawn when the fold it is in was opened: history, at rest (`DrawnWhenOpened`).
+  const drawnWhenOpened = useContext(DrawnWhenOpened);
   const [live] = useState(() => {
+    if (drawnWhenOpened) return false;
     if (liveRef === null) return true;
     const since = liveRef.current;
     if (since === null) return false;
@@ -1044,7 +1120,7 @@ function RoutineFiring({
         <span className="font-medium">
           {refused ? "Routine didn't run." : "Routine ran."}
         </span>{" "}
-        <span className="whitespace-pre-wrap">{instruction}</span>
+        <span className="whitespace-pre-wrap break-words">{instruction}</span>
       </span>
     </div>
   );
@@ -1081,7 +1157,7 @@ function ResponsibilityFiring({
           <span className="font-medium">Worked on a goal.</span> Trigger:{" "}
           {describeTrigger(turn.trigger)}
         </p>
-        <p className="whitespace-pre-wrap">{turn.instruction}</p>
+        <p className="whitespace-pre-wrap break-words">{turn.instruction}</p>
         <details className="group mt-1">
           <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             Details
@@ -1301,7 +1377,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       words={text}
                     >
                       <BotMarkdown
-                        components={markdownComponents}
+                        className={REPLY_TYPESET_CLASS}
+                        components={replyMarkdownComponents}
                         mode={mode}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
@@ -1311,7 +1388,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
                     </TaskReport>
                   ) : (
                     <BotMarkdown
-                      components={markdownComponents}
+                      className={REPLY_TYPESET_CLASS}
+                      components={replyMarkdownComponents}
                       mode={mode}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
@@ -1322,23 +1400,22 @@ const TranscriptMessage = memo(function TranscriptMessage({
                 </div>
               )}
             </BubbleContent>
-            {/*
-             * Copy for the person's own message, on hover, beside the bubble's last line: it takes no
-             * room, so the conversation's spacing is what it was. What they typed, as they typed it.
-             * No thread is passed, so copying their own words is not counted as copying an answer.
-             */}
-            {isUser && said.trim() !== "" ? (
-              <div
-                className={cn(
-                  "absolute right-full bottom-0 mr-1 w-max",
-                  ON_HOVER,
-                )}
-                data-slot="own-message-copy"
-              >
-                <ReplyToolbar messageId={messageId} text={said} />
-              </div>
-            ) : null}
           </Bubble>
+          {/*
+           * Copy for the person's own message, on hover, under the bubble at its right edge, as
+           * ChatGPT and Claude put it. Its row is kept whether or not it shows, so nothing moves when
+           * the pointer comes and goes. What they typed, as they typed it. No thread is passed, so
+           * copying their own words is not counted as copying an answer.
+           */}
+          {isUser && said.trim() !== "" ? (
+            <div
+              // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
+              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              data-slot="own-message-copy"
+            >
+              <ReplyToolbar messageId={messageId} text={said} />
+            </div>
+          ) : null}
           {/*
            * The Bot chat page's own toolbar, under a finished reply: Copy, as it has there, and as
            * far below the last line as it sits there (a paragraph's space).
@@ -1376,6 +1453,45 @@ const TranscriptMessage = memo(function TranscriptMessage({
         </Arriving>
       </MessageContent>
     </MessageRow>
+  );
+});
+
+/**
+ * "Make this an artifact" under an answer the Bot drew, sending the person's ask for it.
+ *
+ * Laid out as the toolbar under a reply is, a little closer to what it is under: a drawn answer
+ * ends in its own frame, not in a last line of words. The newest drawn answer's stays shown, as the
+ * newest reply's Copy does; an earlier one's shows on hover, so a conversation of charts is not a
+ * column of buttons.
+ *
+ * Its room is kept while the turn is still going, unseen and out of reach, as the reply toolbar's
+ * is: what the Bot says after the drawing does not move down when the turn ends and this shows.
+ */
+const MakeArtifactAction = memo(function MakeArtifactAction({
+  ask,
+  newest,
+  onMakeArtifact,
+  settled,
+}: {
+  ask: string;
+  newest: boolean;
+  onMakeArtifact: (ask: string) => void;
+  /** The drawn answer's turn is over. */
+  settled: boolean;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn(
+        "mt-1",
+        !settled && "invisible",
+        settled && !newest && ON_HOVER,
+      )}
+      data-drawn-actions=""
+      inert={!settled}
+    >
+      <MakeArtifactToolbar onPress={() => onMakeArtifact(ask)} />
+    </div>
   );
 });
 
@@ -1575,11 +1691,13 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
        * name — is what says the file is gone when the reader reaches it.
        */
       <div
-        className="flex h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
+        className="flex min-h-32 w-44 flex-col justify-center gap-2 rounded-xl border border-destructive border-dashed p-3 text-destructive"
         role="note"
       >
         <IconAlertTriangle className="size-6" />
-        <p className="text-sm">{unavailableSentence(filename)}</p>
+        <p className="text-sm [overflow-wrap:anywhere]">
+          {unavailableSentence(filename)}
+        </p>
       </div>
     );
   }
@@ -1666,6 +1784,7 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
       <img
         alt={filename ? `Attachment: ${filename}` : "Attachment"}
         className="size-32 rounded-xl object-cover"
+        decoding="async"
         onError={() => setFailedToLoad(true)}
         src={address}
       />
@@ -2077,7 +2196,11 @@ export function ServerToolLine({
   const detail =
     (appId && named.detail === appId ? connectorName(appId) : named.detail) ??
     folderStepSubject(name, args, folders) ??
-    ownToolSubject(name, args);
+    ownToolSubject(name, args) ??
+    // The attached file a read was of, by the name its answer carries.
+    (name === READ_ATTACHMENT_TOOL && result !== undefined
+      ? attachmentReadName(asText(result))
+      : undefined);
   /*
    * A refusal is not a result, and must not read like one.
    *
@@ -2555,7 +2678,11 @@ export function ChatTranscript({
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onMakeArtifact,
+  stoppedDismissed = false,
+  onDismissStopped,
   working,
+  reconnecting = false,
 }: ChatTranscriptProps) {
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
@@ -2574,8 +2701,9 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  const visible = dropRepeatedAppCards(
-    toVisibleChatItems(messages, isComponent),
+  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`).
+  const visible = latestPlanPerTurn(
+    dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // Task threads fold narration too. Regular conversation only folds completed tool work.
@@ -2605,6 +2733,14 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  /*
+   * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
+   * stays shown, as the newest reply's Copy does; earlier ones show on hover.
+   */
+  const artifactAsks = onMakeArtifact
+    ? makeArtifactAsks(items)
+    : NO_ARTIFACT_ASKS;
+  const newestDrawn = [...artifactAsks.keys()].at(-1);
   /*
    * The folders this conversation's "Check your folders" steps named, for its other folder steps.
    * The same map while the names are the same: a new one on every render is a new context value,
@@ -2661,7 +2797,8 @@ export function ChatTranscript({
       const made = parseGenerateImageResult(item.result);
       return made?.ok ? [{ name: made.image.name, url: made.image.url }] : [];
     }
-    if (item.toolCall.function.name !== SEND_FILE_TOOL) return [];
+    // A file from the Bot's computer, or one it sent with its contents: the same answer.
+    if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
     return file ? [{ name: file.name, url: file.url }] : [];
   });
@@ -2700,6 +2837,12 @@ export function ChatTranscript({
        * the Thinking indicator.
        */
       lastItem?.kind === "attachments");
+  /*
+   * WAITING TO RECONNECT IS DRAWN WHEREVER THE TURN IS. The model's connection can drop after the
+   * Bot has already said something this turn, with its words the last thing on screen. Nothing else
+   * says it is still working then, so the live line comes back under them until the Bot carries on.
+   */
+  const reconnectingNow = busy && reconnecting;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
@@ -3103,6 +3246,13 @@ export function ChatTranscript({
     if (taskWork.folds.inside.has(item.id)) return null;
     // A refused turn's notice, under the last row of the person's message it answered.
     const refusal = refusedUnder.get(item.id);
+    /*
+     * Under an answer the Bot drew: the way to keep it as an artifact, once its turn is over. Not on
+     * a read-only row, whose presses go nowhere.
+     */
+    const ask = artifactAsks.get(item.id);
+    const offersArtifact =
+      ask !== undefined && onMakeArtifact !== undefined && !readOnly;
     return (
       <MessageScrollerItem
         key={item.id}
@@ -3113,9 +3263,27 @@ export function ChatTranscript({
             : undefined
         }
         {...openingProps(item.id)}
+        // The row is the hover that brings out an earlier drawn answer's action.
+        {...(offersArtifact
+          ? {
+              className: cn(openingProps(item.id).className, "group/message"),
+            }
+          : {})}
         {...rowGuard}
       >
         {rowContent(item, index)}
+        {/*
+         * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
+         * the interface again, and an interface drawn in a frame would load again.
+         */}
+        {offersArtifact ? (
+          <MakeArtifactAction
+            ask={ask}
+            newest={item.id === newestDrawn}
+            onMakeArtifact={onMakeArtifact}
+            settled={!busy || index < turnStart}
+          />
+        ) : null}
         {/*
          * Inside the message's own row, not a row of its own: the scroller counts its rows by
          * position, and a row added beside a message would read as a new one arriving. The gap is
@@ -3246,13 +3414,16 @@ export function ChatTranscript({
                     </ArrivalsLiveContext.Provider>
                     <div className="contents [&>*]:order-1">
                       {stopped ? (
-                        <Stopped
-                          notice={stoppedNotice}
-                          onCarryOn={onCarryOn}
-                          reason={stopped}
-                        />
-                      ) : waitingOnTheModel ? (
-                        <Thinking />
+                        stoppedDismissed ? null : (
+                          <Stopped
+                            notice={stoppedNotice}
+                            onCarryOn={onCarryOn}
+                            onDismiss={onDismissStopped}
+                            reason={stopped}
+                          />
+                        )
+                      ) : waitingOnTheModel || reconnectingNow ? (
+                        <Thinking reconnecting={reconnectingNow} />
                       ) : null}
                       {working}
                       {queued.map((message) => (

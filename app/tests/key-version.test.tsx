@@ -301,6 +301,9 @@ describe("Browse apps, for somebody who connects as they add", () => {
     directory = [posthog(null), linear];
     const { view, user, history } = browse("personal", "connections");
 
+    await user.click(
+      await view.findByRole("button", { name: "Browse all apps" }),
+    );
     const row = await view.findByTestId("directory-posthog");
     // The sign-in is still the row's own action, and its count is the sign-in's.
     expect(

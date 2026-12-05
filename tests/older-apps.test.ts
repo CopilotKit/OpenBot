@@ -395,7 +395,15 @@ test.skipIf(!compose)(
         ]),
       );
       expect(startedAs).toEqual({
-        server: { image: OPENBOT_IMAGE, runs: ["/app/bin/openbot", "server"] },
+        // The server, in the shell that waits after a refusal (docker-compose.yml).
+        server: {
+          image: OPENBOT_IMAGE,
+          runs: [
+            "/bin/sh",
+            "-c",
+            expect.stringContaining("/app/bin/openbot server &\n"),
+          ],
+        },
         "agent-computer": {
           image: OPENBOT_IMAGE,
           runs: ["/app/bin/openbot-computer"],

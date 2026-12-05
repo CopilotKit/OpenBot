@@ -1,6 +1,6 @@
-import { IconPlugConnected, IconPlus } from "@/components/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
+import { IconPlugConnected, IconPlus } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -29,7 +29,6 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import {
@@ -150,9 +149,6 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
             <Fragment key={source.id}>
               {index > 0 ? <Separator /> : null}
               <Item size="sm">
-                <ItemMedia variant="icon">
-                  <IconPlugConnected />
-                </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{source.title}</ItemTitle>
                   <ItemDescription>

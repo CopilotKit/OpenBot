@@ -1,4 +1,3 @@
-import { IconMessage, IconPlus, IconSearch } from "@/components/icons";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -11,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconMessage, IconPlus, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,7 +26,7 @@ import {
   channelSearchInfiniteQueryOptions,
   isChannelSearchable,
 } from "@/lib/channels/queries";
-import { formatHotkey, getHotkey } from "@/lib/hotkeys/hotkeys";
+import { formatHotkey, getHotkey, type HotkeyId } from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
@@ -84,9 +84,20 @@ export function useBeforeCommandNavigate(handler: () => void) {
  * Hidden from a screen reader, which reads the entry's name; the shortcut is in `aria-keyshortcuts`.
  */
 export function CommandMenuKeys({ className }: { className?: string }) {
+  return <HotkeyKeys className={className} hotkey="command-menu" />;
+}
+
+/** Any app shortcut as keycaps, drawn as `CommandMenuKeys` draws ⌘K: ⇧N for New conversation. */
+export function HotkeyKeys({
+  hotkey,
+  className,
+}: {
+  hotkey: HotkeyId;
+  className?: string;
+}) {
   return (
     <span aria-hidden="true" className={cn("flex gap-0.5", className)}>
-      {formatHotkey(getHotkey("command-menu").combo).map((part) => (
+      {formatHotkey(getHotkey(hotkey).combo).map((part) => (
         <kbd
           className="rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground leading-4"
           key={part}
@@ -297,8 +308,11 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     .filter(({ items }) => items.length > 0);
 
   return (
+    // No entrance and no backdrop fade: the command menu is opened from the keyboard many times a
+    // day, and anything that eases in on a shortcut reads as the app being slow.
     <DialogContent
-      className="top-[12svh] max-h-[76svh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+      className="top-[12svh] max-h-[76svh] translate-y-0 gap-0 overflow-hidden p-0 transition-none sm:max-w-xl"
+      overlayClassName="transition-none"
       finalFocus={() => !navigated.current}
       showCloseButton={false}
     >
@@ -405,7 +419,7 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
         />
         {!results.length && !searching && trimmed.length > 1 ? (
           <p className="px-2 py-6 text-center text-muted-foreground text-sm">
-            No matches.
+            {`Nothing matches “${trimmed}”. Try other words.`}
           </p>
         ) : null}
       </div>
@@ -445,7 +459,9 @@ function ConversationsNote({
   const line = "px-2 py-1.5 text-muted-foreground text-sm";
   if (shortQuery)
     return (
-      <p className={line}>Type at least 2 characters to search history.</p>
+      <p className={line}>
+        Type at least 2 characters to search conversations.
+      </p>
     );
   if (pending) return <p className={line}>Searching conversations…</p>;
   if (failed)

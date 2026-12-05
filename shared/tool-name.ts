@@ -28,12 +28,15 @@ import {
   REACT_TOOL,
   STOP_TOOL,
 } from "./orchestration";
+import { UPDATE_PLAN_TOOL } from "./plan";
+import { READ_ATTACHMENT_TOOL } from "./read-attachment";
 import { READ_RESULT_PART } from "./read-result-part";
 import { RECALL_EARLIER_RESULTS } from "./recall-earlier-results";
 import { RESEARCH_ROLE_LABELS, researchRoleOfTool } from "./research";
+import { SEND_FILE_CONTENTS_TOOL } from "./send-file";
 import { SUBAGENT_TOOL } from "./subagent";
 import { lowerFirst, nameInWords } from "./tool-name-words";
-import { SEARCH_TOOLS } from "./tool-search";
+import { CALL_FOUND_TOOL, SEARCH_TOOLS } from "./tool-search";
 
 /**
  * A tool call, named the way the person watching would name it.
@@ -377,14 +380,22 @@ function approvalParts(action: {
     // One card for a hand-off that also shares: "hand this to Pipeline Bot".
     if (typeof handOff === "string" && handOff.trim())
       return { action: "hand this to", place: handOff.trim(), joiner: "" };
+    /*
+     * An app's send names its app and where it goes: "composio-slack: C0CPQKJ2HTN". It read "other
+     * people", so the card hid where the text was going (PX-36 in the parity runs). Now it is the
+     * place, on the app: "share private information with C0CPQKJ2HTN on Slack".
+     */
+    const label = typeof audience === "string" ? audience.trim() : "";
+    const sent = /^([^\s:]+):\s+(.+)$/.exec(label);
+    if (sent?.[1] && sent[2])
+      return {
+        action: `share private information with ${sent[2]}`,
+        place: connectorName(sent[1]),
+        joiner: "on",
+      };
     return {
       action: "share private information with",
-      place:
-        typeof audience === "string" &&
-        audience.trim() &&
-        !audience.includes(":")
-          ? audience.trim()
-          : "other people",
+      place: label && !label.includes(":") ? label : "other people",
       joiner: "",
     };
   }
@@ -477,25 +488,167 @@ export function approvalDetails(
   return Object.entries(args).flatMap(([key, value]) => {
     if (INTERNAL_ARGS.has(key) || value === undefined || value === null)
       return [];
-    const text =
-      typeof value === "string"
-        ? value
-        : typeof value === "boolean"
-          ? value
-            ? "Yes"
-            : "No"
-          : typeof value === "number"
-            ? String(value)
-            : Array.isArray(value) &&
-                value.every((entry) => typeof entry === "string")
-              ? value.join(", ")
-              : JSON.stringify(value, null, 2);
+    const text = readableValue(value);
+    if (!text) return [];
     const words = wordsOf(key)
       .map((word) => ACRONYMS[word] ?? word)
       .join(" ");
     const label = words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
     return [{ label, value: text }];
   });
+}
+
+/**
+ * The parts of a value that say something a structured message carries for its shape, not its
+ * words: a Slack block's `type`, a rich-text run's `style`.
+ */
+const STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
+
+/**
+ * A value as a person reads it, never as JSON. FOUND IN THE PARITY RUNS (PX-36): a Slack message's
+ * `blocks` reached the card as raw JSON. Text is kept wherever it sits in the structure, a list of
+ * words reads as a list, and a yes or no as one; the structure itself is left out. Any app, any shape.
+ */
+export function readableValue(value: unknown, depth = 0): string {
+  if (value === undefined || value === null || depth > 6) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    const flat = value.every(
+      (entry) => typeof entry !== "object" || entry === null,
+    );
+    return value
+      .map((entry) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join(flat ? ", " : "\n");
+  }
+  if (typeof value === "object")
+    return Object.entries(value)
+      .filter(([key]) => !STRUCTURE_KEYS.has(key) && !INTERNAL_ARGS.has(key))
+      .map(([, entry]) => readableValue(entry, depth + 1))
+      .filter(Boolean)
+      .join("\n");
+  return "";
+}
+
+/** Argument words that name where an action goes: a person, a channel, a page, a folder. */
+const WHERE_WORDS = new Set([
+  "to",
+  "cc",
+  "bcc",
+  "recipient",
+  "recipients",
+  "attendee",
+  "attendees",
+  "invitee",
+  "invitees",
+  "guest",
+  "guests",
+  "channel",
+  "conversation",
+  "chat",
+  "thread",
+  "user",
+  "users",
+  "email",
+  "emails",
+  "parent",
+  "folder",
+  "calendar",
+  "spreadsheet",
+  "sheet",
+  "document",
+  "doc",
+  "database",
+  "page",
+  "repo",
+  "repository",
+  "project",
+  "board",
+  "list",
+  "team",
+  "workspace",
+  "destination",
+  "path",
+]);
+/** Argument words that name what an action writes: the message, the body, the page's text. */
+const MESSAGE_WORDS = new Set([
+  "text",
+  "message",
+  "body",
+  "content",
+  "markdown",
+  "html",
+  "comment",
+  "blocks",
+]);
+/** Argument words that name what an action is about: a subject line, a title. */
+const TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
+
+/**
+ * What an action does, as its approval card says it: where it goes (the recipients, the channel,
+ * the page), what it is called (its subject or title), the words it writes, and anything else it
+ * carries, each as a person reads it. Read from the names of its arguments, as any app names them,
+ * so it holds for an app nobody has seen before. A card showed none of this for an email or a Slack
+ * post, and raw JSON for a message update (PX-36, PX-44 in the parity runs).
+ */
+export function actionSummary(args: unknown): {
+  where: { label: string; value: string }[];
+  title: { label: string; value: string }[];
+  message: string | undefined;
+  rest: { label: string; value: string }[];
+} {
+  const where: { label: string; value: string }[] = [];
+  const title: { label: string; value: string }[] = [];
+  const rest: { label: string; value: string }[] = [];
+  const messages: string[] = [];
+  if (!args || typeof args !== "object" || Array.isArray(args))
+    return { where, title, message: undefined, rest };
+  for (const [key, value] of Object.entries(args)) {
+    const [line] = approvalDetails({ [key]: value });
+    if (!line) continue;
+    const words = wordsOf(key);
+    if (words.some((word) => MESSAGE_WORDS.has(word)))
+      messages.push(plainText(line.value));
+    else if (words.some((word) => WHERE_WORDS.has(word))) where.push(line);
+    else if (words.some((word) => TITLE_WORDS.has(word))) title.push(line);
+    else rest.push(line);
+  }
+  return {
+    where,
+    title,
+    message: messages.filter(Boolean).join("\n\n") || undefined,
+    rest,
+  };
+}
+
+/** An HTML body as its words, so a card shows the letter rather than its markup. */
+function plainText(text: string): string {
+  if (!/<\/?[a-z][^>]*>/i.test(text)) return text;
+  return text
+    .replace(/<(br|\/p|\/div|\/li|\/h\d)\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Whether an approval is about an app's own tool: "send message on Slack", not a browser step. */
+export function isAppToolAction(action: {
+  toolRef: string;
+  scope: string;
+}): boolean {
+  const slash = action.toolRef.indexOf("/");
+  return (
+    slash > 0 &&
+    action.toolRef.slice(0, slash) === action.scope &&
+    action.toolRef !== PRIVATE_SHARE_TOOL_REF &&
+    !action.toolRef.startsWith(`${SETTINGS_APP}/`)
+  );
 }
 
 /** Argument words a person reads in capitals. */
@@ -713,9 +866,23 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Looked for a tool",
     answersTheModel: true,
   },
+  // Drawn only when the server couldn't turn it into the tool it names; see `CALL_FOUND_TOOL`.
+  [CALL_FOUND_TOOL]: {
+    running: "Using a tool it found",
+    done: "Used a tool it found",
+    attempted: "Use a tool it found",
+    failed: "Couldn't use a tool it found",
+    answersTheModel: true,
+  },
   [RECALL_EARLIER_RESULTS]: {
     running: "Rereading an earlier result",
     done: "Reread an earlier result",
+    answersTheModel: true,
+  },
+  // A page of a file attached to the conversation. Its text is the person's own file, already theirs.
+  [READ_ATTACHMENT_TOOL]: {
+    running: "Reading an attached file",
+    done: "Read an attached file",
     answersTheModel: true,
   },
   // The next part of an app's long answer: the app's own text, so its step opens like the app's.
@@ -854,6 +1021,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Drew an interface",
     attempted: "Draw an interface",
     failed: "Didn't draw an interface",
+  },
+  /*
+   * Reading how to draw an interface before drawing it: the components it names, and how to call
+   * `render_ui`. The server offers it beside `render_ui` and answers it in the run, so it is named
+   * here by hand as `render_ui` is. What it asks and reads is written for the model.
+   */
+  read_ui_guide: {
+    running: "Getting ready to draw",
+    done: "Got ready to draw",
+    answersTheModel: true,
   },
 
   // Making a Bot from a conversation.
@@ -996,6 +1173,20 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Sent a file",
     attempted: "Send a file",
     subject: "path",
+  },
+  // A file a Bot sent with its contents, from wherever it made it. Read as the computer's send is.
+  [SEND_FILE_CONTENTS_TOOL]: {
+    running: "Sending a file",
+    done: "Sent a file",
+    attempted: "Send a file",
+    failed: "Didn't send a file",
+  },
+  // A Bot's checklist of a long job. The app draws it as one (plan-tool.tsx); where it does not, a
+  // line. Its answer is a note for the model.
+  [UPDATE_PLAN_TOOL]: {
+    running: "Updating the plan",
+    done: "Updated the plan",
+    answersTheModel: true,
   },
   [GENERATE_IMAGE_TOOL]: {
     running: "Making an image",

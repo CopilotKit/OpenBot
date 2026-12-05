@@ -421,6 +421,87 @@ test("Chrome stops the service worker 600 ms after the person clicks Archive ord
   );
 }, 15_000);
 
+/*
+ * The held steps were written to storage.local, on disk, at every change, at most ten times a second: on a page that
+ * polls (an order's status, a chat's typing dots) that was ten disk writes a second for as long as a step was held.
+ * Every change still reaches storage.session, in memory, which is what a restarted worker reads.
+ */
+test("a page that polls ten times a second while the click is held: storage.local is written about once a second, storage.session at every change, and a restart still sends the click with its save", async () => {
+  const click = rows.archiveClick;
+  const save = rows.archiveSave;
+  const trajectoryId = await record(
+    click.timestamp - 7_000,
+    "Reconnect and restart: refund order 1043",
+  );
+  const port = contentPort();
+  await advanceTo(click.timestamp - 3_000);
+  const writes = { local: 0, session: 0 };
+  for (const area of ["local", "session"] as const) {
+    const storage = fake.apis["service-worker"].storage[area];
+    const set = storage.set.bind(storage) as (items: object) => Promise<void>;
+    (storage as { set: unknown }).set = (items: object) => {
+      if ("heldSteps" in items) writes[area] += 1;
+      return set(items);
+    };
+  }
+  clock = click.timestamp;
+  port.postMessage({ type: "content.event", event: click });
+  await settle();
+  network?.call({
+    tabId: 7,
+    startedAt: click.timestamp + 2,
+    respondedAt: click.timestamp + 9,
+    endedAt: click.timestamp + 10,
+    method: save.method,
+    url: save.url,
+    exchange: {
+      url: save.url,
+      status: save.status,
+      body: save.body,
+      response: save.response,
+    },
+  });
+  // The page asks for the order's status every 100 ms while the click waits out its window.
+  for (let at = 100; at <= 2_500; at += 100) {
+    await advanceTo(click.timestamp + at);
+    network?.call({
+      tabId: 7,
+      startedAt: click.timestamp + at,
+      respondedAt: click.timestamp + at + 5,
+      endedAt: click.timestamp + at + 6,
+      method: "GET",
+      url: `http://127.0.0.1:7420/api/orders/1043/status?poll=${at}`,
+      exchange: {
+        url: `http://127.0.0.1:7420/api/orders/1043/status?poll=${at}`,
+        status: 200,
+        body: null,
+        response: { status: "open" },
+      },
+    });
+  }
+  await advanceTo(click.timestamp + 2_550);
+  expect(names(trajectoryId)).not.toContain("click");
+  // 2.5 s of polling: every change in memory, and on disk the click as it came, then about one write a second.
+  expect(writes.session).toBeGreaterThanOrEqual(20);
+  expect(writes.local).toBeLessThanOrEqual(4);
+  expect(writes.local).toBeGreaterThanOrEqual(1);
+
+  // Chrome stops the worker: the restarted one takes up the latest held steps, the save the click made among them.
+  await restartWorker();
+  contentPort();
+  await advanceTo(click.timestamp + 10_000);
+  await until(
+    () => names(trajectoryId).includes("click"),
+    "the click in Intelligence",
+  );
+  const archive = sent(trajectoryId).find((event) => event.name === "click")
+    ?.value as Record<string, JsonValue>;
+  expect(archive.request).toMatchObject({
+    method: "PATCH",
+    url: "http://127.0.0.1:7420/api/orders/1043",
+  });
+}, 15_000);
+
 test("the browser quits 400 ms after the person typed a reason: the next start sends the click and the typing, then the interrupted outcome", async () => {
   // Edge run: the last click and the typing before the browser quit never reached Intelligence. These are run 4's
   // click on Reason and what was typed into it.

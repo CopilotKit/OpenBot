@@ -298,3 +298,15 @@ test("Remove asks first, and only then removes the check-in", async () => {
   await user.click(within(confirm).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(writes).toEqual([`DELETE ${CHECK_INS_PATH}/p1`]));
 });
+
+test("the check-in's switch and Remove are rows of its actions, not in the header", async () => {
+  const view = page();
+  const remove = await view.findByRole("button", { name: /^Remove check-in/ });
+  const header = view.getByRole("heading", { level: 1 }).closest("header");
+  expect(header?.querySelector('[role="switch"]')).toBeNull();
+  const actions = view
+    .getByRole("switch", { name: "Check-ins on" })
+    .closest('[data-slot="page-rows"]');
+  expect(remove.closest('[data-slot="page-rows"]')).toBe(actions);
+  expect(actions?.lastElementChild).toBe(remove);
+});

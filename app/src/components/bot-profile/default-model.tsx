@@ -1,7 +1,7 @@
-import { IconChevronRight, IconCpu } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +18,6 @@ import {
   ItemActions,
   ItemContent,
   ItemDescription,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -135,9 +134,6 @@ export function DefaultModelSection({
             ) : undefined
           }
         >
-          <ItemMedia variant="icon">
-            <IconCpu />
-          </ItemMedia>
           <ItemContent>
             <ItemTitle>Default model</ItemTitle>
             <ItemDescription>{summary}</ItemDescription>
@@ -189,7 +185,7 @@ export function DefaultModelSection({
                     ) : null}
                   </span>
                 </label>
-                <div className="grid gap-2 rounded-lg border border-border has-checked:border-foreground/40 has-checked:bg-muted/30">
+                <div className="grid gap-2 rounded-lg border border-border has-checked:bg-muted">
                   <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
                     <input
                       checked={!useDeploymentDefault}
@@ -214,6 +210,8 @@ export function DefaultModelSection({
                         allowSingle
                         catalogue={catalogue}
                         disabled={saving}
+                        // "Use OpenBot's default" above is how a Bot follows the default.
+                        offerAuto={false}
                         onChange={(pick) => {
                           setDraft({
                             ...pick,
@@ -273,7 +271,7 @@ export function DefaultModelSection({
 }
 
 const optionClass =
-  "flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2.5 has-checked:border-foreground/40 has-checked:bg-muted/30";
+  "flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2.5 has-checked:bg-muted";
 const radioClass = "mt-0.5 size-4 shrink-0 accent-foreground";
 
 /** The model a pick names, on its own connection where several are connected. */

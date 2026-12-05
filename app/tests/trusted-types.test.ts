@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -10,6 +10,7 @@ import {
   TRUSTED_TYPES_POLICY_NAMES,
 } from "@/lib/trusted-types";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * TRUSTED TYPES ARE ON IN THE APP, AND THE APP STILL DRAWS.

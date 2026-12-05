@@ -797,7 +797,15 @@ paths:
         Run one computer action a Bot called from the person's open
         conversation, through the same approval rules every other action goes
         through. The body names the Bot and carries the conversation with the
-        unanswered call in it. The answer says what came of it: done, with what
+        unanswered call in it, or, where the deployment answer says
+        computerStepsByReference, names only the run and the call: the server
+        then reads the conversation from what it kept of that run as it ended,
+        so a step in a long conversation sends a few hundred bytes, not the
+        whole conversation, however often it is asked again. A step sent that
+        way that the server kept nothing of (a run another server carried, or
+        one that ended before it kept runs) is answered 409 with the code
+        COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again
+        with the whole conversation. The answer says what came of it: done, with what
         the computer answered; waiting, when the person must approve it first,
         and then the decision runs it once and carries the conversation on;
         held, when the computer is held for a person, with what to tell them;
@@ -842,6 +850,17 @@ paths:
                               name: computer_click
                               arguments: '{"ref":"e12"}'
                     context: []
+              byReference:
+                summary: The same click, by reference
+                value:
+                  botId: research-assistant
+                  conversation:
+                    runId: run_41c7
+                    threadId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+                    toolCallId: call_8c1f
+                    toolName: computer_click
+                    args:
+                      ref: e12
       responses:
         '200':
           description: What came of the step.
@@ -874,7 +893,7 @@ paths:
         '404':
           $ref: './common.yaml#/components/responses/OrganizationNotFound'
         '409':
-          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+          $ref: '#/components/responses/ComputerStepConflict'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -1794,6 +1813,20 @@ paths:
                     intent == "run_command" && initiator.kind != "person":
                       name: No commands when nobody is watching
                       description: Stops a Bot running a shell command in a run nobody started by hand.
+              cedarRules:
+                value:
+                  mode: enforce
+                  rules:
+                    - id: rule_no_unattended_commands
+                      effect: forbid
+                      cedar: |-
+                        forbid (principal, action == OpenBot::Action::"run_command", resource)
+                        when { context.initiator.kind != "person" };
+                      name: No commands when nobody is watching
+                      description: Stops a Bot running a shell command in a run nobody started by hand.
+                      english: No shell commands when nobody is watching.
+                    - effect: permit
+                      cedar: permit (principal, action, resource);
       responses:
         '200':
           description: The boundaries, as saved.
@@ -1852,11 +1885,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: './common.yaml#/components/schemas/ChangeDescription'
+              $ref: '#/components/schemas/BoundaryTranslationRequest'
             examples:
               commands:
                 value:
                   text: No shell commands when nobody is watching.
+              cedar:
+                value:
+                  text: No shell commands when nobody is watching.
+                  language: cedar
       responses:
         '200':
           description: The proposed rule, and what it does.
@@ -3273,8 +3310,14 @@ components:
         The conversation a computer step was called in, as the client holds
         it: an AG-UI run input, with the call the step answers. The messages
         are AG-UI's own, so each one is an open object here and is checked
-        as AG-UI checks it.
-      required: [runId, threadId, toolCallId, toolName, messages, context]
+        as AG-UI checks it. Or, where the deployment answer says
+        computerStepsByReference, by reference: the run, the call and its
+        arguments, with no messages, state, context or forwardedProps. The
+        server then reads the conversation from what it kept of the run as
+        it ended (its messages, state, context and forwardedProps) and adds
+        the answers sent. Sent with messages, it needs context too, as
+        always.
+      required: [runId, threadId, toolCallId, toolName]
       properties:
         runId:
           type: string
@@ -3294,20 +3337,37 @@ components:
           description: The call's arguments, equal to the ones the call in the messages carries. Any JSON value.
         messages:
           type: array
+          description: >-
+            The conversation's messages, as the client holds them. Left out,
+            with state, context and forwardedProps, the step is sent by
+            reference.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI message.
         state:
-          description: The run's state. Any JSON value.
+          description: The run's state. Any JSON value. Not sent by reference.
         context:
           type: array
+          description: The run's context. Sent with messages, and only with them.
           items:
             type: object
             additionalProperties: true
             description: An AG-UI context entry.
         forwardedProps:
-          description: What the client forwards to the run. Any JSON value.
+          description: What the client forwards to the run. Any JSON value. Not sent by reference.
+        answers:
+          type: array
+          description: >-
+            Only by reference: the answers the client gave, since the run
+            ended, to the run's other calls (the steps before this one in the
+            same breath), as AG-UI tool messages in the order it gave them.
+            Each one answers a call the run made. One the server already holds
+            is left as the server holds it.
+          items:
+            type: object
+            additionalProperties: true
+            description: An AG-UI tool message.
     ComputerStepRequest:
       type: object
       additionalProperties: false
@@ -4015,95 +4075,360 @@ components:
           maxLength: 300
           pattern: ^[^\x00]*$
           description: At most 300 characters once trimmed.
+    BoundaryRuleEffect:
+      type: string
+      enum: [forbid, permit]
+      description: >-
+        forbid refuses an action the rule matches, whatever any other rule
+        says. permit allows an action it matches, unless a forbid rule
+        matches it too.
+    BoundaryRuleLanguage:
+      type: string
+      enum: [cel, cedar]
+      description: >-
+        The language a rule is written in. cedar is the language rules are
+        written in from now on. cel is the language rules were written in
+        before; a rule in it is still accepted, and is moved to Cedar when
+        it is saved.
+    BoundaryRuleLanguageAnswer:
+      type: string
+      x-extensible-enum: [cel, cedar]
+      description: >-
+        The language that decides a rule now: cedar, or cel for a rule
+        OpenBot couldn't yet move to Cedar with the same result.
+    BoundaryRuleEnglishSource:
+      type: string
+      x-extensible-enum: [authoring, description, reading]
+      description: >-
+        Where a rule's English came from: authoring, the sentence an
+        administrator wrote it from; description, its description; reading,
+        OpenBot's reading of the rule, for a rule typed by hand.
+    BoundaryRuleConversion:
+      type: object
+      description: >-
+        How a rule written in CEL was moved to Cedar, or why it wasn't.
+      required: [tier, status, checked, mismatches, at]
+      properties:
+        tier:
+          type: string
+          x-extensible-enum: [exact, model, none]
+          description: >-
+            exact, translated rule for rule; model, written in Cedar by the
+            deployment's model from the rule's English; none, no Cedar
+            candidate could be written.
+        status:
+          type: string
+          x-extensible-enum: [converted, needs_rewrite]
+          description: >-
+            converted, the Cedar rule decided every action checked as the
+            CEL rule did and now decides in its place; needs_rewrite, it
+            didn't, or none could be written, so the CEL rule still decides
+            and an administrator should rewrite it.
+        checked:
+          type: integer
+          minimum: 0
+          description: How many actions, past and made up, both rules were asked about.
+        mismatches:
+          type: integer
+          minimum: 0
+          description: How many of them the two rules decided differently.
+        at:
+          type: string
+          format: date-time
+          description: When the conversion ran.
+    BoundaryRule:
+      type: object
+      description: >-
+        One rule, in the administrator's order. A rule is decided in Cedar
+        when it has Cedar, and in CEL while it has none.
+      required:
+        - id
+        - effect
+        - language
+        - cedar
+        - cel
+        - name
+        - description
+        - english
+        - englishFrom
+        - conversion
+      properties:
+        id:
+          type: string
+          description: The rule's own id, which stays when its text changes.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+        cedar:
+          type: [string, 'null']
+          description: The rule as one Cedar policy. Null while the rule is still CEL.
+        cel:
+          type: [string, 'null']
+          description: >-
+            The rule in CEL: the text it was written in, or the CEL form of a
+            rule written in Cedar. Null when it has none, so a server older
+            than the one that saved it doesn't apply it.
+        name:
+          type: [string, 'null']
+        description:
+          type: [string, 'null']
+          description: What the rule stops, in words.
+        english:
+          type: [string, 'null']
+          description: The English the rule was written from, when OpenBot has it.
+        englishFrom:
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleEnglishSource'
+            - type: 'null'
+        conversion:
+          description: How the rule was moved from CEL. Null for a rule written in Cedar.
+          oneOf:
+            - $ref: '#/components/schemas/BoundaryRuleConversion'
+            - type: 'null'
+    BoundaryRuleInput:
+      type: object
+      additionalProperties: false
+      description: >-
+        One rule to save. Give its Cedar, or its CEL to have OpenBot move it
+        to Cedar; a rule with neither is refused. A rule exactly as a read
+        answers it (`BoundaryRule`) is accepted too, so a client can send back
+        what it read: a null field is one left out, and the fields only OpenBot
+        sets (`language`, `englishFrom`, `conversion`) are ignored.
+      required: [effect]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The id of a rule being kept or changed. Leave it out for a new rule.
+        effect:
+          $ref: '#/components/schemas/BoundaryRuleEffect'
+        cedar:
+          type: [string, 'null']
+          minLength: 1
+          description: >-
+            The rule as one Cedar policy whose effect matches `effect`. It must
+            be one OpenBot can check against its schema. Null, as a read
+            answers it for a rule still in CEL, is the same as leaving it out:
+            the rule is saved from its `cel`.
+        cel:
+          type: [string, 'null']
+          minLength: 1
+          description: >-
+            The rule in CEL, for a rule that has no Cedar yet. OpenBot moves it
+            to Cedar when the result decides the same. Sent beside `cedar`, it
+            is ignored: the CEL form of a rule in Cedar is OpenBot's own. Null
+            is the same as leaving it out.
+        name:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 80
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: 1 to 80 characters once trimmed. Null or left out, the rule has no name.
+        description:
+          type: [string, 'null']
+          maxLength: 300
+          pattern: ^[^\x00]*$
+          description: >-
+            At most 300 characters once trimmed. Null or left out, the rule has
+            no description.
+        english:
+          type: [string, 'null']
+          maxLength: 1000
+          pattern: ^[^\x00]*$
+          description: >-
+            The English the rule was written from. Left out, a rule kept by its
+            id keeps the English it has. Null, like an empty string, says it
+            has none.
+        language:
+          type: string
+          description: >-
+            Read-only: the language a read says decides the rule. Accepted so a
+            rule read can be sent back as it is, and ignored; OpenBot works it
+            out from `cedar` and `cel`.
+        englishFrom:
+          type: [string, 'null']
+          description: >-
+            Read-only: where a read says the rule's English came from. Accepted
+            so a rule read can be sent back as it is, and ignored; OpenBot
+            keeps its own.
+        conversion:
+          type: [object, 'null']
+          description: >-
+            Read-only: how a read says the rule was moved from CEL. Accepted so
+            a rule read can be sent back as it is, and ignored; OpenBot keeps
+            its own.
     Boundaries:
       type: object
       description: >-
-        What every Bot may do. Deny rules are read first: an action any of
-        them is true for is refused, whatever an allow rule says. Then an
-        action any allow rule is true for is permitted, and one that none is
-        true for is refused.
+        What every Bot may do. Forbid rules are read first: an action any of
+        them matches is refused, whatever a permit rule says. Then an action
+        any permit rule matches is allowed, and one that none matches is
+        refused.
       required: [mode, deny, allow, labels]
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule, forbid and permit, in the administrator's order.
+          items:
+            $ref: '#/components/schemas/BoundaryRule'
         deny:
           type: array
-          description: The deny rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: >-
+            Deprecated. Read `rules` instead. The forbid rules that have a CEL
+            form, each a CEL expression.
           items:
             type: string
         allow:
           type: array
-          description: The allow rules, each a CEL expression.
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: >-
+            Deprecated. Read `rules` instead. The permit rules that have a CEL
+            form, each a CEL expression.
           items:
             type: string
         labels:
           type: object
-          description: Each rule's name and description, keyed by the rule's own text.
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: >-
+            Deprecated. Read `rules` instead. Each CEL rule's name and
+            description, keyed by the rule's own text.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabel'
     BoundariesDraft:
       type: object
       additionalProperties: false
-      description: Boundaries to test, as a save would take them.
+      description: >-
+        Boundaries to test, as a save would take them. With `rules`, the
+        rules are those and `deny`, `allow` and `labels` are ignored.
       required: [mode]
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: Every rule to test, forbid and permit, in order.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: Deprecated. Send `rules` instead. The deny rules, each a CEL expression.
           items:
             type: string
         allow:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
+          description: Deprecated. Send `rules` instead. The allow rules, each a CEL expression.
           items:
             type: string
         labels:
           type: object
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            Each rule's name and description, keyed by the rule's own text. A
-            label for a rule in neither list is dropped.
+            Deprecated. Send `rules` instead. Each rule's name and description,
+            keyed by the rule's own text. A label for a rule in neither list is
+            dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
     BoundariesInput:
       type: object
       additionalProperties: false
+      description: >-
+        The boundaries to save. With `rules`, the rules are exactly those, in
+        that order, and `deny`, `allow` and `labels` are ignored. Without it,
+        `deny` and `allow` replace the rules that have a CEL form, and a rule
+        that has none is kept as it is.
       required: [mode]
       properties:
         mode:
           $ref: '#/components/schemas/BoundaryMode'
+        rules:
+          type: array
+          description: >-
+            Every rule, forbid and permit, in order. A rule added here must be
+            one OpenBot can check.
+          items:
+            $ref: '#/components/schemas/BoundaryRuleInput'
         deny:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            The deny rules, each a CEL expression. One added here must be one
-            OpenBot can evaluate.
+            Deprecated. Send `rules` instead. The deny rules, each a CEL
+            expression. One added here must be one OpenBot can evaluate.
           items:
             type: string
         allow:
           type: array
           default: []
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            The allow rules, each a CEL expression. Empty permits nothing.
+            Deprecated. Send `rules` instead. The allow rules, each a CEL
+            expression. Empty permits nothing.
           items:
             type: string
         labels:
           type: object
+          deprecated: true
+          x-deprecation-date: 2026-12-03
+          x-sunset: 2028-01-03
           description: >-
-            Each rule's name and description, keyed by the rule's own text. A
-            label for a rule in neither list is dropped.
+            Deprecated. Send `rules` instead. Each rule's name and description,
+            keyed by the rule's own text. A label for a rule in neither list is
+            dropped.
           additionalProperties:
             $ref: '#/components/schemas/BoundaryRuleLabelInput'
         authoring:
           $ref: './common.yaml#/components/schemas/Authoring'
+    BoundaryTranslationRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+          description: The change in a sentence or two, at most 1,000 characters once trimmed.
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguage'
+          description: >-
+            The language to write the rule in. Leave it out for cel, as
+            before; send cedar for a rule in Cedar.
     BoundaryTranslation:
       type: object
       required: [rule, effect, summary, explanation, compile, warning]
       properties:
+        language:
+          $ref: '#/components/schemas/BoundaryRuleLanguageAnswer'
+          description: The language `rule` is written in. Absent means cel.
         rule:
           type: string
-          description: The rule the model wrote, as a CEL expression.
+          description: The rule the model wrote, in `language`.
         effect:
           type: string
           enum: [deny, allow]
@@ -4213,6 +4538,11 @@ components:
           description: >-
             The rule that decides it. Null when no rule permits the action, so
             it is refused.
+        ruleId:
+          type: [string, 'null']
+          description: >-
+            The id of the rule that decides it, as in `rules`. Null when no rule
+            permits the action, or the rule has no id.
         reason:
           type: string
     BoundaryReplayReport:
@@ -4898,6 +5228,42 @@ components:
           pattern: \S
           description: The Bot to give a folder to.
   responses:
+    ComputerStepConflict:
+      description: >-
+        The Idempotency-Key was used for a different request, or the step was
+        sent by reference and the server kept nothing of its run
+        (COMPUTER_STEP_CONVERSATION_NEEDED): nothing was done, and the step
+        goes again with the whole conversation.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            reused:
+              value:
+                type: https://open.bot/errors/idempotency-key-conflict
+                title: That Idempotency-Key was used for a different request.
+                status: 409
+                detail: That Idempotency-Key was used for a different request.
+                code: IDEMPOTENCY_KEY_CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            conversationNeeded:
+              value:
+                type: https://open.bot/errors/computer-step-conversation-needed
+                title: Send this step with its conversation.
+                status: 409
+                detail: OpenBot kept nothing of the run this step belongs to. Send it again with the whole conversation.
+                code: COMPUTER_STEP_CONVERSATION_NEEDED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     ApprovalsOwnOnly:
       description: >-
         The caller asked about somebody else's approvals, questions,
@@ -5832,9 +6198,42 @@ components:
             hadRequest: true
 
     BoundariesExample:
-      summary: One deny rule, and everything else allowed.
+      summary: One forbid rule, and everything else allowed.
       value:
         mode: enforce
+        rules:
+          - id: rule_no_unattended_commands
+            effect: forbid
+            language: cedar
+            cedar: |-
+              forbid (principal, action == OpenBot::Action::"run_command", resource)
+              when { context.initiator.kind != "person" };
+            cel: intent == "run_command" && initiator.kind != "person"
+            name: No commands when nobody is watching
+            description: Stops a Bot running a shell command in a run nobody started by hand.
+            english: No shell commands when nobody is watching.
+            englishFrom: authoring
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
+          - id: rule_everything_else
+            effect: permit
+            language: cedar
+            cedar: permit (principal, action, resource);
+            cel: 'true'
+            name: null
+            description: null
+            english: null
+            englishFrom: null
+            conversion:
+              tier: exact
+              status: converted
+              checked: 412
+              mismatches: 0
+              at: '2026-12-02T09:00:00.000Z'
         deny:
           - intent == "run_command" && initiator.kind != "person"
         allow:
@@ -5878,6 +6277,7 @@ components:
             was: allowed
             would: refused
             rule: intent == "run_command" && initiator.kind != "person"
+            ruleId: rule_no_unattended_commands
             reason: A deny rule matched.
     WhatIfVocabularyExample:
       summary: One Bot, one person, one group and one app.

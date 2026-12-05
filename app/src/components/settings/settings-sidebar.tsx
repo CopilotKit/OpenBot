@@ -7,6 +7,7 @@ import {
   IconLayoutGrid,
   IconListCheck,
   IconSettings,
+  IconUsersGroup,
 } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
@@ -65,8 +66,8 @@ type SettingsSidebarItem = {
 /**
  * Settings, for every Bot at once (`docs/how-openbot-works.md`), in three groups:
  *
- * - You: your account, where updates reach you, your Vault, the organization you work in, and
- *   your API keys.
+ * - You: your account, where updates reach you, your Vault, the organization you work in and its
+ *   teams, and your API keys.
  * - Every Bot: the AI they run on (AI providers), then what is set once for all of them, in the fixed
  *   order of `lib/primitives.ts`.
  *   Conversations is not here: it is where work happens, not something to set. Routines, Memory,
@@ -107,6 +108,18 @@ export const SETTINGS_SIDEBAR_ITEMS: SettingsSidebarItem[] = [
     icon: IconBuilding,
     organization: true,
     linkOptions: { to: "/settings/organization" },
+  },
+  {
+    /*
+     * The organization's teams, for everybody in it, right after the organization they are part of.
+     * Not inside Admin only: a team's members and maintainers are mostly not admins. Admin draws the
+     * same pages in its own frame at /admin/teams.
+     */
+    group: "you",
+    title: "Teams",
+    icon: IconUsersGroup,
+    organization: true,
+    linkOptions: { to: "/settings/teams" },
   },
   {
     /* The keys you make for your own scripts and programs, which use OpenBot as you. */
@@ -233,6 +246,7 @@ export function SettingsSidebar({
                 {entries.map((option) => (
                   <SidebarMenuItem key={option.title}>
                     <SidebarMenuButton
+                      size="page"
                       render={(props) => (
                         <Link
                           {...option.linkOptions}

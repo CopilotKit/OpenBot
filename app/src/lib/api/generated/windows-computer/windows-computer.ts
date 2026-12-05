@@ -18,14 +18,20 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AdminOnlyResponse,
+  CreatePersonWindowsComputerHeaders,
   CreateWindowsComputerEnrollmentCodeHeaders,
   ExchangeWindowsComputerEnrollmentCodeHeaders,
   ForbiddenResponse,
+  ForgetPersonWindowsComputerHeaders,
+  IdempotencyConflictResponse,
   InvalidRequestResponse,
   InvalidWindowsComputerEnrollmentCodeResponse,
+  ListWindowsComputersParams,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   ReleaseWindowsComputerControlHeaders,
+  RemovePersonWindowsComputerHeaders,
   ServerErrorResponse,
   StartWindowsComputerRecordingHeaders,
   StopWindowsComputerRecordingHeaders,
@@ -38,13 +44,21 @@ import type {
   WindowsComputerConflictResponse,
   WindowsComputerConnectionGrant,
   WindowsComputerControl,
+  WindowsComputerCreateConflictResponse,
+  WindowsComputerCreationUnavailableResponse,
   WindowsComputerEnrollmentCode,
   WindowsComputerEnrollmentExchange,
+  WindowsComputerForgetConflictResponse,
+  WindowsComputerMachine,
+  WindowsComputerMachineNotFoundResponse,
+  WindowsComputerMachinePage,
   WindowsComputerNotFoundResponse,
   WindowsComputerRecording,
   WindowsComputerRecordingStart,
   WindowsComputerRecordingStop,
+  WindowsComputerRemovalUnavailableResponse,
   WindowsComputerUnavailableResponse,
+  WindowsComputersNotManagedResponse,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -926,7 +940,7 @@ export const getCreateWindowsComputerEnrollmentCodeUrl = (
 };
 
 /**
- * Make a one-time code that connects a Windows computer to the caller: OpenBot's program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer's network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once.
+ * Make a one-time code that connects a Windows computer to the caller: OpenBot's program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer's network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once. While OpenBot has made a Windows computer for the caller, whatever its state, it is refused with WINDOWS_COMPUTER_MANAGED: a person has one Windows computer in an organization. One that failed is made again or removed by an admin; once it is removed (or forgotten), the caller may connect their own.
  * @summary Make a code that connects a Windows computer
  */
 export const createWindowsComputerEnrollmentCode = async (
@@ -1222,6 +1236,731 @@ export const useExchangeWindowsComputerEnrollmentCode = <
 > => {
   return useMutation(
     getExchangeWindowsComputerEnrollmentCodeMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListWindowsComputersUrl = (
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/windows-computers?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/windows-computers`;
+};
+
+/**
+ * Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the Windows computers OpenBot manages
+ */
+export const listWindowsComputers = async (
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerMachinePage> => {
+  return apiRequest<WindowsComputerMachinePage>(
+    getListWindowsComputersUrl(organizationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListWindowsComputersQueryKey = (
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/windows-computers`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListWindowsComputersQueryOptions = <
+  TData = Awaited<ReturnType<typeof listWindowsComputers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWindowsComputers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListWindowsComputersQueryKey(organizationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listWindowsComputers>>
+  > = ({ signal }) =>
+    listWindowsComputers(organizationId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: organizationId !== null && organizationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listWindowsComputers>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListWindowsComputersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listWindowsComputers>>
+>;
+export type ListWindowsComputersQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | WindowsComputersNotManagedResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListWindowsComputers<
+  TData = Awaited<ReturnType<typeof listWindowsComputers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: undefined | ListWindowsComputersParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWindowsComputers>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWindowsComputers>>,
+          TError,
+          Awaited<ReturnType<typeof listWindowsComputers>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListWindowsComputers<
+  TData = Awaited<ReturnType<typeof listWindowsComputers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWindowsComputers>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWindowsComputers>>,
+          TError,
+          Awaited<ReturnType<typeof listWindowsComputers>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListWindowsComputers<
+  TData = Awaited<ReturnType<typeof listWindowsComputers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWindowsComputers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List the Windows computers OpenBot manages
+ */
+
+export function useListWindowsComputers<
+  TData = Awaited<ReturnType<typeof listWindowsComputers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWindowsComputers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListWindowsComputersQueryOptions(
+    organizationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getCreatePersonWindowsComputerUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/windows-computer`;
+};
+
+/**
+ * Have OpenBot make the Windows computer of one person, so it connects by itself. It is made in the background: the answer, 202, says it is being created (state creating), and listWindowsComputers shows it become ready or fail. One that failed is made again in place, under the same names. A person has one: PERSON_NOT_FOUND when nobody with that id is in the organization, PERSON_ACCOUNT_BEING_DELETED while a deletion of their account that stopped partway is still finishing (a machine would stop it), WINDOWS_COMPUTER_EXISTS when they have one that has not failed, WINDOWS_COMPUTER_CONNECTED_BY_HAND when they connected their own with an enrollment code, and WINDOWS_COMPUTER_LIMIT when OpenBot is at its limit. Where OpenBot can't make Windows computers now, it is WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only an administrator of the organization may do this.
+ * @summary Create a person's Windows computer
+ */
+export const createPersonWindowsComputer = async (
+  organizationId: string,
+  personId: string,
+  headers: CreatePersonWindowsComputerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerMachine> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsComputerMachine>(
+    getCreatePersonWindowsComputerUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getCreatePersonWindowsComputerMutationKey = () =>
+  ["createPersonWindowsComputer"] as const;
+
+export const getCreatePersonWindowsComputerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | WindowsComputerCreateConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerCreationUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createPersonWindowsComputer>>,
+    TError,
+    CreatePersonWindowsComputerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createPersonWindowsComputer>>,
+  TError,
+  CreatePersonWindowsComputerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreatePersonWindowsComputerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createPersonWindowsComputer>>,
+    CreatePersonWindowsComputerMutationVariables
+  > = (props) => {
+    const { organizationId, personId, headers } = props ?? {};
+
+    return createPersonWindowsComputer(
+      organizationId,
+      personId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreatePersonWindowsComputerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createPersonWindowsComputer>>
+>;
+
+export type CreatePersonWindowsComputerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | WindowsComputersNotManagedResponse
+  | WindowsComputerCreateConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | WindowsComputerCreationUnavailableResponse
+  | UnexpectedErrorResponse;
+export type CreatePersonWindowsComputerMutationVariables = {
+  organizationId: string;
+  personId: string;
+  headers: CreatePersonWindowsComputerHeaders;
+};
+
+/**
+ * @summary Create a person's Windows computer
+ */
+export const useCreatePersonWindowsComputer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | WindowsComputerCreateConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerCreationUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createPersonWindowsComputer>>,
+      TError,
+      CreatePersonWindowsComputerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createPersonWindowsComputer>>,
+  TError,
+  CreatePersonWindowsComputerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCreatePersonWindowsComputerMutationOptions(options),
+    queryClient,
+  );
+};
+export const getRemovePersonWindowsComputerUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/windows-computer`;
+};
+
+/**
+ * Have OpenBot remove the Windows computer it made for one person. It is removed in the background: the answer, 202, says it is being removed (state removing): its VM, disk and NIC are deleted, its credentials revoked and the person's unused enrollment codes cancelled. Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete the VM, and this is refused with WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE: forget it instead (forgetPersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.
+ * @summary Remove a person's Windows computer
+ */
+export const removePersonWindowsComputer = async (
+  organizationId: string,
+  personId: string,
+  headers: RemovePersonWindowsComputerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<WindowsComputerMachine> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<WindowsComputerMachine>(
+    getRemovePersonWindowsComputerUrl(organizationId, personId),
+    {
+      ...options,
+      method: "DELETE",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getRemovePersonWindowsComputerMutationKey = () =>
+  ["removePersonWindowsComputer"] as const;
+
+export const getRemovePersonWindowsComputerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputerMachineNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerRemovalUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removePersonWindowsComputer>>,
+    TError,
+    RemovePersonWindowsComputerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof removePersonWindowsComputer>>,
+  TError,
+  RemovePersonWindowsComputerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRemovePersonWindowsComputerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removePersonWindowsComputer>>,
+    RemovePersonWindowsComputerMutationVariables
+  > = (props) => {
+    const { organizationId, personId, headers } = props ?? {};
+
+    return removePersonWindowsComputer(
+      organizationId,
+      personId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemovePersonWindowsComputerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof removePersonWindowsComputer>>
+>;
+
+export type RemovePersonWindowsComputerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | WindowsComputerMachineNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | WindowsComputerRemovalUnavailableResponse
+  | UnexpectedErrorResponse;
+export type RemovePersonWindowsComputerMutationVariables = {
+  organizationId: string;
+  personId: string;
+  headers: RemovePersonWindowsComputerHeaders;
+};
+
+/**
+ * @summary Remove a person's Windows computer
+ */
+export const useRemovePersonWindowsComputer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputerMachineNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | WindowsComputerRemovalUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof removePersonWindowsComputer>>,
+      TError,
+      RemovePersonWindowsComputerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof removePersonWindowsComputer>>,
+  TError,
+  RemovePersonWindowsComputerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRemovePersonWindowsComputerMutationOptions(options),
+    queryClient,
+  );
+};
+export const getForgetPersonWindowsComputerUrl = (
+  organizationId: string,
+  personId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/windows-computer/forget`;
+};
+
+/**
+ * Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete a Windows computer's VM, so OpenBot forgets it instead: its credentials are revoked, the codes the person has not used are cancelled, and it is gone from the list at once. The VM stays in the cloud and is still billed there, named on the audit trail (computer.windows_removed, outcome forgotten) so it can be deleted there. Apps ask the admin to confirm that first. Where OpenBot can delete the VM, this is refused with WINDOWS_COMPUTER_REMOVABLE: remove it instead (removePersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.
+ * @summary Forget a person's Windows computer
+ */
+export const forgetPersonWindowsComputer = async (
+  organizationId: string,
+  personId: string,
+  headers: ForgetPersonWindowsComputerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getForgetPersonWindowsComputerUrl(organizationId, personId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getForgetPersonWindowsComputerMutationKey = () =>
+  ["forgetPersonWindowsComputer"] as const;
+
+export const getForgetPersonWindowsComputerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputerMachineNotFoundResponse
+    | WindowsComputerForgetConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof forgetPersonWindowsComputer>>,
+    TError,
+    ForgetPersonWindowsComputerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof forgetPersonWindowsComputer>>,
+  TError,
+  ForgetPersonWindowsComputerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getForgetPersonWindowsComputerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof forgetPersonWindowsComputer>>,
+    ForgetPersonWindowsComputerMutationVariables
+  > = (props) => {
+    const { organizationId, personId, headers } = props ?? {};
+
+    return forgetPersonWindowsComputer(
+      organizationId,
+      personId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ForgetPersonWindowsComputerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof forgetPersonWindowsComputer>>
+>;
+
+export type ForgetPersonWindowsComputerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | AdminOnlyResponse
+  | WindowsComputerMachineNotFoundResponse
+  | WindowsComputerForgetConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type ForgetPersonWindowsComputerMutationVariables = {
+  organizationId: string;
+  personId: string;
+  headers: ForgetPersonWindowsComputerHeaders;
+};
+
+/**
+ * @summary Forget a person's Windows computer
+ */
+export const useForgetPersonWindowsComputer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputerMachineNotFoundResponse
+    | WindowsComputerForgetConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof forgetPersonWindowsComputer>>,
+      TError,
+      ForgetPersonWindowsComputerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof forgetPersonWindowsComputer>>,
+  TError,
+  ForgetPersonWindowsComputerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getForgetPersonWindowsComputerMutationOptions(options),
     queryClient,
   );
 };

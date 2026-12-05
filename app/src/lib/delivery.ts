@@ -17,6 +17,7 @@ import { listNotificationTransports } from "@/lib/api/generated/notification-set
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import type { UpdateTransport } from "@/lib/bot-lifecycle/queries";
 import { ClientError } from "@/lib/client";
+import { hinted } from "@/lib/live/hinted";
 
 /**
  * How a person's Bots reach them outside OpenBot, through the API: their phones for push
@@ -76,8 +77,9 @@ export function destinationsQueryOptions() {
         );
         return { items: page.destinations, nextCursor: page.nextCursor };
       }),
-    // A Slack or Teams link is finished from the chat app, so the list is read again until it shows.
-    refetchInterval: 10_000,
+    // A Slack or Teams link is finished from the chat app: the server says so (`deliveries`), and the
+    // list is read again then, not every ten seconds.
+    ...hinted("deliveries"),
   });
 }
 
@@ -93,7 +95,7 @@ export function devicesQueryOptions() {
         });
         return { items: page.devices, nextCursor: page.nextCursor };
       }),
-    refetchInterval: 10_000,
+    ...hinted("deliveries"),
   });
 }
 
@@ -110,7 +112,7 @@ export function deliveriesQueryOptions() {
           { signal, fallback: FALLBACK },
         )
       ).deliveries,
-    refetchInterval: 10_000,
+    ...hinted("deliveries"),
   });
 }
 
