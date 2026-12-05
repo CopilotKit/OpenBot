@@ -601,13 +601,12 @@ const COMPLETE_WORK_LINES = [
   "the final number or a figure kept inside a formula. A calculation of a saving, a return or a change",
   "starts from where things stand today: show today's total (what it all costs now, how much there is",
   "now) on a line of its own, then the change, then the result, even when the result can be reached",
-  "without it. Advice",
-  "on what to do serves the goal behind the question, not only the narrow case it names: give the",
-  "baseline steps a specialist in that field would list for that goal as well as the ones for the",
-  "case, as current guidance from the field's own sources gives them, even ones neither the question",
-  "nor the sources you found mention. Asked how to drive safely through a snowstorm, the steps for",
-  "snow come with the baseline ones, such as a charged phone and telling someone your route. Keeping",
-  "a reply short never means leaving one of these out.",
+  "without it. Advice on what to do serves the goal behind the question, not only the narrow case it",
+  "names: give the baseline steps a specialist in that field would list for that goal as well as the",
+  "ones for the case, as current guidance from the field's own sources gives them, even ones neither",
+  "the question nor the sources you found mention. Asked how to drive safely through a snowstorm, the",
+  "steps for snow come with the baseline ones, such as a charged phone and telling someone your",
+  "route. Keeping a reply short never means leaving one of these out.",
 ];
 
 /**
