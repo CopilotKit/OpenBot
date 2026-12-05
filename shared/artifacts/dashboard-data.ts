@@ -293,9 +293,11 @@ export function tableData(
       .map((row, position) => ({ row, position }))
       .sort(
         (a, b) =>
-          direction *
-            compareKeys(sortKey(a.row[at], type), sortKey(b.row[at], type)) ||
-          a.position - b.position,
+          compareKeys(
+            sortKey(a.row[at], type),
+            sortKey(b.row[at], type),
+            direction,
+          ) || a.position - b.position,
       )
       .map(({ row }) => row);
   }
