@@ -896,8 +896,6 @@ function fullBrowserFiles(
                     flag,
                   ) ||
                   /^--timeout=(?:[1-9]\d*|"\$[A-Z_][A-Z0-9_]*")$/.test(flag) ||
-                  // A failed test run once more still runs every file (scripts/flaky-tests.ts).
-                  /^--retry=[1-9]\d*$/.test(flag) ||
                   (completeShards && flag === '--shard="$TEST_SHARD"') ||
                   // Recorded durations move a file between shards, never out of them, as long
                   // as every shard of an engine reads the same record: a fixed path, or one named
