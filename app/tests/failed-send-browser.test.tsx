@@ -230,25 +230,19 @@ describe.skipIf(!asked)("a file a Bot tried to send that never arrived", () => {
                   .getByText("There's no file at", { exact: false })
                   .count(),
               ).toBe(0);
-              // The one line of work, its issues beside it, then the file.
+              // The one line of work, then the file. The Bot got past every miss (it wrote the
+              // file and sent it), so the line counts none of them (`recoveredSteps`).
               const line = page.getByText(WORK, { exact: true });
               await line.waitFor();
-              // Beside it at a desktop's width; at a phone's the wrapped label takes the line, as
-              // it does for any folded run.
-              expect(await page.getByText("3 issues").count()).toBe(1);
-              if (width >= 1000)
-                expect(await page.getByText("3 issues").isVisible()).toBe(true);
+              expect(await page.getByText(/^\d+ issues?$/).count()).toBe(0);
               const words = (await page.locator("body").innerText()).replace(
                 /\s+/g,
                 " ",
               );
-              // WebKit leaves out of the page's words a count squeezed to nothing at a phone's width.
               expect(words).toContain(
                 `I'll draw this myself as an illustration. ${WORK} `,
               );
-              expect(words).toMatch(
-                new RegExp(`${WORK}( 3 issues)? ${KITE_FILE.name}`),
-              );
+              expect(words).toContain(`${WORK} ${KITE_FILE.name}`);
               // The line and the card sit in the chat column, nothing wider than the page.
               const overflow = await page.evaluate(
                 () =>

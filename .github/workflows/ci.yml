@@ -862,6 +862,7 @@ jobs:
             app/tests/queued-send-locked-browser.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
             app/tests/reconnecting-line-layout.test.tsx
+            app/tests/recovered-step-issues-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts

@@ -28,6 +28,11 @@ export type VisibleChatItem =
        * cards are drawn inside that Bot's block, under its words.
        */
       speaker?: string;
+      /**
+       * The Bot's message the call came in. Calls made side by side share one: none of them was
+       * made after seeing how another went (`recoveredSteps`).
+       */
+      messageId?: string;
     }
   /**
    * Something a Bot is drawing rather than saying.
@@ -506,6 +511,7 @@ export function toVisibleChatItems(
             ? { result: results.get(toolCall.id) }
             : {}),
           ...(speaker ? { speaker } : {}),
+          messageId: message.id,
         });
       }
       return items;

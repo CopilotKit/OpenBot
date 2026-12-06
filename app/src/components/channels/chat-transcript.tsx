@@ -192,6 +192,7 @@ import { FileTypeIcon } from "./file-icon";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
+import { recoveredSteps } from "./recovered-steps";
 import { usePacedReveal } from "./paced-reveal";
 import { latestPlanPerTurn } from "./plan-turns";
 import { ResearchResults } from "./research-results";
@@ -2096,6 +2097,8 @@ type ToolRowProps = {
    * nothing and that its reply made good (`mendedSends`).
    */
   workAlone?: boolean;
+  /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
+  recovered: ReadonlySet<string>;
   /**
    * Every step has its answer and the Bot is working out what to do next: the line says so itself
    * ("Thinking", shimmering) rather than a line of its own under it (`thinkingInLine`).
@@ -2127,6 +2130,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
       return (
         other !== undefined &&
         step.id === other.id &&
+        a.recovered.has(step.id) === b.recovered.has(other.id) &&
         step.result === other.result &&
         step.toolCall.function.name === other.toolCall.function.name &&
         step.toolCall.function.arguments === other.toolCall.function.arguments
@@ -2174,6 +2178,7 @@ const ToolRow = memo(function ToolRow({
   expanded,
   folds,
   workAlone,
+  recovered,
   thinking,
 }: ToolRowProps) {
   const [only] = steps;
@@ -2208,6 +2213,7 @@ const ToolRow = memo(function ToolRow({
             active={active}
             expanded={expanded}
             group={{ kind: "tools", id, steps }}
+            recovered={recovered}
             {...(thinking ? { thinking } : {})}
           />
         )}
@@ -2776,6 +2782,8 @@ export function ChatTranscript({
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
   const mended = mendedSends(visible);
+  // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
+  const recovered = recoveredSteps(visible, busy);
   // Task threads fold narration too. Regular conversation only folds completed tool work.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
@@ -3320,6 +3328,7 @@ export function ChatTranscript({
           latest={index >= latestIndex}
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
+          recovered={recovered}
           workAlone={mended.has(
             item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
           )}
