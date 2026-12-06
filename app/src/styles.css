@@ -835,6 +835,13 @@
     ~ [data-slot="sidebar-inset"] {
     margin-left: 0;
   }
+  /*
+   * Each mask is the two ears, the column between them and the rest of the slab. The rest reaches
+   * 1px into the ears' column: laid edge to edge, the two met on a fraction of a pixel wherever the
+   * ear's width did (the folded ear is 29.94px, and any width does at 125% or 150%), each covered
+   * part of that pixel, and the window showed through as a faint line down the slab. The ears are
+   * solid along that edge, so the overlap changes nothing else.
+   */
   .window-pattern
     > .peer[data-state="expanded"]:has(> .sidebar-slab)
     ~ [data-slot="sidebar-inset"],
@@ -853,7 +860,7 @@
     mask-size:
       var(--ear-w) var(--ear-h),
       var(--ear-w) var(--ear-h),
-      calc(100% - var(--ear-w)) 100%,
+      calc(100% - var(--ear-w) + 1px) 100%,
       var(--ear-w) calc(100% - 2 * var(--ear-h));
     mask-repeat: no-repeat;
   }
@@ -876,7 +883,7 @@
     mask-size:
       var(--ear-w) var(--ear-h),
       var(--ear-w) var(--ear-h),
-      calc(100% - var(--ear-w)) 100%,
+      calc(100% - var(--ear-w) + 1px) 100%,
       var(--ear-w) calc(100% - 2 * var(--ear-h));
     mask-repeat: no-repeat;
   }
