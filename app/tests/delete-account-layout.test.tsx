@@ -315,6 +315,11 @@ describe.skipIf(!asked)("deleting your account, on screen", () => {
                     ),
                   });
                 }
+                // Back to the top, as the person first sees it, for the checks below.
+                await page
+                  .getByRole("heading", { level: 1 })
+                  .scrollIntoViewIfNeeded();
+                await still(page);
               }
             }
             const sideways = await page.evaluate(
