@@ -103,7 +103,7 @@ export const getGetAppUrl = (organizationId: string, appId: string) => {
 };
 
 /**
- * Return one app added here, as listApps answers it. Anybody signed in may read it.
+ * Return one app added here, as listApps answers it, with every action it offers. To read an app's actions a page at a time, or search them, use listAppTools. Anybody signed in may read it.
  * @summary Read one app
  */
 export const getApp = async (
