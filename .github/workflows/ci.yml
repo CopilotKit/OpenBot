@@ -876,6 +876,7 @@ jobs:
             app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
             app/tests/self-contained-account-menu.test.tsx
+            app/tests/send-paints-at-once-browser.test.tsx
             app/tests/service-terms.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
