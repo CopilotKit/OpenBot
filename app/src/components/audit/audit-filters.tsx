@@ -652,16 +652,20 @@ function Chip({
   );
   const trigger = (
     <Button
-      className="rounded-r-none pr-1 font-normal"
+      className="min-w-0 shrink rounded-r-none pr-1 font-normal"
       onClick={onOpen}
       size="sm"
       variant="ghost"
     />
   );
+  // Cut short on a narrow window rather than running past its edge: several Bots, each with whose
+  // it is, make a long chip.
+  const label = <span className="min-w-0 truncate">{text}</span>;
   return (
     <span
-      className="inline-flex items-center rounded-lg bg-secondary text-secondary-foreground"
+      className="inline-flex min-w-0 max-w-full items-center rounded-lg bg-secondary text-secondary-foreground"
       data-audit-chip={filterKey}
+      title={text}
     >
       {filterKey === "from" || filterKey === "to" ? (
         <DateFilter
@@ -670,7 +674,7 @@ function Chip({
           onChange={onChange}
           trigger={trigger}
         >
-          {text}
+          {label}
         </DateFilter>
       ) : (filterKey === "bot" || filterKey === "actorUserId") &&
         names.pickers?.kind === "paged" ? (
@@ -683,12 +687,12 @@ function Chip({
           open={pickerOpen}
           trigger={trigger}
         >
-          {text}
+          {label}
         </PickerFilter>
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger render={trigger}>
-            {text}
+            {label}
             <IconChevronDown className="text-muted-foreground" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-auto min-w-56 max-w-80">
@@ -906,7 +910,8 @@ export function AuditFilterChips({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      {present.length > 0 ? (
+      {/* Not for a chip whose picker is open with nothing picked yet: there is nothing to clear. */}
+      {present.some((key) => key !== picking || filters[key]) ? (
         <Button
           className="text-muted-foreground"
           onClick={() => onChange({})}

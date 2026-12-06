@@ -164,6 +164,8 @@ test("Audit's Bot filter searches the Bots a page at a time, by name or by whose
   const box = await view.findByRole("combobox", {
     name: "Search Bots or owners",
   });
+  // Nothing is picked yet, so there is nothing to clear.
+  expect(view.queryByRole("button", { name: "Clear filters" })).toBe(null);
   const list = await view.findByRole("listbox", { name: "Bots" });
   await waitFor(() =>
     expect(
