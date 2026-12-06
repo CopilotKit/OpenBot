@@ -219,7 +219,7 @@ export const CreateBugReportResponse = zod
   );
 
 /**
- * The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list.
+ * The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
  * @summary List bug reports
  */
 
@@ -233,6 +233,9 @@ export const ListBugReportsParams = zod.object({
 });
 
 export const listBugReportsQueryScopeDefault = `mine`;
+export const listBugReportsQuerySearchMax = 200;
+
+export const listBugReportsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
 export const listBugReportsQueryLimitDefault = 50;
 export const listBugReportsQueryLimitMax = 100;
 
@@ -246,6 +249,14 @@ export const ListBugReportsQueryParams = zod.object({
     .default(listBugReportsQueryScopeDefault)
     .describe(
       "mine (the default) for the caller's own reports; organization for everybody's, for an admin.",
+    ),
+  search: zod
+    .string()
+    .max(listBugReportsQuerySearchMax)
+    .regex(listBugReportsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of what happened, of the reporter's name or address, or the report's number (12 or #12), matched without regard to case. Leading and trailing spaces are ignored; empty lists every report.",
     ),
   limit: zod
     .int()

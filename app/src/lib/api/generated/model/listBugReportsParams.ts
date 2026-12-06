@@ -11,6 +11,12 @@ export type ListBugReportsParams = {
    */
   scope?: ListBugReportsScope;
   /**
+   * Part of what happened, of the reporter's name or address, or the report's number (12 or #12), matched without regard to case. Leading and trailing spaces are ignored; empty lists every report.
+   * @maxLength 200
+   * @pattern ^[^\x00]*$
+   */
+  search?: string;
+  /**
    * Most items in one page.
    * @minimum 1
    * @maximum 100

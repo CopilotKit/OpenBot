@@ -107,7 +107,9 @@ paths:
         person can see where each one stands. An admin may ask for every
         report in the organization with scope=organization; anybody else is
         refused that with 403. A missing cursor starts at the newest, and
-        nextCursor null ends the list.
+        nextCursor null ends the list. With search, only the reports that
+        match, newest first; a cursor is read only with the search it was
+        given with.
       security:
         - webSession: []
         - appOAuth: [bug-reports:read]
@@ -122,6 +124,16 @@ paths:
             type: string
             enum: [mine, organization]
             default: mine
+        - name: search
+          in: query
+          description: >-
+            Part of what happened, of the reporter's name or address, or the
+            report's number (12 or #12), matched without regard to case.
+            Leading and trailing spaces are ignored; empty lists every report.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
