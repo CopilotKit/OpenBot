@@ -100,9 +100,15 @@ export function useRoutineSwitch(row: MergedRoutine) {
         return;
     }
   };
+  const pending = routine.isPending || goal.isPending || checkIn.isPending;
   return {
-    on: switchedOn(row),
-    pending: routine.isPending || goal.isPending || checkIn.isPending,
+    /*
+     * Where the press put it, from the press, until the read that carries it lands: each of these
+     * writes waits for that read before it is done. A refusal ends the write, so the switch goes back
+     * and `failure` says why.
+     */
+    on: pending ? wanted : switchedOn(row),
+    pending,
     failure: error
       ? loadFailure(
           error,

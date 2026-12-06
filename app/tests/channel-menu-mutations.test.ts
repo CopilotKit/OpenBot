@@ -37,15 +37,47 @@ function idempotencyKeyOf(request: SeenRequest | undefined) {
   return new Headers(request?.init?.headers).get("Idempotency-Key");
 }
 
+/** A real query client whose invalidations are recorded instead of refetched. */
 function invalidationRecorder() {
   const invalidated: unknown[] = [];
-  const queryClient = {
-    invalidateQueries: async (filter: unknown) => {
-      invalidated.push(filter);
-    },
-  } as unknown as QueryClient;
+  const queryClient = new QueryClient();
+  queryClient.invalidateQueries = (async (filter: unknown) => {
+    invalidated.push(filter);
+  }) as QueryClient["invalidateQueries"];
   return { queryClient, invalidated };
 }
+
+/** The roster as the server listed it: one conversation, unpinned. */
+function rosterWithOne(queryClient: QueryClient) {
+  queryClient.setQueryData(channelKeys.list(), {
+    pages: [
+      {
+        channels: [
+          {
+            id: "channel-1",
+            name: "Assistant channel",
+            agentIds: ["agent-1"],
+            threadId: "thread-1",
+            active: true,
+            summary: null,
+            lastMessage: "hello",
+            lastMessageAt: "2026-08-25T12:00:00.000Z",
+            lastMessageAgentId: "agent-1",
+            createdAt: "2026-08-25T11:00:00.000Z",
+            pinned: false,
+            lastReadAt: null,
+          },
+        ],
+        nextCursor: null,
+      },
+    ],
+    pageParams: [""],
+  } satisfies InfiniteData<ChannelPage>);
+}
+
+const rosterRows = (queryClient: QueryClient) =>
+  queryClient.getQueryData<InfiniteData<ChannelPage>>(channelKeys.list())
+    ?.pages[0]?.channels ?? [];
 
 /*
  * The context TanStack Query hands a mutation callback alongside its variables. These tests drive
@@ -58,9 +90,10 @@ function mutationContext(queryClient: QueryClient) {
   return { client: queryClient, meta: undefined };
 }
 
-test("pinning PATCHes the flag to the conversation and invalidates the roster", async () => {
+test("pinning PATCHes the flag to the conversation, pins its row at once and reads the roster again", async () => {
   const seen = capturingFetch(200, { pinned: true });
   const { queryClient, invalidated } = invalidationRecorder();
+  rosterWithOne(queryClient);
   const options = setChannelPinnedMutationOptions(queryClient);
 
   await options.mutationFn?.(
@@ -79,12 +112,14 @@ test("pinning PATCHes the flag to the conversation and invalidates the roster", 
   expect(seen[0]?.init?.method).toBe("PATCH");
   expect(idempotencyKeyOf(seen[0])).toBeTruthy();
   expect(JSON.parse(String(seen[0]?.init?.body))).toEqual({ pinned: true });
+  expect(rosterRows(queryClient).map((row) => row.pinned)).toEqual([true]);
   expect(invalidated).toEqual([{ queryKey: ["channels"] }]);
 });
 
-test("deleting sends DELETE to the conversation and invalidates the roster, its searches, the Bots panel's lists and the Bots", async () => {
+test("deleting sends DELETE to the conversation, takes its row off at once and reads the roster, its searches, the Bots panel's lists and the Bots again", async () => {
   const seen = capturingFetch(204, undefined);
   const { queryClient, invalidated } = invalidationRecorder();
+  rosterWithOne(queryClient);
   const options = deleteChannelMutationOptions(queryClient);
 
   await options.mutationFn?.("channel-1", mutationContext(queryClient));
@@ -99,6 +134,7 @@ test("deleting sends DELETE to the conversation and invalidates the roster, its 
   expect(seen[0]?.url).toBe(conversationPath("channel-1"));
   expect(seen[0]?.init?.method).toBe("DELETE");
   expect(idempotencyKeyOf(seen[0])).toBeTruthy();
+  expect(rosterRows(queryClient)).toEqual([]);
   // A search that found it must not offer it again either, nor the Bots panel under its Bot; and
   // the Bots list, whose lastConversationAt orders that panel, is read again.
   expect(invalidated).toEqual([

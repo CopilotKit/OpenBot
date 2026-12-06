@@ -263,6 +263,14 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
   const busy = putMember.isPending || removeMember.isPending;
   const failure = putMember.error ?? removeMember.error;
   const rows = members.data?.pages.flatMap((page) => page.members) ?? [];
+  /*
+   * The role just picked, from the moment it is picked, until the read that carries it lands. A
+   * refusal ends the write and puts the role back, with the refusal said under the list.
+   */
+  const shownRole = (person: TeamPerson) =>
+    putMember.isPending && putMember.variables.memberId === person.id
+      ? putMember.variables.role
+      : person.role;
 
   const addPerson = (variant: "ghost" | "outline") => (
     <Button onClick={() => setAdding(true)} size="sm" variant={variant}>
@@ -357,7 +365,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
                             role,
                           });
                         }}
-                        value={person.role}
+                        value={shownRole(person)}
                       >
                         <SelectTrigger
                           aria-label={`Role of ${person.name ?? person.email}`}
