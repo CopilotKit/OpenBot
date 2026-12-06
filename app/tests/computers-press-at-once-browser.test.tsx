@@ -16,6 +16,7 @@ import {
   shoot,
   shutDown,
   sleep,
+  style,
   THEMES,
   WIDE,
 } from "./answers-at-once-vault-computers";
@@ -180,6 +181,9 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await row(page, SAM)
           .getByRole("button", { name: "Update computer" })
           .click();
+        // The dialog's own classes, styled as the app's build styles them.
+        await page.getByRole("button", { name: "Update it" }).waitFor();
+        await style(page);
         const read = deferred();
         state.read = () => read.promise;
         await page.getByRole("button", { name: "Update it" }).click();
@@ -235,13 +239,24 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           .getByRole("button", { name: "Revoke" })
           .click();
         // Both out, each on its own folder, neither pressable again.
+        await page
+          .getByRole("button", { name: "Revoking…" })
+          .nth(1)
+          .waitFor({ timeout: 2_000 })
+          .catch(() => undefined);
+        const shown = [];
         for (const name of ["Invoices 2026", "Receipts"]) {
-          const button = folder(page, name).getByRole("button", {
-            name: "Revoking…",
+          const button = folder(page, name).locator("button");
+          shown.push({
+            name,
+            says: (await button.textContent({ timeout: 2_000 }))?.trim(),
+            off: await button.isDisabled({ timeout: 2_000 }),
           });
-          await button.waitFor({ timeout: 1_000 });
-          expect(await button.isDisabled()).toBe(true);
         }
+        expect(shown).toEqual([
+          { name: "Invoices 2026", says: "Revoking…", off: true },
+          { name: "Receipts", says: "Revoking…", off: true },
+        ]);
         // Still there: the folder is the Bot's until the server has revoked it.
         expect(await page.getByText("Invoices 2026").isVisible()).toBe(true);
         const read = deferred();

@@ -566,6 +566,8 @@ export async function pressToVisible(
 export async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
+  // Whatever the press drew since the page opened, styled as the app's build styles it.
+  await style(page);
   await still(page);
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
