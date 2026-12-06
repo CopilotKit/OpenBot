@@ -22,6 +22,9 @@ import { queryClient } from "@/query-client";
  * a message in. `?layout=home` is Home's box locked to a Bot, as `index.tsx` draws it when a Bot is
  * pressed in the Bots panel, with the page rendering again as a Bot works elsewhere.
  *
+ * `?skills=fresh` also hands the conversation's box its skills as new objects on every render, as a
+ * screen that builds them inline would.
+ *
  * `window.stream(true)` starts the answer and `window.stream(false)` ends it. `?token=<ms>` streams
  * slower than a word every 16 ms, for watching it.
  */
@@ -34,6 +37,7 @@ declare global {
 const params = new URLSearchParams(location.search);
 const RENDER_MS = 8;
 const TOKEN_MS = Number(params.get("token") ?? 16);
+const FRESH_SKILLS = params.get("skills") === "fresh";
 
 queryClient.setQueryData(deploymentKeys.capabilities(), {
   generativeUi: true,
@@ -118,6 +122,19 @@ function Page() {
           agents={toAgentOptions(PROFILES)}
           className="relative w-full mt-auto"
           compact
+          commands={
+            FRESH_SKILLS
+              ? [
+                  {
+                    id: "standup-notes",
+                    name: "Standup notes",
+                    description: "Turn this conversation into standup notes",
+                    kind: "action",
+                    run: () => undefined,
+                  },
+                ]
+              : undefined
+          }
           onQueue={() => undefined}
           onSubmit={() => undefined}
           pending={streaming}

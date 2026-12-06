@@ -112,6 +112,7 @@ afterAll(async () => {
 async function open(
   engine: "chromium" | "webkit",
   layout: "thread" | "home",
+  more = "",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -131,7 +132,7 @@ async function open(
       });
     return route.fulfill({ status: 404 });
   });
-  await page.goto(`${ORIGIN}/?layout=${layout}`);
+  await page.goto(`${ORIGIN}/?layout=${layout}${more}`);
   await editor(page).waitFor();
   const classes = await page.evaluate(() => [
     ...new Set(
@@ -262,6 +263,26 @@ describe.skipIf(!asked)(
           // Drawn again with the words from a key ago, the caret lands back where it was in the
           // middle of the words, so they come out right: but the box is drawn twice for that key, and
           // seen to jump.
+          expect(box.redraws).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+      test(`every key lands where it was typed when the box is handed its skills afresh on every render, in ${engine}`, async () => {
+        // No screen does this today, but nothing stops one: the box reads its skills when they are
+        // used, so new ones on every render never draw it again.
+        const page = await open(engine, "thread", "&skills=fresh");
+        try {
+          await editor(page).click();
+          await stream(page, true);
+          await watchRedraws(page);
+          await type(page, SENTENCE);
+          const box = await read(page);
+          await stream(page, false);
+
+          expect(box.text).toBe(SENTENCE);
+          expect(box.caret).toBe(SENTENCE.length);
           expect(box.redraws).toEqual([]);
         } finally {
           await page.close();

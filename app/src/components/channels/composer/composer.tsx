@@ -96,10 +96,8 @@ import {
 import { type AgentOption, buildTriggers } from "./triggers";
 import { useDictation } from "./use-dictation";
 
-/** One shared empty list, so a box with no commands does not rebuild its triggers per render. */
+/** One shared empty list for a box with no commands. */
 const NO_COMMANDS: readonly CommandOption[] = [];
-/** The same for a box with no Bots to mention. */
-const NO_AGENTS: readonly AgentOption[] = [];
 
 /** Send was pressed while live dictation listened, it heard nothing, and the box had nothing else. */
 const NOTHING_HEARD = "No words were heard, so nothing was sent. Try again.";
@@ -463,7 +461,7 @@ export function Composer({
   compact = false,
   voiceCall,
   modelPicker,
-  agents: givenAgents = NO_AGENTS,
+  agents = [],
   lockedAgent: givenLockedAgent,
   commands = NO_COMMANDS,
   onSubmit,
@@ -485,25 +483,16 @@ export function Composer({
   draftKey,
 }: ComposerProps) {
   /*
-   * THE BOTS, AND THE BOT THE BOX IS LOCKED TO, KEPT THE SAME OBJECTS WHILE THEY SAY THE SAME THING.
+   * THE BOT THE BOX IS LOCKED TO, KEPT THE SAME OBJECT WHILE IT SAYS THE SAME THING.
    *
-   * The screens build them afresh on every render (`toAgentOptions(...)` in `channel-chat.tsx` and
-   * on Home), and a conversation renders again for every word of an answer as it streams in. Each
-   * new list was a new `triggers` for prompt-area, and a new locked Bot a new `value`, and either
-   * makes prompt-area draw the box again from `value`, after the render that brought them. A key
-   * pressed in that moment is not in that `value` yet: the box was drawn without the letter just
-   * typed, then with it, and the caret was left where the shorter words ended. So the next letters
-   * went in front of the last one ("teh"), and in an empty box the caret went to the start, with
-   * everything typed after it landing ahead of the first letter. Kept the same, they change only
-   * when a Bot does, so an answer streaming in never draws the box again under somebody typing.
+   * Home builds it afresh on every render, and the box's words start with its chip, so each new one
+   * was a new `value` for prompt-area, which then draws the box again after the render that brought
+   * it. A key pressed in that moment is not in that `value` yet: see `triggers` below for what that
+   * does to the caret. Kept the same, it changes only when the Bot does.
    */
-  const agents = useKeptWhileSame(
-    givenAgents,
-    JSON.stringify(givenAgents.map(agentKey)),
-  );
   const lockedAgent = useKeptWhileSame(
     givenLockedAgent,
-    givenLockedAgent ? JSON.stringify(agentKey(givenLockedAgent)) : "",
+    givenLockedAgent ? JSON.stringify(givenLockedAgent) : "",
   );
   /*
    * Where this composer keeps its unsent message, and what it had kept, read once as it mounts.
@@ -1682,9 +1671,29 @@ export function Composer({
   );
 
   const isBusy = pending || isSubmitting;
-  const triggers = useMemo(
-    () => buildTriggers({ agents, commands }),
-    [agents, commands],
+  /*
+   * THE TRIGGERS ARE BUILT ONCE, AND READ THE BOTS AND THE SKILLS AS THEY ARE WHEN THEY ARE USED.
+   *
+   * prompt-area draws the box again from `value` whenever its triggers or its `onChange` are new,
+   * and it compares `value` with the last words typed, not with the last `value`. The screens hand
+   * the box its Bots as new objects on every render (`toAgentOptions(...)` in `channel-chat.tsx` and
+   * on Home), and a conversation renders again for every word of an answer as it streams in. Such a
+   * render is not urgent, so React runs its effects a moment later, and a key pressed in that moment
+   * is not in that render's `value`: the box was drawn without the letter just typed, then with it,
+   * and the caret was left where the shorter words ended. So the next letters went in front of the
+   * last one ("teh"), and in an empty box the caret went to the start, with everything typed after
+   * it landing ahead of the first letter. Built once, the triggers never draw the box again,
+   * whatever a screen passes, and `handleChange` reads the skills the same way.
+   */
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  const commandsRef = useRef(commands);
+  commandsRef.current = commands;
+  const [triggers] = useState(() =>
+    buildTriggers({
+      agents: () => agentsRef.current,
+      commands: () => commandsRef.current,
+    }),
   );
   const draft = useMemo(
     () =>
@@ -1728,7 +1737,7 @@ export function Composer({
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
         enforceSingleAgent(next),
-        commands,
+        commandsRef.current,
       );
       setValue(segments);
       // Run after the commit so an action that navigates or opens a panel is not fighting the
@@ -1737,7 +1746,9 @@ export function Composer({
         action();
       }
     },
-    [commands, dictation.live.session],
+    // Not `commands`: this is prompt-area's `onChange`, and a new one draws the box again, as new
+    // triggers would.
+    [dictation.live.session],
   );
 
   /**
@@ -2532,11 +2543,6 @@ export function Composer({
       </div>
     </div>
   );
-}
-
-/** What a Bot shows in the box: its chip and its line in the `@` menu. */
-function agentKey(agent: AgentOption) {
-  return [agent.id, agent.name, agent.description ?? null, agent.avatarSeed];
 }
 
 /**
