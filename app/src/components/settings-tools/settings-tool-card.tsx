@@ -11,6 +11,7 @@ import {
   adminSettingsToolCards,
 } from "./settings-tool-cards-admin";
 import { coreSettingsToolCards } from "./settings-tool-cards-core";
+import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
   personalSettingsApprovalBodies,
@@ -23,6 +24,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...personalSettingsToolCards,
   ...adminSettingsToolCards,
   ...modelSettingsToolCards,
+  ...mineSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
