@@ -19,7 +19,7 @@ import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
-import { answerBotsList, botPath } from "./bots-api";
+import { answerBotsList, BOTS_PATH, botPath } from "./bots-api";
 import {
   connectionPage,
   MY_CONNECTIONS_PATH,
@@ -389,9 +389,20 @@ const WHAT_IF = `/admin/what-if?action=${encodeURIComponent(
 const json = (body: unknown) => Response.json(body);
 
 /** What the API answers for one request, or undefined for an address these screens never ask. */
-function answer(method: string, url: URL): Response | undefined {
+function answer(
+  method: string,
+  url: URL,
+  body: string | null = null,
+): Response | undefined {
   const path = url.pathname;
   if (method === "POST") {
+    // readBots, which writes nothing: the Bots a screen names by id.
+    if (path === `${BOTS_PATH}/read`)
+      return answerBotsList(
+        url.href,
+        { method, body: body ?? "{}" },
+        { visible: BOTS, hidden: [] },
+      );
     if (path === TRANSLATE_CAPABILITIES_PATH) return json(TRANSLATION);
     if (path === PREVIEW_CAPABILITIES_PATH) return json(PREVIEW);
     if (path === REPLAY_NETWORK_POLICY_PATH)
@@ -904,7 +915,7 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url);
+      const response = answer(request.method(), url, request.postData());
       if (!response) unanswered.push(`${request.method()} ${path}`);
       return response
         ? route.fulfill({

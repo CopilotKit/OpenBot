@@ -13,6 +13,7 @@ import {
   switchedOn,
   useBotCalled,
 } from "@/components/manage/bot-switch-rows";
+import { PagedBots } from "@/components/manage/paged-bots";
 import { DeleteRow } from "@/components/routines/delete-row";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
@@ -29,9 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
-import { grantRoster } from "@/lib/agents/grant-roster";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
@@ -75,12 +74,8 @@ export function SkillPage({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const skillList = useQuery(skillListQueryOptions());
-  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
+  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx), a page at a time.
   const scope = useBotListScope();
-  const roster = useQuery(agentListQueryOptions(false, scope));
-  const agents = roster.data;
-  /* The ones this person has hidden, so a grant one of them holds still has its switch here. */
-  const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -139,11 +134,6 @@ export function SkillPage({
     );
   }
 
-  const bots = grantRoster({
-    roster: agents ?? [],
-    hidden: hiddenAgents ?? [],
-    holders: skill.grantedTo,
-  });
   /* Every Bot's switch and Delete: Admin, or the personal edition's one person. */
   const manages = place === "admin" || paths.edition === "personal";
   const yours = !!me && skill.ownerUserId === me.id;
@@ -248,66 +238,73 @@ export function SkillPage({
             }
             title="Bots"
           >
-            {/* A roster that couldn't be read is not a roster of none. */}
-            {agents === undefined && roster.error ? (
-              <p className="mt-4 text-destructive text-sm" role="alert">
-                {loadFailure(
-                  roster.error,
-                  "Couldn't load your Bots. Try again in a moment.",
-                )}
-              </p>
-            ) : null}
-            {bots.length === 0 ? (
-              agents === undefined ? null : (
+            {/*
+             * A page at a time, by name, with a search that asks the server, and anybody hidden
+             * from this person's list who offers it first (`PagedBots`, `grantRoster`). A list that
+             * couldn't be read says so; it is not a list of none.
+             */}
+            <PagedBots
+              empty={
                 <PageEmpty icon={IconBolt} title="No Bots yet">
                   Create a Bot to offer this skill.
                 </PageEmpty>
-              )
-            ) : (
-              /*
-               * A row per Bot saying whose it is, each person's copy of one Bot gathered under one
-               * row (`BotRows`): under Admin this is every Bot in the organization, and a list of
-               * names alone drew "General Assistant" once per person.
-               */
-              <BotRows
-                bots={bots}
-                copies={(group) =>
-                  switchedOn(group, (bot) => skill.grantedTo.includes(bot.id))
-                }
-                row={(bot) => {
-                  const held = skill.grantedTo.includes(bot.id);
-                  return {
-                    note: `${bot.hidden ? "Hidden from your roster. " : ""}${
-                      held ? "Offers this skill." : "Doesn't offer this skill."
-                    }`,
-                    /*
-                     * Binary and immediate: it takes effect when switched and there is no save.
-                     * Disabled only while its own write is in flight, so switching one Bot does not
-                     * freeze the rest of the list.
-                     */
-                    action: (
-                      <Switch
-                        aria-label={`${called(bot)} offers ${skill.title}`}
-                        checked={held}
-                        disabled={
-                          setGrant.isPending &&
-                          setGrant.variables?.agentId === bot.id
-                        }
-                        onCheckedChange={(next) => {
-                          setError(null);
-                          setGrant.mutate({
-                            agentId: bot.id,
-                            granted: next,
-                            kind: "skill",
-                            ref: skill.slug,
-                          });
-                        }}
-                      />
-                    ),
-                  };
-                }}
-              />
-            )}
+              }
+              holders={skill.grantedTo}
+              scope={scope}
+            >
+              {({ bots, more }) => (
+                /*
+                 * A row per Bot saying whose it is, each person's copy of one Bot gathered under one
+                 * row (`BotRows`): under Admin this is every Bot in the organization, and a list of
+                 * names alone drew "General Assistant" once per person.
+                 */
+                <BotRows
+                  bots={bots}
+                  copies={(group, partial) =>
+                    switchedOn(
+                      group,
+                      (bot) => skill.grantedTo.includes(bot.id),
+                      partial,
+                    )
+                  }
+                  more={more}
+                  row={(bot) => {
+                    const held = skill.grantedTo.includes(bot.id);
+                    return {
+                      note: `${bot.hidden ? "Hidden from your roster. " : ""}${
+                        held
+                          ? "Offers this skill."
+                          : "Doesn't offer this skill."
+                      }`,
+                      /*
+                       * Binary and immediate: it takes effect when switched and there is no save.
+                       * Disabled only while its own write is in flight, so switching one Bot does not
+                       * freeze the rest of the list.
+                       */
+                      action: (
+                        <Switch
+                          aria-label={`${called(bot)} offers ${skill.title}`}
+                          checked={held}
+                          disabled={
+                            setGrant.isPending &&
+                            setGrant.variables?.agentId === bot.id
+                          }
+                          onCheckedChange={(next) => {
+                            setError(null);
+                            setGrant.mutate({
+                              agentId: bot.id,
+                              granted: next,
+                              kind: "skill",
+                              ref: skill.slug,
+                            });
+                          }}
+                        />
+                      ),
+                    };
+                  }}
+                />
+              )}
+            </PagedBots>
           </PageSection>
 
           <PageSection title="Manage">
