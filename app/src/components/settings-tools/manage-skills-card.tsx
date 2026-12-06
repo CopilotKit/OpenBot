@@ -266,7 +266,10 @@ export function ManageSkillsCard({
   );
 }
 
-/** What the approval card shows while it waits: the change in a sentence, then the body. */
+/**
+ * What the approval card shows while it waits: the change in a sentence, then the body. The card's
+ * own header already says what it asks ("Give Scout a skill"), so the body doesn't say it again.
+ */
 export const ManageSkillsApproval: SettingsApprovalBody = ({
   args,
   change,
@@ -277,17 +280,9 @@ export const ManageSkillsApproval: SettingsApprovalBody = ({
     ...preview,
     skill: preview.skill ?? askedSkill(args),
   };
-  const bot = botOf(action, shown.bots, args, undefined, undefined);
   return (
     <div className="flex flex-col gap-3" data-skills-approval="manage_skills">
-      <div className="flex flex-col gap-0.5">
-        <p className="font-medium text-sm">
-          {manageSkillsTitle(action, shown.skill, bot)}
-        </p>
-        {change.summary ? (
-          <p className="text-muted-foreground text-sm">{change.summary}</p>
-        ) : null}
-      </div>
+      {change.summary ? <p className="text-sm">{change.summary}</p> : null}
       <ManageSkillsBody
         action={action}
         change={change}

@@ -197,7 +197,13 @@ test("deleting a skill says it can't be undone and names every Bot that loses it
   const waiting = within(
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
-  expect(waiting.getByText("Delete /weekly-report")).toBeTruthy();
+  // Said once, by the approval card's own header; the body starts with the change in a sentence.
+  expect(waiting.getByText("Delete a skill")).toBeTruthy();
+  expect(
+    waiting.getByText(
+      "Delete /weekly-report. Scout, Ledger and Atlas stop offering it.",
+    ),
+  ).toBeTruthy();
   expect(
     waiting.getByText(
       "People can't run it anymore, and no Bot offers it. This can't be undone.",
@@ -230,7 +236,7 @@ test("a person's learned skills read as Skills shows them, opening them to every
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
   expect(
-    waiting.getByText("Choose who else's Bots use your skills"),
+    waiting.getByText("Change who else's Bots use your skills"),
   ).toBeTruthy();
   expect(waiting.getByText("Everyone's Bots")).toBeTruthy();
   expect(
@@ -313,7 +319,7 @@ test("memory reads as the Memory page, and a change shows the fact, its old word
   const waiting = within(
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
-  expect(waiting.getByText("Update a memory")).toBeTruthy();
+  expect(waiting.getByText("Change a memory")).toBeTruthy();
   expect(
     waiting.getByText("Prefers meetings before 11am, and never on Fridays."),
   ).toBeTruthy();

@@ -494,14 +494,8 @@ export const ReviewLearnedSkillsApproval: SettingsApprovalBody = ({
       className="flex flex-col gap-3"
       data-skills-approval="review_learned_skills"
     >
-      <div className="flex flex-col gap-0.5">
-        <p className="font-medium text-sm">
-          {reviewTitle(action, scope, args.value)}
-        </p>
-        {change.summary ? (
-          <p className="text-muted-foreground text-sm">{change.summary}</p>
-        ) : null}
-      </div>
+      {/* The card's header says what it asks; the body starts with the change in a sentence. */}
+      {change.summary ? <p className="text-sm">{change.summary}</p> : null}
       <ReviewBody
         action={action}
         change={change}

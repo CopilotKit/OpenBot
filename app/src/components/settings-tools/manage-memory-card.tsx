@@ -104,11 +104,13 @@ export function syncWords(source: {
     ? "Turned off"
     : source.syncStatus === "succeeded"
       ? "Up to date"
-      : source.syncStatus === "running" || source.syncStatus === "syncing"
+      : // The server's statuses (memory/types.ts): idle, running, succeeded, error. `pending` is a
+        // source not added yet, on the approval card.
+        source.syncStatus === "running"
         ? "Reading now"
-        : source.syncStatus === "pending" || source.syncStatus === "queued"
+        : source.syncStatus === "pending" || source.syncStatus === "idle"
           ? "Waiting to read"
-          : source.syncStatus === "failed"
+          : source.syncStatus === "error"
             ? "Couldn't read it"
             : source.syncStatus;
   const when = source.lastSyncAt ? new Date(source.lastSyncAt) : null;
@@ -353,12 +355,8 @@ export const ManageMemoryApproval: SettingsApprovalBody = ({
     sourceOf(before.source);
   return (
     <div className="flex flex-col gap-3" data-skills-approval="manage_memory">
-      <div className="flex flex-col gap-0.5">
-        <p className="font-medium text-sm">{memoryTitle(action, false)}</p>
-        {change.summary ? (
-          <p className="text-muted-foreground text-sm">{change.summary}</p>
-        ) : null}
-      </div>
+      {/* The card's header says what it asks; the body starts with the change in a sentence. */}
+      {change.summary ? <p className="text-sm">{change.summary}</p> : null}
       <MemoryBody
         action={action}
         change={change}
