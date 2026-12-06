@@ -15,6 +15,7 @@ import type { AddAppFromDirectory, App } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { Failure } from "@/lib/load-failure";
+import { changedList } from "@/lib/optimistic-lists";
 import {
   pressedInPlace,
   putApp,
@@ -22,7 +23,7 @@ import {
   settledOn,
 } from "@/lib/plugins/mutations";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
-import { appKeys } from "./queries";
+import { appKeys, type DirectoryApp } from "./queries";
 
 /**
  * Writes to the apps this OpenBot has added, through the API's generated client: adding one (from
@@ -162,6 +163,48 @@ export type DirectoryAppInput = {
 };
 
 /**
+ * A directory entry as the server just answered its add: on every read of the directory (a search's
+ * list, Browse apps' pages, a popular pick) the entry names the app it was added as, or its key
+ * version does, so its row draws the app's own state (not connected, connected) from the list of
+ * apps at once. Without it the row went back to Connect until the directory had been read again.
+ */
+function putDirectoryAppAdded(
+  queryClient: QueryClient,
+  input: DirectoryAppInput,
+  appId: string,
+): void {
+  const added = (entries: DirectoryApp[]) =>
+    entries.map((entry) =>
+      entry.id !== input.directoryEntryId
+        ? entry
+        : input.connectsWith === "key"
+          ? entry.keyVersion
+            ? { ...entry, keyVersion: { ...entry.keyVersion, appId } }
+            : entry
+          : { ...entry, appId },
+    );
+  queryClient.setQueriesData({ queryKey: appKeys.all }, (data: unknown) => {
+    // Browse apps' popular picks: one page, not a list of pages.
+    if (
+      data &&
+      typeof data === "object" &&
+      !Array.isArray(data) &&
+      !("pages" in data) &&
+      Array.isArray((data as { apps?: unknown }).apps)
+    ) {
+      const page = data as { apps: DirectoryApp[] };
+      return { ...page, apps: added(page.apps) };
+    }
+    return changedList<DirectoryApp>(data, "apps", (entries) =>
+      // The list of apps and the catalogue are under the same key; only directory entries change.
+      entries.some((entry) => entry.id === input.directoryEntryId)
+        ? added(entries)
+        : entries,
+    );
+  });
+}
+
+/**
  * Add an app of the wider directory (createApp, from a directory entry), named by its entry's id.
  * An admin's. Answers the new app's id, which is what a sign-in started on the same press is asked
  * against, or the key form opened for the key version.
@@ -189,6 +232,7 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
          * the app's id, which is what every caller goes on with, so the app is put here.
          */
         putApp(context.client, app);
+        putDirectoryAppAdded(context.client, input, app.id);
         return app.id;
       } catch (thrown) {
         /*
@@ -201,8 +245,10 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
           thrown instanceof ClientError &&
           thrown.code === "APP_ALREADY_ADDED" &&
           typeof thrown.body?.appId === "string"
-        )
+        ) {
+          putDirectoryAppAdded(context.client, input, thrown.body.appId);
           return thrown.body.appId;
+        }
         throw thrown;
       }
     },

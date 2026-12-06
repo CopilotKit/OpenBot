@@ -32,8 +32,11 @@ function refreshComponents(queryClient: QueryClient) {
   inBackground(queryClient.invalidateQueries({ queryKey: componentKeys.all }));
 }
 
-/** Every switch on a component's governance, so the refetch after them waits for the last. */
-const componentWriteKey = [...componentKeys.all, "write"] as const;
+/**
+ * Every switch on a component's governance, so the refetch after them waits for the last, and a
+ * screen can tell which switch has a write out (`useMutationState`).
+ */
+export const componentWriteKey = [...componentKeys.all, "write"] as const;
 
 /** One component on the list, changed as the press says. */
 const onList = <Variables extends { name: string }>(

@@ -68,6 +68,12 @@ export function setPersonRoleMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** The writes that remove somebody's access or give it back, so each row can wait on its own. */
+export const setPersonAccessMutationKey = [
+  ...peopleKeys.all,
+  "access",
+] as const;
+
 /**
  * Remove somebody's access, or give it back.
  *
@@ -81,6 +87,7 @@ export function setPersonRoleMutationOptions(queryClient: QueryClient) {
  */
 export function setPersonAccessMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: setPersonAccessMutationKey,
     mutationFn: async (variables: {
       userId: string;
       revoked: boolean;

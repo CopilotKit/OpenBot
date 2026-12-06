@@ -288,11 +288,18 @@ export function cancelSentInvitationMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** The writes that end somebody's membership, so each member's row can wait on its own. */
+export const removeOrganizationMemberMutationKey = [
+  ...organizationKeys.all,
+  "remove-member",
+] as const;
+
 /** End somebody's membership of an organization. The server refuses removing its owner, in words. */
 export function removeOrganizationMemberMutationOptions(
   queryClient: QueryClient,
 ) {
   return mutationOptions({
+    mutationKey: removeOrganizationMemberMutationKey,
     mutationFn: (variables: {
       organizationId: string;
       personId: string;

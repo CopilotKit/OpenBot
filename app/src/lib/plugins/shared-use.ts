@@ -104,8 +104,15 @@ export function botSharedAppsQueryOptions(botId: string) {
   });
 }
 
+/** The decisions on requests to use a shared account, so each request's row waits on its own. */
+export const decideSharedUseMutationKey = [
+  ...sharedUseKeys.requests(),
+  "decide",
+] as const;
+
 export function decideSharedUseMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: decideSharedUseMutationKey,
     mutationFn: async ({
       id,
       decision,
