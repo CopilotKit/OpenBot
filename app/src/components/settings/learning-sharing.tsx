@@ -1,5 +1,5 @@
 import type { LearningSharingMode } from "@openbot/shared/learning";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import React from "react";
 import {
   IconCheck,
@@ -30,6 +30,7 @@ import {
   requestSkillSharingMutationOptions,
   setLearnedSkillOpenMutationOptions,
   setLearningSharingModeMutationOptions,
+  skillSharingWriteKey,
 } from "@/lib/learning/mutations";
 import {
   type PersonalLearningSharing,
@@ -159,6 +160,17 @@ export function LearningSharing({
   const requestShare = useMutation(
     requestSkillSharingMutationOptions(queryClient),
   );
+  // The skills with a write out (their switch, or a request to share), by name.
+  const skillsWriting = useMutationState({
+    filters: { mutationKey: skillSharingWriteKey, status: "pending" },
+    select: (write) => {
+      const variables = write.state.variables as
+        | string
+        | { name: string }
+        | undefined;
+      return typeof variables === "string" ? variables : variables?.name;
+    },
+  });
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
   const [reading, setReading] = React.useState<string | null>(null);
   const writtenRows = written.map((row, index) => (
@@ -193,8 +205,8 @@ export function LearningSharing({
     );
   }
   const data = sharing.data;
-  // Shown at once while the save is on its way, as a switch is.
-  const mode = (setMode.isPending ? setMode.variables : undefined) ?? data.mode;
+  // Drawn from the read, which holds the pressed choice from the frame it is pressed in.
+  const mode = data.mode;
   const failure = setMode.error ?? setOpen.error ?? requestShare.error;
   // The dialog shows the title its row did.
   const readingSkill = data.skills?.find((skill) => skill.name === reading);
@@ -341,10 +353,9 @@ export function LearningSharing({
           <PageRows>
             {writtenRows}
             {learned.map((skill, index) => {
-              const open =
-                (setOpen.isPending && setOpen.variables?.name === skill.name
-                  ? setOpen.variables.open
-                  : undefined) ?? skill.open;
+              const open = skill.open;
+              // Only this skill's row waits on its own write.
+              const writing = skillsWriting.includes(skill.name);
               // A skill the person approved reaches other Bots only once an admin approves sharing it.
               const needsAdmin =
                 mode !== "closed" &&
@@ -395,9 +406,7 @@ export function LearningSharing({
                               checked={open}
                               // An open Skill can always be closed; opening one waits for an admin.
                               disabled={
-                                setOpen.isPending ||
-                                requestShare.isPending ||
-                                (!data.sharingAllowed && !open)
+                                writing || (!data.sharingAllowed && !open)
                               }
                               onCheckedChange={(checked) => {
                                 if (
@@ -428,7 +437,7 @@ export function LearningSharing({
                           </span>
                         ) : (
                           <Button
-                            disabled={requestShare.isPending}
+                            disabled={writing}
                             onClick={() => requestShare.mutate(skill.name)}
                             size="sm"
                             type="button"

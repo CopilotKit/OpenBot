@@ -4,7 +4,12 @@ import {
   stopPersonComputers,
   updateCapability,
 } from "@/lib/api/generated/capabilities/capabilities";
-import type { CapabilityChangeScopeKind } from "@/lib/api/generated/model";
+import type {
+  AppsSetting,
+  Capability,
+  CapabilityChangeScopeKind,
+  WindowsAllowlist,
+} from "@/lib/api/generated/model";
 import {
   deleteNetworkPolicy,
   replaceNetworkPolicy,
@@ -12,16 +17,19 @@ import {
 import {
   stopInactiveComputers,
   updateAppsSetting,
-  updateWindowsAllowlist,
   updateOrganizationSettings,
+  updateWindowsAllowlist,
 } from "@/lib/api/generated/organization-settings/organization-settings";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
+import { optimistically } from "@/lib/optimistic";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
 import {
   type CapabilityKey,
   type EgressRule,
+  type EnterpriseOverview,
   type EnterpriseSettings,
   enterpriseKeys,
   type NetworkMode,
@@ -34,19 +42,93 @@ function invalidateEnterprise(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: enterpriseKeys.all });
 }
 
-/** `allowed: null` removes the switch at that scope, so it inherits again. */
+/**
+ * Every write to the admin's settings screens, one key for all of them: they are drawn from reads
+ * under one root, so the read after them waits for the last one in flight (`optimistically`), or
+ * an earlier answer would draw over a later press.
+ */
+export const enterpriseWriteKey = ["enterprise", "write"] as const;
+/** A write of one of the organization's settings, read by its row (`variables.key`). */
+export const enterpriseSettingWriteKey = [
+  ...enterpriseWriteKey,
+  "setting",
+] as const;
+/** A write of one permission switch at one scope, read by its row. */
+export const capabilityWriteKey = [
+  ...enterpriseWriteKey,
+  "capability",
+] as const;
+
+/**
+ * What is read again once the last write is settled. The admin's settings and switches; the
+ * composer's model catalogue, which the server reads through the model switch and allowlist; and
+ * Bots, whose profile says whether a computer of their own is in effect, decided from the owner's
+ * "Isolated Bots" switch.
+ */
+const AFTER_A_WRITE = [enterpriseKeys.all, modelKeys.all, agentKeys.all];
+
+/** A record with one key set, or taken out where the value is null. */
+function withEntry(
+  record: Record<string, boolean>,
+  key: string,
+  value: boolean | null,
+): Record<string, boolean> {
+  const next = { ...record };
+  if (value === null) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+export type CapabilityChange = {
+  scopeKind: CapabilityChangeScopeKind;
+  scopeId: string;
+  capability: CapabilityKey;
+  allowed: boolean | null;
+};
+
+/** The switches with one level of one switch changed, as the server will store it. */
+function withCapability(
+  overview: EnterpriseOverview,
+  { scopeKind, scopeId, capability, allowed }: CapabilityChange,
+): EnterpriseOverview {
+  return {
+    ...overview,
+    capabilities: overview.capabilities.map((setting) => {
+      if (setting.capability !== capability) return setting;
+      if (scopeKind === "organization")
+        return { ...setting, organization: allowed };
+      if (scopeKind === "role")
+        return {
+          ...setting,
+          roles: withEntry(setting.roles, scopeId, allowed),
+        };
+      if (scopeKind === "team")
+        return {
+          ...setting,
+          teams: withEntry(setting.teams, scopeId, allowed),
+        };
+      return {
+        ...setting,
+        groups: withEntry(setting.groups, scopeId, allowed),
+      };
+    }),
+  };
+}
+
+/**
+ * `allowed: null` removes the switch at that scope, so it inherits again.
+ *
+ * The switch or select moves in the frame it is pressed in (`optimistically`), dimmed until the
+ * server answers, and goes back with the server's reason when it refuses. The answer is the switch
+ * as the server stored it at every scope, which replaces the guess.
+ */
 export function setCapabilityMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      scopeKind: CapabilityChangeScopeKind;
-      scopeId: string;
-      capability: CapabilityKey;
-      allowed: boolean | null;
-    }) => {
+    mutationFn: async (variables: CapabilityChange): Promise<Capability> => {
       const { scopeKind, scopeId, capability, allowed } = variables;
       // One level of one switch: the organization's, one role's by name, one team's by id, or one
       // directory group's by name.
-      await updateCapability(
+      return updateCapability(
         organizationId(),
         capability,
         scopeKind === "organization"
@@ -60,40 +142,80 @@ export function setCapabilityMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    /*
-     * A Bot's profile says whether its computer of its own is in effect, which is decided from its
-     * owner's "Isolated Bots" switch, so a switch changing is a change to Bots as well.
-     */
-    onSuccess: () =>
-      Promise.all([
-        invalidateEnterprise(queryClient),
-        queryClient.invalidateQueries({ queryKey: agentKeys.all }),
-      ]),
+    ...optimistically<CapabilityChange, EnterpriseOverview>(queryClient, {
+      mutationKey: capabilityWriteKey,
+      among: enterpriseWriteKey,
+      queryKey: enterpriseKeys.overview(),
+      apply: withCapability,
+      refresh: AFTER_A_WRITE,
+    }),
+    onSuccess: ({ id, teams, ...saved }) =>
+      queryClient.setQueryData<EnterpriseOverview>(
+        enterpriseKeys.overview(),
+        (overview) =>
+          overview && {
+            ...overview,
+            capabilities: overview.capabilities.map((setting) =>
+              setting.capability === id
+                ? { ...saved, capability: id, teams: teams ?? {} }
+                : setting,
+            ),
+          },
+      ),
   });
 }
 
+/**
+ * Settings that say who may sign in, never drawn as changed before the server has changed them:
+ * an admin who reads "SSO is required" must be able to rely on it. Its row shows the pressed value
+ * dimmed while the write is out (`useSettingWrites`), and the server's answer draws it saved.
+ */
+const CONFIRMED_FIRST: ReadonlySet<keyof EnterpriseSettings> = new Set([
+  "ssoRequired",
+]);
+
+export type EnterpriseSettingChange = {
+  key: keyof EnterpriseSettings;
+  value: unknown;
+};
+
+/**
+ * One of the organization's settings. Drawn in its new place from the frame it is pressed in, as a
+ * switch is (`optimistically`), except a setting about who may sign in (`CONFIRMED_FIRST`). The
+ * answer is every setting as saved, and the one written is drawn from it: another write still out
+ * keeps its own pressed value.
+ */
 export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      key: keyof EnterpriseSettings;
-      value: unknown;
-    }) => {
-      await updateOrganizationSettings(
+    mutationFn: (variables: EnterpriseSettingChange) =>
+      updateOrganizationSettings(
         organizationId(),
         { [variables.key]: variables.value },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
-      );
-    },
-    /*
-     * The model switch and allowlist change what the composer's picker offers, which the server
-     * reads through them, so the picker's catalogue is asked again too.
-     */
-    onSuccess: () =>
-      Promise.all([
-        invalidateEnterprise(queryClient),
-        queryClient.invalidateQueries({ queryKey: modelKeys.all }),
-      ]),
+      ),
+    ...optimistically<EnterpriseSettingChange, EnterpriseOverview>(
+      queryClient,
+      {
+        mutationKey: enterpriseSettingWriteKey,
+        among: enterpriseWriteKey,
+        queryKey: enterpriseKeys.overview(),
+        apply: (overview, { key, value }) =>
+          CONFIRMED_FIRST.has(key)
+            ? overview
+            : { ...overview, settings: { ...overview.settings, [key]: value } },
+        refresh: AFTER_A_WRITE,
+      },
+    ),
+    onSuccess: (saved, { key }) =>
+      queryClient.setQueryData<EnterpriseOverview>(
+        enterpriseKeys.overview(),
+        (overview) =>
+          overview && {
+            ...overview,
+            settings: { ...overview.settings, [key]: saved[key] },
+          },
+      ),
   });
 }
 
@@ -102,37 +224,46 @@ export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
  * Either changes what giving an app does from then on. Locking down takes nothing back unless
  * `takeBackWhatOpenGave` asks it to: what OpenBot gave Bots by itself while open goes, and what
  * anybody gave by hand stays. Opening never sends it.
+ *
+ * NEVER DRAWN AS CHANGED BEFORE THE SERVER SAYS SO: whether Bots get people's apps is access, as
+ * requiring SSO is. The switch shows the pressed value dimmed while the write is out (its
+ * `variables`), and the server's answer is the setting the screen then draws.
  */
 export function setAppsLockedDownMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (
+    mutationFn: (
       variables:
         | { lockedDown: true; takeBackWhatOpenGave: boolean }
         | { lockedDown: false },
-    ) => {
-      await updateAppsSetting(
+    ): Promise<AppsSetting> =>
+      updateAppsSetting(
         organizationId(),
         variables,
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't change how apps are given. Try again." },
-      );
-    },
+      ),
     /*
      * What every Bot may use moves with it: each app's page and Bots, and a Bot's own app list, are
-     * asked again beside the settings.
+     * asked again beside the settings, behind the screen.
      */
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (saved) => {
+      queryClient.setQueryData(enterpriseKeys.appsSetting(), saved);
+      inBackground(
         invalidateEnterprise(queryClient),
         invalidatePlugins(queryClient),
         queryClient.invalidateQueries({ queryKey: agentKeys.all }),
-      ]),
+      );
+    },
   });
 }
 
 /**
  * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on
  * it. The server sends it to the organization's Windows computers; the answer is the list as saved.
+ *
+ * The switch moves in the frame it is pressed in (`optimistically`). The programs listed change on
+ * the server's answer, the list as saved: a program removed still applies until the server has
+ * removed it, and one added closes its dialog when it is on the list.
  */
 export function setWindowsAllowlistMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -146,10 +277,18 @@ export function setWindowsAllowlistMutationOptions(queryClient: QueryClient) {
             "Couldn't save the programs Bots may use on Windows computers. Try again.",
         },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
+    ...optimistically<{ enabled: boolean; apps: string[] }, WindowsAllowlist>(
+      queryClient,
+      {
+        mutationKey: [...enterpriseWriteKey, "windows-allowlist"],
+        among: enterpriseWriteKey,
         queryKey: enterpriseKeys.windowsAllowlist(),
-      }),
+        apply: (list, { enabled }) => ({ ...list, enabled }),
+        refresh: AFTER_A_WRITE,
+      },
+    ),
+    onSuccess: (saved) =>
+      queryClient.setQueryData(enterpriseKeys.windowsAllowlist(), saved),
   });
 }
 
@@ -165,7 +304,7 @@ export function setNetworkPolicyMutationOptions(queryClient: QueryClient) {
       authoring?: { source: "english"; text: string };
     }) => {
       const { scopeKind, scopeId, ...policy } = variables;
-      await replaceNetworkPolicy(
+      return replaceNetworkPolicy(
         organizationId(),
         networkPolicyId(scopeKind, scopeId),
         policy,
@@ -173,9 +312,32 @@ export function setNetworkPolicyMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateEnterprise(queryClient),
+    /*
+     * The dialog closes on the server's answer, the policy as saved, which goes in its place in the
+     * list at once; the rest is read again behind the screen.
+     */
+    onSuccess: ({ id: _id, ...saved }) => {
+      queryClient.setQueryData<EnterpriseOverview>(
+        enterpriseKeys.overview(),
+        (overview) =>
+          overview && {
+            ...overview,
+            network: [
+              ...overview.network.filter((policy) => !sameScope(policy, saved)),
+              saved,
+            ],
+          },
+      );
+      inBackground(invalidateEnterprise(queryClient));
+    },
   });
 }
+
+/** Whether two policies are the same scope's. */
+const sameScope = (
+  a: { scopeKind: string; scopeId: string },
+  b: { scopeKind: string; scopeId: string },
+) => a.scopeKind === b.scopeKind && a.scopeId === b.scopeId;
 
 export function removeNetworkPolicyMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -200,7 +362,20 @@ export function removeNetworkPolicyMutationOptions(queryClient: QueryClient) {
         throw error;
       }
     },
-    onSuccess: () => invalidateEnterprise(queryClient),
+    // Out of the list once the server has removed it; until then it still applies.
+    onSuccess: (_answer, removed) => {
+      queryClient.setQueryData<EnterpriseOverview>(
+        enterpriseKeys.overview(),
+        (overview) =>
+          overview && {
+            ...overview,
+            network: overview.network.filter(
+              (policy) => !sameScope(policy, removed),
+            ),
+          },
+      );
+      inBackground(invalidateEnterprise(queryClient));
+    },
   });
 }
 

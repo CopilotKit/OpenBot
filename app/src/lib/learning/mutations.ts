@@ -26,10 +26,14 @@ import type {
   SkillSharingOutcomeSharing,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
+import { optimistically } from "@/lib/optimistic";
 import {
   autoAssignState,
   type LearningSettings,
   learningKeys,
+  type PersonalLearningSharing,
+  type SharingRequest,
 } from "./queries";
 
 const FALLBACK = "Couldn't save your Learning settings. Try again.";
@@ -77,7 +81,37 @@ export async function createLearningContainer(): Promise<LearningAutoAssignState
   );
 }
 
-/** Who else's Bots use your Skills: only yours, everyone's, or the ones you open. */
+/**
+ * The writes to the person's own sharing choices, one key for all of them: they change one read, so
+ * the read after them waits for the last one in flight (`optimistically`).
+ */
+export const personalSharingWriteKey = [
+  ...learningKeys.personal,
+  "write",
+] as const;
+/** A write of one skill's switch, or a request to share one, read by that skill's row. */
+export const skillSharingWriteKey = [
+  ...personalSharingWriteKey,
+  "skill",
+] as const;
+
+/** One of the person's own learned skills, changed in the sharing read. */
+const withSkill = (
+  data: PersonalLearningSharing,
+  name: string,
+  change: Partial<NonNullable<PersonalLearningSharing["skills"]>[number]>,
+): PersonalLearningSharing => ({
+  ...data,
+  skills:
+    data.skills?.map((skill) =>
+      skill.name === name ? { ...skill, ...change } : skill,
+    ) ?? null,
+});
+
+/**
+ * Who else's Bots use your Skills: only yours, everyone's, or the ones you open. The choice moves in
+ * the frame it is pressed in (`optimistically`) and goes back with the server's reason when refused.
+ */
 export function setLearningSharingModeMutationOptions(
   queryClient: QueryClient,
 ) {
@@ -86,12 +120,19 @@ export function setLearningSharingModeMutationOptions(
       updatePersonLearningSettings(organizationId(), ME, { mode }, once(), {
         fallback: FALLBACK,
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.personal }),
+    ...optimistically<LearningSharingMode, PersonalLearningSharing>(
+      queryClient,
+      {
+        mutationKey: [...personalSharingWriteKey, "mode"],
+        among: personalSharingWriteKey,
+        queryKey: learningKeys.personal,
+        apply: (data, mode) => ({ ...data, mode }),
+      },
+    ),
   });
 }
 
-/** Opens one of your Skills to every Bot, or closes it again. */
+/** Opens one of your Skills to every Bot, or closes it again. Its switch moves when pressed. */
 export function setLearnedSkillOpenMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
@@ -107,8 +148,15 @@ export function setLearnedSkillOpenMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.personal }),
+    ...optimistically<{ name: string; open: boolean }, PersonalLearningSharing>(
+      queryClient,
+      {
+        mutationKey: skillSharingWriteKey,
+        among: personalSharingWriteKey,
+        queryKey: learningKeys.personal,
+        apply: (data, { name, open }) => withSkill(data, name, { open }),
+      },
+    ),
   });
 }
 
@@ -226,12 +274,19 @@ export function reviewPersonProposalMutationOptions(queryClient: QueryClient) {
         proposalId: variables.proposalId,
         decision: variables.decision,
       }),
+    // The dialog says what was decided on the server's answer; the lists are read again behind it.
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      ),
   });
 }
 
-/** Ask an admin to open one of your skills to every Bot. */
+/**
+ * Ask an admin to open one of your skills to every Bot. The skill reads "Asked to share" from the
+ * frame it is pressed in (`optimistically`); a refusal takes that back with the server's reason.
+ * What an admin sees is read again behind the screen.
+ */
 export function requestSkillSharingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (name: string): Promise<void> => {
@@ -239,12 +294,23 @@ export function requestSkillSharingMutationOptions(queryClient: QueryClient) {
         fallback: "Couldn't send your request. Try again.",
       });
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    ...optimistically<string, PersonalLearningSharing>(queryClient, {
+      mutationKey: [...skillSharingWriteKey, "request"],
+      among: personalSharingWriteKey,
+      queryKey: learningKeys.personal,
+      apply: (data, name) => withSkill(data, name, { sharing: "requested" }),
+      refresh: [learningKeys.all],
+    }),
   });
 }
 
-/** Approve or decline a person's request to open a skill to every Bot, by the request's id. */
+/**
+ * Approve or decline a person's request to open a skill to every Bot, by the request's id.
+ *
+ * Never shown decided before the server says so: the dialog's buttons wait, and it closes on the
+ * server's answer, with the request out of the list at once. A refusal reads the list again, behind
+ * the screen, since it may mean the request changed.
+ */
 export function decideSharingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (variables: {
@@ -263,14 +329,26 @@ export function decideSharingMutationOptions(queryClient: QueryClient) {
           { fallback: DECISION_FALLBACK },
         )
       ).sharing,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    onSuccess: (_sharing, { requestId }) => {
+      queryClient.setQueryData<SharingRequest[]>(
+        learningKeys.sharingRequests,
+        (requests) => requests?.filter((request) => request.id !== requestId),
+      );
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      );
+    },
     onError: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      ),
   });
 }
 
-/** Choose who approves the skills learned from people's own recordings. */
+/**
+ * Choose who approves the skills learned from people's own recordings. The dialog closes on the
+ * server's answer, the settings as saved, which the page draws at once.
+ */
 export function savePersonalReviewMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (
@@ -284,8 +362,12 @@ export function savePersonalReviewMutationOptions(queryClient: QueryClient) {
           { fallback: "Couldn't save who approves. Try again." },
         )
       ).settings,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(learningKeys.settings, settings);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+      );
+    },
   });
 }
 

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { IconDevices, IconSend } from "@/components/icons";
 import {
@@ -20,6 +20,7 @@ import {
   type Delivery,
   deliveriesQueryOptions,
   devicesQueryOptions,
+  removePushDeviceKey,
   removePushDeviceMutationOptions,
 } from "@/lib/delivery";
 import { failureSaid, isHeld } from "@/lib/load-failure";
@@ -95,6 +96,11 @@ export function deliveryLine(
 export function NativeDevices() {
   const devices = useQuery(devicesQueryOptions());
   const remove = useMutation(removePushDeviceMutationOptions(queryClient));
+  // The phones being removed: each row waits on its own removal alone.
+  const removing = useMutationState({
+    filters: { mutationKey: removePushDeviceKey, status: "pending" },
+    select: (write) => write.state.variables as string,
+  });
   const saidAbove = useHoldSaidAbove() && isHeld(devices.error);
   const error = (saidAbove ? null : devices.error) ?? remove.error;
   return (
@@ -122,12 +128,12 @@ export function NativeDevices() {
                 </ItemContent>
                 <ItemActions>
                   <Button
-                    disabled={remove.isPending}
+                    disabled={removing.includes(device.id)}
                     onClick={() => remove.mutate(device.id)}
                     size="sm"
                     variant="outline"
                   >
-                    Remove
+                    {removing.includes(device.id) ? "Removing…" : "Remove"}
                   </Button>
                 </ItemActions>
               </Item>

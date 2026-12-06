@@ -1,4 +1,5 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import { optimistically } from "@/lib/optimistic";
 import {
   type DesktopAppUpdateCheck,
   type DesktopUsageData,
@@ -10,11 +11,21 @@ import {
  * Turn Share usage data on or off. The desktop app keeps the choice for the next launch, stops its
  * own events and the CLI's at once, and starts the server with it the next time OpenBot starts.
  * It answers with the setting as it now stands.
+ *
+ * The switch moves in the frame it is pressed in (`optimistically`), and goes back with the app's
+ * reason when it refuses; the answer replaces the guess.
  */
 export function setUsageDataMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (share: boolean): Promise<DesktopUsageData> =>
       invokeDesktop("set_usage_data", { share }),
+    ...optimistically<boolean, DesktopUsageData>(queryClient, {
+      mutationKey: [...desktopKeys.usageData, "write"],
+      queryKey: desktopKeys.usageData,
+      apply: (usageData, share) => ({ ...usageData, shared: share }),
+      // The answer is the setting as it stands: nothing to read again.
+      refresh: [],
+    }),
     onSuccess: (usageData) =>
       queryClient.setQueryData(desktopKeys.usageData, usageData),
   });
