@@ -154,6 +154,20 @@ export function approvalNamesTeam(
   );
 }
 
+/**
+ * The teams a named audience names, by id: what a screen reads to say their names
+ * (`describeApproval`). None for any other audience.
+ */
+export function approvalTeamIds(
+  approval: SharedUseApproval | null | undefined,
+): string[] {
+  return approval?.audience === "people"
+    ? approval.members
+        .filter((member) => member.kind === "team")
+        .map((member) => member.value)
+    : [];
+}
+
 /** Whether an approval is for named teams and people and names nobody, which covers no one. */
 export function approvalNamesNobody(approval: SharedUseApproval): boolean {
   return approval.audience === "people" && approval.members.length === 0;

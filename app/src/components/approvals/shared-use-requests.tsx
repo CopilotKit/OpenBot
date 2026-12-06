@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -14,13 +15,12 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
 import {
-  approvalNamesTeam,
+  approvalTeamIds,
   decideSharedUseMutationOptions,
   describeApproval,
   type SharedUseRequestReason,
   sharedUseRequestsQueryOptions,
 } from "@/lib/plugins/shared-use";
-import { teamListQueryOptions } from "@/lib/teams/queries";
 
 const WHY: Record<SharedUseRequestReason, string> = {
   refused_call:
@@ -42,19 +42,16 @@ export function SharedUseRequests() {
   const requests = useQuery(sharedUseRequestsQueryOptions(isAdmin));
   const decide = useMutation(decideSharedUseMutationOptions(queryClient));
   /*
-   * An approval keeps a team's id and a person reads its name, so the organization's teams are read
-   * once for every row, and only when a row names one.
+   * An approval keeps a team's id and a person reads its name, so each team the rows name is read
+   * on its own, once for every row, and only when a row names one. Never the whole organization.
    */
-  const teams = useQuery({
-    ...teamListQueryOptions(),
-    enabled:
-      isAdmin &&
-      (requests.data ?? []).some(
-        (request) =>
-          approvalNamesTeam(request.current) ||
-          approvalNamesTeam(request.proposed),
-      ),
-  }).data?.teams;
+  const teams = useTeamsNamed(
+    (requests.data ?? []).flatMap((request) => [
+      ...approvalTeamIds(request.current),
+      ...approvalTeamIds(request.proposed),
+    ]),
+    { enabled: isAdmin },
+  ).teams;
   if (!isAdmin || !requests.data?.length) return null;
 
   return (

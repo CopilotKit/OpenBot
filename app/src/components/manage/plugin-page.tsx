@@ -28,6 +28,7 @@ import {
 import { KeyVersionOffer } from "@/components/plugins/key-version";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
 import { AppTeamGrantsRow } from "@/components/team-grants/team-grants-row";
+import { useTeamsNamed } from "@/components/teams/use-teams";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -106,6 +107,7 @@ import {
   sharedConnectionQueryOptions,
 } from "@/lib/plugins/queries";
 import {
+  approvalTeamIds,
   botSharedAppsQueryOptions,
   describeApproval,
 } from "@/lib/plugins/shared-use";
@@ -114,7 +116,6 @@ import {
   listsToolsOnceConnected,
   toolsListError,
 } from "@/lib/plugins/tools-error";
-import { teamListQueryOptions } from "@/lib/teams/queries";
 
 /**
  * One vendor: what it needs from this deployment, and which Bots hold its tools.
@@ -171,18 +172,16 @@ function BotApprovalText({
 }) {
   const exposure = useQuery(botSharedAppsQueryOptions(botId));
   const app = exposure.data?.apps.find((one) => one.serverId === serverId);
-  /* An approval that names a team is read by the team's name: one read, shared by every row. */
-  const teams = useQuery({
-    ...teamListQueryOptions(),
-    enabled: Boolean(
-      app?.approval?.members.some((member) => member.kind === "team"),
-    ),
-  });
+  /*
+   * An approval that names a team is read by the team's name: each team it names read on its own,
+   * and each read shared by every row that names the same team. Never the whole organization.
+   */
+  const teams = useTeamsNamed(approvalTeamIds(app?.approval));
   if (!app) return null;
   return (
     <span className="text-muted-foreground text-xs">
       {app.approval
-        ? describeApproval(app.approval, teams.data?.teams)
+        ? describeApproval(app.approval, teams.teams)
         : "Not approved"}
     </span>
   );
