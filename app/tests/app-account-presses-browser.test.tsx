@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page } from "playwright-core";
 import { ME_PATH } from "./accounts-api";
+import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import {
   type ApiRequest,
   asked,
   deferred,
   engines,
+  ORGANIZATION,
   pressedUntil,
   presses,
   type Theme,
@@ -108,6 +110,15 @@ function api(scenario: Scenario) {
     if (url.pathname === ME_PATH && method === "GET")
       return Response.json({
         user: { id: "u", role: "user", email: "dana@northwind.example" },
+      });
+    // The organization's apps are open, as an OpenBot starts.
+    if (url.pathname === `${ORGANIZATION}/settings/apps` && method === "GET")
+      return Response.json({ lockedDown: false });
+    if (url.pathname === DEPLOYMENT_PATH && method === "GET")
+      return deploymentResponse({
+        edition: "team",
+        generativeUi: true,
+        builtInBots: true,
       });
     const apps = answerAppsApi(url.href, init, {
       catalogue: [],
@@ -306,12 +317,14 @@ describe.skipIf(!asked)("a person's accounts at an app", () => {
           // Until the server answers, the account is still connected.
           await wait(300);
           expect(
-            await page.getByRole("button", { name: "Connect" }).count(),
+            await page
+              .getByRole("button", { name: "Connect", exact: true })
+              .count(),
           ).toBe(0);
           write.release();
           // The server has answered; the person's connections are held: the row says so anyway.
           await page
-            .getByRole("button", { name: "Connect" })
+            .getByRole("button", { name: "Connect", exact: true })
             .waitFor({ timeout: 3_000 });
           await harness.ready(page);
           await harness.shot(page, "disconnect-after", engine, theme);

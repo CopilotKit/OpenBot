@@ -162,7 +162,8 @@ async function opened(engine: string, theme: Theme, scenario: Scenario) {
     theme,
     server.answer,
   );
-  await page.locator(SWITCH).waitFor();
+  // Attached, not visible: the switch has no size until the page is styled.
+  await page.locator(SWITCH).waitFor({ state: "attached" });
   await harness.ready(page);
   return { page, unanswered, writes: server.writes };
 }
@@ -283,7 +284,8 @@ describe.skipIf(!asked)("a grant's switch moves when it is pressed", () => {
       });
       const { page } = await harness.open(PATH, engine, "light", server.answer);
       try {
-        await page.locator(SWITCH).waitFor();
+        await page.locator(SWITCH).waitFor({ state: "attached" });
+        await harness.ready(page);
         const moved = await pressedUntil(page, SWITCH, checked, SWITCH, 10_000);
         const done = await page
           .waitForFunction(
