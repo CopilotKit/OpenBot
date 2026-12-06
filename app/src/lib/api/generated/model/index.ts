@@ -1232,6 +1232,8 @@ export * from "./listBotAppsParams";
 export * from "./listBotAttentionParams";
 export * from "./listBotComponentsParams";
 export * from "./listBotGrantsParams";
+export * from "./listBotsGroup";
+export * from "./listBotsOrderBy";
 export * from "./listBotsParams";
 export * from "./listBotsScope";
 export * from "./listBugReportsParams";
