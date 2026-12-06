@@ -78,6 +78,60 @@ function settingsAsk(
           remove_member: "take someone out of a team",
         }[String(asked)] ?? "change your organization's teams"
       );
+    case "manage_skills": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          give_to_bot: `give ${bot || "a Bot"} a skill`,
+          take_from_bot: `take a skill from ${bot || "a Bot"}`,
+          set_bots: "choose which Bots offer a skill",
+          set_teams: "choose which teams can use a skill",
+          delete: "delete a skill",
+          save_for_everyone: "write a skill for everyone",
+        }[String(asked)] ?? "change skills"
+      );
+    }
+    case "review_learned_skills":
+      return (
+        {
+          approve: "approve and publish a learned skill",
+          reject: "reject a proposed skill",
+          set_sharing: "change who else's Bots use your skills",
+          open_skill: "open a skill to everyone's Bots",
+          close_skill: "keep a skill to your own Bots",
+          ask_to_share: "ask an admin to share a skill",
+          auto_approve: "change how new skills are approved",
+          turn_on_learning: "turn on automatic learning",
+          turn_off_learning: "turn off automatic learning",
+          set_who_approves: "change who approves learned skills",
+          approve_sharing: "share a skill with every Bot",
+          decline_sharing: "decline sharing a skill",
+          learn_now: "look for new skills now",
+        }[String(asked)] ?? "change learned skills"
+      );
+    case "manage_memory": {
+      const change =
+        target && typeof target === "object"
+          ? (target as { change?: { bot?: { name?: unknown } } }).change
+          : undefined;
+      const bot =
+        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return (
+        {
+          update: "change a memory",
+          turn_off: "turn off a memory",
+          turn_on: "turn on a memory",
+          add_source: `let ${bot || "a Bot"} learn from an app`,
+          sync_source: "read a memory source now",
+          remove_source: "remove a memory source",
+        }[String(asked)] ?? "change your memory"
+      );
+    }
     default:
       return undefined;
   }
