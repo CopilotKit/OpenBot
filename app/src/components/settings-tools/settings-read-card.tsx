@@ -1,5 +1,5 @@
-import { IconSettings, type Icon } from "@/components/icons";
 import type { ReactNode } from "react";
+import { type Icon, IconSettings } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { SettingsToolCallState } from "./registry";
 import { ScreenLink, type SettingsScreenLink } from "./screen-link";

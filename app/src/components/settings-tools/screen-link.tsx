@@ -1,5 +1,5 @@
-import { IconChevronRight } from "@/components/icons";
 import { Link } from "@tanstack/react-router";
+import { IconChevronRight } from "@/components/icons";
 
 /** A screen to open, as a link at the foot of a card. */
 export type SettingsScreenLink = { to: string; label: string };

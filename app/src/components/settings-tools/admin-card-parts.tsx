@@ -1,6 +1,6 @@
-import { IconArrowRight, IconUsers } from "@/components/icons";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { IconArrowRight, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import {
   Item,
@@ -286,7 +286,9 @@ export function AdminChangeDetails({
   return (
     <div className="space-y-3">
       {headline ? (
-        <p className="font-medium text-sm">{result.summary}</p>
+        <p className="font-medium text-sm [overflow-wrap:anywhere]">
+          {result.summary}
+        </p>
       ) : null}
       {result.changes.length > 0 ? (
         <div>
@@ -356,8 +358,13 @@ export function AdminChangeCard({
           <Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="font-medium text-sm leading-snug">{title}</p>
-          <p className="mt-0.5 text-muted-foreground text-xs">{caption}</p>
+          {/* An address in a title is one long word: it breaks inside, never past the card. */}
+          <p className="font-medium text-sm leading-snug [overflow-wrap:anywhere]">
+            {title}
+          </p>
+          <p className="mt-0.5 text-muted-foreground text-xs [overflow-wrap:anywhere]">
+            {caption}
+          </p>
         </div>
         <span className="flex h-5 shrink-0 items-center">
           <Badge tone={badge.tone}>{badge.label}</Badge>

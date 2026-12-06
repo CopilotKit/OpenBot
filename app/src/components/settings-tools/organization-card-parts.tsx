@@ -276,7 +276,9 @@ export function OrgChangeBody({
   return (
     <div className="space-y-3" data-org-change>
       {headline ? (
-        <p className="font-medium text-sm">{change.summary}</p>
+        <p className="font-medium text-sm [overflow-wrap:anywhere]">
+          {change.summary}
+        </p>
       ) : null}
       {changes.length > 0 ? (
         <div>

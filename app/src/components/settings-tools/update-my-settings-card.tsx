@@ -1,10 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import {
+  type Icon,
   IconBell,
   IconListCheck,
   IconSettings,
-  type Icon,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { SettingsToolCardProps } from "./registry";
 import type { SettingsScreenLink } from "./screen-link";

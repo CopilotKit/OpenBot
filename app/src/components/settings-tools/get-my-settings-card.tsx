@@ -1,7 +1,7 @@
-import { IconUserCircle } from "@/components/icons";
 import { ASK_FIRST_TITLE } from "@/components/approvals/ask-first-copy";
 import { HOST_LABELS } from "@/components/approvals/rules";
 import { Badge } from "@/components/gallery/frame";
+import { IconUserCircle } from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
 import {
   NotSet,
