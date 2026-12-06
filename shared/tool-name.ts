@@ -429,6 +429,42 @@ function settingsAsk(
         }[String(asked)] ?? "change your memory"
       );
     }
+    case "manage_approval_rules": {
+      const organization =
+        args && typeof args === "object"
+          ? (args as { scope?: unknown }).scope === "organization"
+          : false;
+      return (
+        {
+          add: organization
+            ? "add organization approval rules"
+            : "add an approval rule",
+          remove: organization
+            ? "remove an organization approval rule"
+            : "remove an approval rule",
+          settings: "change your organization's approval settings",
+          guidance: "change the guidance for auto-review",
+          reset_shared_bot_answers: "make shared Bots ask again",
+        }[String(asked)] ?? "change approval rules"
+      );
+    }
+    case "manage_boundaries": {
+      const mode =
+        args && typeof args === "object"
+          ? (args as { mode?: unknown }).mode
+          : undefined;
+      return (
+        {
+          add: "add a boundary",
+          remove: "remove a boundary",
+          trial_mode:
+            mode === "trial"
+              ? "turn on trial mode for boundaries"
+              : "turn off trial mode for boundaries",
+          network_policy: "change where Bot computers can connect",
+        }[String(asked)] ?? "change your organization's boundaries"
+      );
+    }
     default:
       return undefined;
   }
