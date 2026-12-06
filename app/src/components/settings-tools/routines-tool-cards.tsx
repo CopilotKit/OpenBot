@@ -27,7 +27,7 @@ import {
  * screen it stands for, in its words and with its marks (the Routines list's clock, target and eye),
  * and opens that screen.
  *
- * Drawn from the tool's JSON as the server writes it (`routines-chat-tools.ts`), live and after a
+ * Drawn from the tool's JSON as the server writes it, live and after a
  * reload, and from the arguments alone while it runs or when it was refused.
  */
 

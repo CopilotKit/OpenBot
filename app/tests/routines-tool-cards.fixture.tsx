@@ -22,7 +22,7 @@ import { approvalInboxResponse } from "./approvals-api";
  * tool's JSON with the line and the envelope the server puts around every app answer, its refusal,
  * or nothing yet. A delete waiting on the person is the approval card the transcript draws in its
  * place (`InlineApproval`), from the approvals API as the server answers it, with the preview the
- * server worked out (`routines-chat-tools.ts`).
+ * server worked out.
  */
 setCurrentOrganization("default");
 queryClient.setDefaultOptions({
