@@ -766,6 +766,7 @@ jobs:
             app/tests/admin-request-notify-layout.test.tsx
             app/tests/admin-switches-at-once-browser.test.tsx
             app/tests/agent-orb-zoom.test.tsx
+            app/tests/ai-connection-at-once-browser.test.tsx
             app/tests/another-account-layout.test.tsx
             app/tests/app-access-press.test.tsx
             app/tests/app-account-presses-browser.test.tsx
@@ -837,6 +838,7 @@ jobs:
             app/tests/first-message-thinking.test.tsx
             app/tests/free-runs-heads-up-layout.test.tsx
             app/tests/group-conversation-gutter.test.tsx
+            app/tests/group-people-at-once-browser.test.tsx
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
