@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
+import { AppsSections, SkillsSections } from "@/components/bot-profile/access";
 import { PageSection, PageShell } from "@/components/layout/page-shell";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -18,10 +19,12 @@ import { RoutineRoutePage } from "@/components/routines/routine-page";
 import { LearningReview } from "@/components/settings/learning-review";
 import { SettingsSidebar } from "@/components/settings/settings-sidebar";
 import { ThisComputerSections } from "@/components/settings/this-computer-sections";
+import { SkillAgents } from "@/components/skills/skill-agents";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { skillListQueryOptions } from "@/lib/skills/queries";
 import { queryClient } from "@/query-client";
 import { LearningPage } from "@/routes/_authed/admin/learning";
 
@@ -30,6 +33,8 @@ import { LearningPage } from "@/routes/_authed/admin/learning";
  * bundle and load in a browser, each in a frame like the app's own:
  *
  * - `/bots/planner/setup`: a Bot's Setup, with its key for tools and the Bots it can ask;
+ * - `/bots/expenses/access`: a Bot's Skills and access, with Your apps and Your skills;
+ * - `/skills/tide-report`: a skill's page, with the Bots of yours that carry it;
  * - `/routines/schedules/routine-1`: a routine's page, with Run now;
  * - `/skills`: the Learning part of Skills, with Learn now, a proposal to approve and Approve new
  *   skills automatically;
@@ -75,6 +80,30 @@ if (location.pathname.startsWith("/settings/computer"))
         return text === "" ? null : JSON.parse(text);
       },
     };
+
+/** A Bot's Skills and access, drawn from the Bot as it is read, as its page draws them. */
+function Access({ agentId }: { agentId: string }) {
+  const agent = useQuery(agentQueryOptions(agentId));
+  if (!agent.data) return null;
+  return (
+    <>
+      <AppsSections agent={agent.data} />
+      <SkillsSections agent={agent.data} />
+    </>
+  );
+}
+
+/** A skill's Bots, with which carry it from the skills list, as the skill's page reads it. */
+function SkillBots({ slug }: { slug: string }) {
+  const skills = useQuery(skillListQueryOptions());
+  const skill = skills.data?.find((each) => each.slug === slug);
+  if (!skill) return null;
+  return (
+    <PageSection title="Bots">
+      <SkillAgents grantedTo={skill.grantedTo} slug={skill.slug} />
+    </PageSection>
+  );
+}
 
 /** A Bot's key for tools, drawn from the Bot as it is read, as Setup draws it. */
 function KeyForTools({ agentId }: { agentId: string }) {
@@ -141,6 +170,28 @@ const router = createRouter({
             <PageShell title="Setup">
               <KeyForTools agentId="planner" />
               <HandoffPanel agentId="planner" />
+            </PageShell>
+          </div>
+        ),
+      }),
+      createRoute({
+        getParentRoute: () => authedRoute,
+        path: "/bots/$agentId/access",
+        component: () => (
+          <div className="h-svh overflow-auto bg-background text-foreground">
+            <PageShell title="Skills and access">
+              <Access agentId="expenses" />
+            </PageShell>
+          </div>
+        ),
+      }),
+      createRoute({
+        getParentRoute: () => authedRoute,
+        path: "/skills/$slug",
+        component: () => (
+          <div className="h-svh overflow-auto bg-background text-foreground">
+            <PageShell title="Tide report">
+              <SkillBots slug="tide-report" />
             </PageShell>
           </div>
         ),

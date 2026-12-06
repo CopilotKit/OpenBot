@@ -1,11 +1,7 @@
-import { IconArrowsExchange, IconBolt, IconLock } from "@/components/icons";
-import {
-  useMutation,
-  useMutationState,
-  useQuery,
-} from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { IconArrowsExchange, IconBolt, IconLock } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,

@@ -65,9 +65,10 @@ test("a conversation marked read is done on the server's answer, with the badge'
   ]);
   expect(settled).toBe("done");
   // The badge is read again all the same, after the mark.
-  expect(asked.filter((line) => line === `GET ${BOT_ATTENTION_PATH}`)).toEqual(
-    [`GET ${BOT_ATTENTION_PATH}`, `GET ${BOT_ATTENTION_PATH}`],
-  );
+  expect(asked.filter((line) => line === `GET ${BOT_ATTENTION_PATH}`)).toEqual([
+    `GET ${BOT_ATTENTION_PATH}`,
+    `GET ${BOT_ATTENTION_PATH}`,
+  ]);
   attention.release();
   await done;
   stop();
