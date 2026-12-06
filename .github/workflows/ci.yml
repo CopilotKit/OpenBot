@@ -869,6 +869,7 @@ jobs:
             app/tests/people-at-once-browser.test.tsx
             app/tests/people-lists.test.tsx
             app/tests/plan-notices-layout.test.tsx
+            app/tests/presses-at-once-browser.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/queue-send-now-layout.test.tsx
             app/tests/queued-send-busy-browser.test.tsx
