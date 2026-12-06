@@ -16,6 +16,10 @@ import {
   personalSettingsApprovalBodies,
   personalSettingsToolCards,
 } from "./settings-tool-cards-personal";
+import {
+  skillsSettingsApprovalBodies,
+  skillsSettingsToolCards,
+} from "./settings-tool-cards-skills";
 
 /** Every settings card, by tool name. */
 const CARDS: Readonly<Record<string, SettingsToolCard>> = {
@@ -23,12 +27,14 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...personalSettingsToolCards,
   ...adminSettingsToolCards,
   ...modelSettingsToolCards,
+  ...skillsSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
 const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...personalSettingsApprovalBodies,
   ...adminSettingsApprovalBodies,
+  ...skillsSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */
