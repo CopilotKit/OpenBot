@@ -202,11 +202,31 @@ export async function askRunGoing(
 }
 
 /**
- * How a run this browser stopped hearing turned out, as the server keeps it: it finished, it stopped
- * part way (failed, was stopped, or stopped to ask somebody), it has no ending yet (`going`: still
- * running, or ended without saying how), or the server can't say.
+ * How a run this browser stopped hearing turned out, as the server keeps it: it finished, it waits on
+ * the person (it ended to ask them: an approval, a question), it stopped part way (failed, or was
+ * stopped), it has no ending yet (`going`: still running, or ended without saying how), or the server
+ * can't say.
+ *
+ * WAITING IS NOT STOPPED. Found in the side by side with Claude (OpenBot Cloud, 2026-12-04): a Bot
+ * asked to set a highlight on a sheet, the card asked the person, and while it waited the conversation
+ * said "The Bot stopped before it finished" with Carry on. The server keeps a run that ended to ask a
+ * person as `interrupted` (getConversationRun), and this page read that as a run that stopped. The
+ * card on the screen is the turn's state then; when the person answers, the server carries it on.
  */
-export type RunEnding = "finished" | "stopped" | "going" | "unknown";
+export type RunEnding =
+  | "finished"
+  | "waiting"
+  | "stopped"
+  | "going"
+  | "unknown";
+
+/**
+ * Whether a run ended without stopping part way: it answered, or it waits on the person. Neither is
+ * said to have stopped, and neither gets Carry on.
+ */
+export function endedWhole(ending: RunEnding): boolean {
+  return ending === "finished" || ending === "waiting";
+}
 
 /**
  * NO RUN GOING IS NOT THE SAME AS A RUN THAT STOPPED. Found on OpenBot Cloud in a phone's web view:
@@ -340,12 +360,9 @@ export async function askRunEnding(
       if (answered === null) return "no answer";
       const outcome = answered.run.outcome;
       if (outcome === "succeeded") return "finished";
-      if (
-        outcome === "failed" ||
-        outcome === "cancelled" ||
-        outcome === "interrupted"
-      )
-        return "stopped";
+      // It stopped to ask a person (an approval, a missing value): the turn waits on them.
+      if (outcome === "interrupted") return "waiting";
+      if (outcome === "failed" || outcome === "cancelled") return "stopped";
       // Going still, or ended without saying how; any other word is one this app doesn't know.
       return outcome === null ? "none" : "unknown";
     } catch (error) {

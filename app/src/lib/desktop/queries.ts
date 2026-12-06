@@ -74,6 +74,11 @@ export type DesktopAppUpdate = {
    * before the app starts on it, and absent from a desktop app older than the field.
    */
   ready?: UpdateReadiness | null;
+  /**
+   * True when Update and restart asks to move to Applications first, in the desktop app's own
+   * dialog: it is open from its disk image. Absent from a desktop app older than the field.
+   */
+  movesFirst?: boolean;
 };
 
 /**

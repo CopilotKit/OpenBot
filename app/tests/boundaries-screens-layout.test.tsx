@@ -877,9 +877,13 @@ describe.skipIf(!asked)("Boundaries on Cedar", () => {
               .scrollIntoViewIfNeeded();
             await still(page);
             await look(page, `boundaries-new-own-${tag}`);
-            // A template already in place, kept in either language, is not offered twice.
+            // A template already in place, kept in either language, is not offered twice: its
+            // choice under Start from can't be pressed, and it is the only one.
+            const startFrom = page.locator("section", {
+              has: page.getByRole("heading", { name: "Start from" }),
+            });
             expect(
-              await page.getByText("Already one of your rules.").count(),
+              await startFrom.getByRole("button", { disabled: true }).count(),
             ).toBe(1);
 
             await page.getByText("Describe it in words").click();

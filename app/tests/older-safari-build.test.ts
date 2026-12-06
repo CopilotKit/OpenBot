@@ -48,6 +48,19 @@ import { test } from "./renderer-crash";
  * what the build makes of every lookbehind. Reading the built chunks' regular expressions covers
  * both: ours and every dependency's.
  *
+ * FOUND IN POSTHOG TOO. In OpenBot Desktop 1.2.11, on a Mac whose Safari was older than 17, pressing
+ * Add custom MCP did nothing: "TypeError: URL.canParse is not a function", from the form's check of
+ * the address, and "Error: async function passed to sync validator" from the form, because Zod
+ * retries a check that threw as an asynchronous one and TanStack Form refuses that on submit. Admin's
+ * Apps page called it as it drew, too. `build.target` rewrites newer syntax but adds no function a
+ * browser lacks (Vite's build options), so the build shipped `URL.canParse` (Safari 17),
+ * `Promise.withResolvers` and `AbortSignal.any` (Safari 17.4) as they were written. So, also:
+ *
+ *   - no chunk calls a built-in function newer than Safari 16.0 (`NEWER_THAN_SAFARI_16`), except
+ *     the few dependency calls `DEPENDENCY_CALLS` names with why each is left;
+ *   - with those functions taken away, as Safari 16.0 has them, Admin's Apps page draws, and Add
+ *     custom MCP checks an address and says what is wrong with it.
+ *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/older-safari-build.test.ts
  *
  * It runs `vite build` first (about a minute); OPENBOT_APP_DIST=<dir> uses a build already made.
@@ -181,6 +194,121 @@ export function refusedInBuild(dist: string): Refused[] {
   }
   return refused;
 }
+
+/**
+ * Built-in functions Safari 16.0 doesn't have, and the Safari that first has them. Each is called as
+ * `Owner.name(…)`, which a built chunk keeps as written, so a call can be found by reading it. (A
+ * method on a value, such as a Set's `union`, can't be told from anybody's own method that way.)
+ */
+export const NEWER_THAN_SAFARI_16: Record<string, string> = {
+  "URL.canParse": "Safari 17",
+  "URL.parse": "Safari 18",
+  "Promise.withResolvers": "Safari 17.4",
+  "Promise.try": "Safari 18.2",
+  "AbortSignal.any": "Safari 17.4",
+  "Object.groupBy": "Safari 17.4",
+  "Map.groupBy": "Safari 17.4",
+  "Array.fromAsync": "Safari 16.4",
+  "RegExp.escape": "Safari 18.2",
+  "Iterator.from": "Safari 18.4",
+  "Uint8Array.fromBase64": "Safari 18.2",
+  "Uint8Array.fromHex": "Safari 18.2",
+};
+
+/** A call in a built chunk to a function Safari 16.0 doesn't have, and the code around it. */
+type NewerCall = { chunk: string; call: string; needs: string; around: string };
+
+/**
+ * Dependencies' calls that are left as they are, each matched by the code around it and kept only
+ * while it is there: any other call fails, so a new one is looked at before it ships.
+ */
+const DEPENDENCY_CALLS: { call: string; around: RegExp; why: string }[] = [
+  {
+    // @braintree/sanitize-url (Mermaid's): reached only for an http(s) address written without "//".
+    call: "URL.canParse",
+    around: /BLANK_URL/,
+    why: "Mermaid's link cleaner, only for an http: or https: address with no //",
+  },
+  {
+    // Mermaid's use-case and Cynefin diagrams, finding ids used twice.
+    call: "Object.groupBy",
+    around: /Object\.fromEntries\(Object\.entries\(/,
+    why: "Mermaid's use-case and Cynefin diagrams only",
+  },
+];
+
+/** Every call `code` makes to a function in `NEWER_THAN_SAFARI_16`, outside a `try`. */
+function newerCallsIn(code: string): { call: string; at: number }[] {
+  const found: { call: string; at: number }[] = [];
+  const program = acorn.parse(code, {
+    ecmaVersion: "latest",
+    sourceType: "module",
+  }) as unknown as Node;
+  const walk = (node: Node, probe: boolean) => {
+    if (
+      node.type === "CallExpression" &&
+      isNode(node.callee) &&
+      node.callee.type === "MemberExpression" &&
+      !node.callee.computed &&
+      isNode(node.callee.object) &&
+      node.callee.object.type === "Identifier" &&
+      isNode(node.callee.property) &&
+      node.callee.property.type === "Identifier" &&
+      !probe
+    ) {
+      const call = `${node.callee.object.name}.${node.callee.property.name}`;
+      if (call in NEWER_THAN_SAFARI_16)
+        found.push({ call, at: node.start as number });
+    }
+    for (const [key, value] of Object.entries(node)) {
+      const inside = probe || (node.type === "TryStatement" && key === "block");
+      if (Array.isArray(value)) {
+        for (const child of value) if (isNode(child)) walk(child, inside);
+      } else if (isNode(value)) walk(value, inside);
+    }
+  };
+  walk(program, false);
+  return found;
+}
+
+/** Every call in the built app to a function Safari 16.0 doesn't have, but `DEPENDENCY_CALLS`. */
+export function newerCallsInBuild(dist: string): NewerCall[] {
+  const calls: NewerCall[] = [];
+  const assets = join(dist, "assets");
+  for (const chunk of readdirSync(assets).filter((name) =>
+    name.endsWith(".js"),
+  )) {
+    const code = readFileSync(join(assets, chunk), "utf8");
+    for (const { call, at } of newerCallsIn(code)) {
+      const around = code.slice(Math.max(0, at - 400), at + 200);
+      if (
+        DEPENDENCY_CALLS.some(
+          (known) => known.call === call && known.around.test(around),
+        )
+      )
+        continue;
+      calls.push({
+        chunk,
+        call,
+        needs: NEWER_THAN_SAFARI_16[call] ?? "",
+        around: code.slice(at, at + 120),
+      });
+    }
+  }
+  return calls;
+}
+
+/*
+ * SAFARI 16.0'S BUILT-IN FUNCTIONS, IN A CURRENT ENGINE: each one in `NEWER_THAN_SAFARI_16` taken
+ * away before any of the page's code runs, so calling it throws "… is not a function" as it does
+ * there. Kept as a string: it runs in the page, not here.
+ */
+const SAFARI_16_FUNCTIONS = `(() => {
+  for (const name of ${JSON.stringify(Object.keys(NEWER_THAN_SAFARI_16))}) {
+    const [owner, method] = name.split(".");
+    if (globalThis[owner]) delete globalThis[owner][method];
+  }
+})();`;
 
 /*
  * SAFARI 16.0'S REGULAR EXPRESSIONS, IN A CURRENT ENGINE. Before 16.4, WebKit refused a lookbehind
@@ -355,7 +483,7 @@ afterAll(async () => {
 
 type Opened = { page: Page; errors: string[] };
 
-/** A page of the built app in `engine`, with Safari 16.0's regular expressions. */
+/** A page of the built app in `engine`, with Safari 16.0's regular expressions and functions. */
 async function open(
   engine: "chromium" | "webkit",
   path: string,
@@ -368,13 +496,14 @@ async function open(
   });
   const page = await context.newPage();
   const errors: string[] = [];
+  await page.addInitScript({ content: SAFARI_16_FUNCTIONS });
   await page.addInitScript({ content: SAFARI_16_REGEXP });
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
   page.on("console", (message) => {
     const text = message.text();
     if (
       message.type() === "error" &&
-      /Invalid regular expression|invalid group specifier|uninitialized variable/i.test(
+      /Invalid regular expression|invalid group specifier|uninitialized variable|is not a function|sync validator/i.test(
         text,
       )
     )
@@ -416,6 +545,10 @@ describe.skipIf(!asked)("the built app in Safari 16.0", () => {
     expect(refusedInBuild(dist)).toEqual([]);
   }, 120_000);
 
+  test("no chunk calls a built-in function Safari 16.0 doesn't have", () => {
+    expect(newerCallsInBuild(dist)).toEqual([]);
+  }, 120_000);
+
   for (const engine of engines) {
     test(`an Admin page draws with Safari 16.0's regular expressions, ${engine}`, async () => {
       const opened = await open(engine, "/admin/people");
@@ -432,6 +565,39 @@ describe.skipIf(!asked)("the built app in Safari 16.0", () => {
         await drawn(opened, "Apps", "connections", engine);
       } finally {
         await opened.page.context().close();
+      }
+    }, 90_000);
+
+    test(`Admin's Apps page draws with Safari 16.0's functions, ${engine}`, async () => {
+      const opened = await open(engine, "/admin/plugins");
+      try {
+        await drawn(opened, "Only approved connectors", "admin-apps", engine);
+      } finally {
+        await opened.page.context().close();
+      }
+    }, 90_000);
+
+    test(`Add custom MCP checks the address with Safari 16.0's functions, ${engine}`, async () => {
+      const opened = await open(engine, "/connections/new");
+      const { page, errors } = opened;
+      try {
+        await page.getByLabel("Name").fill("Figma");
+        await page.getByLabel("Server address").fill("mcp.figma.com/mcp");
+        await page.getByRole("button", { name: "Add custom MCP" }).click();
+        await drawn(
+          opened,
+          "Enter the full address, starting with https://.",
+          "add-custom-mcp",
+          engine,
+        );
+        await page.getByLabel("Server address").fill("ftp://mcp.figma.com/mcp");
+        await page.getByRole("button", { name: "Add custom MCP" }).click();
+        await page
+          .getByText("Enter a web address that starts with https://.")
+          .waitFor({ timeout: 30_000 });
+        expect(errors).toEqual([]);
+      } finally {
+        await page.context().close();
       }
     }, 90_000);
 

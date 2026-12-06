@@ -29,6 +29,7 @@ import {
   channelSearchInfiniteQueryOptions,
   isChannelSearchable,
   normalizeChannelSearch,
+  routineSpokeLast,
 } from "@/lib/channels/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
@@ -236,6 +237,7 @@ function ChannelRow({
         pinned={channel.pinned}
         canRename={channel.canRename ?? false}
         unread={unread}
+        routine={routineSpokeLast(channel)}
         // A turn running, work the conversation waits on (a hop, a routine), or a task it handed out.
         busy={isWorking(channel, delegating)}
         status={workStatus(channel, delegating) ?? undefined}

@@ -492,11 +492,17 @@ export function RecordingBar({
   recording,
   children,
   words = RECORD_WORDS,
+  variant = "default",
 }: {
   recording: Recording;
   children?: ReactNode;
   /** What the button, its popover and the button that starts say: a Bot's browser says Teach (`TEACH_WORDS`). */
   words?: RecordingWords;
+  /**
+   * How Record is drawn at rest: solid where it is the toolbar's one action, quiet (`ghost`) where another action
+   * beside it is the one to see, as Take control and Hand back are in a Bot's browser.
+   */
+  variant?: "default" | "ghost";
 }) {
   const [naming, setNaming] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -529,7 +535,7 @@ export function RecordingBar({
   return (
     <Popover onOpenChange={setNaming} open={naming}>
       <PopoverTrigger
-        className={buttonVariants({ size: "sm" })}
+        className={buttonVariants({ size: "sm", variant })}
         disabled={recording.starting}
       >
         <IconPlayerRecordFilled data-icon="inline-start" />

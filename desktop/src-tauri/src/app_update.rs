@@ -622,6 +622,11 @@ pub struct Status {
     pub updates_itself: bool,
     /// How ready the offered version is to install (`Readiness`), when OpenBot has started on it.
     pub ready: Option<Readiness>,
+    /// Whether Update and restart asks to move to Applications first, in a native dialog
+    /// (`app_location`): OpenBot is open from its disk image or a translocated copy. Until the
+    /// person moves it nothing downloads, so a page keeps Update and restart as it was, and the
+    /// dialog says how it went.
+    pub moves_first: bool,
 }
 
 /// What to offer, given what the feed said and what this person closed.
@@ -638,6 +643,7 @@ pub fn status(
     current: &Version,
     config: Option<&Path>,
     updates_itself: bool,
+    moves_first: bool,
 ) -> Status {
     let installing = known.installing.lock().unwrap().clone();
     let newer = known.newer();
@@ -653,6 +659,7 @@ pub fn status(
         current: current.to_string(),
         installing,
         updates_itself,
+        moves_first,
     }
 }
 
@@ -1097,7 +1104,7 @@ mod tests {
         let config = crate::test_support::temp_root("app-update-dismissed");
         let known = Known::default();
         known.record(&Ok(Some(v("0.3.2"))));
-        let shown = |known: &Known| status(known, &v("0.3.1"), Some(&config), true).version;
+        let shown = |known: &Known| status(known, &v("0.3.1"), Some(&config), true, false).version;
         assert_eq!(shown(&known).as_deref(), Some("0.3.2"));
 
         dismiss(&config, &v("0.3.2")).unwrap();
@@ -1171,7 +1178,7 @@ mod tests {
         known.begin_install();
         known.downloaded(50, Some(200));
         known.downloaded(50, None);
-        let shown = status(&known, &v("0.3.1"), Some(&config), true);
+        let shown = status(&known, &v("0.3.1"), Some(&config), true, false);
         assert_eq!(shown.version.as_deref(), Some("0.3.2"));
         assert_eq!(
             shown.installing,
@@ -1182,12 +1189,12 @@ mod tests {
             })
         );
         known.restarting();
-        assert!(status(&known, &v("0.3.1"), Some(&config), true)
+        assert!(status(&known, &v("0.3.1"), Some(&config), true, false)
             .installing
             .is_some_and(|i| i.restarting));
         known.end_install();
         assert_eq!(
-            status(&known, &v("0.3.1"), Some(&config), true).version,
+            status(&known, &v("0.3.1"), Some(&config), true, false).version,
             None
         );
         let _ = std::fs::remove_dir_all(&config);
@@ -1199,7 +1206,7 @@ mod tests {
     fn the_offer_says_how_ready_the_offered_version_is() {
         let known = Known::default();
         known.record(&Ok(Some(v("0.3.2"))));
-        assert_eq!(status(&known, &v("0.3.1"), None, true).ready, None);
+        assert_eq!(status(&known, &v("0.3.1"), None, true, false).ready, None);
         known.readying(
             &v("0.3.2"),
             Readiness::Preparing {
@@ -1207,7 +1214,7 @@ mod tests {
                 total: 100,
             },
         );
-        let shown = status(&known, &v("0.3.1"), None, true);
+        let shown = status(&known, &v("0.3.1"), None, true, false);
         assert_eq!(
             shown.ready,
             Some(Readiness::Preparing {
@@ -1221,11 +1228,11 @@ mod tests {
         );
         known.readying(&v("0.3.2"), Readiness::Ready);
         assert_eq!(
-            serde_json::to_value(status(&known, &v("0.3.1"), None, true)).unwrap()["ready"],
+            serde_json::to_value(status(&known, &v("0.3.1"), None, true, false)).unwrap()["ready"],
             serde_json::json!({"state": "ready"})
         );
         known.record(&Ok(Some(v("0.3.3"))));
-        assert_eq!(status(&known, &v("0.3.1"), None, true).ready, None);
+        assert_eq!(status(&known, &v("0.3.1"), None, true, false).ready, None);
         known.not_ready();
         assert_eq!(known.readiness(&v("0.3.2")), None);
     }
@@ -1421,7 +1428,7 @@ mod tests {
         assert_eq!(known.newer(), Some(v("0.3.3")));
         // The banner still keeps the person's close.
         assert_eq!(
-            status(&known, &v("0.3.2"), Some(&config), true).version,
+            status(&known, &v("0.3.2"), Some(&config), true, false).version,
             None
         );
         let _ = std::fs::remove_dir_all(&config);
@@ -1450,7 +1457,7 @@ mod tests {
     #[test]
     fn the_status_says_whether_this_build_updates_itself() {
         let internal = v("0.3.2-internal.731.gabc1234");
-        let fixed = status(&Known::default(), &internal, None, false);
+        let fixed = status(&Known::default(), &internal, None, false, false);
         assert_eq!(
             serde_json::to_value(&fixed).unwrap(),
             serde_json::json!({
@@ -1459,11 +1466,18 @@ mod tests {
                 "installing": null,
                 "updatesItself": false,
                 "ready": null,
+                "movesFirst": false,
             })
         );
-        let release = status(&Known::default(), &v("0.3.2"), None, true);
+        let release = status(&Known::default(), &v("0.3.2"), None, true, false);
         assert_eq!(
             serde_json::to_value(&release).unwrap()["updatesItself"],
+            serde_json::json!(true)
+        );
+        // Open from its disk image, Update and restart asks to move to Applications first.
+        let on_image = status(&Known::default(), &v("0.3.2"), None, true, true);
+        assert_eq!(
+            serde_json::to_value(&on_image).unwrap()["movesFirst"],
             serde_json::json!(true)
         );
     }

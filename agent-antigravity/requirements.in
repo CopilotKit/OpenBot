@@ -1,0 +1,6 @@
+# The packages this Bot asks for. requirements.txt is this file compiled, every package at one
+# version with its hashes, and is all the image and CI install, so nothing PyPI releases reaches
+# either until the lock is compiled again: scripts/python-locks.sh agent-antigravity
+ag-ui-antigravity
+fastapi
+uvicorn[standard]

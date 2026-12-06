@@ -23,6 +23,16 @@ import { test } from "./renderer-crash";
  *    reported.
  * 3. OpenBot's own Trusted Types refusals on that same page still are, in its window and in a frame.
  *
+ * AND A REPORT SAYS WHERE IT HAPPENED, WITHOUT THE ADDRESS. React's `NotFoundError` from
+ * `insertBefore` and `removeChild` reached PostHog from Cloud and from Desktop installs in China,
+ * Brazil and Japan from 3 December 2026, with nothing to say whether a page translator had rewritten
+ * the page or which screen it was. So, on a Bot's page with an ID, a query and a fragment in its
+ * address, a screen that throws is reported with:
+ *
+ * 4. the route's pattern, the page's language, whether it was translated (as Google Translate marks
+ *    `<html>`), the browser's language, and the browser and operating system; and none of the
+ *    address.
+ *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/app-error-reporting-browser.test.ts
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -61,6 +71,9 @@ const CLOUDFLARE_FILE =
   "/cdn-cgi/challenge-platform/h/g/scripts/jsd/orchestrate.js";
 
 function html(which: string): string {
+  if (which === "translated" || which === "untranslated")
+    // As Google Translate leaves a page it translated into Japanese: `lang` and a class on `<html>`.
+    return `<!doctype html><html ${which === "translated" ? 'lang="ja" class="translated-ltr"' : 'lang="en"'}><head><meta charset="utf-8">${cspMeta()}</head><body><div id="root"></div><script type="module" src="/context.js"></script></body></html>`;
   const cloudflare =
     which === "cloudflare"
       ? `<script defer src="${CLOUDFLARE_FILE}"></script>${CLOUDFLARE_SCRIPT}`
@@ -72,14 +85,12 @@ function html(which: string): string {
 let files: Map<string, string>;
 const browsers = new Map<string, Browser>();
 
-beforeAll(async () => {
-  if (!asked) return;
+/** A fixture bundled as the app's page loads it, served as `/<name>.js`. */
+async function bundle(fixture: string, name: string) {
   const built = await Bun.build({
-    entrypoints: [
-      join(import.meta.dir, "app-error-reporting-browser.fixture.ts"),
-    ],
+    entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
-    naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },
+    naming: { entry: `${name}.[ext]`, asset: "[name].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [
       {
@@ -98,8 +109,16 @@ beforeAll(async () => {
     ],
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
+  return built.outputs;
+}
+
+beforeAll(async () => {
+  if (!asked) return;
   files = new Map();
-  for (const output of built.outputs)
+  for (const output of [
+    ...(await bundle("app-error-reporting-browser.fixture.ts", "fixture")),
+    ...(await bundle("app-error-context-browser.fixture.tsx", "context")),
+  ])
     files.set(`/${basename(output.path)}`, await output.text());
   const playwright = await import("playwright-core");
   for (const engine of engines) {
@@ -121,16 +140,18 @@ type Report = {
   type: string;
   message: string;
   stack?: string;
-};
+} & Record<string, unknown>;
 
 /** The page for `which`, and every report it sends, in the order it sends them. */
 async function open(
   engine: string,
   which: string,
+  address = `/sign?case=${which}`,
 ): Promise<{ page: Page; reports: Report[] }> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
-  const page = await browser.newPage();
+  // A person in Brazil, whose browser prefers Brazilian Portuguese.
+  const page = await browser.newPage({ locale: "pt-BR" });
   const reports: Report[] = [];
   await page.route(`${ORIGIN}/**`, (route) => {
     const request = route.request();
@@ -152,9 +173,13 @@ async function open(
     if (path.includes(".")) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({ contentType: "text/html", body: html(which) });
   });
-  await page.goto(`${ORIGIN}/sign?case=${which}`);
+  await page.goto(`${ORIGIN}${address}`);
   return { page, reports };
 }
+
+/** A Bot's address, with what may never reach a report: its ID, a query and a fragment. */
+const BOT_ID = "bot_8f3a9c2e";
+const BOT_ADDRESS = `/bots/${BOT_ID}?q=private-search#section-2`;
 
 /** Wait for a report whose message is `message`, then every report sent before it. */
 async function reportsUpTo(
@@ -225,6 +250,55 @@ describe.skipIf(!asked)("Errors the page did not handle", () => {
         }
         expect(inWindow?.message).toMatch(/TrustedScript/);
         expect(inFrame?.message).toMatch(/TrustedHTML/);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`${engine}: a report says the route's pattern, the languages, a translated page and the browser, and never the address`, async () => {
+      const { page, reports } = await open(engine, "translated", BOT_ADDRESS);
+      try {
+        const [report] = await reportsUpTo(
+          reports,
+          "Failed to draw the Bot's page",
+        );
+        expect(report).toMatchObject({
+          source: "error_boundary",
+          type: "TypeError",
+          route: "/bots/$botId",
+          pageLanguage: "ja",
+          pageTranslated: true,
+          browserLanguage: "pt-BR",
+        });
+        // The engine as Bowser reads it, from client hints in Chromium and the string in WebKit.
+        expect(String(report?.browserName)).toMatch(
+          engine === "chromium" ? /^Chrom/ : /^Safari$/,
+        );
+        expect(String(report?.browserVersion)).toMatch(/^\d+$/);
+        expect(String(report?.osName)).toMatch(/^(Linux|macOS|Windows)$/);
+        // Nothing of the address: not the ID, the query, the fragment or the host. The stack names
+        // the script it ran in, which the server cuts to its path.
+        const { stack: _stack, ...said } = report ?? {};
+        const text = JSON.stringify(said);
+        for (const never of [BOT_ID, "private-search", "section-2", ORIGIN])
+          expect(text).not.toContain(never);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`${engine}: a page nobody translated is reported as not translated`, async () => {
+      const { page, reports } = await open(engine, "untranslated", BOT_ADDRESS);
+      try {
+        const [report] = await reportsUpTo(
+          reports,
+          "Failed to draw the Bot's page",
+        );
+        expect(report).toMatchObject({
+          route: "/bots/$botId",
+          pageLanguage: "en",
+          pageTranslated: false,
+        });
       } finally {
         await page.close();
       }

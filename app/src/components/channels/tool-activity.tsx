@@ -26,6 +26,7 @@ import {
   ownToolLabel,
   readToolName,
 } from "@openbot/shared/tool-name";
+import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -50,7 +51,6 @@ import {
   IconFilePlus,
   IconFileText,
   IconFolder,
-  IconLoader2,
   IconPlug,
   IconSearch,
   IconSend,
@@ -65,6 +65,18 @@ import {
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
 import { settingsToolCardFor } from "@/components/settings-tools/settings-tool-card";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useOverflows } from "@/hooks/use-overflows";
 import { appsQueryOptions } from "@/lib/apps/queries";
 import { readOutcome } from "@/lib/computers/activity";
@@ -134,8 +146,9 @@ export type TranscriptItem = VisibleChatItem | ToolGroup;
  * A coding harness's reads and searches fold too, though the app draws them, because Claude Code
  * folds them: a run of Read, Grep, Glob and plain `ls`, `cat` or `grep` commands is one line saying
  * "Read 3 files and searched for 2 patterns" (its changelog, 2.1.0 to 2.1.89). Its edits, writes,
- * other commands and plan keep their own rows, as they do there. A single call on its own keeps its own line; one browser step is still a group, as it
- * always was, so the row does not change shape when the second step arrives.
+ * other commands and plan keep their own rows, as they do there. A single call on its own keeps its
+ * own line, but one browser step, or one step on an app, is drawn as a group from the start, so the
+ * row does not change shape when the second step arrives (`drawnAsSteps`, chat-transcript.tsx).
  *
  * `isDrawn` says which tools the app draws itself; the transcript reads it from `useDrawnTool`.
  *
@@ -163,6 +176,14 @@ export function groupToolSteps(
     // Nothing happened, and the Bot looks and goes again: not a step to show (`awaitingFreshLook`).
     if (item.kind === "tool" && awaitingFreshLook(item)) continue;
     if (item.kind === "tool" && foldable(item, isDrawn)) {
+      /*
+       * SUBTASKS RUN IN A ROW OF THEIR OWN. A subtask works for minutes, with steps of its own, and
+       * the person follows it and steps into it; folded into a run's line with a search and two app
+       * calls it was a line of progress under that line that couldn't be opened. Subtasks the Bot
+       * starts together are one row of their own (`SubtaskRows`); its other steps are another.
+       */
+      const [head] = run;
+      if (head && isSubtaskCall(head) !== isSubtaskCall(item)) close();
       run.push(item);
       continue;
     }
@@ -276,6 +297,11 @@ function foldable(item: ToolItem, isDrawn: (name: string) => boolean): boolean {
 }
 
 const NOTHING_DRAWN: readonly { name: string }[] = [];
+
+/** Whether a call is a subtask the Bot handed to a subagent. */
+export function isSubtaskCall(item: ToolItem): boolean {
+  return item.toolCall.function.name === SUBAGENT_TOOL;
+}
 
 /**
  * Whether the app draws a tool itself, read from CopilotKit's own renderer registry.
@@ -541,21 +567,37 @@ export function stepDetails(step: ToolItem): StepDetails {
   return detailsOf(step, new Map());
 }
 
+/** An app's name from its key: as it was added here (`useAppName`), or its key in words. */
+export type AppName = (appId: string) => string;
+
 /**
  * `stepDetails`, naming a folder step's folder from the conversation's folder names. `live`: the
  * steps' turn is still going. Once it is over, a command with no answer was stopped under way.
+ * `appName`: an app step's app, by the name it was added under (`useAppName`).
  */
 export function stepDetailsIn(
   folders: FolderNames,
   live = true,
+  appName: AppName = connectorName,
 ): (step: ToolItem) => StepDetails {
-  return (step) => detailsOf(step, folders, live);
+  return (step) => detailsOf(step, folders, live, appName);
+}
+
+/**
+ * The words beside an app's action, with the app said by its name: `readToolName` names it from its
+ * key ("Googlecalendar"), which only the apps added here know as "Google Calendar".
+ */
+function appDetail(detail: string, appId: string, appName: AppName): string {
+  return detail === appId || detail === connectorName(appId)
+    ? appName(appId)
+    : detail;
 }
 
 function detailsOf(
   step: ToolItem,
   folders: FolderNames,
   live = true,
+  appName: AppName = connectorName,
 ): StepDetails {
   if (cutOffStep(step.result)) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
@@ -565,7 +607,7 @@ function detailsOf(
       subtask: _subtask,
       terminal: _terminal,
       ...details
-    } = detailsOf(underWay, folders);
+    } = detailsOf(underWay, folders, true, appName);
     return {
       ...details,
       // A subtask's own row reads its result; a cut-off one has none, so it is an ordinary step.
@@ -654,7 +696,8 @@ function detailsOf(
   if (name === READ_RESULT_PART) {
     // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
     const app = appOfRead(args);
-    const detail = partRead(args, part);
+    // Its app is its logo (`AppMark`), as on every app step: "List events, part 2 of 3".
+    const detail = partRead(args, part, appName, false);
     return {
       ...outcome,
       label: readToolName(name, outcome.pending).label,
@@ -663,7 +706,7 @@ function detailsOf(
       inputs: [],
       pages: 0,
       ...(app
-        ? { kind: "connector", connector: connectorName(app), appId: app }
+        ? { kind: "connector", connector: appName(app), appId: app }
         : { kind: "tool" }),
     };
   }
@@ -683,9 +726,13 @@ function detailsOf(
       pages: 0,
     };
   }
-  if (!name.startsWith("mcp__"))
+  if (!name.startsWith("mcp__")) {
+    // A tool search opens to the tools it found, in words, as its line of its own does.
+    const found =
+      name === SEARCH_TOOLS && !refused ? foundToolsInWords(answer) : undefined;
     return {
       ...outcome,
+      ...(found ? { output: found } : {}),
       kind: "tool",
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
@@ -697,6 +744,7 @@ function detailsOf(
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
+  }
 
   const [, server = "", ...rest] = name.split("__");
   const role = researchRoleOfTool(server, rest.join("__"));
@@ -738,16 +786,35 @@ function detailsOf(
       pages: Math.max(urls.length, 1),
     };
   }
+  // Words beside the action that were only the app's name go: the row's logo says it (`AppMark`).
+  const shown = detail ? appDetail(detail, server, appName) : undefined;
   return {
     ...base,
     kind: "connector",
-    ...(detail
-      ? { detail: detail === server ? connectorName(server) : detail }
-      : {}),
+    ...(shown && shown !== appName(server) ? { detail: shown } : {}),
     pages: 0,
-    connector: connectorName(server),
+    connector: appName(server),
     appId: server,
   };
+}
+
+/**
+ * The tools a search found, one to a line by the name a step gives each ("Send email on Gmail"). The
+ * search answers the model, naming each tool by the id it is offered under
+ * (`mcp__composio-gmail__GMAIL_SEND_EMAIL`), and the step opened to that answer as it was. Its line
+ * of its own (`ServerToolLine`) and its row in a list open to the same words.
+ */
+export function foundToolsInWords(
+  answer: string | undefined,
+): string | undefined {
+  const names = answer ? toolsFound(answer) : [];
+  if (names.length === 0) return undefined;
+  return names
+    .map((name) => {
+      const { label, detail } = readToolName(name);
+      return `- ${detail ? `${label} on ${detail}` : label}`;
+    })
+    .join("\n");
 }
 
 /**
@@ -783,18 +850,27 @@ function appOfRead(args: Record<string, unknown>): string | undefined {
   return prefix === "mcp" && server ? server : undefined;
 }
 
-/** The words beside a `read_result_part` step: see `readOf`. */
+/**
+ * The words beside a `read_result_part` step: see `readOf`. `withApp` false leaves the app out, for a
+ * row whose logo says it: "Get transcript, part 2 of 3".
+ */
 function partRead(
   args: Record<string, unknown>,
   part: { part?: number; parts?: number } | undefined,
+  appName: AppName,
+  withApp = true,
 ): string | undefined {
   const whole = readOf(args);
   const read = whole ? readToolName(whole) : undefined;
-  const named = read
-    ? read.detail
-      ? `${read.label} on ${read.detail}`
-      : read.label
+  const app = appOfRead(args);
+  const said = read?.detail
+    ? app
+      ? appDetail(read.detail, app, appName)
+      : read.detail
     : undefined;
+  // `withApp` false: the app is left out where its logo already says it (`AppMark`).
+  const on = withApp || !app || said !== appName(app) ? said : undefined;
+  const named = read ? (on ? `${read.label} on ${on}` : read.label) : undefined;
   const number =
     part?.part ??
     (typeof args.part === "number"
@@ -1225,35 +1301,20 @@ const ActivityApps = createContext<readonly ActivityApp[] | undefined>(
   undefined,
 );
 
-export function LiveConnectorStep({
-  appId,
-  label,
-}: {
-  appId: string;
-  label: string;
-}) {
+/**
+ * An app's name as it was added here ("Google Calendar"), read from the apps the transcript looked
+ * up for its icons (`ActivityAppMarks`), or its key in words until they are in.
+ *
+ * ONE NAME FOR AN APP ON EVERY ROW. An app's step was named from its key, so Google Calendar's
+ * finished steps read "Googlecalendar", while its step still running, drawn by a component of its
+ * own, read "Google Calendar". Every step now names its app here, running or done.
+ */
+export function useAppName(): AppName {
   const apps = useContext(ActivityApps);
-  const title =
-    apps?.find((app) => app.id === appId)?.title ?? connectorName(appId);
-  return (
-    <span
-      className="inline-flex min-w-0 items-center gap-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-sm leading-snug"
-      data-slot="live-connector-step"
-    >
-      <StepIcon appId={appId} kind="connector" />
-      <span className="min-w-0 break-words">
-        <span className="font-medium text-foreground">{title}</span>
-        <span aria-hidden className="mx-1.5 text-muted-foreground">
-          ·
-        </span>
-        <span className="text-muted-foreground">{label}</span>
-      </span>
-      <IconLoader2
-        aria-hidden
-        className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin"
-      />
-      <span className="sr-only">In progress</span>
-    </span>
+  return useCallback(
+    (appId: string) =>
+      apps?.find((app) => app.id === appId)?.title ?? connectorName(appId),
+    [apps],
   );
 }
 
@@ -1283,28 +1344,70 @@ export function ActivityAppMarks({
  * and a magnifying glass with its handle cut off reads as the letter C.
  */
 function IconStack({ marks }: { marks: { kind: StepKind; appId?: string }[] }) {
+  const appName = useAppName();
   const icons = Array.from(
     new Map(marks.map((mark) => [mark.appId ?? mark.kind, mark])).values(),
   );
+  /*
+   * ONE MARK IS BARE. A lone "Looked for a tool" drew its wrench in a gray circle, and the app steps
+   * beside it their logos bare: two kinds of row for one kind of thing. A single mark is drawn as a
+   * step's row draws it (`StepMark`); only marks that overlap need the circle that parts them.
+   */
   if (icons.length === 1) {
     const [mark] = icons;
-    if (mark?.appId) return <StepIcon appId={mark.appId} kind={mark.kind} />;
+    if (mark?.appId)
+      return <AppMark appId={mark.appId} name={appName(mark.appId)} />;
+    if (mark) return <StepIcon kind={mark.kind} />;
   }
+  /*
+   * AN APP'S LOGO NAMES IT WHEREVER IT IS. A step's row named its app on hover (`AppMark`), but the
+   * folded line above, "Worked through 8 steps" beside Gmail's, Slack's and Google Calendar's logos,
+   * named none: the same logo told something in one place and nothing in the other.
+   */
   return (
-    <span aria-hidden className="flex items-center">
-      {icons.map(({ kind, appId }, index) => (
-        <span
-          key={appId ?? kind}
-          style={{ zIndex: icons.length - index }}
-          className={`relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
-            index > 0 ? "-ml-1.5" : ""
-          }`}
-        >
-          <StepIcon appId={appId} kind={kind} size="size-4" />
-        </span>
-      ))}
+    <span className="flex items-center">
+      {icons.map(({ kind, appId }, index) => {
+        const style = { zIndex: icons.length - index };
+        const shape = `relative flex size-6 items-center justify-center rounded-full bg-muted text-muted-foreground ring-2 ring-background ${
+          index > 0 ? "-ml-1.5" : ""
+        }`;
+        const icon = (
+          <StepIcon
+            appId={appId}
+            key={appId ?? kind}
+            kind={kind}
+            size="size-4"
+          />
+        );
+        return appId ? (
+          <Tooltip key={appId}>
+            <TooltipTrigger
+              render={
+                <span
+                  aria-label={appName(appId)}
+                  className={shape}
+                  role="img"
+                  style={style}
+                />
+              }
+            >
+              {icon}
+            </TooltipTrigger>
+            <TooltipContent>{appName(appId)}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <span aria-hidden className={shape} key={kind} style={style}>
+            {icon}
+          </span>
+        );
+      })}
     </span>
   );
+}
+
+/** The app a call is a step on (`mcp__googlecalendar__list_events`), or none for any other call. */
+export function appOfCall(name: string): string | undefined {
+  return serverStepKind(name) === "connector" ? name.split("__")[1] : undefined;
 }
 
 /** The kind of step a call the server ran is, as `stepDetails` names it: research, an app, or one of ours. */
@@ -1335,6 +1438,21 @@ export function ServerStepIcon({ name }: { name: string }) {
   );
 }
 
+/**
+ * The kinds of step a turn's work holds, for its line where it used no app: the wrench of a tool
+ * search, the magnifier of a web search. One mark each, as a folded line draws them.
+ */
+export function WorkStepIcons({ items }: { items: readonly TranscriptItem[] }) {
+  const marks = items.flatMap((item) =>
+    item.kind === "tools"
+      ? item.steps.map(stepDetails)
+      : item.kind === "tool"
+        ? [stepDetails(item)]
+        : [],
+  );
+  return marks.length ? <IconStack marks={marks} /> : null;
+}
+
 export function WorkAppIcons({ names }: { names: string[] }) {
   return (
     <IconStack marks={names.map((appId) => ({ kind: "connector", appId }))} />
@@ -1363,15 +1481,119 @@ export function StepStatus({
   return null;
 }
 
+/**
+ * The one app the steps in `items` are on, leaving out steps on no app ("Looked for a tool"); none
+ * if they are on several apps, or on none. A turn's folded line names it: "Google Calendar  Worked
+ * through 2 steps".
+ */
+export function onlyApp(items: readonly TranscriptItem[]): string | undefined {
+  const apps = new Set<string>();
+  for (const item of items) {
+    const onApps =
+      item.kind === "tool"
+        ? [appOfCall(item.toolCall.function.name)]
+        : item.kind === "tools"
+          ? item.steps
+              .map(stepDetails)
+              .map((step) =>
+                step.kind === "connector" ? step.appId : undefined,
+              )
+          : [];
+    for (const app of onApps) if (app) apps.add(app);
+  }
+  const [app] = apps;
+  return apps.size === 1 ? app : undefined;
+}
+
+/**
+ * An app's logo on a step's row, which says the app's name when the pointer rests on it, and to a
+ * screen reader.
+ *
+ * THE LOGO SAYS THE APP. Every app step read "List events  Google Calendar", "Search messages
+ * Slack": the app's name again after every action, beside the logo that already said it. The row
+ * now says what was done, and its logo which app it was done on; the name is there on hover for a
+ * logo someone doesn't know.
+ */
+export function AppMark({ appId, name }: { appId: string; name: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span aria-label={name} className="flex shrink-0" role="img" />}
+      >
+        <StepIcon appId={appId} kind="connector" />
+      </TooltipTrigger>
+      <TooltipContent>{name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * A step's mark: an app's logo named on hover (`AppMark`), or the icon for its kind of step.
+ *
+ * EVERY ROW DRAWS ITS OWN. Under "Google Calendar  Worked through 2 steps", "List events" drew no
+ * logo (the line had just shown it) while "Looked for a tool" drew its wrench, so one list held two
+ * shapes of row. Every step is one more entry in the list, with its own mark.
+ */
+function StepMark({ step }: { step: StepDetails }) {
+  return step.kind === "connector" && step.appId ? (
+    <AppMark
+      appId={step.appId}
+      name={step.connector ?? connectorName(step.appId)}
+    />
+  ) : (
+    <StepIcon appId={step.appId} kind={step.kind} />
+  );
+}
+
+/**
+ * Whether a step's row opens (`StepRow`): a subtask to its steps, a command to its terminal, and any
+ * other step but a browser one to what it was given and what came back, when it has either.
+ */
+export function stepOpens(step: StepDetails): boolean {
+  if (step.kind === "subtask" || step.terminal) return true;
+  return (
+    step.kind !== "browser" && (step.inputs.length > 0 || Boolean(step.output))
+  );
+}
+
+/**
+ * The apps a row of steps starts and ends on: a list of steps by its first and last, an app's call
+ * on a line of its own by its app. None for any other row, or a step that is no app's.
+ */
+export function rowApps(item: TranscriptItem): {
+  first?: string;
+  last?: string;
+} {
+  const lone =
+    item.kind === "tool"
+      ? item
+      : item.kind === "tools" && item.steps.length === 1
+        ? item.steps[0]
+        : undefined;
+  if (lone) {
+    const app = appOfCall(lone.toolCall.function.name);
+    return { first: app, last: app };
+  }
+  if (item.kind !== "tools") return {};
+  const steps = foldRereads(item.steps.map(stepDetails));
+  const app = (step: StepDetails | undefined) =>
+    step?.kind === "connector" ? step.appId : undefined;
+  return { first: app(steps[0]), last: app(steps.at(-1)) };
+}
+
 /** One step, as a folded line opens to it. Also how a subtask's card lists the steps it took. */
 export function StepRow({
   step,
   active,
-  liveConnector,
+  chevronRoom = false,
 }: {
   step: StepDetails;
   active: boolean;
-  liveConnector?: boolean;
+  /**
+   * A row that doesn't open keeps the chevron's room, so its mark and words line up with the rows
+   * that do, in its list and in the lists beside it.
+   */
+  chevronRoom?: boolean;
 }) {
   if (step.kind === "subtask")
     return <SubtaskStep active={active} step={step} />;
@@ -1379,32 +1601,35 @@ export function StepRow({
    * The step still working shimmers, as the group's own line does while it runs. "In progress" in
    * muted text beside a label drawn exactly like the finished steps above it read as one more static
    * row: a person watching four "Fetch emails" lines and a fifth with no result took the Bot for dead.
+   *
+   * ONE ROW, RUNNING OR DONE. An app's step still running was drawn as a box of its own, the app
+   * first and the action after it, where every other row, its own finished steps beside it, says the
+   * action first and the app after, plain. Nothing on the box said more than the row does: it is the
+   * row, shimmering, with "In progress" where "Blocked" or "Didn't work" would be.
    */
   const running = active && step.pending;
-  const line =
-    running && liveConnector && step.appId ? (
-      <LiveConnectorStep appId={step.appId} label={step.label} />
-    ) : (
-      <span className="flex min-w-0 items-center gap-2">
-        <StepIcon appId={step.appId} kind={step.kind} />
-        <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
-          {step.label}
-        </span>
-        {step.href ? (
-          <a
-            href={step.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
-          >
-            {step.detail ?? step.href}
-          </a>
-        ) : step.detail ? (
-          <span className="truncate text-muted-foreground">{step.detail}</span>
-        ) : null}
-        <StepStatus step={step} active={active} />
+  const line = (
+    // Spaced as a line of its own is (`ToolLine`), so a step and a lone call line up in one list.
+    <span className="flex min-w-0 items-center gap-1.5">
+      <StepMark step={step} />
+      <span className={running ? "shrink-0 tool-line-running" : "shrink-0"}>
+        {step.label}
       </span>
-    );
+      {step.href ? (
+        <a
+          href={step.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="truncate text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:decoration-current"
+        >
+          {step.detail ?? step.href}
+        </a>
+      ) : step.detail ? (
+        <span className="truncate text-muted-foreground">{step.detail}</span>
+      ) : null}
+      <StepStatus step={step} active={active} />
+    </span>
+  );
   const reason =
     step.failed && step.kind === "browser" ? (
       <p className="mt-0.5 pl-6 text-destructive">
@@ -1422,9 +1647,9 @@ export function StepRow({
     );
   // A browser step says everything it has in its line. Anything else opens to what it was given
   // and what came back, which no other place in the transcript shows.
-  if (step.kind === "browser" || (!step.inputs.length && !step.output))
+  if (!stepOpens(step))
     return (
-      <li className="min-w-0">
+      <li className={chevronRoom ? "min-w-0 pl-5" : "min-w-0"}>
         {line}
         {reason}
       </li>
@@ -1591,7 +1816,7 @@ export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
           <SubtaskLiveLine key={step.id} step={step} />
         ) : (
           <li className="flex min-w-0 items-center gap-2" key={step.id}>
-            <StepIcon appId={step.appId} kind={step.kind} />
+            <StepMark step={step} />
             <span className="shrink-0 text-foreground/80 tool-line-running">
               {step.label}
             </span>
@@ -1609,8 +1834,9 @@ export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
 export function stepsUnderWay(
   items: readonly TranscriptItem[],
   folders: FolderNames,
+  appName?: AppName,
 ): StepDetails[] {
-  const details = stepDetailsIn(folders);
+  const details = stepDetailsIn(folders, true, appName);
   return items.flatMap((item) =>
     item.kind === "tools"
       ? foldRereads(item.steps.map(details)).filter(
@@ -1622,22 +1848,106 @@ export function stepsUnderWay(
   );
 }
 
+/** How many subtasks a conversation lists before the rest are behind "See all". */
+const SUBTASKS_SHOWN = 3;
+
+/**
+ * Subtasks the Bot started, each a row of its own in the conversation: what it was asked, the step
+ * it is on and how many it has taken, opened to the steps it took (`SubtaskStep`).
+ *
+ * A BOT THAT STARTS THIRTY-FIVE OF THEM LISTS THREE. The rest are behind "See all (35)", which opens
+ * a view of every one, each opened as it is here; the conversation keeps its shape however many
+ * the Bot starts.
+ */
+export function SubtaskRows({
+  group,
+  active,
+}: {
+  group: ToolGroup;
+  active: boolean;
+}) {
+  const folders = useContext(FolderNamesContext);
+  const inFlight = useContext(TurnInFlightContext);
+  const appName = useAppName();
+  const [all, setAll] = useState(false);
+  const steps = group.steps.map(
+    stepDetailsIn(folders, active || inFlight, appName),
+  );
+  const shown = steps.slice(0, SUBTASKS_SHOWN);
+  const rows = (list: readonly StepDetails[]) =>
+    list.map((step) => (
+      <SubtaskStep active={active} key={step.id} step={step} />
+    ));
+  return (
+    <>
+      <ol aria-label="Subtasks" className="space-y-2 py-1 text-sm">
+        {rows(shown)}
+      </ol>
+      {steps.length > shown.length ? (
+        <Dialog onOpenChange={setAll} open={all}>
+          {/* Under the rows, where their words start. */}
+          <div className="flex pl-3">
+            <Button
+              className="text-muted-foreground"
+              onClick={() => setAll(true)}
+              size="xs"
+              variant="ghost"
+            >
+              See all ({steps.length})
+            </Button>
+          </div>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{steps.length} subtasks</DialogTitle>
+            </DialogHeader>
+            <ol
+              aria-label="All subtasks"
+              className="max-h-[70vh] space-y-2 overflow-y-auto text-sm"
+            >
+              {rows(steps)}
+            </ol>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      <PendingApprovals
+        toolCallIds={group.steps.map((step) => step.toolCall.id)}
+      />
+    </>
+  );
+}
+
+/** What a line whose steps are all answered says while the Bot works out its next move. */
+export type Waiting = "thinking" | "reconnecting";
+
+/** The same, for a lone call's own line (`ServerToolLine`), which its row draws through a card's path. */
+export const LineWaiting = createContext<Waiting | undefined>(undefined);
+
 export function ToolActivity({
   group,
   active,
-  conversation = false,
   expanded,
+  thinking,
+  recovered,
 }: {
   group: ToolGroup;
   /** This is the newest row of a turn still in flight, so a step without a result is running. */
   active: boolean;
-  conversation?: boolean;
   expanded?: boolean;
+  /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
+  recovered?: ReadonlySet<string>;
+  /**
+   * Every step has its answer and the Bot is working out its next move: the line says "Thinking"
+   * (or "Reconnecting…"), shimmering, its icons kept, in place of a line of its own under it.
+   */
+  thinking?: Waiting;
 }) {
   const folders = useContext(FolderNamesContext);
   // A command with no answer runs while its turn does, whichever row it is in.
   const inFlight = useContext(TurnInFlightContext);
-  const steps = group.steps.map(stepDetailsIn(folders, active || inFlight));
+  const appName = useAppName();
+  const steps = group.steps.map(
+    stepDetailsIn(folders, active || inFlight, appName),
+  );
   // What the line opens to: a run of rereads is one row. See `foldRereads`.
   const rows = foldRereads(steps);
   const running = active && steps.some((step) => step.pending);
@@ -1645,7 +1955,10 @@ export function ToolActivity({
   const working = steps.filter(
     (step) => step.pending && step.kind === "subtask",
   ).length;
-  const issues = steps.filter((step) => step.failed || step.refused).length;
+  // A step its finished turn got past is listed as it was, and is not one of the line's issues.
+  const issues = steps.filter(
+    (step) => (step.failed || step.refused) && !recovered?.has(step.id),
+  ).length;
   // Said beside what the run did, unless the line itself already says every step was interrupted.
   const interrupted = steps.every((step) => step.interrupted)
     ? 0
@@ -1661,23 +1974,45 @@ export function ToolActivity({
    * each step under way is a line of its own beneath it: the Bot's own, and each subtask with what it
    * was asked, the step it is on and how many it has taken. Opened, the group lists everything.
    */
+  /*
+   * A RUN OF APP STEPS IS ITS APPS' LINE, RUNNING OR DONE. While it ran, a run of Google Calendar
+   * steps was listed open, one row each, and folded into "Used Google Calendar" only once every step
+   * had its answer. Now it is that line from the start, "Using Google Calendar…", shimmering while a
+   * step is under way, and opened, it lists the steps as it does once they are done.
+   */
+  const apps = [
+    ...new Set(
+      rows.map((step) => (step.kind === "connector" ? step.connector : null)),
+    ),
+  ];
+  const appsOnly = apps.every(Boolean);
+  const using =
+    appsOnly && apps.length === 1
+      ? `Using ${apps[0]}…`
+      : `Using ${plural(apps.length, "app", "apps")}…`;
+  /*
+   * ONLY WHAT THE LINE CAN'T SAY IS DRAWN UNDER IT WHILE IT RUNS: a subtask's progress, and the
+   * command running now. A Bot that called Gmail, Fireflies and Google Calendar at once drew each
+   * of them, icon and words, under the folded line, two or three or four rows that came and went
+   * beneath a line that was meant to be folded; and a read of an answer's next part was named on
+   * the line and again under it. The line names the steps; opened, it lists them.
+   */
   const live = running
-    ? rows.filter((step) => step.pending && !step.interrupted)
+    ? rows.filter(
+        (step) =>
+          step.pending &&
+          !step.interrupted &&
+          (step.kind === "subtask" || step.terminal !== undefined),
+      )
     : [];
-  const showLiveSteps =
-    conversation &&
-    inFlight &&
-    rows.some((step) => step.pending && !step.interrupted) &&
-    rows.every((step) => step.kind === "connector");
   const list = (
-    <ol className="space-y-2 py-1" aria-label="Tool steps">
+    // One size wherever it is opened: a folded line's own body is drawn smaller, a "Worked for"
+    // line's isn't, and the same steps read at two sizes in one conversation.
+    <ol className="space-y-2 py-1 text-sm" aria-label="Tool steps">
       {rows.map((step) => (
-        <StepRow
-          key={step.id}
-          step={step}
-          active={active || showLiveSteps}
-          liveConnector={showLiveSteps}
-        />
+        // The chevron's room is kept whether or not any row here opens: a list of one step that
+        // doesn't sits beside lists whose steps do, and their marks and words line up.
+        <StepRow key={step.id} step={step} active={active} chevronRoom />
       ))}
     </ol>
   );
@@ -1686,7 +2021,7 @@ export function ToolActivity({
       toolCallIds={group.steps.map((step) => step.toolCall.id)}
     />
   );
-  if (expanded || showLiveSteps) {
+  if (expanded) {
     return (
       <>
         {list}
@@ -1703,18 +2038,27 @@ export function ToolActivity({
         drawnWhenOpened
         icon={<IconStack marks={steps} />}
         openKey={group.id}
-        live={live.length ? <WorkingNow steps={live} /> : undefined}
+        live={
+          live.length && !appsOnly ? <WorkingNow steps={live} /> : undefined
+        }
         label={
-          running && working
-            ? working === 1
-              ? "Working on a subtask…"
-              : `Working on ${working} subtasks…`
-            : running && current
-              ? `${current.label}…`
-              : summarise(steps)
+          thinking === "reconnecting"
+            ? "Reconnecting…"
+            : thinking
+              ? "Thinking"
+              : running && working
+                ? working === 1
+                  ? "Working on a subtask…"
+                  : `Working on ${working} subtasks…`
+                : running && appsOnly
+                  ? using
+                  : running && current
+                    ? `${current.label}…`
+                    : summarise(steps)
         }
         detail={asides.length ? asides.join(" · ") : undefined}
-        running={running}
+        running={running || thinking !== undefined}
+        announce={thinking !== undefined}
       >
         {list}
       </ToolLine>

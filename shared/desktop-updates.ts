@@ -45,3 +45,30 @@ export function updateOffered(
   }
   return `${app} ${version} is available.`;
 }
+
+/**
+ * Whether an Update and restart is under way, so its button says "Downloading…" in place of itself.
+ * It is once the desktop app is downloading (`installing`, which it reports), or from the press in
+ * an app that installs from where it is.
+ *
+ * An app open from its disk image (`movesFirst`, desktop/src-tauri/src/app_location.rs) asks to move
+ * to Applications first, in its own dialog, and downloads nothing until it has moved. Until then the
+ * button stays as it was, as an app's window does while LetsMove or Electron's move to Applications
+ * asks. Absent from a desktop app older than the field, which never asks.
+ */
+export function updateUnderWay(
+  pressed: boolean,
+  installing: object | null | undefined,
+  movesFirst: boolean | undefined,
+): boolean {
+  return (installing ?? null) !== null || (pressed && movesFirst !== true);
+}
+
+/**
+ * Whether a page says "couldn't install the update" when Update and restart comes back refused. An
+ * app that asks to move first has already said in its own dialog how that went: Not now, or a move
+ * that failed. Saying it again under the button would call the person's own choice a failure.
+ */
+export function saysInstallFailure(movesFirst: boolean | undefined): boolean {
+  return movesFirst !== true;
+}

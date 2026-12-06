@@ -311,10 +311,11 @@ test("a coding turn folds only its reads and searches, and keeps every change an
     "Edited a file",
     "Ran a command",
   ]);
-  // A lone read keeps its own line; the two listings fold into one, which says both didn't work.
+  // A lone read keeps its own line; the two listings fold into one. Neither worked, but the Bot
+  // went on and ran the program, so the line counts no issue (`recoveredSteps`).
   expect(view.getByText("Read 39 lines")).toBeTruthy();
   expect(view.getByText("Listed 2 directories")).toBeTruthy();
-  expect(view.getByText("2 issues")).toBeTruthy();
+  expect(view.queryByText(/^\d+ issues?$/)).toBeNull();
 });
 
 test("a tool that shares a Claude Code name but not its arguments is drawn as any other tool", async () => {

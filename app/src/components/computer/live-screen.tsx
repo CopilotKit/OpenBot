@@ -111,6 +111,60 @@ function isCharacter(key: string): boolean {
   return [...key].length === 1;
 }
 
+/**
+ * The widest picture a live screen is sent, in device pixels: a Bot's browser page is 1280 by 800 of its own pixels,
+ * and its computer paints it at twice that, so a frame is at most 2560 wide however large the screen is drawn. A screen
+ * drawn wider than this over the display's pixel ratio stretches every frame, which blurs it; the windows that hold a
+ * live screen are never that wide (`sharpPageWidth`, `useFittedWidth`'s `sharpest`).
+ */
+export const SHARPEST_FRAME_WIDTH = 2560;
+
+/**
+ * The shapes the pointer takes over the screen while driving, as the Bot's page sets them: a hand over a link, a text
+ * cursor over text (the computer's `cursor` message, sent as the shape changes under the person's mouse).
+ *
+ * The canvas showed the default arrow everywhere, so nothing under the mouse said what it was until a frame came back a
+ * round trip later with the page's hover on it, which on a slow link read as a mouse that lagged behind the hand. Only
+ * these keywords are taken: whatever else the computer sends is the default arrow, and nothing it sends can name a
+ * picture to load.
+ */
+const CURSORS = new Set([
+  "default",
+  "pointer",
+  "text",
+  "vertical-text",
+  "wait",
+  "progress",
+  "help",
+  "context-menu",
+  "cell",
+  "crosshair",
+  "alias",
+  "copy",
+  "move",
+  "no-drop",
+  "not-allowed",
+  "grab",
+  "grabbing",
+  "all-scroll",
+  "col-resize",
+  "row-resize",
+  "n-resize",
+  "e-resize",
+  "s-resize",
+  "w-resize",
+  "ne-resize",
+  "nw-resize",
+  "se-resize",
+  "sw-resize",
+  "ew-resize",
+  "ns-resize",
+  "nesw-resize",
+  "nwse-resize",
+  "zoom-in",
+  "zoom-out",
+]);
+
 /** What a page can ask of its live screen: to take the keyboard, as a click on the screen does. */
 export type LiveScreenHandle = { focus: () => void };
 
@@ -156,7 +210,17 @@ type FrameMessage = {
   data: string;
   width: number;
   height: number;
+  /** `png` on a still page sent lossless (`LOSSLESS`); a frame without it is a JPEG. */
+  format?: "png";
 };
+
+/**
+ * What the screen says once the computer's hello has said it listens for it: it draws PNG frames too, so a still page
+ * may come lossless. Every letter of a still page then reaches the screen as the Bot's browser painted it; a JPEG, even
+ * at the computer's still quality, keeps colour at half resolution and blurs coloured text (asked for 4 Dec 2026: "when
+ * the image is not moving, make it truly lossless").
+ */
+const LOSSLESS = '{"type":"lossless"}';
 
 export function LiveScreen({
   computerId,
@@ -193,11 +257,27 @@ export function LiveScreen({
 
   /** The size of the frames Chrome is sending, which is what input coordinates are relative to. */
   const frameSize = useRef<{ width: number; height: number } | null>(null);
+  /**
+   * The screen's size in the display's own pixels, exactly as the browser laid it out (its device-pixel content box),
+   * once the computer takes a size from the screen (`view-size`). The canvas holds exactly that many pixels and each
+   * frame is drawn into it unscaled, so the screen shows the computer's pixels one for one.
+   *
+   * The canvas used to hold the frame's pixels and leave the browser to fit them to the box, and the box was rarely the
+   * frame's size to the pixel: at 2.2 the browser laid out 1952 by 1219 for a frame of 1952 by 1220 (measured 4 Dec
+   * 2026), and a frame scaled by even one pixel is resampled whole, which blurs every letter of it.
+   */
+  const deviceBox = useRef<{ width: number; height: number } | null>(null);
+  /** The computer said it takes the screen's size (`hello.viewSize`): frames come at `deviceBox`, and are drawn 1:1. */
+  const sizedByScreen = useRef(false);
+  /** The page's shape, width over height: the canvas is laid out at it, whatever size its pixels are. */
+  const [pageRatio, setPageRatio] = useState(1280 / 800);
   /** Latest validated encoded frame. Hidden tabs keep only this, never decoded bitmaps. */
   const latestFrame = useRef<FrameMessage | null>(null);
   /** Monotonic guard so a slow older decode cannot replace a newer frame. */
   const latestFrameId = useRef(0);
   const [connected, setConnected] = useState(false);
+  /** The pointer's shape where the mouse is on the Bot's page, while driving. See `CURSORS`. */
+  const [cursor, setCursor] = useState<string | null>(null);
   /**
    * The last input that was refused or did not land, said for a few seconds in a corner of the screen.
    *
@@ -232,7 +312,9 @@ export function LiveScreen({
        */
       try {
         const bitmap = await createImageBitmap(
-          new Blob([jpegBytes(frame.data)], { type: "image/jpeg" }),
+          new Blob([jpegBytes(frame.data)], {
+            type: frame.format === "png" ? "image/png" : "image/jpeg",
+          }),
         );
         if (
           closed ||
@@ -247,10 +329,33 @@ export function LiveScreen({
           bitmap.close();
           return;
         }
+        // The canvas holds the screen's own device pixels where the computer sends frames that size (`deviceBox`), and
+        // the frame's otherwise, as it always did.
+        const box =
+          fit === "width" && sizedByScreen.current ? deviceBox.current : null;
+        const width = box?.width ?? bitmap.width;
+        const height = box?.height ?? bitmap.height;
         // Assigning a size reallocates the canvas and clears it, even the same size, so only on a change.
-        if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-        if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
-        canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        const context = canvas.getContext("2d");
+        if (context) {
+          const near =
+            Math.abs(bitmap.width - width) <= 2 &&
+            Math.abs(bitmap.height - height) <= 2;
+          if (near) {
+            // One frame pixel to one display pixel. A frame a pixel short of the box first fills it scaled, so its
+            // edge has no gap, then lies over it unscaled.
+            if (bitmap.width < width || bitmap.height < height)
+              context.drawImage(bitmap, 0, 0, width, height);
+            context.drawImage(bitmap, 0, 0);
+          } else {
+            // A frame of another size (the page's own pixels while it moves): scaled to the box, as well as it can be.
+            context.imageSmoothingEnabled = true;
+            context.imageSmoothingQuality = "high";
+            context.drawImage(bitmap, 0, 0, width, height);
+          }
+        }
         bitmap.close();
       } catch {
         // Ignore a single corrupt frame; the next frame replaces it.
@@ -308,15 +413,23 @@ export function LiveScreen({
     let viewSize = false;
     let sentViewSize: string | null = null;
     let viewSizeTimer: ReturnType<typeof setTimeout> | null = null;
+    /**
+     * How many device pixels wide the screen is drawn, exactly, as the browser laid it out (its device-pixel content
+     * box), where the browser says. Its width on the page times the pixel ratio, rounded, was a pixel off it at some
+     * sizes (1074.18 CSS pixels at 2.2 is 2363.2, and the browser drew it 2364 wide, measured 4 Dec 2026), and a frame
+     * a pixel narrower than the screen is stretched by the browser, which blurs every letter of it.
+     */
     const tellViewSize = () => {
       if (viewSizeTimer !== null) clearTimeout(viewSizeTimer);
       viewSizeTimer = null;
       const socket = socketRef.current;
       const canvas = canvasRef.current;
       if (!viewSize || !canvas || socket?.readyState !== WebSocket.OPEN) return;
-      const width = Math.round(
-        canvas.getBoundingClientRect().width * window.devicePixelRatio,
-      );
+      const width =
+        deviceBox.current?.width ??
+        Math.round(
+          canvas.getBoundingClientRect().width * window.devicePixelRatio,
+        );
       if (width <= 0) return;
       // Not the canvas's own height, which is the placeholder's shape until a frame arrives.
       const page = frameSize.current ?? { width: 1280, height: 800 };
@@ -334,8 +447,46 @@ export function LiveScreen({
     const resized =
       typeof ResizeObserver === "undefined"
         ? null
-        : new ResizeObserver(tellViewSizeSoon);
-    if (canvasRef.current) resized?.observe(canvasRef.current);
+        : new ResizeObserver((entries) => {
+            const canvas = canvasRef.current;
+            const box = entries[0]?.devicePixelContentBoxSize?.[0];
+            if (canvas) {
+              const rect = canvas.getBoundingClientRect();
+              const ratio = window.devicePixelRatio;
+              // Only a box in device pixels: a browser emulating a pixel ratio (Playwright's Chromium) says it in CSS
+              // pixels, which this takes for what it is. Where the browser says none (WebKit), the box is reckoned.
+              const exact =
+                box &&
+                Math.abs(box.inlineSize - rect.width * ratio) <= 2 &&
+                Math.abs(box.blockSize - rect.height * ratio) <= 2;
+              const next = exact
+                ? { width: box.inlineSize, height: box.blockSize }
+                : {
+                    width: Math.round(rect.width * ratio),
+                    height: Math.round(rect.height * ratio),
+                  };
+              const was = deviceBox.current;
+              deviceBox.current = next.width > 0 ? next : null;
+              // The newest frame again at the new size, so a still page is not left scaled until it changes.
+              if (
+                was &&
+                (was.width !== next.width || was.height !== next.height) &&
+                latestFrame.current
+              )
+                void show(latestFrame.current, latestFrameId.current);
+            }
+            tellViewSizeSoon();
+          });
+    if (canvasRef.current) {
+      try {
+        resized?.observe(canvasRef.current, {
+          box: "device-pixel-content-box",
+        });
+      } catch {
+        // A browser that can't say a box in device pixels (WebKit): its width on the page times the pixel ratio.
+        resized?.observe(canvasRef.current);
+      }
+    }
     /*
      * A window moved to a display of another density, or zoomed, changes the device pixels without
      * changing the screen's size on the page. A media query for the current ratio is the way a page
@@ -411,8 +562,11 @@ export function LiveScreen({
         confirmFrames =
           (message as { confirmFrames?: unknown }).confirmFrames === true;
         viewSize = (message as { viewSize?: unknown }).viewSize === true;
+        sizedByScreen.current = viewSize;
         sentViewSize = null;
         tellViewSize();
+        if ((message as { lossless?: unknown }).lossless === true)
+          socketRef.current?.send(LOSSLESS);
         return;
       }
       if (message.type === "error") {
@@ -424,7 +578,17 @@ export function LiveScreen({
         setInputProblem(message.error ?? "That input didn't reach the page.");
         return;
       }
+      if (message.type === "cursor") {
+        const shape = (message as { cursor?: unknown }).cursor;
+        setCursor(
+          typeof shape === "string" && CURSORS.has(shape) ? shape : null,
+        );
+        return;
+      }
       if (message.type !== "frame" || !message.data) return;
+      // A picture in a format this screen doesn't know is one it doesn't draw (`format`, the computer's frame).
+      const format = (message as { format?: unknown }).format;
+      if (format !== undefined && format !== "png") return;
       // Live-run JSON only checks `typeof type === "string"` upstream. Non-finite or negative
       // dimensions would poison frameSize and every coordinate scaled from it; a huge payload
       // would hit `atob` before any bound. Both are dropped as corrupt frames.
@@ -460,8 +624,18 @@ export function LiveScreen({
         width: message.width ?? 1280,
         height: message.height ?? 800,
       };
-      if (reshaped) tellViewSizeSoon();
-      const frame = { data: message.data, width, height };
+      if (reshaped) {
+        tellViewSizeSoon();
+        setPageRatio(width / height);
+      }
+      const frame: FrameMessage = {
+        data: message.data,
+        width,
+        height,
+        ...((message as { format?: unknown }).format === "png"
+          ? { format: "png" as const }
+          : {}),
+      };
       latestFrame.current = frame;
       const frameId = ++latestFrameId.current;
 
@@ -521,7 +695,9 @@ export function LiveScreen({
         viewSizeTimer = null;
         frameSize.current = null;
         latestFrame.current = null;
+        sizedByScreen.current = false;
         hiddenFrame = null;
+        setCursor(null);
         latestFrameId.current++;
         const canvas = canvasRef.current;
         if (canvas)
@@ -948,6 +1124,12 @@ export function LiveScreen({
               tabIndex: 0,
             }
           : {})}
+        // Laid out at the page's shape, so how many pixels the canvas holds (`deviceBox`) never changes its size; and,
+        // while driving, the pointer's shape the Bot's page sets where the mouse is (`CURSORS`).
+        style={{
+          ...(fit === "width" ? { aspectRatio: pageRatio } : {}),
+          ...(driving && cursor ? { cursor } : {}),
+        }}
         aria-label={driving ? label : "The Bot's screen, live"}
         data-connected={connected}
       />

@@ -9,14 +9,25 @@ results whole, and only then are its oldest steps left out.
 Real replay functions on real AG-UI messages, with results the size of an app's listing.
 """
 
+import asyncio
 import json
 import sys
 from pathlib import Path
 
+import pytest
 from ag_ui.core import RunAgentInput
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.replay import REPLAY_BUDGET_TOKENS, conversation_content, estimated_tokens
+
+
+@pytest.fixture
+def sdk_client(sdk):
+    """The controlled SDK client of test_thread_history: it records each query's prompt."""
+    return sdk
+
+
+from test_thread_history import sdk  # noqa: E402,F401  The fixture, shared.
 
 # The newest results a replay keeps whole, as OpenBot's other engines do.
 KEEP_WHOLE_RESULTS = 10
@@ -134,6 +145,120 @@ def test_a_cleared_result_names_recall_when_the_run_offers_it():
             "[This result was cleared to make room in the conversation. Call "
             f'recall_earlier_results with call_id "{entry["toolCallId"]}" to read it again.]'
         )
+
+
+PLAN = (
+    "PLAN_MARKER: I'll read every open ticket in batches of three, group them by product, and "
+    "file one summary per product, the billing ones last."
+)
+EARLIER_DECISION = "EARLIER_DECISION_MARKER: the person said to leave the archived tickets alone."
+
+
+def planned_long_turn(result_size):
+    """A long turn whose plan the Bot wrote early on, between its first tool calls, and an earlier
+    turn whose answer carries a decision the person made. Both are words, not tool results."""
+    messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(result_size)]
+    at = next(index for index, message in enumerate(messages) if message["id"] == "first-answer")
+    messages[at]["content"] = f"Started on the tickets. {EARLIER_DECISION}"
+    # The plan, after the turn's first three steps: in the middle of the turn, far from both ends.
+    after = next(index for index, message in enumerate(messages) if message["id"] == "step-3")
+    messages.insert(after, {"id": "plan", "role": "assistant", "content": PLAN})
+    return RunAgentInput.model_validate(
+        {
+            "threadId": "thread-long",
+            "runId": "run-long",
+            "state": {},
+            "messages": messages,
+            "tools": [],
+            "context": [],
+            "forwardedProps": {},
+        }
+    ).messages
+
+
+def test_a_plan_written_early_in_a_long_turn_survives_a_replay_past_the_budget():
+    """Claude Code summarizes a long session instead of dropping its middle, so what the Bot decided
+    stays. The replay used to leave a long turn's oldest steps out whole, the Bot's own words with
+    them: a plan written early in the turn was gone, and the Bot carried on without it.
+
+    The steps left out are condensed instead: what the person and the Bot said stays, in order, with
+    the tools called in between named; only their results are not shown.
+    """
+    messages = planned_long_turn(6_000)
+    total = STEPS * BATCH
+
+    content = conversation_content(messages, recall=True)
+    text = "\n".join(block["text"] for block in content if block["type"] == "text")
+
+    assert PLAN in text, "the plan written early in the turn is still there"
+    assert EARLIER_DECISION in text, "and what an earlier turn settled"
+    assert estimated_tokens(content) <= REPLAY_BUDGET_TOKENS
+    assert FIRST_REQUEST in text and LATEST_REQUEST in text
+    # The steps left out are said to be done, and named, so none is done again.
+    assert "tickets_read" in text
+    assert "do not do them again" in text
+    # The newest results are still whole, and no call is replayed without its result.
+    for number in range(total - KEEP_WHOLE_RESULTS, total):
+        assert f"RESULT_{number:03d}_TAIL" in text
+    assert "RESULT_000_HEAD" not in text, "a left-out step's result is not shown"
+    assert_paired(replayed(content))
+    # In order: the request, the earlier decision, the latest request, the plan, the newest steps.
+    assert (
+        text.index(FIRST_REQUEST)
+        < text.index(EARLIER_DECISION)
+        < text.index(LATEST_REQUEST)
+        < text.index(PLAN)
+        < text.index(f"RESULT_{total - 1:03d}_HEAD")
+    )
+
+
+def test_a_model_with_a_1m_window_replays_far_more_whole(sdk_client):
+    """The replay's budget follows the window of the model the run is on, where the server says it.
+
+    100,000 tokens is sized for the smallest window Claude Code runs at, 200K. On a model with a 1M
+    window Claude Code keeps everything until about 367,000, so a thread of about 180,000 tokens as
+    the replay estimates it replays whole there: every result, the oldest included. With no window
+    said, as before.
+    """
+    from src.adapter import OpenBotClaudeAgentAdapter
+    from src.replay import replay_budget
+
+    assert replay_budget(None) == replay_budget(200_000) == REPLAY_BUDGET_TOKENS
+    steps = 15
+    messages = [message.model_dump(by_alias=True, exclude_none=True) for message in long_turn(6_000)]
+    # The first 15 steps of the long turn: 45 results of 6,000 characters.
+    cut_at = next(index for index, message in enumerate(messages) if message["id"] == f"step-{steps}")
+    thread = messages[:cut_at]
+
+    def request(window):
+        return RunAgentInput.model_validate(
+            {
+                "threadId": "thread-a",
+                "runId": f"run-{window}",
+                "state": {},
+                "messages": thread,
+                "tools": [],
+                "context": [],
+                "forwardedProps": {} if window is None else {"openbotContextWindow": window},
+            }
+        )
+
+    async def replayed_prompt(window):
+        adapter = OpenBotClaudeAgentAdapter(name="test")
+        try:
+            async with asyncio.timeout(5):
+                [event async for event in adapter.run(request(window))]
+            return sdk_client[-1].prompts[-1]
+        finally:
+            await adapter.shutdown()
+
+    unknown = asyncio.run(replayed_prompt(None))
+    assert "RESULT_000_TAIL" not in unknown, "on an unknown window the oldest results are cut"
+
+    large = asyncio.run(replayed_prompt(1_000_000))
+    for number in range(steps * BATCH):
+        assert f"RESULT_{number:03d}_TAIL" in large, f"result {number} whole on a 1M window"
+    assert "cut to make room" not in large and "were left out" not in large
 
 
 def test_a_long_turn_of_large_results_fits_on_the_too_long_retry():

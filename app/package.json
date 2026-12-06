@@ -37,6 +37,7 @@
     "@xterm/xterm": "6.0.0",
     "better-auth": "^1.6.27",
     "boring-avatars": "^2.0.4",
+    "bowser": "^2.15.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "colorjs.io": "0.7.1",

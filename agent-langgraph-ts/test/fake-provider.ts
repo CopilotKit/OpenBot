@@ -48,7 +48,8 @@ export type Turn =
        */
       cut?: true;
     }
-  | { status: number; body: unknown }
+  /** An error answer, with the headers the provider sends beside it (`retry-after`). */
+  | { status: number; body: unknown; headers?: Record<string, string> }
   /**
    * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
    * as its own wire sends one part way (`streamedError`).
@@ -782,7 +783,10 @@ export async function fakeProvider(respond: Responder): Promise<FakeProvider> {
     }
     const turn = respond(recorded, requests.length - 1);
     if ("status" in turn) {
-      response.writeHead(turn.status, { "content-type": "application/json" });
+      response.writeHead(turn.status, {
+        "content-type": "application/json",
+        ...(turn.headers ?? {}),
+      });
       response.end(JSON.stringify(turn.body));
       return;
     }

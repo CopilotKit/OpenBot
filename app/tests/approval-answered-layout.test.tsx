@@ -394,8 +394,9 @@ const answerLine = (page: Page, said: string) =>
 const workLine = (page: Page) =>
   page
     .locator("details.tool-line > summary", {
-      // After the app's mark (Google's "G" here), so not anchored to the start.
-      hasText: /Worked through \d+ steps?/,
+      // After the app's mark and name ("Google Calendar  worked through 1 step"), so not anchored to
+      // the start, and in lower case there.
+      hasText: /[Ww]orked through \d+ steps?/,
     })
     .locator("..");
 

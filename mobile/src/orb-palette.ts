@@ -7,21 +7,33 @@
 export type Rgb = readonly [r: number, g: number, b: number];
 
 /**
- * One palette: the colors of one of the designers' eight Bot orbs, read off it on a 3×3 grid
- * (blurred): the top row left to right, then the middle row, then the bottom. The orb is painted
- * from them as a soft mesh, the middle one its ground. `deep` is the ground made darker and a
- * little richer, never grey: the shade under each of the orb's folds.
+ * One palette: the colors of one of the designers' eight Bot orbs, as the web app's.
+ *
+ * `silk` is how the web app paints the orb, in the designers' own layers. This app's orb draws
+ * from `mesh`, the orb read off on a 3×3 grid (blurred): the top row left to right, then the middle
+ * row, then the bottom, the middle one its ground. `deep` is the ground made darker and a little
+ * richer, never grey.
  */
 export type OrbPalette = {
   name: OrbName;
+  silk: OrbSilk;
   mesh: readonly Rgb[];
   deep: Rgb;
 };
 
+/** An orb's colors in the designers' layers: the web app's `OrbSilk` (app/src/lib/orb-palette.ts). */
+export type OrbSilk = {
+  from: Rgb;
+  to: Rgb;
+  hot: Rgb;
+  rim: Rgb;
+  glow: Rgb;
+};
+
 export type OrbName =
   | "mint"
-  | "violet"
-  | "periwinkle"
+  | "yellow"
+  | "pink"
   | "sky"
   | "orange"
   | "red"
@@ -29,12 +41,21 @@ export type OrbName =
   | "teal";
 
 /**
- * The designers' eight. The order is the contract: a Bot's color is its index here, so reordering
- * or inserting would recolor every Bot.
+ * The eight Bot palettes, each its own hue: the web app's, where the designers' violet and
+ * periwinkle gave way to yellow and pink so a roster of Bots stops reading as purple. The order is
+ * the contract: a seed's first pick is its index here, so reordering or inserting would recolor
+ * every Bot.
  */
 export const ORB_PALETTES: readonly OrbPalette[] = [
   {
     name: "mint",
+    silk: {
+      from: [4, 255, 96],
+      to: [49, 185, 0],
+      hot: [0, 232, 116],
+      rim: [238, 253, 243],
+      glow: [255, 250, 102],
+    },
     mesh: [
       [31, 223, 180],
       [86, 232, 191],
@@ -49,37 +70,58 @@ export const ORB_PALETTES: readonly OrbPalette[] = [
     deep: [11, 182, 137],
   },
   {
-    name: "violet",
+    name: "yellow",
+    silk: {
+      from: [255, 246, 108],
+      to: [240, 186, 11],
+      hot: [255, 225, 0],
+      rim: [242, 255, 243],
+      glow: [255, 223, 63],
+    },
     mesh: [
-      [114, 9, 253],
-      [163, 94, 254],
-      [212, 191, 254],
-      [172, 103, 245],
-      [136, 138, 253],
-      [149, 100, 253],
-      [226, 138, 245],
-      [186, 116, 246],
-      [169, 62, 251],
+      [255, 214, 64],
+      [255, 228, 120],
+      [255, 243, 196],
+      [253, 196, 52],
+      [255, 215, 90],
+      [255, 232, 110],
+      [250, 170, 40],
+      [252, 190, 50],
+      [255, 205, 70],
     ],
-    deep: [91, 81, 216],
+    deep: [214, 150, 20],
   },
   {
-    name: "periwinkle",
+    name: "pink",
+    silk: {
+      from: [244, 193, 162],
+      to: [224, 100, 127],
+      hot: [252, 149, 162],
+      rim: [236, 255, 241],
+      glow: [255, 156, 205],
+    },
     mesh: [
-      [199, 201, 254],
-      [203, 185, 254],
-      [203, 180, 254],
-      [160, 174, 253],
-      [155, 139, 254],
-      [149, 162, 254],
-      [143, 173, 253],
-      [115, 140, 253],
-      [153, 180, 254],
+      [250, 120, 190],
+      [252, 165, 212],
+      [255, 214, 236],
+      [245, 100, 175],
+      [248, 130, 192],
+      [241, 83, 170],
+      [230, 70, 150],
+      [238, 95, 168],
+      [250, 140, 200],
     ],
-    deep: [110, 81, 216],
+    deep: [196, 40, 120],
   },
   {
     name: "sky",
+    silk: {
+      from: [49, 181, 255],
+      to: [135, 227, 255],
+      hot: [0, 255, 255],
+      rim: [251, 238, 253],
+      glow: [0, 68, 255],
+    },
     mesh: [
       [41, 247, 254],
       [111, 231, 254],
@@ -95,6 +137,13 @@ export const ORB_PALETTES: readonly OrbPalette[] = [
   },
   {
     name: "orange",
+    silk: {
+      from: [255, 248, 49],
+      to: [255, 135, 200],
+      hot: [255, 106, 0],
+      rim: [251, 238, 253],
+      glow: [255, 230, 0],
+    },
     mesh: [
       [254, 95, 81],
       [254, 161, 153],
@@ -110,6 +159,13 @@ export const ORB_PALETTES: readonly OrbPalette[] = [
   },
   {
     name: "red",
+    silk: {
+      from: [255, 84, 2],
+      to: [255, 101, 30],
+      hot: [252, 206, 119],
+      rim: [253, 243, 239],
+      glow: [255, 125, 18],
+    },
     mesh: [
       [255, 179, 180],
       [255, 164, 164],
@@ -125,6 +181,13 @@ export const ORB_PALETTES: readonly OrbPalette[] = [
   },
   {
     name: "lilac",
+    silk: {
+      from: [255, 129, 244],
+      to: [158, 144, 250],
+      hot: [255, 227, 255],
+      rim: [239, 255, 244],
+      glow: [174, 97, 255],
+    },
     mesh: [
       [246, 206, 253],
       [248, 190, 254],
@@ -140,6 +203,13 @@ export const ORB_PALETTES: readonly OrbPalette[] = [
   },
   {
     name: "teal",
+    silk: {
+      from: [158, 255, 254],
+      to: [16, 177, 187],
+      hot: [12, 255, 171],
+      rim: [186, 242, 242],
+      glow: [47, 217, 160],
+    },
     mesh: [
       [38, 245, 202],
       [126, 241, 234],
@@ -172,6 +242,9 @@ function paletteIndex(hash: number): number {
   return hash % ORB_PALETTES.length;
 }
 
+const indexOf = (name: OrbName) =>
+  ORB_PALETTES.findIndex((palette) => palette.name === name);
+
 const STARTER_PALETTE_INDICES = ["general-assistant", "personal-assistant"]
   .map(seedHash)
   .map(paletteIndex);
@@ -181,12 +254,30 @@ const OTHER_PALETTE_INDICES = ORB_PALETTES.map((_, index) => index).filter(
 const GENERATED_BOT_SEED =
   /^agent_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Which of the eight a seed picks, as an index into `ORB_PALETTES`. */
-function orbIndex(seed: string): number {
-  // No seed has no identity to keep, so it gets the first palette rather than whatever the hash of
-  // nothing happens to land on.
-  if (!seed) return 0;
-  const hash = seedHash(seed);
+/**
+ * How often a seed keeps the palette it first lands on, in quarters: the loud ones (yellow, pink,
+ * red) one time in four, orange two, the calm ones always. A Bot nobody chose a color for is a
+ * calm color most of the time, and every color still comes up.
+ */
+const KEEP_QUARTERS: Record<OrbName, number> = {
+  mint: 4,
+  sky: 4,
+  teal: 4,
+  lilac: 4,
+  orange: 2,
+  yellow: 1,
+  pink: 1,
+  red: 1,
+};
+/**
+ * Where a seed goes when it doesn't keep its loud first pick: the blue and the blue-green, the
+ * calm palettes no starter wears, so a Bot made in the app still never looks like the General
+ * Assistant (lilac) or the Personal Assistant (mint).
+ */
+const CALM_INDICES = (["sky", "teal"] as const).map(indexOf);
+
+/** The palette a seed first lands on: its hash, steered off the starters' for a generated Bot. */
+function firstIndex(seed: string, hash: number): number {
   const index = paletteIndex(hash);
   if (
     STARTER_PALETTE_INDICES.includes(index) &&
@@ -199,10 +290,28 @@ function orbIndex(seed: string): number {
   return index;
 }
 
+/** Which of the eight a seed picks, as an index into `ORB_PALETTES`. */
+function orbIndex(seed: string): number {
+  // No seed has no identity to keep, so it gets the first palette rather than whatever the hash of
+  // nothing happens to land on.
+  if (!seed) return 0;
+  const index = firstIndex(seed, seedHash(seed));
+  const keep = KEEP_QUARTERS[ORB_PALETTES[index].name];
+  if (keep === 4) return index;
+  // A second hash, of the seed salted, read from its top bits: FNV-1a's low bits follow the seed's
+  // low bits alone, so they would repeat the first pick's, where the top bits are mixed by every
+  // character.
+  const roll = seedHash(`calm:${seed}`);
+  if (roll >>> 30 < keep) return index;
+  return CALM_INDICES[(roll >>> 29) & 1];
+}
+
 /**
  * A Bot's palette, from its seed (`avatarSeed`, the Bot's id unless set). Never from its name, so
- * renaming a Bot keeps its color. A 32-bit FNV-1a hash spreads similar ids across the eight, and a
- * Bot made in the app never lands on a starter's.
+ * renaming a Bot keeps its color. A 32-bit FNV-1a hash spreads similar ids across the eight, a Bot
+ * made in the app never lands on a starter's, and most Bots land on a calm color: four in five Bots
+ * made in the app are sky or teal, one in twelve orange, and one in twenty-four each yellow, pink
+ * or red.
  */
 export function orbPalette(seed: string): OrbPalette {
   return ORB_PALETTES[orbIndex(seed)];
