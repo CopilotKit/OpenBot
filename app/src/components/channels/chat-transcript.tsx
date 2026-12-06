@@ -224,7 +224,11 @@ import {
 } from "./tool-activity";
 import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
 import { DrawnWhenOpened, ToolLine } from "./tool-line";
-import { shouldDrawEarlier, useTranscriptPages } from "./transcript-pages";
+import {
+  shouldDrawEarlier,
+  shouldReadOlder,
+  useTranscriptPages,
+} from "./transcript-pages";
 import { TranscriptRail } from "./transcript-rail";
 import {
   AT_END_PX,
@@ -273,6 +277,12 @@ type ChatTranscriptProps = {
    * Already the conversation on screen, so they do not slide in as a conversation opened afresh does.
    */
   kept?: boolean;
+  /**
+   * The conversation's older messages are still to be read: a long conversation opens at its newest
+   * and reads each older page as the person scrolls back to the top of what is drawn. Absent, the
+   * messages go back to the first one, and the intro is drawn above them.
+   */
+  older?: OlderMessages;
   /**
    * Why the last turn ended without an answer, if it did.
    *
@@ -328,6 +338,49 @@ type ChatTranscriptProps = {
 };
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
+/** A long conversation's older messages, read a page at a time as the person scrolls back. */
+export type OlderMessages = {
+  /** A page is on its way. */
+  reading: boolean;
+  /** The last page couldn't be read: said at the top, with a way to try again. */
+  failed: boolean;
+  /** Read the next older page. Does nothing while one is on its way or a turn is going. */
+  load: () => void;
+};
+
+/**
+ * The top of a conversation whose older messages are still to come: a line that says they are
+ * coming while a page is read, or that one couldn't be, with a way to try again. Nothing otherwise:
+ * a page is read before the person reaches the top (`LOAD_MARGIN_PX`), so on a good connection this
+ * is never seen.
+ */
+function OlderMessagesRow({ older }: { older: OlderMessages }) {
+  /*
+   * ONE ELEMENT, THE SAME HEIGHT, WHATEVER IT SAYS. It is the first thing in the scroll content, and
+   * the scroller reads a first child that changed as rows put in above the reader: so it stays the
+   * same element, and the reader's place is held only when a page really goes in above it.
+   */
+  return (
+    <div
+      className="flex h-8 items-center justify-center gap-1 text-muted-foreground text-sm"
+      data-older-messages={older.failed ? "failed" : older.reading ? "reading" : "more"}
+      role="status"
+    >
+      {older.failed ? (
+        <>
+          <span>Couldn’t load earlier messages.</span>
+          <Button onClick={older.load} size="sm" variant="ghost">
+            Try again
+          </Button>
+        </>
+      ) : older.reading ? (
+        // The shimmer every "working on it" line in the transcript uses (`ProgressRow`).
+        <span className="tool-line-running">Loading earlier messages…</span>
+      ) : null}
+    </div>
+  );
+}
+
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
@@ -2748,6 +2801,7 @@ export function ChatTranscript({
   restoring = false,
   readOnly = false,
   kept = false,
+  older,
   stopped,
   refusals = NO_REFUSALS,
   stoppedNotice,
@@ -3074,21 +3128,39 @@ export function ChatTranscript({
     restoring,
   );
   const { drawEarlier, drawTo, from: pagesFrom } = pages;
+  /*
+   * EVERY ROW HELD IS DRAWN BEFORE AN OLDER PAGE IS READ. Near the top with rows held and not drawn,
+   * the page before is drawn; near the top with every row held drawn and older messages still to
+   * come, the next older page is read (`older`), and drawn here as it arrives, a page of rows at a
+   * time, the reader held where they were. Not while a page is on its way, nor once one failed: that
+   * waits for the person's Try again. A turn going holds the read back (`loadOlder`), and the check
+   * runs again when it ends, since `busy` is one of what it hangs on.
+   */
+  const olderReading = older?.reading ?? false;
+  const olderFailed = older?.failed ?? false;
+  const loadOlderRef = useRef(older?.load);
+  loadOlderRef.current = older?.load;
+  const olderToRead = older !== undefined && !olderReading && !olderFailed;
   const drawEarlierNearTop = useCallback(
     (from: number) => {
       const element = viewportRef.current;
-      if (
-        element !== null &&
-        shouldDrawEarlier({
-          from,
-          scrollTop: element.scrollTop,
-          scrollHeight: element.scrollHeight,
-        })
-      ) {
+      if (element === null) return;
+      const view = {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+      };
+      if (shouldDrawEarlier({ from, ...view })) {
         drawEarlier();
+      } else if (
+        from === 0 &&
+        olderToRead &&
+        !busy &&
+        shouldReadOlder(view)
+      ) {
+        loadOlderRef.current?.();
       }
     },
-    [drawEarlier],
+    [drawEarlier, olderToRead, busy],
   );
   /*
    * After every page: a page that does not reach LOAD_MARGIN_PX above the fold (short rows, a tall
@@ -3531,7 +3603,18 @@ export function ChatTranscript({
                      * first child and every page drawn under it would be read as appended rows instead.
                      * Drawn in the same commit as the earliest page, it is the prepend.
                      */}
-                    {pages.from === 0 ? intro : null}
+                    {/*
+                     * THE SAME FOR A LONG CONVERSATION'S OLDER MESSAGES. Until they are all read, the
+                     * line that says they are coming is the first child in place of the intro, and
+                     * only once every row held is drawn; the intro comes with the first message.
+                     */}
+                    {pages.from === 0 ? (
+                      older ? (
+                        <OlderMessagesRow older={older} />
+                      ) : (
+                        intro
+                      )
+                    ) : null}
                     {/*
                      * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
                      * at this block, worked the mechanism out from the library's bundle, and reached the

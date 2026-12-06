@@ -35,6 +35,18 @@ export function shouldDrawEarlier(view: {
 }
 
 /**
+ * Whether the reader, with every row held drawn, is near enough the top to read the older page of a
+ * long conversation (`OlderMessages` in `chat-transcript.tsx`). The same margin as drawing a page, so
+ * the read is on its way well before the top is reached. An unmeasured viewport decides nothing.
+ */
+export function shouldReadOlder(view: {
+  scrollTop: number;
+  scrollHeight: number;
+}): boolean {
+  return view.scrollHeight > 0 && view.scrollTop < LOAD_MARGIN_PX;
+}
+
+/**
  * Which rows are drawn: `items.slice(from)`. `split` is where drawing started when the conversation
  * opened, fixed for as long as it stays open; rows before it were added later, above, and render in
  * a region of their own (see the `contents` block in `chat-transcript.tsx`).

@@ -25,6 +25,7 @@ import {
   type GroupMessage,
   groupKeys,
   groupQueryOptions,
+  loadOlderGroupLinesMutationOptions,
   sendGroupMessageMutationOptions,
 } from "@/lib/groups";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
@@ -58,6 +59,9 @@ import { TeamBotConsentCard } from "./team-bot-consent";
  * unless they address another Bot. The server puts the answer in the transcript and runs the Bot
  * that asked on it (`approvals/questions.ts`).
  */
+/** How near the top, in pixels, the reader gets before the older page of lines is read. */
+export const OLDER_LINES_MARGIN_PX = 800;
+
 export function GroupChat({ channelId }: { channelId: string }) {
   const queryClient = useQueryClient();
   const group = useQuery(groupQueryOptions(channelId));
@@ -147,6 +151,53 @@ export function GroupChat({ channelId }: { channelId: string }) {
   const newest = messages.at(-1);
   const newestIsMine = newest !== undefined && newest.ownerUserId === me?.id;
   const lastKey = `${messages.length}:${newest?.status ?? ""}`;
+  /*
+   * OLDER LINES AS THE PERSON SCROLLS BACK. A group opens with its newest page (`GROUP_PAGE`); near
+   * the top, the page before is read and put in above, and the reader is kept on the line they were
+   * reading: the view moves down by exactly what went in above it. Also when the first page doesn't
+   * fill the view, so a short screen never shows a top with nothing to scroll to.
+   */
+  const olderLines = useMutation(
+    loadOlderGroupLinesMutationOptions(queryClient, channelId),
+  );
+  const olderCursor = group.data?.olderCursor ?? null;
+  const prepending = useRef<{ height: number; top: number } | null>(null);
+  const readOlderNearTop = () => {
+    const element = viewportRef.current;
+    if (
+      element === null ||
+      olderCursor === null ||
+      olderLines.isPending ||
+      olderLines.isError ||
+      element.scrollTop >= OLDER_LINES_MARGIN_PX
+    )
+      return;
+    prepending.current = {
+      height: element.scrollHeight,
+      top: element.scrollTop,
+    };
+    olderLines.mutate(undefined, {
+      // Once the page is drawn, or there was none to draw: nothing is held in place after that.
+      onSettled: () =>
+        requestAnimationFrame(() => {
+          prepending.current = null;
+        }),
+    });
+  };
+  const readOlderRef = useRef(readOlderNearTop);
+  readOlderRef.current = readOlderNearTop;
+  const oldestId = messages[0]?.id;
+  useLayoutEffect(() => {
+    const element = viewportRef.current;
+    const before = prepending.current;
+    if (element === null || before === null || oldestId === undefined) return;
+    prepending.current = null;
+    element.scrollTop = before.top + (element.scrollHeight - before.height);
+  }, [oldestId]);
+  useEffect(() => {
+    // After each page lands (or the first), a view still near the top reads the next one.
+    if (!olderLines.isPending) readOlderRef.current();
+  }, [oldestId, olderLines.isPending]);
   useLayoutEffect(() => {
     const element = viewportRef.current;
     if (element === null || lastKey === "0:") return;
@@ -202,6 +253,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
         className="min-h-0 flex-1 scrollbar-thin scrollbar-gutter-stable overflow-y-auto"
         onScroll={(event) => {
           atBottom.current = isNearBottom(event.currentTarget);
+          readOlderNearTop();
         }}
         ref={viewportRef}
       >
@@ -213,7 +265,46 @@ export function GroupChat({ channelId }: { channelId: string }) {
           className={cn("flex flex-col gap-5 py-6", transcriptColumn)}
           data-transcript-column
         >
-          {messages.length === 0 ? (
+          {olderCursor !== null ? (
+            <div
+              className="flex h-8 items-center justify-center gap-1 text-muted-foreground text-sm"
+              data-older-messages={
+                olderLines.isError
+                  ? "failed"
+                  : olderLines.isPending
+                    ? "reading"
+                    : "more"
+              }
+              role="status"
+            >
+              {olderLines.isError ? (
+                <>
+                  <span>Couldn’t load earlier messages.</span>
+                  <Button
+                    onClick={() => {
+                      olderLines.reset();
+                      const element = viewportRef.current;
+                      if (element)
+                        prepending.current = {
+                          height: element.scrollHeight,
+                          top: element.scrollTop,
+                        };
+                      olderLines.mutate();
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    Try again
+                  </Button>
+                </>
+              ) : olderLines.isPending ? (
+                <span className="tool-line-running">
+                  Loading earlier messages…
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {messages.length === 0 && olderCursor === null ? (
             <p className="text-sm text-muted-foreground">
               Say something to {bots.map((bot) => bot.name).join(" and ")}.
               Every Bot answers in turn; start with @Name to ask just one.
