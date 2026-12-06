@@ -998,18 +998,21 @@ export function ChannelChat({
     undefined,
   );
   const olderThanRef = useRef<string | undefined>(undefined);
+  /** This screen, as the one holding part of the conversation's history (`holdPartOfHistory`). */
+  const [historyHolder] = useState(() => ({}));
   const setOlderThan = useCallback(
     (next: string | undefined) => {
       olderThanRef.current = next;
       setOlderThanState(next);
       // Its runs carry only what it holds, and the server puts the rest back (`run-parts.ts`).
-      holdPartOfHistory(channel.threadId, next !== undefined);
+      holdPartOfHistory(channel.threadId, next !== undefined, historyHolder);
     },
-    [channel.threadId],
+    [channel.threadId, historyHolder],
   );
-  useEffect(() => () => holdPartOfHistory(channel.threadId, false), [
-    channel.threadId,
-  ]);
+  useEffect(
+    () => () => holdPartOfHistory(channel.threadId, false, historyHolder),
+    [channel.threadId, historyHolder],
+  );
   /** How many messages of the older pages read so far could not be read: said with the newest's. */
   const olderUnreadable = useRef(0);
   /*
@@ -1020,11 +1023,7 @@ export function ChannelChat({
    * the conversation on screen begins, and nothing older than it stays (`meetingNewestPage`).
    */
   const mergeRead = useCallback(
-    (
-      held: Message[],
-      stored: StoredThread,
-      merged: Message[],
-    ): Message[] => {
+    (held: Message[], stored: StoredThread, merged: Message[]): Message[] => {
       if (stored.availability !== "ready") return merged;
       if (stored.olderThan === undefined) {
         if (olderThanRef.current !== undefined) setOlderThan(undefined);
@@ -1222,11 +1221,7 @@ export function ChannelChat({
       knownOlderThan: kept?.olderThan,
       pageSize: pageSizeRef.current,
     };
-    const early = readThreadMessages(
-      channel.threadId,
-      runtimeAgentId,
-      opening,
-    );
+    const early = readThreadMessages(channel.threadId, runtimeAgentId, opening);
     void early.then((stored) => {
       if (
         current &&
@@ -2189,7 +2184,11 @@ export function ChannelChat({
         before,
       );
       // Refused for too many requests: asked again once the wait it gave is over, as a read is.
-      for (let times = 1; page.outcome === "failed" && page.tooManyRequests; times++) {
+      for (
+        let times = 1;
+        page.outcome === "failed" && page.tooManyRequests;
+        times++
+      ) {
         await afterMs(busyWaitMs(page.tooManyRequests.retryAfterMs, times));
         if (!onScreen.current) return;
         page = await readOlderThreadMessages(

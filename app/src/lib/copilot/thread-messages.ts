@@ -493,11 +493,19 @@ export async function readThreadMessages(
 /** What a read of an older page gives back. */
 export type OlderPage =
   /** The page, oldest first; `olderThan` set when there are older messages still. */
-  | { outcome: "read"; messages: Message[]; unreadable: number; olderThan?: string }
+  | {
+      outcome: "read";
+      messages: Message[];
+      unreadable: number;
+      olderThan?: string;
+    }
   /** The store doesn't hold the message the page was read before. */
   | { outcome: "not-found" }
   /** The read failed or was refused; asking again later may work. */
-  | { outcome: "failed"; tooManyRequests?: { retryAfterMs: number | undefined } };
+  | {
+      outcome: "failed";
+      tooManyRequests?: { retryAfterMs: number | undefined };
+    };
 
 /**
  * The page of a conversation's stored messages before the message `before`, as the person scrolls

@@ -206,10 +206,15 @@ async function readLines(
   query: { limit: number; after?: string; cursor?: string },
   signal?: AbortSignal,
 ) {
-  const page = await listConversationMessages(organizationId(), channelId, query, {
-    fallback: "This group conversation could not be loaded.",
-    ...(signal ? { signal } : {}),
-  });
+  const page = await listConversationMessages(
+    organizationId(),
+    channelId,
+    query,
+    {
+      fallback: "This group conversation could not be loaded.",
+      ...(signal ? { signal } : {}),
+    },
+  );
   return {
     // The API answers newest first. The transcript reads oldest first.
     messages: page.messages
@@ -312,7 +317,8 @@ export function loadOlderGroupLinesMutationOptions(
   const key = groupKeys.detail(channelId);
   return mutationOptions({
     mutationFn: async () => {
-      const cursor = queryClient.getQueryData<GroupConversation>(key)?.olderCursor;
+      const cursor =
+        queryClient.getQueryData<GroupConversation>(key)?.olderCursor;
       if (!cursor) return;
       const older = await readLines(channelId, { limit: GROUP_PAGE, cursor });
       queryClient.setQueryData<GroupConversation>(key, (now) => {

@@ -29,14 +29,26 @@ import {
  * conversation, and one that ends its run with a snapshot of the conversation would leave the store
  * holding only that page.
  */
-const partOfHistory = new Set<string>();
+/**
+ * By thread, whoever on this page holds only part of that conversation's history: one per screen,
+ * so a screen closing as another opens on the same conversation never speaks for the other.
+ */
+const partOfHistory = new Map<string, Set<object>>();
 
 /**
- * Say whether the conversation in `threadId` holds only part of its history (its newest messages,
- * not back to the first), so its runs leave the rest for the server to put back.
+ * Say whether the conversation in `threadId`, as the screen `holder` holds it, is only part of its
+ * history (its newest messages, not back to the first), so its runs leave the rest for the server to
+ * put back.
  */
-export function holdPartOfHistory(threadId: string, partial: boolean): void {
-  if (partial) partOfHistory.add(threadId);
+export function holdPartOfHistory(
+  threadId: string,
+  partial: boolean,
+  holder: object,
+): void {
+  const holders = partOfHistory.get(threadId) ?? new Set<object>();
+  if (partial) holders.add(holder);
+  else holders.delete(holder);
+  if (holders.size > 0) partOfHistory.set(threadId, holders);
   else partOfHistory.delete(threadId);
 }
 
@@ -51,9 +63,15 @@ async function withWholeHistory(
   url: string,
   run: Record<string, unknown>,
 ): Promise<Record<string, unknown> | undefined> {
-  const agentId = RUN_ONLY.exec(new URL(url, "http://openbot.invalid").pathname)?.[1];
+  const agentId = RUN_ONLY.exec(
+    new URL(url, "http://openbot.invalid").pathname,
+  )?.[1];
   const messages = run.messages;
-  if (agentId === undefined || typeof run.threadId !== "string" || !Array.isArray(messages))
+  if (
+    agentId === undefined ||
+    typeof run.threadId !== "string" ||
+    !Array.isArray(messages)
+  )
     return undefined;
   const stored = await readThreadMessages(
     run.threadId,
@@ -66,9 +84,9 @@ async function withWholeHistory(
   );
   const first = (messages[0] as { id?: unknown } | undefined)?.id;
   const at = stored.messages.findIndex((message) => message.id === first);
-  const older = (at === -1 ? stored.messages : stored.messages.slice(0, at)).filter(
-    (message) => !carried.has(message.id),
-  );
+  const older = (
+    at === -1 ? stored.messages : stored.messages.slice(0, at)
+  ).filter((message) => !carried.has(message.id));
   return { ...run, messages: [...older, ...messages] };
 }
 
@@ -178,7 +196,9 @@ function partialHistoryOf(
   const first = Array.isArray(run.messages)
     ? (run.messages[0] as { id?: unknown } | undefined)
     : undefined;
-  return typeof first?.id === "string" && first.id !== "" ? first.id : undefined;
+  return typeof first?.id === "string" && first.id !== ""
+    ? first.id
+    : undefined;
 }
 
 /** `send`, with the runs it posts sent by reference wherever the server says it takes them. */
@@ -201,7 +221,10 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
     const sendWhole = async (): Promise<Response> => {
       if (!run || historyBefore === undefined) return send(url, init);
       const whole = await withWholeHistory(url, run);
-      if (!whole) throw new Error("This conversation's history couldn't be read. Try again in a moment.");
+      if (!whole)
+        throw new Error(
+          "This conversation's history couldn't be read. Try again in a moment.",
+        );
       return send(url, { ...init, body: JSON.stringify(whole) });
     };
     if (!run || !offered || formRefused) return sendWhole();
@@ -237,7 +260,10 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
        */
       if (historyBefore === undefined) return post(true);
       const whole = await withWholeHistory(url, run);
-      if (!whole) throw new Error("This conversation's history couldn't be read. Try again in a moment.");
+      if (!whole)
+        throw new Error(
+          "This conversation's history couldn't be read. Try again in a moment.",
+        );
       return post(true, whole);
     }
     if (refusal === "form") {

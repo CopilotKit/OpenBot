@@ -194,6 +194,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
     prepending.current = null;
     element.scrollTop = before.top + (element.scrollHeight - before.height);
   }, [oldestId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs after each page lands, which is a change of `oldestId`.
   useEffect(() => {
     // After each page lands (or the first), a view still near the top reads the next one.
     if (!olderLines.isPending) readOlderRef.current();

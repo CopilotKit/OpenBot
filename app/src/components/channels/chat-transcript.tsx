@@ -363,7 +363,9 @@ function OlderMessagesRow({ older }: { older: OlderMessages }) {
   return (
     <div
       className="flex h-8 items-center justify-center gap-1 text-muted-foreground text-sm"
-      data-older-messages={older.failed ? "failed" : older.reading ? "reading" : "more"}
+      data-older-messages={
+        older.failed ? "failed" : older.reading ? "reading" : "more"
+      }
       role="status"
     >
       {older.failed ? (
@@ -3151,12 +3153,7 @@ export function ChatTranscript({
       };
       if (shouldDrawEarlier({ from, ...view })) {
         drawEarlier();
-      } else if (
-        from === 0 &&
-        olderToRead &&
-        !busy &&
-        shouldReadOlder(view)
-      ) {
+      } else if (from === 0 && olderToRead && !busy && shouldReadOlder(view)) {
         loadOlderRef.current?.();
       }
     },
