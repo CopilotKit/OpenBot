@@ -257,7 +257,8 @@ function PeopleListCard({
                 <ItemTitle className="w-auto min-w-0">
                   <span className="truncate">{member.name}</span>
                 </ItemTitle>
-                <ItemDescription className="line-clamp-1 break-all">
+                {/* Wraps rather than cuts: the role is at the end, after a long address. */}
+                <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
                   {memberLine(member)}
                 </ItemDescription>
               </ItemContent>

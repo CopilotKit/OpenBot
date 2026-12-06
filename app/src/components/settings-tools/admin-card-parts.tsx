@@ -207,7 +207,11 @@ export function AffectedRows({ affected }: { affected: Affected }) {
           <IconUsers />
         </ItemMedia>
         <ItemContent className="min-w-0">
-          <ItemTitle className="line-clamp-2 w-auto">
+          {/*
+           * Never cut: the sentence is who the change reaches, and its end is often the part that
+           * matters ("These people own those Bots", "It can't be undone").
+           */}
+          <ItemTitle className="line-clamp-none w-auto break-words">
             {affected.summary}
           </ItemTitle>
         </ItemContent>

@@ -208,8 +208,9 @@ export function NamedRows({
                 <Icon />
               </ItemMedia>
               <ItemContent className="min-w-0">
-                <ItemTitle className="w-auto min-w-0">
-                  <span className="truncate">{name}</span>
+                {/* A long name wraps: two Bots may differ only at the end of theirs. */}
+                <ItemTitle className="line-clamp-2 w-auto min-w-0 break-words">
+                  {name}
                 </ItemTitle>
               </ItemContent>
             </Item>
