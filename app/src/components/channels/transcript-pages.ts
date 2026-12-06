@@ -75,6 +75,8 @@ export function useTranscriptPages(
     opening: { split: Mark };
     from: Mark;
   } | null>(null);
+  /** Whether the last render drew every row, down to the first. */
+  const drawnToStart = useRef(false);
 
   if (restoring) {
     openingRef.current = null;
@@ -83,10 +85,25 @@ export function useTranscriptPages(
   }
   const opening = openingRef.current;
   const split = opening === null ? 0 : place(ids, opening.split);
-  const from =
+  let from =
     earlier !== null && earlier.opening === opening
       ? Math.min(place(ids, earlier.from), split)
       : split;
+  /*
+   * ROWS PUT IN ABOVE A TRANSCRIPT DRAWN TO ITS FIRST ROW ARE DRAWN IN THE SAME COMMIT, a page of
+   * them. That is a long conversation's older page arriving from the store (`older` in
+   * chat-transcript.tsx), read because the reader is at the top. Left for the next scroll to draw,
+   * the line that said it was coming went first, alone, and the scroller read a first child gone
+   * with nothing in its place as the end of the conversation moving: it took the reader most of the
+   * way back down, away from the top where the page was waiting. Drawn now, the page is the
+   * scroller's own "rows were put in above" case, and the reader stays on the row they were reading.
+   */
+  if (drawnToStart.current && from > 0 && opening !== null) {
+    const next = earlierFrom(from);
+    setEarlier({ opening, from: markAt(ids, next) });
+    from = next;
+  }
+  drawnToStart.current = !restoring && from === 0 && ids.length > 0;
 
   const stateRef = useRef({ ids, from });
   stateRef.current = { ids, from };

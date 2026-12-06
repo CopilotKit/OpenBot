@@ -356,29 +356,32 @@ export type OlderMessages = {
  */
 function OlderMessagesRow({ older }: { older: OlderMessages }) {
   /*
-   * ONE ELEMENT, THE SAME HEIGHT, WHATEVER IT SAYS. It is the first thing in the scroll content, and
-   * the scroller reads a first child that changed as rows put in above the reader: so it stays the
-   * same element, and the reader's place is held only when a page really goes in above it.
+   * OVER THE TOP OF THE VIEW, NEVER IN THE SCROLL CONTENT. The scroller holds the reader's place
+   * when rows go in above only if the row that was first is still there, further down
+   * (`@shadcn/react`'s message-scroller compares the first child before and after). A line drawn as
+   * the first child went with the page it announced, so nothing that was first was left, the place
+   * was not held, and WebKit, which has no scroll anchoring of its own, pushed the reader down by
+   * the whole page. Floating over the view, it is no child of the content at all.
    */
   return (
     <div
-      className="flex h-8 items-center justify-center gap-1 text-muted-foreground text-sm"
-      data-older-messages={
-        older.failed ? "failed" : older.reading ? "reading" : "more"
-      }
+      className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center"
+      data-older-messages={older.failed ? "failed" : "reading"}
       role="status"
     >
-      {older.failed ? (
-        <>
-          <span>Couldn’t load earlier messages.</span>
-          <Button onClick={older.load} size="sm" variant="ghost">
-            Try again
-          </Button>
-        </>
-      ) : older.reading ? (
-        // The shimmer every "working on it" line in the transcript uses (`ProgressRow`).
-        <span className="tool-line-running">Loading earlier messages…</span>
-      ) : null}
+      <div className="pointer-events-auto flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-muted-foreground text-sm shadow-xs">
+        {older.failed ? (
+          <>
+            <span>Couldn’t load earlier messages.</span>
+            <Button onClick={older.load} size="xs" variant="ghost">
+              Try again
+            </Button>
+          </>
+        ) : (
+          // The shimmer every "working on it" line in the transcript uses (`ProgressRow`).
+          <span className="tool-line-running">Loading earlier messages…</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -3601,17 +3604,10 @@ export function ChatTranscript({
                      * Drawn in the same commit as the earliest page, it is the prepend.
                      */}
                     {/*
-                     * THE SAME FOR A LONG CONVERSATION'S OLDER MESSAGES. Until they are all read, the
-                     * line that says they are coming is the first child in place of the intro, and
-                     * only once every row held is drawn; the intro comes with the first message.
+                     * A long conversation's intro comes with its first message: not while older
+                     * messages are still to be read (`older`).
                      */}
-                    {pages.from === 0 ? (
-                      older ? (
-                        <OlderMessagesRow older={older} />
-                      ) : (
-                        intro
-                      )
-                    ) : null}
+                    {pages.from === 0 && !older ? intro : null}
                     {/*
                      * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
                      * at this block, worked the mechanism out from the library's bundle, and reached the
@@ -3740,6 +3736,10 @@ export function ChatTranscript({
                   newest={queued.at(-1)?.id ?? null}
                   onQueued={followOnQueued}
                 />
+                {/* An older page on its way, or one that couldn't be read: over the top of the view. */}
+                {older && (older.reading || older.failed) ? (
+                  <OlderMessagesRow older={older} />
+                ) : null}
                 <FollowScroll request={follow.request} />
                 {/*
                  * Not while every turn is in view: beside two short turns its marks read as a stray
