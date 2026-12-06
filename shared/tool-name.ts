@@ -322,6 +322,10 @@ function settingsAsk(
         typeof change?.app?.name === "string" ? change.app.name.trim() : "";
       return app ? `add ${app} as an app` : "add an MCP server as an app";
     }
+    case "manage_bot":
+      return manageBotAsk(asked, botNamed(target));
+    case "share_bot":
+      return shareBotAsk(asked, botNamed(target));
     case "update_organization_settings":
       return "change your organization's settings";
     case "manage_people":
@@ -344,6 +348,66 @@ function settingsAsk(
       );
     default:
       return undefined;
+  }
+}
+
+/** The Bot a settings change is to, by the name its preview gives (`change.bot`), or "" for none. */
+function botNamed(target: unknown): string {
+  const change =
+    target && typeof target === "object"
+      ? (target as { change?: { bot?: { name?: unknown } } }).change
+      : undefined;
+  return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+
+/**
+ * What `manage_bot` asks to do, as the Bot page's Manage section says it: "delete Scout", "pin
+ * Scout to your list". A preview with no Bot's name says "a Bot".
+ */
+function manageBotAsk(action: unknown, name: string): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "pause":
+      return `pause ${bot} for you`;
+    case "resume":
+      return `start ${bot} again for you`;
+    case "pin":
+      return `pin ${bot} to your Bots list`;
+    case "unpin":
+      return `unpin ${bot} from your Bots list`;
+    case "hide":
+      return `hide ${bot} from your Bots list`;
+    case "unhide":
+      return `put ${bot} back on your Bots list`;
+    case "duplicate":
+      return `make your own copy of ${bot}`;
+    case "reset":
+      return `reset ${bot}`;
+    case "delete":
+      return `delete ${bot}`;
+    case "allow_handoff":
+      return `let ${bot} hand work to another Bot`;
+    case "stop_handoff":
+      return `stop ${bot} handing work to another Bot`;
+    default:
+      return `change ${bot}`;
+  }
+}
+
+/** What `share_bot` asks to do, as the Bot's Sharing page says it: "publish Scout". */
+function shareBotAsk(action: unknown, name: string): string {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "publish":
+      return `publish ${bot}`;
+    case "unpublish":
+      return `stop sharing ${bot}`;
+    case "assign":
+      return `pin ${bot} on a team's Bots lists`;
+    case "unassign":
+      return `stop pinning ${bot} on a team's Bots lists`;
+    default:
+      return `change who can use ${bot}`;
   }
 }
 
