@@ -8,6 +8,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+- **OpenBot Desktop's Self-Contained install says the browser opens next.** Beside Install, the
+  first screen now says your browser opens so you can sign in and get a free license key. The
+  Account step still opens the browser as soon as it appears.
+
 ## 1.2.12
 
 **Before upgrading.**
