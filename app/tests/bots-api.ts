@@ -113,21 +113,78 @@ export function sentRequest(
 /**
  * The server's answer to the app's request for the Bots list, or undefined for any other request.
  *
- * Every Bot on the first page, whatever `limit` asks for, so the answer always ends the list.
+ * Every Bot on the first page, whatever `limit` asks for, so the answer always ends the list, unless
+ * `pageSize` is given: then `limit` Bots to a page (at most `pageSize`), with a cursor to the next.
  * `hidden=true` lists the Bots hidden from the list instead.
+ *
+ * `search`, `group`, `ids` and `orderBy` narrow and order the list as the server does (listBots,
+ * api/openapi.yaml): search on the name or subtitle ignoring case; each Bot in exactly one group
+ * (pinned or assigned to the person, then their own, then the ones OpenBot comes with, then shared);
+ * only the ids asked for; by name ignoring case and then id.
  */
 export function answerBotsList(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
-  bots: { visible: readonly unknown[]; hidden?: readonly unknown[] },
+  bots: {
+    visible: readonly unknown[];
+    hidden?: readonly unknown[];
+    pageSize?: number;
+  },
 ): Response | undefined {
   const url = new URL(String(input), "http://openbot.invalid");
   if (url.pathname !== BOTS_PATH) return undefined;
   if ((init?.method ?? "GET").toUpperCase() !== "GET") return undefined;
-  const hidden = url.searchParams.get("hidden") === "true";
+  const query = url.searchParams;
+  const hidden = query.get("hidden") === "true";
+  type Listed = {
+    id: string;
+    name?: string;
+    title?: string;
+    mine?: boolean;
+    pinned?: boolean;
+    assignedToMe?: boolean;
+    systemOwned?: boolean;
+    packageBotId?: string | null;
+  };
+  let listed = (hidden ? (bots.hidden ?? []) : bots.visible) as Listed[];
+  const search = query.get("search")?.trim().toLowerCase();
+  if (search)
+    listed = listed.filter(
+      (bot) =>
+        (bot.name ?? "").toLowerCase().includes(search) ||
+        (bot.title ?? "").toLowerCase().includes(search),
+    );
+  const group = query.get("group");
+  if (group) {
+    const groupOf = (bot: Listed) =>
+      bot.pinned || bot.assignedToMe === true
+        ? "pinned"
+        : bot.mine
+          ? "mine"
+          : bot.systemOwned || (bot.packageBotId ?? null) !== null
+            ? "included"
+            : "shared";
+    listed = listed.filter((bot) => groupOf(bot) === group);
+  }
+  const ids = query.get("ids");
+  if (ids) {
+    const wanted = new Set(ids.split(","));
+    listed = listed.filter((bot) => wanted.has(bot.id));
+  }
+  if (query.get("orderBy") === "name")
+    listed = [...listed].sort((a, b) => {
+      const one = (a.name ?? "").toLowerCase();
+      const other = (b.name ?? "").toLowerCase();
+      return one < other ? -1 : one > other ? 1 : a.id < b.id ? -1 : 1;
+    });
+  if (bots.pageSize === undefined)
+    return NativeResponse.json({ bots: listed, nextCursor: null });
+  const limit = Math.min(Number(query.get("limit") ?? 50) || 50, bots.pageSize);
+  const start = Number(query.get("cursor") ?? 0) || 0;
+  const page = listed.slice(start, start + limit);
   return NativeResponse.json({
-    bots: hidden ? (bots.hidden ?? []) : bots.visible,
-    nextCursor: null,
+    bots: page,
+    nextCursor: start + limit < listed.length ? String(start + limit) : null,
   });
 }
 
