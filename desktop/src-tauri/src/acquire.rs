@@ -468,9 +468,11 @@ pub fn machine_exists() -> Result<bool, String> {
 
 /// Create the machine.
 ///
-/// No `--provider`: `applehv` has been the default on Apple silicon since Podman 6.1, and pinning it
-/// asks for what you already get. The libkrun bind-mount trouble that the pin was written for
-/// belonged to 5.7, where libkrun was the default.
+/// No `--provider` on macOS: `applehv` has been the default on Apple silicon since Podman 6.1, and
+/// pinning it asks for what you already get. The libkrun bind-mount trouble that the pin was
+/// written for belonged to 5.7, where libkrun was the default.
+///
+/// On Windows the provider IS named, and it is WSL: see `WSL_PROVIDER`.
 ///
 /// `--rootful`, for local Intelligence: see the module comment.
 ///
@@ -559,6 +561,9 @@ fn create_machine_on(
         Err(error) => return StepOutcome::stopped(Step::CreateMachine, &error),
     }
     let mut args = create_machine_args(cpus, memory_mib, disk_gib);
+    if target_is_windows {
+        args.extend(WSL_PROVIDER.map(String::from));
+    }
     if let Some(image) = image {
         args.extend(["--image".to_string(), image.to_string_lossy().into_owned()]);
     }
@@ -577,6 +582,20 @@ fn create_machine_on(
 
 /// Turns user-mode networking on for the stopped machine, on Windows.
 const USER_MODE_NETWORKING_ON: [&str; 4] = ["machine", "set", USER_MODE_NETWORKING_FLAG, MACHINE];
+
+/// The provider named on Windows, where this app's machine is a WSL machine.
+///
+/// Podman's Windows installer asks whether to use WSL or Hyper-V and writes the answer to
+/// `99-podman-machine-provider.conf` under `%APPDATA%\containers\containers.conf.d\`, so
+/// `podman machine init` follows that file when it is told nothing. A Hyper-V machine cannot be
+/// made on Windows 11 Home, where Hyper-V does not exist, and Podman then fails with the raw WMI
+/// words `could not find virtual machine: failure advancing enumeration` (the report in #1860).
+///
+/// The rest of the Windows setup already assumes a WSL machine: init registers a WSL
+/// distribution, the disk is placed by `provisionWSLDist` under the machine home, and user-mode
+/// networking is the WSL provider's own `podman-net-usermode` distribution. Naming the provider
+/// says what that setup needs.
+const WSL_PROVIDER: [&str; 2] = ["--provider", "wsl"];
 
 fn create_machine_args(cpus: u32, memory_mib: u32, disk_gib: u32) -> Vec<String> {
     vec![
@@ -2376,7 +2395,9 @@ mod tests {
                     "8192",
                     "--disk-size",
                     "64",
-                    "--rootful"
+                    "--rootful",
+                    "--provider",
+                    "wsl"
                 ],
                 vec!["machine", "set", "--user-mode-networking=true", "openbot"]
             ]
@@ -2418,6 +2439,47 @@ mod tests {
         );
         assert!(result.ok, "{result:?}");
         assert_eq!(ran, ["machine init"]);
+    }
+
+    /// The provider is named on Windows, where this app's machine is a WSL machine. Podman
+    /// otherwise follows the choice its Windows installer wrote down, and a Hyper-V machine cannot
+    /// be made on Windows 11 Home at all (#1860).
+    #[test]
+    fn windows_names_the_wsl_provider_and_other_systems_name_none() {
+        let (result, ran) = windows_create(Ok(String::new()));
+        assert!(result.ok, "{result:?}");
+        let init = &ran[0];
+        let provider = init.iter().position(|arg| arg == "--provider");
+        assert_eq!(
+            provider.map(|at| init[at + 1].as_str()),
+            Some("wsl"),
+            "{init:?}"
+        );
+
+        let mut ran = Vec::new();
+        let result = create_machine_on(
+            false,
+            4,
+            8192,
+            64,
+            None,
+            || Ok(false),
+            || {},
+            |args| {
+                ran.push(
+                    args.iter()
+                        .map(|arg| (*arg).to_string())
+                        .collect::<Vec<String>>(),
+                );
+                Ok(String::new())
+            },
+        );
+        assert!(result.ok, "{result:?}");
+        assert!(
+            !ran[0].iter().any(|arg| arg == "--provider"),
+            "{:?}",
+            ran[0]
+        );
     }
 
     /// Local Intelligence's k3d needs a rootful engine, on macOS as on Windows.
