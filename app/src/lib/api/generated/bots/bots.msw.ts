@@ -8,6 +8,7 @@ import type {
   BotActivity,
   BotAttentionPage,
   BotCallbackToken,
+  BotCompletedActivityPage,
   BotConnectionTest,
   BotConnectionTestRequest,
   BotDeclineReport,
@@ -429,7 +430,27 @@ export const getGetBotActivityResponseMock = (): BotActivity => ({
   ],
   onDemand: [],
   completed: [],
+  completedNextCursor: null,
 });
+
+export const getListBotCompletedActivityResponseMock =
+  (): BotCompletedActivityPage => ({
+    completed: [
+      {
+        id: "routine-run:run_3f9a",
+        kind: "routine",
+        title: "Morning inbox summary",
+        detail: null,
+        status: "succeeded",
+        at: "2026-11-13T09:01:12.000Z",
+        channelId: "chn_2b7d",
+        needsYou: false,
+        stoppable: false,
+        cancellable: false,
+      },
+    ],
+    nextCursor: null,
+  });
 
 export const getListBotAttentionResponseMock = (): BotAttentionPage => ({
   attention: [
@@ -1098,6 +1119,36 @@ export const getGetBotActivityMockHandler = (
   );
 };
 
+export const getListBotCompletedActivityMockHandler = (
+  overrideResponse?:
+    | BotCompletedActivityPage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string; botId: string }>
+        >[0],
+      ) => Promise<BotCompletedActivityPage> | BotCompletedActivityPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string; botId: string }>(
+    "*/api/v2/organizations/:organizationId/bots/:botId/activity/completed",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string; botId: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListBotCompletedActivityResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getStopBotHandoffMockHandler = (
   overrideResponse?:
     | void
@@ -1185,6 +1236,7 @@ export const getBotsMock = () => [
   getResumeBotMockHandler(),
   getResetBotMockHandler(),
   getGetBotActivityMockHandler(),
+  getListBotCompletedActivityMockHandler(),
   getStopBotHandoffMockHandler(),
   getListBotAttentionMockHandler(),
 ];

@@ -1090,8 +1090,10 @@ paths:
       description: >-
         Return what a Bot is doing for the caller, in four sections: in
         progress, scheduled, goals that run only when asked, and recently
-        completed. Each section holds at most its newest items, so this is one
-        view rather than a list to page through. Only the caller's own work
+        completed. In progress, scheduled and on demand hold everything that
+        is under way, lined up or waiting on the caller. Completed holds the
+        newest finished work; completedNextCursor, when it is a string, reads
+        the rest with listBotCompletedActivity. Only the caller's own work
         with the Bot is in it.
       x-openbot-singleton: true
       security:
@@ -1113,6 +1115,58 @@ paths:
               examples:
                 working:
                   $ref: '#/components/examples/BotActivityExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/activity/completed:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags: [Bots]
+      operationId: listBotCompletedActivity
+      summary: List the work a Bot finished for the caller
+      description: >-
+        Return one page of the work a Bot finished for the caller: its
+        routine and goal runs, the tasks it handed to another Bot or was
+        handed, and its follow-ups, newest first by when each ended, then by
+        id. The first page is the completed section of getBotActivity, and
+        its completedNextCursor is this list's cursor for the page after it.
+        Only the caller's own work with the Bot is in it. A missing cursor
+        starts at the first page and nextCursor null ends the list.
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Bot's finished work for the caller.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotCompletedActivityPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BotCompletedActivityPageLast'
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -2382,6 +2436,25 @@ components:
           description: The most recently finished, newest first.
           items:
             $ref: '#/components/schemas/BotActivityItem'
+        completedNextCursor:
+          type: [string, 'null']
+          description: >-
+            The cursor for listBotCompletedActivity that reads the finished
+            work after the last item of completed. Null when completed holds
+            all of it. Absent from a server older than it, which offers no
+            more than completed.
+    BotCompletedActivityPage:
+      type: object
+      required: [completed, nextCursor]
+      properties:
+        completed:
+          type: array
+          description: Finished work, newest first by when it ended, then by id.
+          items:
+            $ref: '#/components/schemas/BotActivityItem'
+        nextCursor:
+          type: [string, 'null']
+          description: The cursor for the next page, or null at the end.
     StopBotHandoffRequest:
       type: object
       additionalProperties: false
@@ -3102,6 +3175,22 @@ components:
             cancellable: true
         onDemand: []
         completed: []
+        completedNextCursor: null
+    BotCompletedActivityPageLast:
+      summary: The last page of a Bot's finished work.
+      value:
+        completed:
+          - id: routine-run:run_3f9a
+            kind: routine
+            title: Morning inbox summary
+            detail: null
+            status: succeeded
+            at: '2026-11-13T09:01:12.000Z'
+            channelId: chn_2b7d
+            needsYou: false
+            stoppable: false
+            cancellable: false
+        nextCursor: null
     BotAttentionPageLast:
       summary: One Bot waiting on the person.
       value:
