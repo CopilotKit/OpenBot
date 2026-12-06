@@ -445,7 +445,10 @@ export function ReviewLearnedSkillsCard({
       lead={
         shown ? (
           <div className="flex flex-col gap-3">
-            {view?.summary ? <p className="text-sm">{view.summary}</p> : null}
+            {/* A setting's row already says it; the sentence is for a skill. */}
+            {view?.summary && subject?.kind !== "setting" ? (
+              <p className="text-sm">{view.summary}</p>
+            ) : null}
             <ReviewBody
               action={action}
               change={output}
