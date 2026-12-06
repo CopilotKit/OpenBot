@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useLayoutEffect, useRef } from "react";
-import { ModelMark } from "@/components/channels/composer/model-picker-parts";
+import { lazy, Suspense, useLayoutEffect, useRef } from "react";
 import { IconCheck, IconCpu } from "@/components/icons";
 import { connectionName } from "@/lib/ai-connection/describe";
 import { providerRetired } from "@/lib/ai-connection/providers";
@@ -25,6 +24,27 @@ import { useConversationModel } from "@/lib/models/run-model";
 import { cn } from "@/lib/utils";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
+
+/*
+ * The picker's own model mark, loaded when a model card is drawn. The marks are the vendored SVGs
+ * Vite gathers by glob (`@/lib/marks`); every transcript draws the settings cards' registry, and a
+ * static import put that glob in every page that can show any settings card, model card or not.
+ * In the app the picker has already loaded it with the composer, so it is there at once.
+ */
+const PickerMark = lazy(() =>
+  import("@/components/channels/composer/model-picker-parts").then((parts) => ({
+    default: parts.ModelMark,
+  })),
+);
+
+/** A model's mark, with a space its size kept while the mark loads. */
+function ModelMark({ model }: { model: ModelOption }) {
+  return (
+    <Suspense fallback={<span aria-hidden className="size-3.5 shrink-0" />}>
+      <PickerMark model={model} />
+    </Suspense>
+  );
+}
 
 /**
  * `offer_model_choice`: the person's own model picker for this conversation, in the chat.
