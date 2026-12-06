@@ -1927,11 +1927,14 @@ export function ToolActivity({
   active,
   expanded,
   thinking,
+  recovered,
 }: {
   group: ToolGroup;
   /** This is the newest row of a turn still in flight, so a step without a result is running. */
   active: boolean;
   expanded?: boolean;
+  /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
+  recovered?: ReadonlySet<string>;
   /**
    * Every step has its answer and the Bot is working out its next move: the line says "Thinking"
    * (or "Reconnecting…"), shimmering, its icons kept, in place of a line of its own under it.
@@ -1952,7 +1955,10 @@ export function ToolActivity({
   const working = steps.filter(
     (step) => step.pending && step.kind === "subtask",
   ).length;
-  const issues = steps.filter((step) => step.failed || step.refused).length;
+  // A step its finished turn got past is listed as it was, and is not one of the line's issues.
+  const issues = steps.filter(
+    (step) => (step.failed || step.refused) && !recovered?.has(step.id),
+  ).length;
   // Said beside what the run did, unless the line itself already says every step was interrupted.
   const interrupted = steps.every((step) => step.interrupted)
     ? 0
