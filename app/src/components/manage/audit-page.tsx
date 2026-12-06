@@ -25,6 +25,7 @@ import {
   withFilters,
 } from "@/components/audit/audit-filters";
 import { AuditTable } from "@/components/audit/audit-table";
+import { useBotPickerKind } from "@/components/filters/choices";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +43,7 @@ import {
 } from "@/lib/audit/outcome";
 import {
   auditEventsQueryOptions,
+  auditVocabularyBotPagesQueryOptions,
   auditVocabularyQueryOptions,
   exportAuditTrail,
 } from "@/lib/audit/queries";
@@ -300,6 +302,41 @@ export function AuditPage({
     people,
   );
   const nameFor = useBotNames();
+  /*
+   * The Bot and Person chips search the server a page at a time where this OpenBot pages them, and
+   * keep the name of each Bot and person picked there, since the vocabulary no longer lists them all.
+   * An older OpenBot lists them in the vocabulary, as the chips read them before.
+   */
+  const pickerKind = useBotPickerKind(ask, auditVocabularyBotPagesQueryOptions);
+  const [picked, setPicked] = useState<{
+    bots: Record<string, string>;
+    people: Record<string, string>;
+  }>({ bots: {}, people: {} });
+  const pickers = useMemo(
+    () => ({
+      kind: pickerKind,
+      organizationId: organization,
+      onPicked: (list: "bots" | "people", id: string, label: string) =>
+        setPicked((now) => ({ ...now, [list]: { ...now[list], [id]: label } })),
+    }),
+    [pickerKind, organization],
+  );
+  const chipLabels = useMemo((): AuditFilterLabels => {
+    const base = answer?.labels ?? NO_LABELS;
+    const person = chips.actorUserId;
+    return {
+      ...base,
+      bots: { ...picked.bots, ...base.bots },
+      people: {
+        // Somebody chosen another way (an answer, a link) is named by the address People shows.
+        ...(person && people.has(person)
+          ? { [person]: people.get(person) as string }
+          : {}),
+        ...picked.people,
+        ...base.people,
+      },
+    };
+  }, [answer, picked, chips.actorUserId, people]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<Failure | null>(null);
   const [exportCapped, setExportCapped] = useState<number | null>(null);
@@ -484,8 +521,9 @@ export function AuditPage({
                     {ask ? (
                       <AuditFilterChips
                         filters={chips}
-                        labels={answer?.labels ?? NO_LABELS}
+                        labels={chipLabels}
                         nameFor={nameFor}
+                        pickers={pickers}
                         onChange={setChips}
                         onOpen={() => {
                           setVocabularyWanted(true);
