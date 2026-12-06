@@ -72,7 +72,7 @@ const DISCONNECT_GMAIL = change(
 );
 
 const JOIN = change(
-  "Join Harbor Legal as a member. This conversation stays where it is. Switch to it from the organization menu at the foot of the sidebar.",
+  "Join Harbor Legal as a member. This conversation stays where it is. To switch, press your name at the foot of the sidebar and choose it.",
   [{ label: "Harbor Legal", before: "Invited as member", after: "Member" }],
 );
 
@@ -80,7 +80,9 @@ const REMOVE_PHONE = {
   before: {
     notifications: {
       devices: [{ id: "dev_ios", label: "iOS (added 3 Dec 2026)" }],
-      destinations: [{ id: "bind_slack", label: "Slack (Scout)" }],
+      destinations: [
+        { id: "bind_slack", label: "Slack (Scout)", botId: "bot-scout" },
+      ],
     },
   },
   after: { notifications: { devices: [], destinations: [] } },
@@ -128,6 +130,7 @@ export const LIST_OUTPUT = {
     {
       id: "ai_anthropic",
       provider: "Anthropic",
+      providerId: "anthropic",
       model: "claude-sonnet-4-5",
       isDefault: true,
       ready: true,
@@ -162,6 +165,7 @@ export const LIST_OUTPUT = {
       id: "rec_chrome",
       label: "Chrome on Dana's MacBook",
       via: "web",
+      connectedAt: "2026-11-12T09:00:00.000Z",
       recording: false,
       lastUsedAt: "2026-12-04T10:00:00.000Z",
     },
@@ -206,7 +210,7 @@ export const MINE_CALLS: MineCall[] = [
       action: "revoke_api_key",
       done: {
         kind: "api_key",
-        label: '"Nightly report"',
+        label: "Nightly report",
         detail: "Anything that used it stops working right away.",
       },
       screen: { label: "API keys", path: "/settings/api-keys" },
@@ -269,6 +273,7 @@ export const MINE_CALLS: MineCall[] = [
           role: "member",
           invitedBy: "Sara Lindqvist",
           expired: false,
+          expiresAt: "2026-12-11T09:00:00.000Z",
         },
         {
           id: "inv_old",
@@ -276,6 +281,7 @@ export const MINE_CALLS: MineCall[] = [
           role: "admin",
           invitedBy: "Tom Becker",
           expired: true,
+          expiresAt: "2026-10-08T09:00:00.000Z",
         },
       ],
       screen: { label: "Invitations", path: "/invitations" },

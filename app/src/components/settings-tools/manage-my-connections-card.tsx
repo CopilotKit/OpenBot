@@ -48,6 +48,8 @@ type Account = { id: string; label: string; isDefault?: boolean };
 type Ai = {
   id: string;
   provider: string;
+  /** The provider's id ("anthropic"), for its mark. Absent from an older server. */
+  providerId?: string;
   model?: string | null;
   isDefault?: boolean;
   ready?: boolean;
@@ -76,6 +78,8 @@ type Browser = {
   label: string;
   via?: string;
   recording?: boolean;
+  /** When it connected. Absent from an older server. */
+  connectedAt?: string | null;
   lastUsedAt?: string | null;
 };
 type Folder = { id: string; folder: string; botId?: string; botName: string };
@@ -199,12 +203,18 @@ function AppMark({ id, name }: { id: string; name: string }) {
   );
 }
 
-/** The AI provider a row names, by the name AI providers gives it. */
-const providerNamed = (name: string) =>
+/**
+ * The AI provider a row is, by its id where the server sends one, and by the name AI providers gives
+ * it from an older server that sends only the name.
+ */
+const providerOf = (ai: Ai) =>
+  (ai.providerId
+    ? AI_PROVIDERS.find((provider) => provider.id === ai.providerId)
+    : undefined) ??
   AI_PROVIDERS.find(
     (provider) =>
-      provider.name.toLowerCase() === name.toLowerCase() ||
-      provider.id === name.toLowerCase(),
+      provider.name.toLowerCase() === ai.provider.toLowerCase() ||
+      provider.id === ai.provider.toLowerCase(),
   );
 
 function ConnectionsList({
@@ -291,7 +301,7 @@ function ConnectionsList({
                   <span className="text-muted-foreground text-xs">Default</span>
                 ) : undefined
               }
-              tile={<ProviderTile provider={providerNamed(ai.provider)} />}
+              tile={<ProviderTile provider={providerOf(ai)} />}
               title={ai.provider}
             />
           ))}
@@ -360,11 +370,7 @@ function ConnectionsList({
         >
           {output.browsers.map((browser) => (
             <OwnRow
-              description={
-                browser.via === "openbot-browser"
-                  ? `Your OpenBot browser, ${browserUse(browser)}`
-                  : capitalised(browserUse(browser))
-              }
+              description={browserLine(browser)}
               id={browser.id}
               key={browser.id}
               media={<IconBrowser />}
@@ -404,6 +410,33 @@ function browserUse(browser: Browser): string {
 const capitalised = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
+/** When a browser connected, to the minute, as Connected browsers says it. */
+const connectedOn = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+/**
+ * A browser's row under its name, in Computer's Connected browsers' words: "Connected Nov 12, 2026,
+ * 1:00 AM from OpenBot, last used 2 days ago". From an older server that sends no `connectedAt`, its
+ * use alone.
+ */
+function browserLine(browser: Browser): string {
+  const at = browser.connectedAt ? new Date(browser.connectedAt) : null;
+  const own = browser.via === "openbot-browser";
+  if (!at || Number.isNaN(at.getTime()))
+    return own
+      ? `Your OpenBot browser, ${browserUse(browser)}`
+      : capitalised(browserUse(browser));
+  const from =
+    browser.via === "desktop"
+      ? " from OpenBot Desktop"
+      : browser.via === "web"
+        ? " from OpenBot"
+        : "";
+  return `${own ? "Your OpenBot browser, connected " : "Connected "}${connectedOn.format(at)}${from}, ${browserUse(browser)}`;
+}
+
 export function ManageMyConnectionsCard({
   args,
   output,
@@ -427,7 +460,7 @@ export function ManageMyConnectionsCard({
     done: "Changed",
   };
   const change = settingsChangeOf(output);
-  const label = read.done?.label?.replace(/^"(.*)"$/, "$1");
+  const label = read.done?.label;
   const cardState: SettingsChangeState = state;
   return (
     <SettingsChangeCard

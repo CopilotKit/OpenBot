@@ -8,6 +8,7 @@ import {
   IconPlus,
 } from "@/components/icons";
 import { roleInSentence, roleName } from "@/lib/organizations/words";
+import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
@@ -36,6 +37,8 @@ type Invitation = {
   role: string;
   invitedBy?: string | null;
   expired?: boolean;
+  /** When it ends. Absent from an older server. */
+  expiresAt?: string | null;
 };
 
 export type MembershipOutput = {
@@ -90,9 +93,13 @@ function invitationLine(invitation: Invitation): string {
     return invitation.invitedBy
       ? `This invitation has expired. Ask ${invitation.invitedBy} to send a new one.`
       : "This invitation has expired.";
-  return invitation.invitedBy
+  const invited = invitation.invitedBy
     ? `${invitation.invitedBy} invited you to join as ${roleInSentence(invitation.role)}.`
     : `You're invited to join as ${roleInSentence(invitation.role)}.`;
+  const ends = invitation.expiresAt ? new Date(invitation.expiresAt) : null;
+  return ends && !Number.isNaN(ends.getTime())
+    ? `${invited} Expires ${relativeTime(ends.toISOString())}.`
+    : invited;
 }
 
 function MembershipList({
@@ -208,9 +215,8 @@ export function ManageMyMembershipCard({
         >
           <IconBuilding aria-hidden className="mt-px size-3.5 shrink-0" />
           <span>
-            This conversation stays where it is. To work in{" "}
-            {organization ?? "it"}, press your name at the foot of the sidebar
-            and choose it.
+            This conversation stays where it is. To switch, press your name at
+            the foot of the sidebar and choose it.
           </span>
         </p>
       ) : null}

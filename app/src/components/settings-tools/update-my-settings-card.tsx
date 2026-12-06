@@ -7,7 +7,7 @@ import {
 } from "@/components/icons";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { SettingsToolCardProps } from "./registry";
-import type { SettingsScreenLink } from "./screen-link";
+import { ScreenLinks, type SettingsScreenLink } from "./screen-link";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
 
 /**
@@ -146,6 +146,7 @@ export function UpdateMySettingsCard({
   const roster = useQuery(agentListQueryOptions());
   const change = settingsChangeOf(output);
   const screen = settingsScreenOf(change?.after ?? args);
+  const reach = reachingYouOf(change?.before, change?.after);
   const asked = settingsAsked(
     args,
     (botId) => roster.data?.find((bot) => bot.id === botId)?.name ?? "a Bot",
@@ -157,13 +158,44 @@ export function UpdateMySettingsCard({
       state={state}
       title={screen.title}
       {...(reason ? { reason } : {})}
-      {...(state === "done" ? { link: screen.link } : {})}
+      {...(state === "done" && !reach ? { link: screen.link } : {})}
     >
       {state === "running" && asked.length > 0 ? (
         <AskedList titles={asked} />
       ) : null}
+      {/* A destination disconnected: its Bot's Reaching you, beside the screen the rest is on. */}
+      {state === "done" && reach ? (
+        <ScreenLinks links={[screen.link, reach]} />
+      ) : null}
     </SettingsChangeCard>
   );
+}
+
+/**
+ * The Bot's Reaching you, where a change disconnected destinations of one Bot: that page is where
+ * Slack, Teams or a phone is connected again. Null for any other change, for destinations of several
+ * Bots, and from an older server that names no Bot.
+ */
+export function reachingYouOf(
+  before: unknown,
+  after: unknown,
+): SettingsScreenLink | null {
+  const destinations = (value: unknown) => {
+    const listed = (value as Snapshot | undefined)?.notifications?.destinations;
+    return Array.isArray(listed)
+      ? (listed as { id?: unknown; botId?: unknown }[])
+      : [];
+  };
+  const still = new Set(destinations(after).map((one) => one.id));
+  const gone = destinations(before).filter((one) => !still.has(one.id));
+  const bots = new Set(gone.map((one) => one.botId));
+  const [botId] = [...bots];
+  return gone.length > 0 && bots.size === 1 && typeof botId === "string"
+    ? {
+        to: `/bots/${encodeURIComponent(botId)}/reach`,
+        label: "Open Reaching you",
+      }
+    : null;
 }
 
 /** What a call is still changing: the settings it named, before it has an answer. */

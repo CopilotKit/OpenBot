@@ -11,6 +11,9 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, within } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { ManageMyConnectionsCard } from "@/components/settings-tools/manage-my-connections-card";
+import { ManageMyMembershipCard } from "@/components/settings-tools/manage-my-membership-card";
+import { reachingYouOf } from "@/components/settings-tools/update-my-settings-card";
 import { queryClient } from "@/query-client";
 import { approvalInboxResponse } from "./approvals-api";
 import {
@@ -153,6 +156,10 @@ test("what you've connected is listed as your screens list it, by labels only", 
   expect(
     card.getByText("carrier-portal.northwind-freight.example"),
   ).toBeTruthy();
+  // A browser in Computer's Connected browsers' words: when, from where, and its last use.
+  expect(
+    card.getByText(/^Connected .+ from OpenBot, last used .+ ago$/),
+  ).toBeTruthy();
   expect(card.getByText("Invoices 2026")).toBeTruthy();
   expect(card.getByText("Scout · Read-only")).toBeTruthy();
   expect(card.getByText("Open Apps")).toBeTruthy();
@@ -210,8 +217,11 @@ test("your organizations and invitations, joining one, and a refused leave", asy
   const listed = within(list);
   expect(listed.getByText("This conversation")).toBeTruthy();
   expect(listed.getByText("Owner")).toBeTruthy();
+  // As Invitations says it, with when it ends.
   expect(
-    listed.getByText("Sara Lindqvist invited you to join as a member."),
+    listed.getByText(
+      /^Sara Lindqvist invited you to join as a member\. Expires .+\.$/,
+    ),
   ).toBeTruthy();
   expect(
     listed.getByText(
@@ -252,4 +262,88 @@ test("removing a phone and stopping a Bot reaching you read as Notifications' ow
   expect(card.getByText("Disconnected")).toBeTruthy();
   expect(card.getByText("Connected destinations: Slack (Scout)")).toBeTruthy();
   expect(card.getByText("Open Notifications")).toBeTruthy();
+  // Scout's Reaching you, where Slack is connected again.
+  expect(
+    card.getByText("Open Reaching you").closest("a")?.getAttribute("href"),
+  ).toBe("/bots/bot-scout/reach");
+});
+
+test("an older server's answer, without the newer fields, still draws in the screens' words", async () => {
+  // A browser with no connectedAt, an invitation with no expiresAt, an AI named only by its name.
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider
+        router={
+          createRouter({
+            history: createMemoryHistory({ initialEntries: ["/"] }),
+            routeTree: createRootRoute({
+              component: () => (
+                <>
+                  <ManageMyConnectionsCard
+                    args={{ action: "list" }}
+                    output={{
+                      action: "list",
+                      summary: "You have 1 Recorder browser connected.",
+                      ai: [
+                        {
+                          id: "ai_1",
+                          provider: "Anthropic",
+                          model: null,
+                          isDefault: true,
+                          ready: true,
+                        },
+                      ],
+                      browsers: [
+                        {
+                          id: "rec_1",
+                          label: "Firefox at home",
+                          via: "web",
+                          recording: false,
+                          lastUsedAt: null,
+                        },
+                      ],
+                      screen: { label: "Computer", path: "/settings/computer" },
+                    }}
+                    state="done"
+                    tool="manage_my_connections"
+                  />
+                  <ManageMyMembershipCard
+                    args={{ action: "list" }}
+                    output={{
+                      action: "list",
+                      invitations: [
+                        {
+                          id: "inv_1",
+                          organization: "Harbor Legal",
+                          role: "member",
+                          invitedBy: "Sara Lindqvist",
+                          expired: false,
+                        },
+                      ],
+                    }}
+                    state="done"
+                    tool="manage_my_membership"
+                  />
+                </>
+              ),
+            }),
+          }) as never
+        }
+      />
+    </QueryClientProvider>,
+  );
+  expect(await view.findByText("Never used")).toBeTruthy();
+  expect(view.getByText("Anthropic")).toBeTruthy();
+  expect(
+    view.getByText("Sara Lindqvist invited you to join as a member."),
+  ).toBeTruthy();
+  // A destination named by no Bot opens no Bot's page.
+  expect(
+    reachingYouOf(
+      {
+        notifications: { destinations: [{ id: "b1", label: "Slack (Scout)" }] },
+      },
+      { notifications: { destinations: [] } },
+    ),
+  ).toBeNull();
 });
