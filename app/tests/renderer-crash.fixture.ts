@@ -52,6 +52,23 @@ test("crashes twice", async () => {
   await page.close();
 });
 
+/**
+ * The crash is seen only in the failure's words, as a renderer that died before its crash event was
+ * counted.
+ *
+ * The words are copied from CI (first-message-thinking's home test on 2026-11-30): Playwright's
+ * failure says the page crashed, but the harness's crash count had not moved. The harness reads
+ * those words as well, so this is the browser's failure and the test runs again.
+ */
+test("the crash is only in the error", async () => {
+  if (go("the crash is only in the error") === 1) {
+    throw new Error("waitForURL: Navigation failed because page crashed!");
+  }
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  await page.close();
+});
+
 test("fails without a crash", async () => {
   go("fails without a crash");
   const page = await browser.newPage();
