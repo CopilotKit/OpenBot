@@ -13,6 +13,7 @@ import {
 import {
   keepPreviousData,
   useInfiniteQuery,
+  useQueries,
   useQuery,
 } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
@@ -55,7 +56,7 @@ import {
 } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
-import { organizationMembersQueryOptions } from "@/lib/organizations/queries";
+import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
 import { skillListQueryOptions } from "@/lib/skills/queries";
 import { cn } from "@/lib/utils";
 
@@ -180,6 +181,33 @@ export function withPeopleNamed(
   });
 }
 
+/**
+ * The people `withPeopleNamed` would put a name to on these rows, by id: whose authority each row a
+ * person started ran on, and a person the payload names by id. What the page asks the members for,
+ * so it reads the people on the rows it shows and nobody else.
+ */
+export function peopleNamedBy(events: readonly AuditEvent[]): string[] {
+  const ids = new Set<string>();
+  for (const event of events) {
+    if ((event.initiatorKind ?? "person") !== "person") continue;
+    const by = event.payload?.by;
+    if (typeof by === "string" && by.trim()) continue;
+    if (event.actorUserId) ids.add(event.actorUserId);
+    const actor =
+      typeof event.payload?.actor === "string"
+        ? event.payload.actor.trim()
+        : "";
+    if (
+      actor &&
+      !NOBODY.has(actor) &&
+      !isOpenBotActor(actor) &&
+      !actor.includes("@")
+    )
+      ids.add(actor);
+  }
+  return [...ids];
+}
+
 /** Admin's "Why?" on a row one of OpenBot's controls decided: see `what-if/why-button.tsx`. */
 const whyFor = (event: AuditEvent) =>
   explainable(event) ? <WhyButton event={event} /> : null;
@@ -274,24 +302,36 @@ export function AuditPage({
     ...skillListQueryOptions(),
     enabled: edition === "personal",
   }).data;
-  // Who started each row, by the address the People page shows: the members, and the reader.
+  /*
+   * Who started each row, by the address the People page shows: the people the rows shown name, read
+   * by their ids a page of rows at a time (one request for each page, a hundred people at most in
+   * each), never the whole organization; and the reader.
+   */
   const organization = useCurrentOrganizationId();
-  const members = useQuery({
-    ...organizationMembersQueryOptions(organization ?? ""),
-    enabled: edition === "team" && organization !== undefined,
-  }).data;
   const reader = useQuery(currentUserQueryOptions()).data;
-  const people = useMemo(
+  const pages = events.data?.pages;
+  const idsByPage = useMemo(
     () =>
-      new Map([
-        // Somebody who hasn't opened OpenBot yet may have no address, and has done nothing here yet.
-        ...(members ?? [])
-          .filter((member) => member.email.trim())
-          .map((member) => [member.id, member.email] as const),
-        ...(reader ? [[reader.id, reader.email] as const] : []),
-      ]),
-    [members, reader],
+      (pages ?? []).map((page) =>
+        peopleNamedBy(page.events).filter((id) => id !== reader?.id),
+      ),
+    [pages, reader?.id],
   );
+  const named = useQueries({
+    queries: idsByPage.map((ids) => ({
+      ...organizationMembersNamedQueryOptions(organization ?? "", ids),
+      enabled:
+        edition === "team" && organization !== undefined && ids.length > 0,
+    })),
+  });
+  const people = new Map([
+    // Somebody who hasn't opened OpenBot yet may have no address, and has done nothing here yet.
+    ...named
+      .flatMap((read) => read.data ?? [])
+      .filter((member) => member.email.trim())
+      .map((member) => [member.id, member.email] as const),
+    ...(reader ? [[reader.id, reader.email] as const] : []),
+  ]);
   const rows = withPeopleNamed(
     withSkillTitles(
       oneRowPerAction(events.data?.pages.flatMap((page) => page.events) ?? []),
