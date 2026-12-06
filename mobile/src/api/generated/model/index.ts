@@ -674,6 +674,8 @@ export * from "./organizationInvitationResponseDelivery";
 export * from "./organizationMember";
 export * from "./organizationMemberPage";
 export * from "./organizationMemberResponse";
+export * from "./organizationMembers";
+export * from "./organizationMembersRequest";
 export * from "./organizationNotAllowedResponse";
 export * from "./organizationNotCreatedResponse";
 export * from "./organizationNotDeletedResponse";
