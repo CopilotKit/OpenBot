@@ -13,9 +13,6 @@ import {
   appVendorLogo,
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
-import { ProviderTile } from "@/components/settings/ai-connection-chooser";
-import { apiKeyDescription } from "@/components/settings/api-keys";
-import { AI_PROVIDERS } from "@/lib/ai-connection/providers";
 import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
@@ -204,18 +201,26 @@ function AppMark({ id, name }: { id: string; name: string }) {
 }
 
 /**
- * The AI provider a row is, by its id where the server sends one, and by the name AI providers gives
- * it from an older server that sends only the name.
+ * A key's row under its name, in API keys' own words: when it was made, its last use, and its end
+ * if it has one. Never any characters of the key: the server sends none.
+ *
+ * Written here rather than imported from the API keys screen, and the AI rows draw AI providers'
+ * glyph on its tile rather than the provider's mark: the chat cards are bundled with every
+ * conversation, and the screens' modules bring the brand marks in, which only the app's own build
+ * can load (lib/marks.ts reads them with Vite's `import.meta.glob`).
  */
-const providerOf = (ai: Ai) =>
-  (ai.providerId
-    ? AI_PROVIDERS.find((provider) => provider.id === ai.providerId)
-    : undefined) ??
-  AI_PROVIDERS.find(
-    (provider) =>
-      provider.name.toLowerCase() === ai.provider.toLowerCase() ||
-      provider.id === ai.provider.toLowerCase(),
-  );
+function keyLine(key: ApiKey, now = Date.now()): string {
+  const parts = [
+    ...(onDay(key.createdAt) ? [`Created ${onDay(key.createdAt)}`] : []),
+    key.lastUsedAt ? `Last used ${relativeTime(key.lastUsedAt)}` : "Never used",
+  ];
+  const ends = key.expiresAt ? new Date(key.expiresAt) : null;
+  if (ends && !Number.isNaN(ends.getTime()))
+    parts.push(
+      `${ends.getTime() <= now ? "Expired" : "Expires"} ${day.format(ends)}`,
+    );
+  return parts.join(" · ");
+}
 
 function ConnectionsList({
   output,
@@ -301,7 +306,7 @@ function ConnectionsList({
                   <span className="text-muted-foreground text-xs">Default</span>
                 ) : undefined
               }
-              tile={<ProviderTile provider={providerOf(ai)} />}
+              media={<IconBrain />}
               title={ai.provider}
             />
           ))}
@@ -311,13 +316,7 @@ function ConnectionsList({
         <OwnSection empty="No API keys yet." title="API keys">
           {output.apiKeys.map((key) => (
             <OwnRow
-              description={apiKeyDescription({
-                id: key.id,
-                name: key.name ?? null,
-                createdAt: key.createdAt,
-                lastUsedAt: key.lastUsedAt ?? null,
-                expiresAt: key.expiresAt ?? null,
-              } as Parameters<typeof apiKeyDescription>[0])}
+              description={keyLine(key)}
               id={key.id}
               key={key.id}
               media={<IconKey />}

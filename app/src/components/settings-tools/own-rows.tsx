@@ -43,7 +43,6 @@ export function OwnSection({
 /** One of the person's things: its mark, its name, a line about it, and a tag where it has one. */
 export function OwnRow({
   media,
-  tile,
   title,
   description,
   tag,
@@ -51,8 +50,6 @@ export function OwnRow({
 }: {
   /** A glyph or a logo, drawn on the row's tile. */
   media?: ReactNode;
-  /** A tile the screen draws itself (AI providers' `ProviderTile`), drawn as it is. */
-  tile?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   /** A word beside the row, as the screen tags it: "Default", "This conversation". */
@@ -62,7 +59,7 @@ export function OwnRow({
 }) {
   return (
     <Item className="gap-3 px-3 py-2.5" data-own={id} size="sm">
-      {tile ?? (media ? <ItemMedia variant="icon">{media}</ItemMedia> : null)}
+      {media ? <ItemMedia variant="icon">{media}</ItemMedia> : null}
       <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
           {title}
