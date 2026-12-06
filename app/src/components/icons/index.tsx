@@ -10,7 +10,9 @@
  * The free set has one style, an outline on a 24-unit grid at a 1.5 line. Tabler's filled variants
  * are the same outline filled in where that is what they marked (a pinned pin, an open folder, a
  * recording dot, a stop square). Where the filled face drew a mark inside it (a check in a circle,
- * an exclamation in a triangle), filling would hide the mark, so those are the outline.
+ * an exclamation in a triangle), filling would hide the mark, so those are the outline. The sidebar
+ * strip's open sections are the exception: there a face is filled and its marks are cut out of the
+ * fill (`defineCutFace`), as the strip's own drawings do it (`strip.tsx`).
  */
 import {
   AiBrain01Icon,
@@ -248,10 +250,12 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
+  createElement,
   type ForwardRefExoticComponent,
   forwardRef,
   type RefAttributes,
   type SVGProps,
+  useId,
 } from "react";
 
 import { cn } from "@/lib/utils";
@@ -311,6 +315,76 @@ export function defineIcon(
   return Component;
 }
 
+/**
+ * A glyph of the set filled in, with the marks inside it cut out of the fill rather than hidden by
+ * it: an open section's face on the sidebar strip, drawn as the strip's own faces are
+ * (`strip.tsx`). `cut` names the marks: a number is one of the glyph's own elements (a grid's
+ * cross), a path is a line along the glyph's own outline that parts two of its shapes, which the
+ * fill would join (a brain's two halves). The line is the set's, so the marks are as wide as the
+ * outline's lines.
+ */
+function defineCutFace(
+  name: string,
+  glyph: IconSvgElement,
+  cut: readonly (number | string)[],
+): Icon {
+  const draw = (
+    [
+      tag,
+      { key: _key, strokeWidth: _width, ...attributes },
+    ]: IconSvgElement[number],
+    key: number | string,
+    paint: SVGProps<SVGElement>,
+  ) => createElement(tag, { ...attributes, ...paint, key });
+  const faces = glyph.flatMap((element, index) =>
+    cut.includes(index) ? [] : [draw(element, index, { fill: "currentColor" })],
+  );
+  const marks = cut.map((mark) =>
+    typeof mark === "number" ? (
+      draw(glyph[mark], mark, { stroke: "black" })
+    ) : (
+      <path d={mark} key={mark} stroke="black" />
+    ),
+  );
+  const Component = forwardRef<SVGSVGElement, IconProps>(
+    ({ className, size = 24, stroke = 1.5, ...props }, ref) => {
+      const id = `icon-cut-${useId().replace(/[^\w-]/g, "")}`;
+      return (
+        <svg
+          aria-hidden="true"
+          className={cn("icon", `icon-${name}`, className)}
+          fill="none"
+          height={size}
+          ref={ref}
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={Number(stroke)}
+          viewBox="0 0 24 24"
+          width={size}
+          xmlns="http://www.w3.org/2000/svg"
+          {...props}
+        >
+          <mask
+            height="24"
+            id={id}
+            maskUnits="userSpaceOnUse"
+            width="24"
+            x="0"
+            y="0"
+          >
+            <rect fill="white" height="24" stroke="none" width="24" />
+            {marks}
+          </mask>
+          <g mask={`url(#${id})`}>{faces}</g>
+        </svg>
+      );
+    },
+  );
+  Component.displayName = `Icon(${name})`;
+  return Component;
+}
+
 export const IconAdjustments = defineIcon("adjustments", SlidersHorizontalIcon);
 export const IconAdjustmentsHorizontal = defineIcon(
   "adjustments-horizontal",
@@ -359,6 +433,12 @@ export const IconBolt = defineIcon("bolt", FlashIcon);
 export const IconBook = defineIcon("book", BookOpen01Icon);
 export const IconBox = defineIcon("box", PackageIcon);
 export const IconBrain = defineIcon("brain", AiBrain01Icon);
+/** Memory's face on the strip while it is open: the halves filled, their seam and curls cut out. */
+export const IconBrainFilled = defineCutFace("brain-filled", AiBrain01Icon, [
+  2,
+  3,
+  "M12 3V21",
+]);
 export const IconBrandGithub = defineIcon("brand-github", GithubIcon);
 export const IconBrandGoogle = defineIcon("brand-google", GoogleIcon);
 export const IconBrandGoogleDrive = defineIcon(
@@ -505,6 +585,12 @@ export const IconJson = defineIcon("json", FileBracesIcon);
 export const IconKey = defineIcon("key", Key01Icon);
 export const IconKeyboard = defineIcon("keyboard", KeyboardIcon);
 export const IconLayoutCollage = defineIcon("layout-collage", LayoutGridIcon);
+/** Artifacts' face on the strip while it is open: the square filled, its cross cut out. */
+export const IconLayoutCollageFilled = defineCutFace(
+  "layout-collage-filled",
+  LayoutGridIcon,
+  [1, 2],
+);
 export const IconLayoutDashboard = defineIcon(
   "layout-dashboard",
   DashboardSquare02Icon,

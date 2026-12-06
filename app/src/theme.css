@@ -40,6 +40,8 @@
   --chart-4: oklch(0.5 0.2 18);
   --chart-5: oklch(0.6 0.2 286);
   --empty-pattern-color: oklch(0.746 0.117 279.9);
+  --window: oklch(0.179 0.02 252.2);
+  --window-foreground: oklch(1 0 0);
   --sidebar: oklch(0.948 0.01 251.8);
   --sidebar-foreground: oklch(0.108 0.042 264.7);
   --sidebar-primary: oklch(0.108 0.042 264.7);
@@ -62,6 +64,14 @@
    */
   --empty-pattern: url("./assets/patterns/dot-matrix.svg");
   --empty-pattern-opacity: 0.25;
+  /*
+   * The dots on the window the sidebar and the page lie on, in two parts as the empty-state pattern
+   * is: the tile (an SVG used as a mask, so only its squares' opacity matters), drawn in
+   * `--window-foreground` (in the scheme), and how strongly it shows. Turn it off with
+   * `--window-pattern-opacity: 0`.
+   */
+  --window-pattern: url("./assets/patterns/window-matrix.svg");
+  --window-pattern-opacity: 0.11;
 }
 
 .dark {
@@ -93,6 +103,8 @@
   --chart-4: oklch(0.6 0.2 18);
   --chart-5: oklch(0.76 0.128 286);
   --empty-pattern-color: oklch(0.832 0.085 281.4);
+  --window: oklch(0.43 0.04 277.2);
+  --window-foreground: oklch(0.956 0.004 252);
   --sidebar: oklch(0.156 0.017 252);
   --sidebar-foreground: oklch(0.956 0.004 252);
   --sidebar-primary: oklch(0.956 0.004 252);
@@ -103,6 +115,7 @@
   --sidebar-ring: oklch(0.713 0.151 277.7);
   /* end of tokens/src/scheme.ts */
   --empty-pattern-opacity: 0.15;
+  --window-pattern-opacity: 0.1;
 }
 
 * {
@@ -165,6 +178,8 @@ body {
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar: var(--sidebar);
+  --color-window-foreground: var(--window-foreground);
+  --color-window: var(--window);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);

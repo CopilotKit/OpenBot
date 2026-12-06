@@ -28,6 +28,8 @@
   --chart-4: oklch(0.5 0.2 18);
   --chart-5: oklch(0.6 0.2 286);
   --empty-pattern-color: oklch(0.746 0.117 279.9);
+  --window: oklch(0.179 0.02 252.2);
+  --window-foreground: oklch(1 0 0);
   --sidebar: oklch(0.948 0.01 251.8);
   --sidebar-foreground: oklch(0.108 0.042 264.7);
   --sidebar-primary: oklch(0.108 0.042 264.7);
@@ -67,6 +69,8 @@
   --chart-4: oklch(0.6 0.2 18);
   --chart-5: oklch(0.76 0.128 286);
   --empty-pattern-color: oklch(0.832 0.085 281.4);
+  --window: oklch(0.43 0.04 277.2);
+  --window-foreground: oklch(0.956 0.004 252);
   --sidebar: oklch(0.156 0.017 252);
   --sidebar-foreground: oklch(0.956 0.004 252);
   --sidebar-primary: oklch(0.956 0.004 252);

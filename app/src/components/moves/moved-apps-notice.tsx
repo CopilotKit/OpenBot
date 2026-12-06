@@ -1,3 +1,4 @@
+import { IconArrowRight } from "@/components/icons";
 import { Link, useLocation } from "@tanstack/react-router";
 import { PageRows } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,11 @@ import {
 } from "@/components/ui/item";
 import { stillToReconnect } from "@/lib/moves/moved-apps";
 import { useMovedApps } from "@/lib/moves/use-moved-apps";
+import {
+  bannerClassName,
+  bannerLinkClassName,
+} from "@/components/layout/banner";
+import { cn } from "@/lib/utils";
 
 /**
  * On Connections: how many apps from the person's move still need connecting, and the way to the
@@ -57,17 +63,17 @@ export function MovedAppsBanner() {
   return (
     <aside
       aria-label="Apps to reconnect"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
+      className={cn("flex flex-wrap items-center gap-x-2", bannerClassName)}
     >
       <p className="text-foreground">{stillToReconnect(remaining.length)}.</p>
       <Button
-        // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
-        className="px-0 text-foreground underline"
+        className={bannerLinkClassName}
         render={<Link to="/reconnect" />}
         size="sm"
         variant="link"
       >
         Reconnect
+        <IconArrowRight data-icon="inline-end" />
       </Button>
     </aside>
   );

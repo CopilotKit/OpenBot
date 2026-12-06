@@ -30,9 +30,8 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
  * height when a Bot starts or stops and the rows under it don't move.
  *
- * The age (the time since the conversation was last used) shows while the pointer is on the row or
- * the row has keyboard focus (`group/row` on the row's link). Where there is no hover, a touch
- * screen or the narrow window's sheet, it shows at rest. A screen reader always reads it.
+ * The age (the time since the conversation was last used) is always shown, at the row's right, as
+ * short as it can be said ("16h", "1d"), so the list reads as a timeline at a glance.
  */
 export function ChannelItemContent({
   participantIds,
@@ -89,12 +88,8 @@ export function ChannelItemContent({
     />
   ) : null;
   /*
-   * The age is for the row a person is looking at, so with a mouse it waits for the pointer or the
-   * keyboard. A touch screen (`pointer-coarse`) and the sheet below 768px (`max-md`) have no hover,
-   * so there it shows at rest. Out of sight it stays readable to a screen reader (`sr-only`).
-   *
-   * While the Bot works, its status takes the age's place, muted like the age and always shown. The
-   * age is then only said, not drawn.
+   * While the Bot works, its status takes the age's place, muted like the age. The age is then only
+   * said, not drawn.
    */
   const statusText = status ?? (busy ? "Working" : undefined);
   const time = statusText ? (
@@ -114,7 +109,7 @@ export function ChannelItemContent({
     </>
   ) : lastMessageAt ? (
     <span
-      className="sr-only shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground group-hover/row:not-sr-only group-focus-visible/row:not-sr-only pointer-coarse:not-sr-only max-md:not-sr-only"
+      className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
       data-slot="last-used"
     >
       {lastMessageAt}
@@ -132,7 +127,7 @@ export function ChannelItemContent({
             <ChannelAvatar
               participantIds={participantIds}
               routine={routine}
-              size={20}
+              size={24}
               typing={busy}
               waiting={unread}
             />
@@ -160,7 +155,7 @@ export function ChannelItemContent({
           </span>
         ) : null}
         <span
-          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`}
           title={title}
         >
           {displayedTitle}
