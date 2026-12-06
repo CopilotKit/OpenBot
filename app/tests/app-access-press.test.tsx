@@ -428,8 +428,13 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
         // Answered: the request leaves with every read after it still held.
         write.open();
         await row.waitFor({ state: "detached", timeout: AT_ONCE_MS });
+        // And it stays gone once the inbox read the press used to wait for has landed.
+        const reread = page.waitForResponse((response) =>
+          response.url().includes(APP_ACCESS_REQUESTS_PATH),
+        );
         reads.open();
-        await page.waitForTimeout(200);
+        await reread;
+        await still(page);
         expect(await page.locator(gmailRow).count()).toBe(0);
         expect(state.unanswered).toEqual([]);
       } finally {
@@ -606,10 +611,29 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
               await control.click();
               await photograph(page, `${name}-${engine}-${theme}-pending`);
               write.open();
-              await page.waitForTimeout(300);
+              // The server's answer drawn: the request gone, or the switch on.
+              if (press === "approve")
+                await page.locator(gmailRow).waitFor({ state: "detached" });
+              else
+                await page.waitForFunction(
+                  (selector) =>
+                    document
+                      .querySelector(selector)
+                      ?.getAttribute("aria-checked") === "true",
+                  yourGmail,
+                );
               await photograph(page, `${name}-${engine}-${theme}-answered`);
+              const reread = page.waitForResponse((response) =>
+                response
+                  .url()
+                  .includes(
+                    press === "approve"
+                      ? APP_ACCESS_REQUESTS_PATH
+                      : botAppsPath(BOT),
+                  ),
+              );
               reads.open();
-              await page.waitForTimeout(300);
+              await reread;
               await photograph(page, `${name}-${engine}-${theme}-after`);
             } finally {
               reads.open();
