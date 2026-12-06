@@ -818,10 +818,11 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
    * conversation 28px, the gear 36px, the words 14px. Where a finger is the pointer (`pointer:
    * coarse`) each is 44px, the smallest a fingertip lands on surely (Apple's 44pt, WCAG's 44px), the
    * words a size up, a conversation's orb too; the toggle that brings the sidebar back is 40px, as
-   * the buttons in a conversation's top bar are. With a mouse every one keeps its size, in a narrow
-   * window, where the sidebar is the same sheet, as in a wide one.
+   * the buttons in a conversation's top bar are. The sheet is about 320px, not three quarters of the
+   * screen (295px on an iPhone 15), so the larger names fit. With a mouse every one keeps its size,
+   * in a narrow window, where the sidebar is the same sheet, as in a wide one.
    */
-  test("on a phone, the sidebar's rows, the gear and its buttons are a fingertip's size, and a tap does what a press does; with a mouse they keep their size", async () => {
+  test("on a phone, the sidebar's rows, the gear and its buttons are a fingertip's size, the sheet a little wider, and a tap does what a press does; with a mouse they keep their size", async () => {
     const FINGER = {
       bot: 44,
       botName: "16px",
@@ -860,6 +861,20 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
               () => matchMedia("(pointer: coarse)").matches,
             ),
           }).toEqual({ engine, device, finger: touch });
+          expect({
+            engine,
+            device,
+            sheet: sheet
+              ? await sizeOf(
+                  page.locator('[data-slot="sidebar"][data-mobile="true"]'),
+                ).then((box) => box?.split("×")[0])
+              : null,
+          }).toEqual({
+            engine,
+            device,
+            // A phone: 20rem, under 85% of either phone's screen. A window: three quarters of 400px.
+            sheet: touch ? "320" : sheet ? "300" : null,
+          });
 
           await press(botLink(page, "Chief of Staff"));
           const chief = botItem(page, "Chief of Staff");
