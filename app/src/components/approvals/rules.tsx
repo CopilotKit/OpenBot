@@ -68,16 +68,16 @@ export const HOST_LABELS: Record<HostCommandPolicy, string> = {
 export function useRuleWrites() {
   const changing = useMutationState({
     filters: { mutationKey: approvalRuleChangeKey, status: "pending" },
-    select: (write) => (write.state.variables as { id: string } | undefined)?.id,
+    select: (write) =>
+      (write.state.variables as { id: string } | undefined)?.id,
   });
   const removing = useMutationState({
     filters: { mutationKey: approvalRuleRemoveKey, status: "pending" },
     select: (write) => write.state.variables as string | undefined,
   });
-  return (id: string) => {
-    const gone = removing.includes(id);
-    return { disabled: gone || changing.includes(id), removing: gone };
-  };
+  return (id: string) => ({
+    disabled: removing.includes(id) || changing.includes(id),
+  });
 }
 
 /**
@@ -181,16 +181,14 @@ export function RuleRow({
   team,
   locked,
   disabled,
-  removing = false,
   onRevoke,
   onChange,
 }: {
   rule: ApprovalRuleRow;
   team?: boolean;
   locked?: boolean;
+  /** A write on this rule is out: it waits, and still applies, until the server has answered. */
   disabled: boolean;
-  /** Its removal is out: the rule still applies until the server has removed it. */
-  removing?: boolean;
   onRevoke: () => void;
   onChange: (behaviour: RuleBehaviour) => void;
 }) {
@@ -269,7 +267,7 @@ export function RuleRow({
               size="sm"
               variant="outline"
             >
-              {removing ? "Removing…" : "Remove"}
+              Remove
             </Button>
           </>
         )}

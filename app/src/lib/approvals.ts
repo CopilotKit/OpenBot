@@ -698,7 +698,10 @@ const refreshInbox = (queryClient: QueryClient) =>
  * The writes to the person's and the organization's approval settings, one key for all of them: a
  * refetch waits for the last of them in flight (`optimistically`).
  */
-export const approvalSettingsWriteKey = ["approvals", "settings-write"] as const;
+export const approvalSettingsWriteKey = [
+  "approvals",
+  "settings-write",
+] as const;
 /** The writes that change one rule's behaviour, and those that remove one, read by each rule's row. */
 export const approvalRuleChangeKey = [
   ...approvalSettingsWriteKey,
@@ -812,8 +815,9 @@ export const revokeConversationGrantMutationOptions = (
     mutationFn: revokeConversationGrant,
     // Off once the server says so: until then the allowance still applies, and its row says so.
     onSuccess: (_answer, id) => {
-      queryClient.setQueryData<ConversationGrant[]>(approvalKeys.grants, (grants) =>
-        grants?.filter((grant) => grant.id !== id),
+      queryClient.setQueryData<ConversationGrant[]>(
+        approvalKeys.grants,
+        (grants) => grants?.filter((grant) => grant.id !== id),
       );
       refreshInbox(queryClient);
     },
@@ -925,20 +929,24 @@ export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
       decideApproval(id, choice),
-    onSuccess: (answer, { id }) => {
-      decided(queryClient, {
-        ...(answer as Partial<ApprovalRequest>),
-        id,
-      });
-      // The badge that counted it is read again at once too, as for an answered question.
-      inBackground(
-        queryClient.invalidateQueries({
-          queryKey: botLifecycleKeys.attention,
-        }),
-        queryClient.invalidateQueries({ queryKey: approvalsKey }),
-      );
-    },
+    onSuccess: (answer, { id }) => markDecided(queryClient, id, answer),
   });
+
+/**
+ * The server's answer to a decision, in every list that holds the request, and the inbox and the
+ * badge that counted it read again behind the screen. For every place a decision is made.
+ */
+export function markDecided(
+  queryClient: QueryClient,
+  id: string,
+  answer: unknown,
+) {
+  decided(queryClient, { ...(answer as Partial<ApprovalRequest>), id });
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+    queryClient.invalidateQueries({ queryKey: approvalsKey }),
+  );
+}
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
 export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
