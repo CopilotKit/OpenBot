@@ -631,7 +631,7 @@ describe.skipIf(!asked)("writes the screen answers at once", () => {
             });
             on.release();
             await page.getByText("Expense Review is ready").waitFor();
-            await page.waitForTimeout(900);
+            await still(page);
             await page.screenshot({
               path: join(shots, `new-bot-ready-${engine}-${theme}.png`),
             });

@@ -185,19 +185,21 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
       );
     },
     onSuccess: (_done, { channelId, title }) => {
+      const name = title.trim();
+      /*
+       * A name given is what the row says from now on. A name cleared goes back to words only the
+       * server has, so that one waits for them rather than drawing the old name again. The rows are
+       * patched before the refetch starts: a write to a read after it is marked to be read again
+       * takes that mark away.
+       */
+      if (name !== "") patchRows(queryClient, channelId, { summary: name });
       const refresh = Promise.all([
         queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
         // A search found it by its old name, or would find it by its new one.
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
       ]);
-      const name = title.trim();
-      /*
-       * A name given is what the row says from now on. A name cleared goes back to words only the
-       * server has, so that one waits for them rather than drawing the old name again.
-       */
       if (name === "") return refresh;
-      patchRows(queryClient, channelId, { summary: name });
       inBackground(refresh);
     },
   });
