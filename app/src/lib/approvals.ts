@@ -208,6 +208,9 @@ export const approvalKeys = {
   queue: ["approvals", "queue"] as const,
   settings: ["approvals", "settings"] as const,
   grants: ["approvals", "grants"] as const,
+  /** One conversation's answers, under `grants`, so what refreshes them refreshes these. */
+  conversationGrants: (threadId: string) =>
+    ["approvals", "grants", threadId] as const,
   conversations: ["approvals", "conversation"] as const,
   conversation: (threadId: string) =>
     ["approvals", "conversation", threadId] as const,
@@ -321,19 +324,24 @@ export const approvalSettingsOptions = () =>
   });
 
 /**
- * "Allow for this conversation" answers still in force, in every conversation. Made by a decision,
- * which the server announces as an `approvals` change, so read again on that hint, and by every
- * approval write here.
+ * "Allow for this conversation" answers still in force in one conversation, by its thread. Made by a
+ * decision, which the server announces as an `approvals` change, so read again on that hint, and by
+ * every approval write here.
+ *
+ * Only that conversation's, asked of the server (`conversationId`). It once read the person's answers
+ * in every conversation, up to the newest hundred, and kept this one's: an answer older than a
+ * hundred others was in force here with no line to see it by or turn it off. A server from before
+ * `conversationId` answers every conversation's, so the caller keeps its own check on the thread.
  */
-export const conversationGrantsOptions = () =>
+export const conversationGrantsOptions = (threadId: string) =>
   queryOptions({
-    queryKey: approvalKeys.grants,
+    queryKey: approvalKeys.conversationGrants(threadId),
     queryFn: ({ signal }): Promise<ConversationGrant[]> =>
       everyPage(async (cursor) => {
         const answer = await listConversationGrants(
           organizationId(),
           ME,
-          page(cursor),
+          { conversationId: threadId, ...page(cursor) },
           { signal, fallback: "Your approvals could not be loaded." },
         );
         return {
@@ -351,10 +359,10 @@ export type ApprovalRequest = ApprovalQueueData["requests"][number];
  * Every request the person was asked in one conversation, by its thread, however long ago: the ones
  * waiting and every one decided, newest first.
  *
- * The inbox keeps only the person's last hundred, across every conversation, so in an older
- * conversation it no longer holds the requests its answered lines are drawn from. This reads them
- * for the one conversation on screen. Under the inbox's key, so every decision that reads the inbox
- * again reads this again too.
+ * The inbox keeps what still waits and the person's last hundred, across every conversation, so in
+ * an older conversation it no longer holds the requests its answered lines are drawn from. This
+ * reads them for the one conversation on screen. Under the inbox's key, so every decision that reads
+ * the inbox again reads this again too.
  */
 export const conversationApprovalsQueryOptions = (threadId: string) =>
   queryOptions({

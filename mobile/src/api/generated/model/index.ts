@@ -432,6 +432,7 @@ export * from "./conversationActivity";
 export * from "./conversationBusy";
 export * from "./conversationConflictResponse";
 export * from "./conversationGrant";
+export * from "./conversationGrantConversationParameter";
 export * from "./conversationGrantNotFoundResponse";
 export * from "./conversationGrantPage";
 export * from "./conversationJoinToken";

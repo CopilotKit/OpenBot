@@ -1,4 +1,5 @@
 import {
+  infiniteQueryOptions,
   mutationOptions,
   type QueryClient,
   queryOptions,
@@ -99,19 +100,39 @@ export function devicesQueryOptions() {
   });
 }
 
-/** The hundred newest things sent to the person outside OpenBot. */
+/** How many deliveries one page shows: the API's own default page. */
+const DELIVERIES_PAGE = 50;
+
+/** One page of what was sent, and where the next one starts. */
+export type DeliveriesPage = {
+  deliveries: Delivery[];
+  nextCursor: string | null;
+};
+
+/**
+ * What was sent to the person outside OpenBot, newest first, a page at a time: the newest page, and
+ * each older page when asked for (`fetchNextPage`). The outbox grows for as long as the person has
+ * Bots, so it is never read to its end by itself; it was once the newest hundred, and nothing older
+ * could be seen.
+ */
 export function deliveriesQueryOptions() {
-  return queryOptions({
+  return infiniteQueryOptions({
     queryKey: deliveryKeys.deliveries,
-    queryFn: async ({ signal }): Promise<Delivery[]> =>
-      (
-        await listDeliveries(
-          organizationId(),
-          ME,
-          { limit: 100 },
-          { signal, fallback: FALLBACK },
-        )
-      ).deliveries,
+    queryFn: async ({ pageParam, signal }): Promise<DeliveriesPage> => {
+      const page = await listDeliveries(
+        organizationId(),
+        ME,
+        {
+          limit: DELIVERIES_PAGE,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        },
+        { signal, fallback: FALLBACK },
+      );
+      return { deliveries: page.deliveries, nextCursor: page.nextCursor };
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    select: (data): Delivery[] => data.pages.flatMap((page) => page.deliveries),
     ...hinted("deliveries"),
   });
 }
