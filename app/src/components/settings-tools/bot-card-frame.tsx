@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ComponentType, ReactNode } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { Card } from "@/components/ui/card";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { cn } from "@/lib/utils";
 import type { BotRef } from "./bot-tool-results";
@@ -79,74 +80,81 @@ export function BotCardFrame({
   const tone = state === "done" ? doneTone : TONE[state];
   const body = Boolean(reason || children || (link && state === "done"));
   return (
-    <figure
+    // The app's card primitive, at the size and corner every settings card in the chat draws at.
+    <Card
       aria-busy={state === "running"}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl"
       data-settings-card
       data-slot="bot-card"
       data-state={state}
     >
-      <figcaption
-        className={cn(
-          "flex items-start gap-3 px-4 py-3",
-          body && "border-border border-b",
-        )}
-      >
-        <span className="relative shrink-0">
-          {bot ? (
-            <span className="flex size-8 overflow-hidden rounded-md">
-              <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={32} />
-            </span>
-          ) : (
-            <span className="flex size-8 items-center justify-center rounded-md border border-border bg-background">
-              <Icon aria-hidden className="size-4 text-muted-foreground" />
-            </span>
+      <figure className="m-0">
+        <figcaption
+          className={cn(
+            "flex items-start gap-3 px-4 py-3",
+            body && "border-border border-b",
           )}
-          {bot ? (
-            <span className="-right-1 -bottom-1 absolute flex size-4 items-center justify-center rounded-full bg-card ring-1 ring-border">
-              <Icon aria-hidden className="size-2.5 text-muted-foreground" />
-            </span>
-          ) : null}
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <p className="truncate font-medium text-sm">
-              {bot?.name ?? fallbackTitle}
-            </p>
-            <Badge tone={tone}>{label}</Badge>
+        >
+          <span className="relative shrink-0">
+            {bot ? (
+              <span className="flex size-8 overflow-hidden rounded-md">
+                <AbstractAvatar
+                  name={bot.name}
+                  seed={bot.avatarSeed}
+                  size={32}
+                />
+              </span>
+            ) : (
+              <span className="flex size-8 items-center justify-center rounded-md border border-border bg-background">
+                <Icon aria-hidden className="size-4 text-muted-foreground" />
+              </span>
+            )}
+            {bot ? (
+              <span className="-right-1 -bottom-1 absolute flex size-4 items-center justify-center rounded-full bg-card ring-1 ring-border">
+                <Icon aria-hidden className="size-2.5 text-muted-foreground" />
+              </span>
+            ) : null}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <p className="truncate font-medium text-sm">
+                {bot?.name ?? fallbackTitle}
+              </p>
+              <Badge tone={tone}>{label}</Badge>
+            </div>
+            {caption ? (
+              <p
+                className={cn(
+                  "text-muted-foreground text-xs",
+                  state === "running" &&
+                    "animate-pulse motion-reduce:animate-none",
+                )}
+              >
+                {caption}
+              </p>
+            ) : null}
           </div>
-          {caption ? (
-            <p
-              className={cn(
-                "text-muted-foreground text-xs",
-                state === "running" &&
-                  "animate-pulse motion-reduce:animate-none",
-              )}
-            >
-              {caption}
-            </p>
-          ) : null}
-        </div>
-      </figcaption>
-      {body ? (
-        <div className="flex flex-col gap-3 px-4 py-3">
-          {reason ? (
-            <p
-              className={cn(
-                "text-sm",
-                state === "failed" || state === "refused"
-                  ? "text-foreground"
-                  : "text-muted-foreground",
-              )}
-              role={state === "failed" ? "alert" : "status"}
-            >
-              {reason}
-            </p>
-          ) : null}
-          {children}
-          {link && state === "done" ? <ScreenLink {...link} /> : null}
-        </div>
-      ) : null}
-    </figure>
+        </figcaption>
+        {body ? (
+          <div className="flex flex-col gap-3 px-4 py-3">
+            {reason ? (
+              <p
+                className={cn(
+                  "text-sm",
+                  state === "failed" || state === "refused"
+                    ? "text-foreground"
+                    : "text-muted-foreground",
+                )}
+                role={state === "failed" ? "alert" : "status"}
+              >
+                {reason}
+              </p>
+            ) : null}
+            {children}
+            {link && state === "done" ? <ScreenLink {...link} /> : null}
+          </div>
+        ) : null}
+      </figure>
+    </Card>
   );
 }
