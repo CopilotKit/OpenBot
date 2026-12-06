@@ -212,7 +212,7 @@ paths:
         - Bots
       operationId: listBots
       summary: List Bots
-      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead). search, group and ids narrow the list, and leaving them out lists every Bot as before. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else''s private Bot is never among them, an admin''s list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people''s private Bots included, for an admin''s screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else''s private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot''s withheld). Every Bot a person owns comes with its owner there (see the Bot''s owner). A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -251,19 +251,6 @@ paths:
               - mine
               - shared
               - included
-        - name: ids
-          in: query
-          description: Only these Bots, the ones of them the caller can see, at most 100. A Bot the caller can't see, or that doesn't exist, is left out rather than refused.
-          style: form
-          explode: false
-          schema:
-            type: array
-            minItems: 1
-            maxItems: 100
-            items:
-              type: string
-              minLength: 1
-              maxLength: 200
         - name: orderBy
           in: query
           description: created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together.
@@ -17075,6 +17062,64 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/BotForbidden'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/read:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    post:
+      tags:
+        - Bots
+      operationId: readBots
+      summary: Read some Bots by id
+      description: 'Return the Bots named in the body that the caller can see, shown or hidden, as listBots returns each, for a screen that has ids and needs their names, avatars or owners without reading every Bot. A Bot the caller can''t see, or that doesn''t exist, is left out rather than refused, and the answer is in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. scope=organization reads them as Admin''s list of every Bot does, for an admin of the organization only. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the Bots again.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotsRead'
+            examples:
+              request:
+                value:
+                  ids:
+                    - agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+      responses:
+        '200':
+          description: The Bots named that the caller can see.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotsReadResult'
+              examples:
+                found:
+                  $ref: '#/components/examples/BotsReadFound'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
         '409':
@@ -44596,6 +44641,37 @@ components:
             - string
             - 'null'
           description: Why the test failed, in words a person can act on. Null when ok is true.
+    BotsRead:
+      type: object
+      additionalProperties: false
+      required:
+        - ids
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: The Bots to read, by id, at most 100.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        scope:
+          type: string
+          enum:
+            - caller
+            - organization
+          default: caller
+          description: caller, as the caller's own list; organization, as Admin's list of every Bot, for an admin of the organization only.
+    BotsReadResult:
+      type: object
+      required:
+        - bots
+      properties:
+        bots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bot'
     BotCallbackToken:
       type: object
       required:
@@ -64829,6 +64905,32 @@ components:
         ok: false
         events: []
         reason: The agent refused this request. If it needs a key, add it as a header.
+    BotsReadFound:
+      summary: The one Bot asked for that the caller can see.
+      value:
+        bots:
+          - id: general-assistant
+            name: General Assistant
+            title: Everyday Work
+            roleDescription: Help with everyday work using clear, concise, and accurate answers.
+            avatarSeed: general-assistant
+            visibility: public
+            hidden: false
+            pinned: false
+            systemOwned: true
+            endpoint: null
+            hasAuth: false
+            hasCallbackToken: false
+            isolated: false
+            framework: OpenBot
+            canManage: false
+            mine: false
+            assignedToMe: false
+            builtIn: false
+            runsOnOpenBotModel: true
+            keyFromOpenBot: false
+            isolationActive: false
+            isolationOffReason: null
     BotCallbackTokenExample:
       summary: A new token.
       value:
