@@ -1,6 +1,6 @@
+import { IconArrowRight, IconUsers } from "@/components/icons";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
-import { IconArrowRight, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import {
   Item,

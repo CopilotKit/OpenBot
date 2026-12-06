@@ -1,5 +1,5 @@
-import { Link } from "@tanstack/react-router";
 import { IconChevronRight, IconCompass } from "@/components/icons";
+import { Link } from "@tanstack/react-router";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
 

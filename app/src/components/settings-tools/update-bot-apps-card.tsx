@@ -1,6 +1,6 @@
 import { appToolName, connectorName } from "@openbot/shared/tool-name";
-import { useQuery } from "@tanstack/react-query";
 import { IconRobot } from "@/components/icons";
+import { useQuery } from "@tanstack/react-query";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { useDeclaredBotId } from "@/lib/copilot/active-bot";
