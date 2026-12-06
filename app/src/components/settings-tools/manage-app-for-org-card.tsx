@@ -18,6 +18,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { AdminChangeCard, CardLabel, CardRows } from "./admin-card-parts";
 import { type ChangeView, changeViewOf } from "./admin-tool-results";
@@ -265,6 +266,7 @@ function RequestRow({ request }: { request: AppRequest }) {
         <ItemDescription className="line-clamp-none break-words">
           {request.urgent ? "Urgent. " : null}
           {request.requestedBy} asked
+          {request.createdAt ? ` ${relativeTime(request.createdAt)}` : ""}
           {request.note ? <>: “{request.note}”</> : "."}
         </ItemDescription>
       </ItemContent>

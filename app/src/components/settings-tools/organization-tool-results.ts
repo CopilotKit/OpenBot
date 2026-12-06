@@ -77,6 +77,8 @@ export type AppRequest = {
   mine: boolean;
   urgent: boolean;
   note: string | null;
+  /** When they asked, as an ISO time. Null from a server that doesn't say. */
+  createdAt: string | null;
 };
 
 export type OrgComponent = {
@@ -132,6 +134,11 @@ function requestOf(row: Record<string, unknown>): AppRequest | undefined {
     mine: row.mine === true,
     urgent: row.urgent === true,
     note: text(row.note)?.trim() || null,
+    createdAt:
+      typeof row.createdAt === "string" &&
+      !Number.isNaN(Date.parse(row.createdAt))
+        ? row.createdAt
+        : null,
   };
 }
 
