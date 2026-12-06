@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { ComponentType } from "react";
+import { type ComponentType, lazy, Suspense } from "react";
 import {
   type Icon,
   IconBrain,
@@ -9,7 +9,6 @@ import {
   IconListCheck,
   IconPlayerStop,
 } from "@/components/icons";
-import { ProviderTile } from "@/components/settings/ai-connection-chooser";
 import { summaryOf } from "@/components/setup/setup-checklist";
 import {
   Item,
@@ -17,6 +16,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
+  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { AI_PROVIDERS, providerById } from "@/lib/ai-connection/providers";
@@ -42,6 +42,30 @@ import {
 } from "./organization-tool-results";
 import type { SettingsToolCardProps } from "./registry";
 import { SettingsReadCard } from "./settings-read-card";
+
+/*
+ * A provider's mark, as AI providers draws it, loaded when a connection list is drawn. The marks
+ * are SVGs Vite gathers by glob (`@/lib/marks`); every transcript draws the settings cards'
+ * registry, and a static import put that glob in every page that can show any settings card (as the
+ * model card's note says). Found in CI: every approval card stopped drawing outside Vite.
+ */
+const LazyProviderTile = lazy(() =>
+  import("@/components/settings/ai-connection-chooser").then((chooser) => ({
+    default: chooser.ProviderTile,
+  })),
+);
+
+function ProviderTile(props: {
+  provider: Parameters<typeof LazyProviderTile>[0]["provider"];
+}) {
+  return (
+    <Suspense
+      fallback={<ItemMedia aria-hidden className="size-8" variant="icon" />}
+    >
+      <LazyProviderTile {...props} />
+    </Suspense>
+  );
+}
 
 /**
  * `manage_organization`: what an admin changes about the organization itself, drawn as the screens
