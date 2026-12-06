@@ -117,10 +117,11 @@ export function sentRequest(
  * `pageSize` is given: then `limit` Bots to a page (at most `pageSize`), with a cursor to the next.
  * `hidden=true` lists the Bots hidden from the list instead.
  *
- * `search`, `group`, `ids` and `orderBy` narrow and order the list as the server does (listBots,
+ * `search`, `group` and `orderBy` narrow and order the list as the server does (listBots,
  * api/openapi.yaml): search on the name or subtitle ignoring case; each Bot in exactly one group
  * (pinned or assigned to the person, then their own, then the ones OpenBot comes with, then shared);
- * only the ids asked for; by name ignoring case and then id.
+ * by name ignoring case and then id. readBots (`POST .../bots/read`) answers the Bots named in its
+ * body, shown and hidden alike.
  */
 export function answerBotsList(
   input: RequestInfo | URL,
@@ -132,8 +133,20 @@ export function answerBotsList(
   },
 ): Response | undefined {
   const url = new URL(String(input), "http://openbot.invalid");
+  const method = (init?.method ?? "GET").toUpperCase();
+  // readBots: the Bots named in the body, shown and hidden alike, as the server reads them.
+  if (url.pathname === `${BOTS_PATH}/read` && method === "POST") {
+    const wanted = new Set(
+      (JSON.parse(String(init?.body ?? "{}")) as { ids?: string[] }).ids ?? [],
+    );
+    return NativeResponse.json({
+      bots: [...bots.visible, ...(bots.hidden ?? [])].filter((bot) =>
+        wanted.has((bot as { id: string }).id),
+      ),
+    });
+  }
   if (url.pathname !== BOTS_PATH) return undefined;
-  if ((init?.method ?? "GET").toUpperCase() !== "GET") return undefined;
+  if (method !== "GET") return undefined;
   const query = url.searchParams;
   const hidden = query.get("hidden") === "true";
   type Listed = {
@@ -165,11 +178,6 @@ export function answerBotsList(
             ? "included"
             : "shared";
     listed = listed.filter((bot) => groupOf(bot) === group);
-  }
-  const ids = query.get("ids");
-  if (ids) {
-    const wanted = new Set(ids.split(","));
-    listed = listed.filter((bot) => wanted.has(bot.id));
   }
   if (query.get("orderBy") === "name")
     listed = [...listed].sort((a, b) => {

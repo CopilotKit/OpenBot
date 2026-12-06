@@ -3,6 +3,7 @@ import {
   getBot,
   getBotHandoff,
   listBots,
+  readBots,
   testBotConnection,
 } from "@/lib/api/generated/bots/bots";
 import type {
@@ -183,14 +184,14 @@ export function botPagesQueryOptions(filter: BotPagesFilter = {}) {
   });
 }
 
-/** The most Bots one request names (`ids`, api/openapi.yaml listBots). */
+/** The most Bots one request names (readBots, api/openapi.yaml). */
 const IDS_PER_REQUEST = 100;
 
 /**
  * Some Bots by id, for a screen that has ids and wants their names, avatars or owners: Admin's
- * check-in counts, a saved setting per Bot. One request per hundred, never the whole list. A Bot
- * the caller can't see, or that is gone, is simply not in the answer; the shown and the hidden ones
- * are read alike.
+ * check-in counts, a saved setting per Bot, the Bots on the Needs you board. One request per
+ * hundred (readBots, the ids in its body), never the whole list. A Bot the caller can't see, or that
+ * is gone, is simply not in the answer; the shown and the hidden ones are read alike.
  */
 export function botsByIdQueryOptions(
   ids: readonly string[],
@@ -203,21 +204,17 @@ export function botsByIdQueryOptions(
       const chunks: string[][] = [];
       for (let start = 0; start < wanted.length; start += IDS_PER_REQUEST)
         chunks.push(wanted.slice(start, start + IDS_PER_REQUEST));
-      const read = (hidden: boolean, chunk: string[]) =>
-        listBots(
-          organizationId(),
-          {
-            ...(hidden ? { hidden: true } : {}),
-            ...(scope === "caller" ? {} : { scope }),
-            ids: chunk,
-            limit: IDS_PER_REQUEST,
-          },
-          { signal, fallback: "Couldn't load these Bots." },
-        );
-      const pages = await Promise.all(
-        chunks.flatMap((chunk) => [read(false, chunk), read(true, chunk)]),
+      const answers = await Promise.all(
+        chunks.map((chunk) =>
+          readBots(
+            organizationId(),
+            { ids: chunk, ...(scope === "caller" ? {} : { scope }) },
+            { "Idempotency-Key": idempotencyKey() },
+            { signal, fallback: "Couldn't load these Bots." },
+          ),
+        ),
       );
-      return pages.flatMap((page) => page.bots);
+      return answers.flatMap((answer) => answer.bots);
     },
     enabled: wanted.length > 0,
     staleTime: BOT_LIST_FRESH_MS,

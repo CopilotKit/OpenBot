@@ -182,7 +182,9 @@ function serving() {
       ? pathOf(input)
       : String(input);
     const method = init?.method ?? "GET";
-    if (method !== "GET") sent.push({ method, path });
+    // readBots is a read with its ids in a body, not something the person did.
+    if (method !== "GET" && !path.endsWith("/bots/read"))
+      sent.push({ method, path });
     if (method === "GET" && failing.has(path))
       // The API refuses with a problem document; the routes not yet in it with `{ error }`.
       return path.startsWith(ORGANIZATION_PATH)
