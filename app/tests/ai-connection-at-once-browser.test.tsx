@@ -686,12 +686,20 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         const ms = await pressUntil(
           page,
           { button: "Make default" },
-          { button: "Make default", count: 0 },
+          { text: "Bots use it when nobody picked a model.", present: true },
         );
         expect(ms).toBeLessThan(100);
         server.writes.release();
+        // Back as it was: not the default, its button there to press again.
         expect(
           await shows(page, { button: "Make default", disabled: false }),
+        ).toBe(true);
+        expect(
+          await shows(
+            page,
+            { text: "Bots use it when nobody picked a model.", present: false },
+            0,
+          ),
         ).toBe(true);
         expect(await alerts(page)).toContain(NOT_READY.detail);
         expect(
@@ -818,7 +826,7 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
             "Connect another AI",
             anthropicPage,
             { button: "Make default" },
-            { button: "Make default", count: 0 },
+            { text: "Bots use it when nobody picked a model.", present: true },
           ],
           [
             "Make default: saved (solid)",
