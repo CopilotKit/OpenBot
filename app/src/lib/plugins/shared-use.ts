@@ -16,6 +16,7 @@ import {
   listSharedUseRequests,
 } from "@/lib/api/generated/shared-use/shared-use";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { teamName } from "@/lib/teams/names";
 
@@ -120,7 +121,17 @@ export function decideSharedUseMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't save that decision." },
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+    /*
+     * Decided when the server says so, never before: the row leaves the list then, and everything
+     * under the inbox is read again behind the screen rather than before the row can go.
+     */
+    onSuccess: (_decided, { id }) =>
+      queryClient.setQueryData<SharedUseRequest[]>(
+        sharedUseKeys.requests(),
+        (requests) => requests?.filter((request) => request.id !== id),
+      ),
+    onSettled: () =>
+      inBackground(queryClient.invalidateQueries({ queryKey: ["approvals"] })),
   });
 }
 
@@ -137,6 +148,10 @@ export function requestSharedUseMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't send the request." },
       ),
+    /*
+     * Waited for, and only this: the answer names the request and nothing else, and "Waiting for an
+     * admin" is drawn from this one Bot's read, so the notice says it when that read is in.
+     */
     onSettled: (_data, _error, body) =>
       queryClient.invalidateQueries({
         queryKey: sharedUseKeys.bot(body.botId),
