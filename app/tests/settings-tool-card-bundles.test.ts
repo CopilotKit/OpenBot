@@ -30,6 +30,13 @@ test("the settings cards bundle without the app build's brand marks", async () =
     ],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    /*
+     * Each chunk named after what it came from, not only its content's hash. FOUND IN CI: once the
+     * docs card drew passages with the app's Markdown (which brings KaTeX's stylesheet), two inputs
+     * made identical CSS, and Bun's default `chunk-[hash]` gave both one path: "Multiple files share
+     * the same output path". The names change nothing about what the entry point loads.
+     */
+    naming: { chunk: "./[name]-[hash].[ext]" },
   });
   if (!built.success) throw new AggregateError(built.logs, "bundle failed");
   const byName = new Map(
