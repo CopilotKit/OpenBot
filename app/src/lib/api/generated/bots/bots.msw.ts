@@ -18,6 +18,8 @@ import type {
   BotReset,
   BotResetRequest,
   BotResponse,
+  BotsRead,
+  BotsReadResult,
   CreateBotRequest,
   StopBotHandoffRequest,
   UpdateBotRequest,
@@ -149,6 +151,36 @@ export const getTestBotConnectionResponseMock = (): BotConnectionTest => ({
     "RUN_FINISHED",
   ],
   reason: null,
+});
+
+export const getReadBotsResponseMock = (): BotsReadResult => ({
+  bots: [
+    {
+      id: "general-assistant",
+      name: "General Assistant",
+      title: "Everyday Work",
+      roleDescription:
+        "Help with everyday work using clear, concise, and accurate answers.",
+      avatarSeed: "general-assistant",
+      visibility: "public",
+      hidden: false,
+      pinned: false,
+      systemOwned: true,
+      endpoint: null,
+      hasAuth: false,
+      hasCallbackToken: false,
+      isolated: false,
+      framework: "OpenBot",
+      canManage: false,
+      mine: false,
+      assignedToMe: false,
+      builtIn: false,
+      runsOnOpenBotModel: true,
+      keyFromOpenBot: false,
+      isolationActive: false,
+      isolationOffReason: null,
+    },
+  ],
 });
 
 export const getDuplicateBotResponseMock = (): BotResponse => ({
@@ -632,6 +664,36 @@ export const getTestBotConnectionMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getTestBotConnectionResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReadBotsMockHandler = (
+  overrideResponse?:
+    | BotsReadResult
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, BotsRead>
+        >[0],
+      ) => Promise<BotsReadResult> | BotsReadResult),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ organizationId: string }, BotsRead>(
+    "*/api/v2/organizations/:organizationId/bots/read",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, BotsRead>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReadBotsResponseMock(),
         { status: 200 },
       );
     },
@@ -1170,6 +1232,7 @@ export const getBotsMock = () => [
   getUpdateBotMockHandler(),
   getDeleteBotMockHandler(),
   getTestBotConnectionMockHandler(),
+  getReadBotsMockHandler(),
   getDuplicateBotMockHandler(),
   getHideBotMockHandler(),
   getUnhideBotMockHandler(),

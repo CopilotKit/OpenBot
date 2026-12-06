@@ -27,14 +27,6 @@ export type ListBotsParams = {
    */
   group?: ListBotsGroup;
   /**
-   * Only these Bots, the ones of them the caller can see, at most 100. A Bot the caller can't see, or that doesn't exist, is left out rather than refused.
-   * @minItems 1
-   * @maxItems 100
-   * @items.minLength 1
-   * @items.maxLength 200
-   */
-  ids?: string[];
-  /**
    * created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together.
    */
   orderBy?: ListBotsOrderBy;
