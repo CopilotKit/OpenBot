@@ -103,6 +103,30 @@ test("an approval for a settings change says what it changes, in words a person 
       person: "Tom",
     }),
   ).toBe("take someone out of a team");
+  // The organization's own tools, by what each action does.
+  expect(asks("manage_teams", { action: "leave", team: "Sales" })).toBe(
+    "leave a team",
+  );
+  expect(asks("manage_teams", { action: "delete", team: "Sales" })).toBe(
+    "delete a team",
+  );
+  expect(
+    asks("manage_people", { action: "cancel_invitation", email: "a@b.c" }),
+  ).toBe("cancel an invitation to your organization");
+  expect(asks("manage_app_for_org", { action: "turn_off", app: "Gmail" })).toBe(
+    "turn an app off for everyone",
+  );
+  expect(
+    asks("manage_app_for_org", { action: "publish_component", value: true }),
+  ).toBe("publish or unpublish a component");
+  expect(asks("manage_app_for_org")).toBe("change your organization's apps");
+  expect(asks("manage_organization", { action: "rename", name: "Acme" })).toBe(
+    "rename your organization",
+  );
+  expect(asks("manage_organization", { action: "revoke_key" })).toBe(
+    "revoke one of your organization's keys",
+  );
+  expect(asks("manage_organization")).toBe("change your organization");
   // What a Bot can use in an app, by the Bot and the app its preview names.
   expect(
     asks(
@@ -135,6 +159,8 @@ test("an approval for a settings change says what it changes, in words a person 
     "update_organization_settings",
     "manage_people",
     "manage_teams",
+    "manage_app_for_org",
+    "manage_organization",
   ]) {
     expect(asks(tool)).not.toContain("OpenBot settings");
     expect(asks(tool)).not.toContain(tool.replaceAll("_", " "));

@@ -24,6 +24,10 @@ import {
 import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
+  organizationSettingsApprovalBodies,
+  organizationSettingsToolCards,
+} from "./settings-tool-cards-organization";
+import {
   personalSettingsApprovalBodies,
   personalSettingsToolCards,
 } from "./settings-tool-cards-personal";
@@ -41,6 +45,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...coreSettingsToolCards,
   ...personalSettingsToolCards,
   ...adminSettingsToolCards,
+  ...organizationSettingsToolCards,
   ...modelSettingsToolCards,
   ...skillsSettingsToolCards,
   ...docsSettingsToolCards,
@@ -53,6 +58,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
 const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...personalSettingsApprovalBodies,
   ...adminSettingsApprovalBodies,
+  ...organizationSettingsApprovalBodies,
   ...skillsSettingsApprovalBodies,
   ...botSettingsApprovalBodies,
   ...governanceSettingsApprovalBodies,
