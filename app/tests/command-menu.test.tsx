@@ -305,12 +305,22 @@ test("more Bots than a search shows are a press away, and a word no Bot has find
   );
   await waitFor(() => expect(options("Bots")).toHaveLength(16));
 
+  searchResults = [];
   await userEvent.setup({ document }).clear(box());
   await typeIn("qqq");
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
   });
   await waitFor(() => expect(options("Bots")).toEqual([]));
+  // Nothing anywhere: said once, for the whole menu.
+  expect(
+    await within(document.body).findByText(
+      "Nothing matches “qqq”. Try other words.",
+    ),
+  ).toBeTruthy();
+  expect(
+    within(document.body).queryByText("No conversations match."),
+  ).toBeNull();
   expect(requests.filter(readsBotsPastFirstPage)).toEqual([]);
 });
 

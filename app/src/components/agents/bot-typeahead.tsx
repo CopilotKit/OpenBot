@@ -87,10 +87,10 @@ export function useBotPicks({
     ? source.data?.pages.flatMap((page) => page.bots)
     : undefined;
   const words = (shownFor ?? query).trim();
+  // An answer for other words than the box holds: typing that hasn't rested, or an older search.
+  const stale = (typed && search.isPlaceholderData) || words !== query;
   const narrowed =
-    typed && bots && (search.isPlaceholderData || words !== query)
-      ? bots.filter((bot) => named(bot, words))
-      : bots;
+    bots && stale ? bots.filter((bot) => named(bot, words)) : bots;
   return {
     /** The Bots to list, or undefined while the first answer is on its way. */
     bots: narrowed,
@@ -101,7 +101,7 @@ export function useBotPicks({
         ? ("first" as const)
         : ("pinned" as const),
     /** An older answer standing in while the new one comes. */
-    stale: typed && (search.isPlaceholderData || words !== query),
+    stale,
     fetching: active && (source.isFetching || (!typed && pinned.isFetching)),
     error: active ? (source.error ?? (typed ? null : pinned.error)) : null,
     hasMore: active && !source.isPlaceholderData && source.hasNextPage,

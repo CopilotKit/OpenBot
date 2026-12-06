@@ -220,6 +220,8 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
     id: `bot-${bot.id}`,
     group: "Bots" as const,
     label: bot.name,
+    // Its subtitle, which a search also matches: "sales" finds a Bot whose subtitle is Sales.
+    detail: bot.title || undefined,
     icon: ({ className }: { className?: string }) => (
       <span className={cn("contents", className)}>
         <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={18} />
@@ -261,6 +263,14 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
   }));
 
   const results = [...pages, ...botResults, ...conversationResults];
+  /* No page, Bot or conversation has the words, once every search has answered for them. */
+  const nothingMatches =
+    !results.length &&
+    trimmed.length > 1 &&
+    bots.bots !== undefined &&
+    !bots.stale &&
+    !bots.error &&
+    (!searching || (!searchSettling && search.isSuccess));
   const shown = Math.min(active, Math.max(0, results.length - 1));
   const activeResult = results[shown];
 
@@ -429,14 +439,15 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
             searching &&
             !searchSettling &&
             search.isSuccess &&
-            !conversationResults.length
+            !conversationResults.length &&
+            !nothingMatches
           }
           onLoadMore={() => void search.fetchNextPage()}
           onRetry={() => void search.refetch()}
           pending={searchPending && !conversationResults.length}
           shortQuery={trimmed.length > 0 && !searching}
         />
-        {!results.length && !searching && trimmed.length > 1 ? (
+        {nothingMatches ? (
           <p className="px-2 py-6 text-center text-muted-foreground text-sm">
             {`Nothing matches “${trimmed}”. Try other words.`}
           </p>
