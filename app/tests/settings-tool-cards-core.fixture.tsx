@@ -221,6 +221,46 @@ const guideMember = answered({
     "Only an admin can turn on an app for everyone. Ask one if it isn't listed.",
 });
 
+// A job with no tool on purpose: why, under the steps, where the robot line would be.
+const guideByHand = answered({
+  answers: [
+    {
+      task: "Connect your own AI, with a plan sign-in or an API key",
+      screen: {
+        topic: "ai_keys",
+        title: "AI connection",
+        path: "/settings/providers",
+      },
+      open: [],
+      steps: [
+        "Press your picture at the bottom of the sidebar.",
+        "Choose **Settings**.",
+        "Choose **AI providers** in the Settings sidebar.",
+        "Under **Your AI**, press **Connect your AI**.",
+      ],
+      tool: null,
+      doneBy: "byHand",
+      reason:
+        "It needs a key typed in, and keys never go through a conversation.",
+    },
+  ],
+});
+
+// A tool only a Bot holding a skill is given: which Bot can.
+const guideSkillTool = answered({
+  answers: [
+    {
+      task: "Make a Bot",
+      screen: { topic: "bots", title: "Bots", path: "/bots" },
+      open: [],
+      steps: ["Open **Bots** in the sidebar.", "Press **New Bot**."],
+      tool: "save_bot",
+      doneBy: "tool",
+      toolNeeds: 'A Bot with the "Make a Bot" skill can do it for you.',
+    },
+  ],
+});
+
 const CALLS: {
   part: string;
   tool: string;
@@ -244,6 +284,8 @@ const CALLS: {
   { part: "screens-done", tool: "where_do_i_change", result: screens },
   { part: "guide-done", tool: "how_do_i", result: guide },
   { part: "guide-member", tool: "how_do_i", result: guideMember },
+  { part: "guide-by-hand", tool: "how_do_i", result: guideByHand },
+  { part: "guide-skill-tool", tool: "how_do_i", result: guideSkillTool },
   {
     part: "guide-running",
     tool: "how_do_i",

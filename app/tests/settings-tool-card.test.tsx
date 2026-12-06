@@ -225,6 +225,50 @@ test("how to do a job: opening the screen then the job, three answers at most, o
   expect(howDoIAnswers(null)).toEqual([]);
 });
 
+test("how to do a job: who does it, as the server says, and as before from a server that doesn't say", () => {
+  const answer = (extra: Record<string, unknown>) => ({
+    task: "Connect your own AI",
+    screen: { topic: "ai_keys", title: "AI connection", path: "/x" },
+    open: [],
+    steps: ["Press **Connect your AI**."],
+    tool: null,
+    ...extra,
+  });
+  const [byHand, older, unknown, skill] = howDoIAnswers({
+    answers: [
+      answer({ doneBy: "byHand", reason: " It needs a key typed in. " }),
+      answer({ tool: "update_my_bot" }),
+      answer({ doneBy: "byTelepathy", reason: "Nope." }),
+    ],
+  }).concat(
+    howDoIAnswers({
+      answers: [
+        answer({
+          tool: "save_bot",
+          doneBy: "tool",
+          toolNeeds: 'A Bot with the "Make a Bot" skill can do it for you.',
+        }),
+      ],
+    }),
+  );
+  expect(byHand).toMatchObject({
+    doneBy: "byHand",
+    reason: "It needs a key typed in.",
+    tool: null,
+  });
+  // A server from before the field: who does it is read from `tool`, as it always was.
+  expect(older).toMatchObject({
+    doneBy: null,
+    tool: "update_my_bot",
+    reason: null,
+  });
+  // A value this app doesn't know is read as not said.
+  expect(unknown?.doneBy).toBeNull();
+  expect(skill?.toolNeeds).toBe(
+    'A Bot with the "Make a Bot" skill can do it for you.',
+  );
+});
+
 test("what a Bot is asked to use in an app reads as the app's page names each action", () => {
   expect(actionName("gmail/GMAIL_SEND_EMAIL")).toBe("Send email");
   expect(actionName("composio-gmail/GMAIL_SEND_EMAIL")).toBe("Send email");
