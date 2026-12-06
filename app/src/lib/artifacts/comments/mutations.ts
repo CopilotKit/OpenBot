@@ -8,14 +8,49 @@ import {
   sendArtifactCommentThreadToBot,
 } from "@/lib/api/generated/artifact-comments/artifact-comments";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { type CommentAnchor, type CommentThread, commentKeys } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import {
+  type CommentAnchor,
+  type CommentThread,
+  type CommentThreadFilter,
+  commentKeys,
+} from "./queries";
 
 const FALLBACK = "Couldn't save the comment. Try again.";
 
-function invalidateComments(queryClient: QueryClient, artifactId: string) {
-  return queryClient.invalidateQueries({
-    queryKey: commentKeys.artifact(artifactId),
-  });
+/** Every list of the artifact's threads read again behind the screen: the write is already done. */
+function refreshComments(queryClient: QueryClient, artifactId: string) {
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: commentKeys.artifact(artifactId),
+    }),
+  );
+}
+
+/** Whether a list with this filter holds a thread in this state. */
+const holds = (filter: CommentThreadFilter, thread: CommentThread) =>
+  filter === "all" ||
+  (filter === "resolved") === (thread.status === "resolved");
+
+/**
+ * A thread as the server just answered it, in each list of the artifact's threads (newest first)
+ * whose filter keeps it, and out of each that doesn't: the panel draws it at once, before every list
+ * is read again behind the screen.
+ */
+function putThread(queryClient: QueryClient, thread: CommentThread) {
+  for (const filter of ["open", "resolved", "all"] as const)
+    queryClient.setQueryData<CommentThread[]>(
+      commentKeys.list(thread.artifactId, filter),
+      (threads) => {
+        if (!threads) return threads;
+        const others = threads.filter((one) => one.id !== thread.id);
+        if (!holds(filter, thread)) return others;
+        return threads.some((one) => one.id === thread.id)
+          ? threads.map((one) => (one.id === thread.id ? thread : one))
+          : [thread, ...others];
+      },
+    );
+  refreshComments(queryClient, thread.artifactId);
 }
 
 export type NewCommentThreadInput = {
@@ -42,7 +77,7 @@ export function createCommentThreadMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSuccess: (thread) => invalidateComments(queryClient, thread.artifactId),
+    onSuccess: (thread) => putThread(queryClient, thread),
   });
 }
 
@@ -61,7 +96,7 @@ export function replyToCommentThreadMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSuccess: (thread) => invalidateComments(queryClient, thread.artifactId),
+    onSuccess: (thread) => putThread(queryClient, thread),
   });
 }
 
@@ -80,8 +115,21 @@ export function deleteCommentMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't delete the comment. Try again." },
       ),
-    onSuccess: (_answer, variables) =>
-      invalidateComments(queryClient, variables.artifactId),
+    // Out of its thread once the server has deleted it, and a thread left with none goes too.
+    onSuccess: (_answer, { artifactId, threadId, commentId }) => {
+      queryClient.setQueriesData<CommentThread[]>(
+        { queryKey: commentKeys.artifact(artifactId) },
+        (threads) =>
+          threads?.flatMap((thread) => {
+            if (thread.id !== threadId) return [thread];
+            const comments = thread.comments.filter(
+              (comment) => comment.id !== commentId,
+            );
+            return comments.length > 0 ? [{ ...thread, comments }] : [];
+          }),
+      );
+      refreshComments(queryClient, artifactId);
+    },
   });
 }
 
@@ -108,7 +156,7 @@ export function setCommentThreadResolvedMutationOptions(
             : "Couldn't reopen the comment. Try again.",
         },
       ),
-    onSuccess: (thread) => invalidateComments(queryClient, thread.artifactId),
+    onSuccess: (thread) => putThread(queryClient, thread),
   });
 }
 
@@ -130,6 +178,6 @@ export function sendCommentThreadToBotMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't send this to the Bot. Try again." },
       ),
-    onSuccess: (thread) => invalidateComments(queryClient, thread.artifactId),
+    onSuccess: (thread) => putThread(queryClient, thread),
   });
 }

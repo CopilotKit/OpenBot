@@ -8,6 +8,7 @@ import {
 } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
 import { belongsToOrganization } from "@/query-client";
 
 const FALLBACK = "Couldn't move your Bots. Try again.";
@@ -143,9 +144,12 @@ export function moveHereMutationOptions(queryClient: QueryClient) {
         );
       });
     },
+    // Behind the screen: the move is done (or stopped) when the server says so, which is its answer.
     onSettled: () =>
-      queryClient.invalidateQueries({
-        predicate: (query) => belongsToOrganization(query.queryKey),
-      }),
+      inBackground(
+        queryClient.invalidateQueries({
+          predicate: (query) => belongsToOrganization(query.queryKey),
+        }),
+      ),
   });
 }
