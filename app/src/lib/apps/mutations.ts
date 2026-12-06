@@ -1,4 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  type MutationFunctionContext,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   createApp,
   deleteApp,
@@ -11,8 +15,14 @@ import type { AddAppFromDirectory, App } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import type { Failure } from "@/lib/load-failure";
-import { invalidatePlugins } from "@/lib/plugins/mutations";
+import {
+  pressedInPlace,
+  putApp,
+  refreshPluginsInBackground,
+  settledOn,
+} from "@/lib/plugins/mutations";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
+import { appKeys } from "./queries";
 
 /**
  * Writes to the apps this OpenBot has added, through the API's generated client: adding one (from
@@ -21,7 +31,19 @@ import type { SharedUseApproval } from "@/lib/plugins/shared-use";
  *
  * Every one refetches everything the plugin screens read when it settles, refused or not
  * (`invalidatePlugins`): a refused add can still have written the app before its actions were read.
+ * Behind the screen (`refreshPluginsInBackground`): what the server answered goes on the list of
+ * apps at once, and the press is done when the server answers, not once every list is read again.
+ * In `onSettled`, which the screens' own `onSuccess` and `onError` over these options don't replace.
  */
+
+/** The writes that change an app in place (who may give it, every Bot), for the refetch to wait on. */
+export const appSettingMutationKey = [...appKeys.all, "setting"] as const;
+
+/** One app on the list of apps with a change drawn in, by its id. */
+const changedApp =
+  (change: (app: App) => App) =>
+  (apps: App[], { serverId }: { serverId: string }) =>
+    apps.map((app) => (app.id === serverId ? change(app) : app));
 
 const FALLBACK = "That didn't work. Try again.";
 
@@ -49,7 +71,10 @@ export function addCuratedServerMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSettled: () => invalidatePlugins(queryClient),
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 
@@ -122,7 +147,10 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
         };
       }
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    onSettled: (outcome) => {
+      if (outcome?.added) putApp(queryClient, outcome.server);
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 
@@ -140,7 +168,10 @@ export type DirectoryAppInput = {
  */
 export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (input: DirectoryAppInput): Promise<string> => {
+    mutationFn: async (
+      input: DirectoryAppInput,
+      context: MutationFunctionContext,
+    ): Promise<string> => {
       try {
         const app = await createApp(
           organizationId(),
@@ -152,6 +183,12 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
           { "Idempotency-Key": idempotencyKey() },
           { fallback: "That app could not be added." },
         );
+        /*
+         * On the list of apps as the server answered it, before the press goes on: the page a press
+         * opens next (the app's key form, its sign-in) finds the app there at once. The answer is
+         * the app's id, which is what every caller goes on with, so the app is put here.
+         */
+        putApp(context.client, app);
         return app.id;
       } catch (thrown) {
         /*
@@ -169,7 +206,7 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
         throw thrown;
       }
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    onSettled: () => refreshPluginsInBackground(queryClient),
   });
 }
 
@@ -179,15 +216,18 @@ export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
  */
 export function refreshPluginServerMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (serverId: string) => {
-      await refreshApp(
+    // The app as it answers now, its actions read again.
+    mutationFn: (serverId: string): Promise<App> =>
+      refreshApp(
         organizationId(),
         serverId,
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
-      );
+      ),
+    onSettled: (app) => {
+      if (app) putApp(queryClient, app);
+      refreshPluginsInBackground(queryClient);
     },
-    onSettled: () => invalidatePlugins(queryClient),
   });
 }
 
@@ -202,7 +242,14 @@ export function removePluginServerMutationOptions(queryClient: QueryClient) {
         { fallback: FALLBACK },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    // Off the list of apps once the server has removed it, never before: until then Bots use it.
+    onSettled: (_done, error, serverId) => {
+      if (!error)
+        queryClient.setQueryData<App[]>(appKeys.list(), (apps) =>
+          apps?.filter((app) => app.id !== serverId),
+        );
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 
@@ -232,7 +279,12 @@ export function registerOAuthClientMutationOptions(queryClient: QueryClient) {
         { fallback: "That OAuth client could not be registered." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * Waited for, on the list of apps alone: what a registered client makes of the app (whether it
+     * has a credential, how it signs people in) is the server's to work out and is not in its
+     * answer, and the page draws it from that list. Every other plugin read is refreshed behind it.
+     */
+    onSettled: () => settledOn(queryClient, appKeys.list()),
   });
 }
 
@@ -253,7 +305,20 @@ export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't change who can give this app." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    // The switch moves when pressed, and goes back with the server's reason on a refusal.
+    ...pressedInPlace<
+      { serverId: string; ownerGrants: "any" | "admin" },
+      App[]
+    >(queryClient, {
+      mutationKey: appSettingMutationKey,
+      queryKey: appKeys.list(),
+      apply: (apps, variables) =>
+        changedApp((app) => ({
+          ...app,
+          ownerGrants: variables.ownerGrants,
+          ownerGrantsChosen: variables.ownerGrants,
+        }))(apps, variables),
+    }),
   });
 }
 
@@ -272,7 +337,22 @@ export function setEveryBotMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't change which Bots can use this app." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * The switch moves when pressed. Which Bots that gives the app is the server's to work out, and
+     * the refetch behind the screen brings it.
+     */
+    ...pressedInPlace<{ serverId: string; everyBot: boolean }, App[]>(
+      queryClient,
+      {
+        mutationKey: appSettingMutationKey,
+        queryKey: appKeys.list(),
+        apply: (apps, variables) =>
+          changedApp((app) => ({ ...app, everyBot: variables.everyBot }))(
+            apps,
+            variables,
+          ),
+      },
+    ),
   });
 }
 
@@ -327,7 +407,7 @@ export function setAccountModeMutationOptions(queryClient: QueryClient) {
       mode: "personal" | "shared";
       approvals?: Record<string, SharedUseApproval>;
     }) => {
-      await setAppAccountMode(
+      const change = await setAppAccountMode(
         organizationId(),
         variables.serverId,
         {
@@ -337,7 +417,20 @@ export function setAccountModeMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "The switch did not finish, and nothing was changed." },
       );
+      return change.mode;
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * The mode the server answered goes on the app at once, so the page the dialog closes onto says
+     * it. What else the switch ended or gave is read again behind the screen.
+     */
+    onSettled: (mode, _error, { serverId }) => {
+      if (mode)
+        queryClient.setQueryData<App[]>(appKeys.list(), (apps) =>
+          apps?.map((app) =>
+            app.id === serverId ? { ...app, accountMode: mode } : app,
+          ),
+        );
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
