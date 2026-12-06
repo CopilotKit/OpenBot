@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import type { ComponentType } from "react";
-import { Badge } from "@/components/gallery/frame";
 import {
   type Icon,
   IconBrain,
@@ -18,10 +17,10 @@ import {
   ItemContent,
   ItemDescription,
   ItemFooter,
-  ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
 import { AI_PROVIDERS, providerById } from "@/lib/ai-connection/providers";
+import { VAULT } from "@/lib/primitives";
 import type { SetupRow, SetupRowId } from "@/lib/setup/queries";
 import { cn } from "@/lib/utils";
 import { AdminChangeCard } from "./admin-card-parts";
@@ -47,7 +46,7 @@ import { SettingsReadCard } from "./settings-read-card";
 /**
  * `manage_organization`: what an admin changes about the organization itself, drawn as the screens
  * it changes draw it. The AI connections as Admin's AI providers lists them (the provider's mark, the
- * default, whether it can answer), the keys as Keys lists them (by label, never a secret), the
+ * default, whether it can answer), the keys as Vault lists them (by label, never a secret), the
  * computers as Computers does (whose, running, an update waiting), and the setup check as Settings'
  * Setup does (a pill for each row, and the screen that fixes it).
  *
@@ -63,7 +62,8 @@ const asText = (value: unknown): string =>
 /** Each read's title and mark: the screen it reads, as its sidebar names it. */
 const READS: Record<string, { title: string; icon: Icon }> = {
   ai_connections: { title: "AI providers", icon: IconBrain },
-  keys: { title: "Keys", icon: IconKey },
+  // Admin's page for the organization's keys is Vault (the copy skill's glossary).
+  keys: { title: VAULT.label, icon: VAULT.icon },
   computers: { title: "Computers", icon: IconDeviceDesktop },
   setup_check: { title: "Setup", icon: IconListCheck },
 };
@@ -75,7 +75,7 @@ const CHANGES: Record<
 > = {
   rename: { icon: IconBuilding, where: "Organization settings" },
   default_ai: { icon: IconBrain, where: "AI providers" },
-  revoke_key: { icon: IconKey, where: "Keys" },
+  revoke_key: { icon: IconKey, where: VAULT.label },
   reset_computer: { icon: IconDeviceDesktop, where: "Computers" },
   update_computer: { icon: IconDeviceDesktop, where: "Computers" },
   stop_person_computers: {
@@ -355,6 +355,12 @@ function ConnectionRow({ connection }: { connection: AiConnectionRow }) {
       <ItemContent className="min-w-0">
         <ItemTitle className="w-auto min-w-0">
           <span className="truncate">{connection.label}</span>
+          {/* As AI providers marks it: a muted word beside the name. */}
+          {connection.isDefault ? (
+            <span className="shrink-0 font-normal text-muted-foreground text-xs">
+              Default
+            </span>
+          ) : null}
         </ItemTitle>
         <ItemDescription>
           {connection.ready ? (
@@ -364,11 +370,6 @@ function ConnectionRow({ connection }: { connection: AiConnectionRow }) {
           )}
         </ItemDescription>
       </ItemContent>
-      {connection.isDefault ? (
-        <ItemActions>
-          <Badge>Default</Badge>
-        </ItemActions>
-      ) : null}
     </Item>
   );
 }
@@ -384,20 +385,15 @@ function keyKind(kind: string): string {
 function KeyRowItem({ keyRow }: { keyRow: KeyRow }) {
   return (
     <Item data-key={keyRow.id} size="sm">
-      <ItemMedia variant="icon">
-        <IconKey />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="w-auto min-w-0">
           <span className="truncate">{keyRow.label}</span>
         </ItemTitle>
-        <ItemDescription>{keyKind(keyRow.kind)}</ItemDescription>
+        {/* As Keys says it: its kind, then whether it's still in use. */}
+        <ItemDescription>
+          {keyKind(keyRow.kind)} · {keyRow.revoked ? "Revoked" : "In use"}
+        </ItemDescription>
       </ItemContent>
-      <ItemActions>
-        <Badge tone={keyRow.revoked ? "negative" : "positive"}>
-          {keyRow.revoked ? "Revoked" : "In use"}
-        </Badge>
-      </ItemActions>
     </Item>
   );
 }
@@ -406,22 +402,16 @@ function KeyRowItem({ keyRow }: { keyRow: KeyRow }) {
 function ComputerRowItem({ computer }: { computer: ComputerRow }) {
   return (
     <Item data-computer={computer.id} size="sm">
-      <ItemMedia variant="icon">
-        <IconDeviceDesktop />
-      </ItemMedia>
       <ItemContent className="min-w-0">
         <ItemTitle className="w-auto min-w-0">
           <span className="truncate">{computer.label}</span>
         </ItemTitle>
+        {/* As Computers says it: whether its browser runs, then an update waiting. */}
         <ItemDescription>
           {computer.running ? "Browser running" : "No browser running"}
+          {computer.updateAvailable ? " · Update available" : ""}
         </ItemDescription>
       </ItemContent>
-      {computer.updateAvailable ? (
-        <ItemActions>
-          <Badge tone="caution">Update available</Badge>
-        </ItemActions>
-      ) : null}
     </Item>
   );
 }
