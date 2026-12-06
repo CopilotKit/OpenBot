@@ -38,6 +38,9 @@ import { test } from "./renderer-crash";
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const timings = process.env.OPENBOT_SEND_TIMINGS === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
+/** OPENBOT_APP_THEME=dark draws every screen in the dark theme. */
+const THEME: "light" | "dark" =
+  process.env.OPENBOT_APP_THEME === "dark" ? "dark" : "light";
 const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   .split(",")
   .map((engine) => engine.trim())
@@ -554,7 +557,7 @@ async function reply(request: Request): Promise<Response> {
     return answered;
   }
   return new Response(
-    `<!doctype html><html lang="en" class="light" style="color-scheme: light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+    `<!doctype html><html lang="en" class="${THEME}" style="color-scheme: ${THEME}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     { headers: { "content-type": "text/html" } },
   );
 }
@@ -589,7 +592,7 @@ async function open(engine: string, path: string): Promise<Page> {
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: { width: 1280, height: 860 },
-    colorScheme: "light",
+    colorScheme: THEME,
   });
   page.on("pageerror", (error) => console.error(error));
   if (timings)
@@ -687,7 +690,7 @@ async function times(page: Page) {
 async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: join(shots, `${name}.png`) });
+  await page.screenshot({ path: join(shots, `${name}-${THEME}.png`) });
 }
 
 type Case = {
@@ -768,11 +771,8 @@ describe.skipIf(!asked)("Send paints at once", () => {
           // Sent while the conversation was still joining: the case this is about.
           if (one.duringJoin) expect(joinedBefore).toBe(0);
           const slug = one.name.toLowerCase().replaceAll(/[^a-z]+/g, "-");
-          await page
-            .getByRole("status")
-            .filter({ hasText: "Thinking" })
-            .first()
-            .waitFor();
+          // What shows 300 ms after Send, while every answer is still held: a moment is the point.
+          if (shots) await page.waitForTimeout(300);
           await shoot(page, `send-paints-${slug}-sent-${engine}`);
           const seen = await times(page);
           await page.getByText(ANSWER).first().waitFor();
@@ -816,18 +816,20 @@ describe.skipIf(!asked)("Send paints at once", () => {
         // The message is up at once, behind its placeholder, while the conversation is made.
         await page.waitForURL(/\/start\//, { waitUntil: "commit" });
         await page.getByText(QUESTION).first().waitFor();
+        await shoot(page, `send-paints-create-refused-1-sent-${engine}`);
         await page.waitForURL((url) => url.pathname === "/");
         await page
           .getByRole("alert")
           .filter({ hasText: "Conversations can't be made right now." })
           .waitFor();
         expect(await box.innerText()).toBe(QUESTION);
-        await shoot(page, `send-paints-create-refused-${engine}`);
+        await shoot(page, `send-paints-create-refused-2-refused-${engine}`);
         refuseCreate = false;
         await box.click();
         await page.keyboard.press("Enter");
         await page.waitForURL(/\/channel\/conversation-/);
         await page.getByText(ANSWER).first().waitFor({ timeout: 30_000 });
+        await shoot(page, `send-paints-create-refused-3-retried-${engine}`);
       } finally {
         await page.close();
       }
@@ -848,21 +850,50 @@ describe.skipIf(!asked)("Send paints at once", () => {
         const box = page.getByRole("textbox", { name: "Message" });
         await box.click();
         await page.keyboard.type(QUESTION);
+        // Whether the line is ever in the transcript while the send goes.
+        await page.evaluate((question) => {
+          const w = window as unknown as { lineSeen: boolean };
+          w.lineSeen = false;
+          new MutationObserver(() => {
+            if (
+              document
+                .querySelector("[data-transcript-column]")
+                ?.textContent?.includes(question)
+            )
+              w.lineSeen = true;
+          }).observe(document.body, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          });
+        }, QUESTION);
+        const boxElement = await box.elementHandle();
         await page.keyboard.press("Enter");
+        // The box empties as the message goes.
+        await page.waitForFunction(
+          (element) => element?.textContent?.trim() === "",
+          boxElement,
+        );
+        await shoot(page, `send-paints-group-refused-1-sent-${engine}`);
         const column = page.locator("[data-transcript-column]");
-        await column.getByText(QUESTION).waitFor();
         await page
           .getByRole("alert")
           .filter({ hasText: "Messages can't be sent right now." })
           .waitFor();
+        await shoot(page, `send-paints-group-refused-2-refused-${engine}`);
+        const drawnWhileSent = await page.evaluate(
+          () => (window as unknown as { lineSeen: boolean }).lineSeen,
+        );
         expect(await column.getByText(QUESTION).count()).toBe(0);
         expect(await box.innerText()).toBe(QUESTION);
-        await shoot(page, `send-paints-group-refused-${engine}`);
         refuseGroupSend = false;
         await box.click();
         await page.keyboard.press("Enter");
         await column.getByText(ANSWER).waitFor({ timeout: 30_000 });
+        await shoot(page, `send-paints-group-refused-3-retried-${engine}`);
         expect(await column.getByText(QUESTION).count()).toBe(1);
+        // Drawn while it went, before the refusal took it off.
+        expect(drawnWhileSent).toBe(true);
       } finally {
         await page.close();
       }
