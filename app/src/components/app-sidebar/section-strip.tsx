@@ -1,4 +1,10 @@
-import { type Icon, IconArrowsExchange, IconLogout } from "@/components/icons";
+import {
+  type Icon,
+  IconArrowsExchange,
+  IconBrainFilled,
+  IconLayoutCollageFilled,
+  IconLogout,
+} from "@/components/icons";
 import {
   IconStripApps,
   IconStripAppsOpen,
@@ -60,17 +66,23 @@ import { HelpMenu } from "./help-menu";
 import { useSignOut } from "./use-sign-out";
 
 /**
- * The design's own drawings for five sections, an outline and a filled face for the open one
- * (components/icons/strip.tsx). The other sections keep the icon the menu gives them.
+ * Each section's faces on the strip. Five are the design's own drawings, an outline and a filled
+ * face for the open one (components/icons/strip.tsx). Memory and Artifacts keep the icon the menu
+ * gives them, and fill it the same way while open. Every section has a filled face to open to
+ * (tests/strip-faces.test.tsx).
  */
-const DRAWN: Partial<Record<SectionId, { icon: Icon; openIcon: Icon }>> = {
+export const STRIP_FACES: Partial<
+  Record<SectionId, { icon?: Icon; openIcon: Icon }>
+> = {
   [CONVERSATIONS]: {
     icon: IconStripConversations,
     openIcon: IconStripConversationsOpen,
   },
   bots: { icon: IconStripBots, openIcon: IconStripBotsOpen },
   routines: { icon: IconStripRoutines, openIcon: IconStripRoutinesOpen },
+  memory: { openIcon: IconBrainFilled },
   skills: { icon: IconStripSkills, openIcon: IconStripSkillsOpen },
+  artifacts: { openIcon: IconLayoutCollageFilled },
   connections: { icon: IconStripApps, openIcon: IconStripAppsOpen },
 };
 
@@ -111,9 +123,9 @@ function PanelItem({
     <StripItem
       active={current}
       end={end}
-      icon={DRAWN[id]?.icon ?? icon}
+      icon={STRIP_FACES[id]?.icon ?? icon}
       label={label}
-      openIcon={DRAWN[id]?.openIcon}
+      openIcon={STRIP_FACES[id]?.openIcon}
       onClick={() => {
         // A narrow window's sheet shows the strip and the panel together: nothing to fold.
         if (!isMobile) setOpen(current ? !open : true);
@@ -143,9 +155,9 @@ function PageItem({ item }: { item: NavigationLink }) {
       // Kept open for a page no section owns, it is not that page: shown open, not said current.
       aria-current={page === item.id ? "page" : undefined}
       end={recordingHere ? <RecordingDot {...recordingHere} /> : null}
-      icon={DRAWN[item.id]?.icon ?? item.icon}
+      icon={STRIP_FACES[item.id]?.icon ?? item.icon}
       label={item.label}
-      openIcon={DRAWN[item.id]?.openIcon}
+      openIcon={STRIP_FACES[item.id]?.openIcon}
       /*
        * Already on its page, the link goes nowhere, so the page cannot hand the strip back: a
        * panel opened over it (Bots on Routines) kept its icon lit and Routines could not be chosen.

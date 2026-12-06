@@ -149,7 +149,9 @@ icons a screen draws with. What it leaves to this page:
   scripts are drawn in the system's face, and nothing loads a second face for them. The one
   exception is the sidebar strip's five section icons (Conversations, Bots, Routines, Skills and
   Apps): the design's own drawings, an outline and a filled face for the open section, in
-  `components/icons/strip.tsx`. No other icon joins them.
+  `components/icons/strip.tsx`. No other icon joins them. The strip's other sections (Memory,
+  Artifacts) keep the set's glyphs, filled the same way while open, with their marks cut out of
+  the fill.
 - **Draw with tokens, not with pictures.** A picture has one set of colors: it can't follow dark
   mode, a skin or a customer's theme. Draw interface parts in CSS or as an SVG that takes
   `currentColor`. A picture that is content, such as a screenshot or a photo, is a dependency like

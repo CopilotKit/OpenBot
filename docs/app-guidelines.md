@@ -399,7 +399,7 @@ changes, for every screen at once, in a change agreed first.
    from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
    needs another line says why in a comment. The sidebar strip's five section icons are the one
    exception: the design's own drawings (`components/icons/strip.tsx`), in the text's color, filled
-   for the open section.
+   for the open section. Memory and Artifacts keep the set's glyphs there, filled the same way.
 10. **Widths** come from `PageShell`. A screen sets no `max-w-*` of its own without a comment.
 11. **Cards.** A card is `PageCard`, for a form, or `Card` (`components/ui/card.tsx`), for one
     thing such as a Bot's tile. A list of rows is not a card: it is `PageRows`. No screen draws a

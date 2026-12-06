@@ -42,23 +42,42 @@ function stripGlyph(name: string, draw: (cut: string) => ReactNode): Icon {
   return Component;
 }
 
-/** A mask that shows everything but `marks`, drawn where the glyph's own group is. */
-function Cut({
+/**
+ * A filled face with marks cut out of it. The mask is laid out on the icon's whole grid and the face
+ * moves inside it, so the face keeps its edge: a mask on a moved group is laid out in that group's
+ * own units, which started it exactly where the face starts, shaving the face's top and left, and
+ * moved the marks twice.
+ */
+function CutFace({
   id,
   at,
+  marks,
   children,
 }: {
   id: string;
   at: string;
+  marks: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <mask height="18" id={id} maskUnits="userSpaceOnUse" width="18" x="0" y="0">
-      <rect fill="white" height="18" width="18" />
-      <g stroke="black" transform={at}>
-        {children}
+    <>
+      <mask
+        height="18"
+        id={id}
+        maskUnits="userSpaceOnUse"
+        width="18"
+        x="0"
+        y="0"
+      >
+        <rect fill="white" height="18" stroke="none" width="18" />
+        <g stroke="black" transform={at}>
+          {marks}
+        </g>
+      </mask>
+      <g mask={`url(#${id})`}>
+        <g transform={at}>{children}</g>
       </g>
-    </mask>
+    </>
   );
 }
 
@@ -76,14 +95,9 @@ export const IconStripConversations = stripGlyph("strip-conversations", () => (
 export const IconStripConversationsOpen = stripGlyph(
   "strip-conversations-open",
   (cut) => (
-    <>
-      <Cut at={BUBBLE_AT} id={cut}>
-        <path d={BUBBLE_LINES} />
-      </Cut>
-      <g mask={`url(#${cut})`} transform={BUBBLE_AT}>
-        <path d={BUBBLE} fill="currentColor" />
-      </g>
-    </>
+    <CutFace at={BUBBLE_AT} id={cut} marks={<path d={BUBBLE_LINES} />}>
+      <path d={BUBBLE} fill="currentColor" />
+    </CutFace>
   ),
 );
 
@@ -114,14 +128,9 @@ export const IconStripRoutines = stripGlyph("strip-routines", () => (
 export const IconStripRoutinesOpen = stripGlyph(
   "strip-routines-open",
   (cut) => (
-    <>
-      <Cut at={CLOCK_AT} id={cut}>
-        <path d={HANDS} />
-      </Cut>
-      <g mask={`url(#${cut})`} transform={CLOCK_AT}>
-        <circle cx="8" cy="8" fill="currentColor" r="7.5" />
-      </g>
-    </>
+    <CutFace at={CLOCK_AT} id={cut} marks={<path d={HANDS} />}>
+      <circle cx="8" cy="8" fill="currentColor" r="7.5" />
+    </CutFace>
   ),
 );
 
@@ -161,14 +170,9 @@ export const IconStripApps = stripGlyph("strip-apps", () => (
   </g>
 ));
 export const IconStripAppsOpen = stripGlyph("strip-apps-open", (cut) => (
-  <>
-    <Cut at={PLUG_AT} id={cut}>
-      <path d={SLOT} />
-    </Cut>
-    <g mask={`url(#${cut})`} transform={PLUG_AT}>
-      <path d={PRONGS} fill="currentColor" />
-      <path d={BODY} fill="currentColor" />
-      <path d={CORD} />
-    </g>
-  </>
+  <CutFace at={PLUG_AT} id={cut} marks={<path d={SLOT} />}>
+    <path d={PRONGS} fill="currentColor" />
+    <path d={BODY} fill="currentColor" />
+    <path d={CORD} />
+  </CutFace>
 ));
