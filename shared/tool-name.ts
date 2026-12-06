@@ -9,6 +9,7 @@ import {
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
   ARTIFACT_PATCH_TOOL,
+  ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
   ARTIFACT_RENAME_TOOL,
   ARTIFACT_RESTORE_TOOL,
@@ -107,14 +108,41 @@ export function readToolName(given: string, running = false): ToolName {
    * "routines".
    */
   if (rawServer === ROUTINES_APP) {
-    const goal = ownToolLabel(rest.join("__"), running);
+    const tool = rest.join("__");
+    const goal = ownToolLabel(tool, running);
     if (goal) return { label: goal };
+    // The Routines tools that do what its screens do, in the same words: "Started a routine".
+    const words = Object.hasOwn(ROUTINES_SCREEN_TOOLS, tool)
+      ? ROUTINES_SCREEN_TOOLS[tool]
+      : undefined;
+    if (words) return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
 
 /** The key of OpenBot's own Routines app (`ALWAYS_ON_APP` on the server). */
 const ROUTINES_APP = "routines";
+
+/**
+ * The Routines app's tools that do what a Routines screen does (Run now, Delete goal, a check-in's
+ * page), named for the moment and for afterwards. Only ever under the app (`mcp__routines__…`), so
+ * they are not OpenBot's own bare tool names.
+ */
+const ROUTINES_SCREEN_TOOLS: Readonly<
+  Record<string, { running: string; done: string }>
+> = {
+  run_routine: { running: "Starting a routine", done: "Started a routine" },
+  delete_goal: { running: "Deleting a goal", done: "Deleted a goal" },
+  list_check_ins: { running: "Checking check-ins", done: "Checked check-ins" },
+  update_check_in: {
+    running: "Changing a check-in",
+    done: "Changed a check-in",
+  },
+  delete_check_in: {
+    running: "Removing a check-in",
+    done: "Removed a check-in",
+  },
+};
 
 /**
  * OpenBot's own apps whose names are not their keys in words: `openbot-settings` would read
@@ -402,6 +430,36 @@ function settingsAsk(
   }
 }
 
+/**
+ * What a Routines tool that acts through a Routines screen asks to do, by what it acts on, named as
+ * its preview names it (`change.subject`): "run “Morning brief” now", "delete the goal “Ship 1.3”",
+ * "remove the check-in “Vendor renewal”". Undefined for the other Routines tools, which are named as
+ * any app's tool is.
+ */
+function routinesAsk(tool: string, target: unknown): string | undefined {
+  const subject =
+    target && typeof target === "object"
+      ? (target as { change?: { subject?: { name?: unknown } } }).change
+          ?.subject
+      : undefined;
+  const name =
+    typeof subject?.name === "string" && subject.name.trim()
+      ? `“${subject.name.trim()}”`
+      : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
+    default:
+      return undefined;
+  }
+}
+
 function approvalParts(action: {
   toolRef: string;
   scope: string;
@@ -423,6 +481,14 @@ function approvalParts(action: {
     );
     if (ask)
       return { action: ask, place: connectorName(SETTINGS_APP), joiner: null };
+  }
+  // A Routines tool that does what a Routines screen does, by what it acts on: "delete the goal …".
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(
+      action.toolRef.slice(ROUTINES_APP.length + 1),
+      action.target,
+    );
+    if (ask) return { action: ask, place: "", joiner: null };
   }
   /*
    * Sharing something private with other people, by who it goes to: "share private information with
@@ -1290,6 +1356,16 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Shared an artifact",
     attempted: "Share an artifact",
     failed: "Didn't share the artifact",
+  },
+  /*
+   * Pin and unpin are one tool; the step reads the same either way, and the card says which it was
+   * ("Pinned for you", "Unpinned").
+   */
+  [ARTIFACT_PIN_TOOL]: {
+    running: "Pinning an artifact",
+    done: "Pinned an artifact",
+    attempted: "Pin an artifact",
+    failed: "Didn't pin the artifact",
   },
   // The comments people leave on an artifact.
   [ARTIFACT_COMMENTS_READ_TOOL]: {
