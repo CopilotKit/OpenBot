@@ -1444,6 +1444,11 @@ describe.skipIf(!asked)("a press answers at once", () => {
           const server = new Server();
           const page = await open(server, screen, theme);
           try {
+            // What is pressed, in view: Admin's Learn now sits below the page's first screen.
+            if (screen === "admin")
+              await page
+                .getByRole("button", { name: "Learn now" })
+                .scrollIntoViewIfNeeded();
             await shoot(page, `${screen}-before-${engine}-${theme}`);
             server.writes = deferred();
             const anything: Shown = { text: "", present: true };
