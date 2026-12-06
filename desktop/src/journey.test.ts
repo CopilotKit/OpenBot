@@ -15,8 +15,8 @@ import {
 } from "./journey";
 import type { LocalSequence } from "./LocalIntelligence";
 import type { Progress } from "./SetupProgress";
-import { type QuitClock, quitTick } from "./ShuttingDown";
 import { installingBehind } from "./SetupProgress";
+import { type QuitClock, quitTick } from "./ShuttingDown";
 import { type JourneyClock, journeyTick, startLegs } from "./StartJourney";
 
 /**

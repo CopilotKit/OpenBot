@@ -1,9 +1,3 @@
-import {
-  IconBuilding,
-  IconCloud,
-  IconDeviceLaptop,
-  IconServer2,
-} from "./icons";
 import { type ReactNode, useEffect, useState } from "react";
 import { BusinessBooker, type BusinessWay } from "./BusinessBooker";
 import { CloudMarks } from "./CloudMarks";
@@ -14,6 +8,15 @@ import {
   earlyDownloadsMeasured,
   useEarlyDownloads,
 } from "./EarlyDownloads";
+import {
+  IconBuilding,
+  IconCloud,
+  IconCpu,
+  IconDatabase,
+  IconDeviceLaptop,
+  IconServer2,
+  IconStack2,
+} from "./icons";
 import type { Problem } from "./Problem";
 import { SetupRail } from "./Sections";
 
@@ -22,7 +25,7 @@ export { CloudMarks };
 
 /** What the first choice is: OpenBot, whole, on this computer. */
 export const SELF_CONTAINED_SUMMARY =
-  "Everything runs on this computer, for trying it or personal use.";
+  "Everything runs on this computer, for a single user.";
 
 /** The way to OpenBot (Self-Contained) at the foot of the first screen, with OpenBot Cloud on. */
 export const SELF_CONTAINED_ASIDE = "Want everything to run on this computer?";
@@ -76,6 +79,9 @@ export const SELF_CONTAINED_NEEDS = [
   "4 CPU cores or more",
   "40 GB of free disk space",
 ] as const;
+
+/** Each need's icon, in `SELF_CONTAINED_NEEDS`' order: the computer, memory, CPU, disk. */
+const NEED_ICONS = [IconDeviceLaptop, IconStack2, IconCpu, IconDatabase];
 
 /** Where OpenBot runs: on this computer, or at an address this app connects to. */
 export type Hosting = "this-computer" | "connect";
@@ -222,9 +228,12 @@ export function Welcome({
     setBusinessWay(null);
     if (hosting === "connect") void connecting.leave();
   };
-  // Back from the address: the choices again, with what the screen first picks picked.
+  // Back from the address: the choices again. With Cloud on, the address is OpenBot for Business's,
+  // so Back is to its page; otherwise what the screen first picks is picked.
   const back = () => {
-    if (firstPick) {
+    if (cloudOn) {
+      pick("business");
+    } else if (firstPick) {
       setPicked(firstPick);
       setBusinessWay(null);
     } else {
@@ -257,7 +266,7 @@ export function Welcome({
           ? // Not where it runs: the page's next line says that, for the picked way.
             {
               name: "OpenBot for Business",
-              line: "For your whole team. Book a demo to see it.",
+              line: "For your whole team, in your own VPC on AWS, Azure or GCP, or on-prem.",
             }
           : { name: "OpenBot (Self-Contained)", line: SELF_CONTAINED_SUMMARY };
   const pageHead = (
@@ -285,7 +294,10 @@ export function Welcome({
         <IconDeviceLaptop stroke={1.75} />
       </HostingMark>
       <span className="tile-name">OpenBot (Self-Contained)</span>
-      <span className="tile-summary">{SELF_CONTAINED_SUMMARY}</span>
+      <span className="tile-summary">
+        Everything runs on this computer. Needs more memory, disk and CPU. For a
+        single user.
+      </span>
     </label>
   );
   return (
@@ -297,7 +309,7 @@ export function Welcome({
           // Main's order: the way to connect to a company's OpenBot, then OpenBot
           // (Self-Contained) last of all, never the way back from anywhere.
           <>
-            {connectAside}
+            {!cloudOn && connectAside}
             {!resumes && startDownloads && (
               <EarlyDownloadsLine firstScreen quiet />
             )}
@@ -322,26 +334,29 @@ export function Welcome({
                 <HostingMark>
                   <IconCloud stroke={1.75} />
                 </HostingMark>
-                <span className="tile-name">OpenBot Cloud</span>
-                <span className="tile-summary">{CLOUD_SUMMARY}</span>
+                <span className="tile-name">Cloud</span>
+                <span className="tile-summary">Get started in seconds.</span>
               </label>
               <label
-                className={rowClass(shown === "business", "tile with-marks")}
+                className={rowClass(
+                  shown === "business" || shown === "connect",
+                  "tile with-marks",
+                )}
               >
                 <input
                   type="radio"
                   name="hosting"
                   className="tile-input"
                   value="business"
-                  checked={shown === "business"}
+                  checked={shown === "business" || shown === "connect"}
                   disabled={held}
                   onChange={() => pick("business")}
                 />
                 <HostingMark>
                   <IconBuilding stroke={1.75} />
                 </HostingMark>
-                <span className="tile-name">OpenBot for Business</span>
-                <span className="tile-summary">{BUSINESS_SUMMARY}</span>
+                <span className="tile-name">VPC / Self-Hosted</span>
+                <span className="tile-summary">Own your data.</span>
                 <CloudMarks />
               </label>
               {localChoice}
@@ -413,7 +428,13 @@ export function Welcome({
             <CloudSignIn connecting={signingIn} focus={pickedNow} />
           </div>
         ) : shown === "business" ? (
-          <BusinessBooker key={way} way={way} head={pageHead} place="welcome" />
+          <BusinessBooker
+            key={way}
+            way={way}
+            head={pageHead}
+            place="welcome"
+            onConnect={cloudOn ? connectToIt : undefined}
+          />
         ) : (
           <SelfContained
             startDownloads={startDownloads}
@@ -449,9 +470,15 @@ function SelfContained({
           on.
         </p>
         <ul className="needs-list">
-          {SELF_CONTAINED_NEEDS.map((need) => (
-            <li key={need}>{need}</li>
-          ))}
+          {SELF_CONTAINED_NEEDS.map((need, index) => {
+            const NeedIcon = NEED_ICONS[index] ?? IconDeviceLaptop;
+            return (
+              <li key={need}>
+                <NeedIcon aria-hidden="true" stroke={1.75} />
+                {need}
+              </li>
+            );
+          })}
         </ul>
       </section>
       {resumes ? (
@@ -488,20 +515,18 @@ function Install({
     if (now?.state !== "short") onInstall();
   };
   return (
-    <>
-      <p className="lede">
+    <div className="row install-row">
+      <button
+        type="button"
+        disabled={short || checking}
+        onClick={() => void install()}
+      >
+        Install
+      </button>
+      <p className="install-time">
         Setup takes 1 to 10 minutes, depending on your internet speed.
       </p>
-      <div className="row">
-        <button
-          type="button"
-          disabled={short || checking}
-          onClick={() => void install()}
-        >
-          Install
-        </button>
-      </div>
-    </>
+    </div>
   );
 }
 

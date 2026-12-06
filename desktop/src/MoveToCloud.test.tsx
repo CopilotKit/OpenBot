@@ -337,7 +337,9 @@ test("the move screen offers OpenBot for Business between Cloud and Self-Contain
       "Deploy in your own VPC on AWS, Azure or GCP, on-prem, or on OpenBot Cloud",
     ),
   ).toBeTruthy();
-  expect(view.getByRole("heading", { name: "Book a demo" })).toBeTruthy();
+  expect(
+    view.getByRole("heading", { name: "Book a demo or a live setup session" }),
+  ).toBeTruthy();
   const calendar = view.getByTitle("Booking calendar") as HTMLIFrameElement;
   // Tagged and counted as Move to Cloud's, which Calendly keeps on the booking.
   expect(
