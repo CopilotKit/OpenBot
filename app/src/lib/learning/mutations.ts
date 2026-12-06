@@ -30,11 +30,16 @@ import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import {
   autoAssignState,
+  type LearningProposals,
   type LearningSettings,
   learningKeys,
   type PersonalLearningSharing,
+  type PersonalReview,
   type SharingRequest,
 } from "./queries";
+
+/** The admin's runs list as `learningRunsQueryOptions` reads it: newest first. */
+type LearningRuns = { containerId: string | null; runs: LearningRun[] };
 
 const FALLBACK = "Couldn't save your Learning settings. Try again.";
 const DECISION_FALLBACK = "Couldn't save your decision. Try again.";
@@ -160,7 +165,32 @@ export function setLearnedSkillOpenMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Approve a proposed skill, which publishes it to the space's Bots, or reject it. */
+/** Every Learning read again, behind the screen, for what an answer did not say. */
+function refreshLearning(queryClient: QueryClient) {
+  inBackground(queryClient.invalidateQueries({ queryKey: learningKeys.all }));
+}
+
+/** A proposal as a review left it, on a list of proposals: its status and what it published. */
+function reviewed<T extends { id: string }>(
+  proposals: T[],
+  review: LearningReview,
+): T[] {
+  return proposals.map((proposal) =>
+    proposal.id === review.proposalId
+      ? {
+          ...proposal,
+          status: review.status,
+          publishedSkillId: review.publishedSkillId,
+        }
+      : proposal,
+  );
+}
+
+/**
+ * Approve a proposed skill, which publishes it to the space's Bots, or reject it. Never shown
+ * decided before the server says so: the dialog's buttons wait, and it says what was decided on the
+ * server's answer, which the list draws at once. Every Learning read follows behind the screen.
+ */
 export function reviewLearningProposalMutationOptions(
   queryClient: QueryClient,
 ) {
@@ -179,12 +209,22 @@ export function reviewLearningProposalMutationOptions(
         variables.agentId ? { botId: variables.agentId } : {},
         { fallback: DECISION_FALLBACK },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    onSuccess: (review, { agentId }) => {
+      queryClient.setQueryData<LearningProposals>(
+        learningKeys.proposals(agentId),
+        (list) =>
+          list && { ...list, proposals: reviewed(list.proposals, review) },
+      );
+      refreshLearning(queryClient);
+    },
   });
 }
 
-/** Learn now: start a Learning run on a Bot's space, or the default, over every finished conversation. */
+/**
+ * Learn now: start a Learning run on a Bot's space, or the default, over every finished conversation.
+ * The page says it started on the server's answer, the run it started, which the runs list shows at
+ * once; every Learning read follows behind the screen.
+ */
 export function startLearningRunMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (agentId?: string): Promise<LearningRun> =>
@@ -194,8 +234,16 @@ export function startLearningRunMutationOptions(queryClient: QueryClient) {
         agentId ? { botId: agentId } : {},
         { fallback: LEARN_NOW_FALLBACK },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    onSuccess: (run, agentId) => {
+      queryClient.setQueryData<LearningRuns>(
+        learningKeys.runs(agentId),
+        (list) =>
+          list && !list.runs.some((each) => each.id === run.id)
+            ? { ...list, runs: [run, ...list.runs] }
+            : list,
+      );
+      refreshLearning(queryClient);
+    },
   });
 }
 
@@ -220,7 +268,32 @@ function reviewPersonProposal(variables: {
   );
 }
 
-/** Approve a skill proposed from your own recordings, which publishes it to your Bots, or reject it. */
+/** One of the person's own spaces, changed in their review. */
+function inSpace(
+  queryClient: QueryClient,
+  containerId: string,
+  change: (
+    space: PersonalReview["spaces"][number],
+  ) => PersonalReview["spaces"][number],
+) {
+  queryClient.setQueryData<PersonalReview>(
+    learningKeys.review,
+    (review) =>
+      review && {
+        ...review,
+        spaces: review.spaces.map((space) =>
+          space.containerId === containerId ? change(space) : space,
+        ),
+      },
+  );
+}
+
+/**
+ * Approve a skill proposed from your own recordings, which publishes it to your Bots, or reject it.
+ * Never shown decided before the server says so: the dialog says what was decided on the server's
+ * answer, and the proposal leaves the list of those waiting at once. Every Learning read follows
+ * behind the screen.
+ */
 export function reviewPersonalProposalMutationOptions(
   queryClient: QueryClient,
 ) {
@@ -236,12 +309,20 @@ export function reviewPersonalProposalMutationOptions(
         proposalId: variables.proposalId,
         decision: variables.decision,
       }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    onSuccess: (review, { container }) => {
+      inSpace(queryClient, container, (space) => ({
+        ...space,
+        proposals: space.proposals && reviewed(space.proposals, review),
+      }));
+      refreshLearning(queryClient);
+    },
   });
 }
 
-/** Learn now: start a Learning run over one of your own spaces. */
+/**
+ * Learn now: start a Learning run over one of your own spaces. The server answers with the run it
+ * started, which the space's row shows at once; every Learning read follows behind the screen.
+ */
 export function startPersonalLearningRunMutationOptions(
   queryClient: QueryClient,
 ) {
@@ -254,8 +335,13 @@ export function startPersonalLearningRunMutationOptions(
         { containerId: container },
         { fallback: LEARN_NOW_FALLBACK },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    onSuccess: (run, container) => {
+      inSpace(queryClient, container, (space) => ({
+        ...space,
+        latestRun: run,
+      }));
+      refreshLearning(queryClient);
+    },
   });
 }
 
@@ -371,7 +457,12 @@ export function savePersonalReviewMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Switch automatic approval of the skills learned from your own recordings on or off. */
+/**
+ * Switch automatic approval of the skills learned from your own recordings on or off. The switch
+ * moves in the frame it is pressed in (`optimistically`), dimmed until the server answers, and goes
+ * back with the server's reason when refused. The server's answer is the choice as saved, which
+ * replaces the guess; every Learning read follows behind the screen.
+ */
 export function saveAutoApproveMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (autoApprove: boolean): Promise<PersonLearningChoices> =>
@@ -384,7 +475,16 @@ export function saveAutoApproveMutationOptions(queryClient: QueryClient) {
           fallback: "Couldn't save automatic approval. Try again.",
         },
       ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: learningKeys.all }),
+    ...optimistically<boolean, PersonalReview>(queryClient, {
+      mutationKey: [...learningKeys.review, "auto-approve"],
+      queryKey: learningKeys.review,
+      apply: (review, autoApprove) => ({ ...review, autoApprove }),
+      refresh: [learningKeys.all],
+    }),
+    onSuccess: ({ autoApprove }) =>
+      queryClient.setQueryData<PersonalReview>(
+        learningKeys.review,
+        (review) => review && { ...review, autoApprove },
+      ),
   });
 }

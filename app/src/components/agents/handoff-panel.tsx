@@ -1,5 +1,9 @@
 import { IconArrowsExchange, IconBolt, IconLock } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { Fragment } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
@@ -18,7 +22,11 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { handoffRoster } from "@/lib/agents/handoff-roster";
-import { setHandoffGrantMutationOptions } from "@/lib/agents/mutations";
+import {
+  type HandoffGrantChange,
+  handoffGrantWriteKey,
+  setHandoffGrantMutationOptions,
+} from "@/lib/agents/mutations";
 import {
   agentHandoffQueryOptions,
   agentListQueryOptions,
@@ -51,7 +59,18 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
    * manages them. See `handoffRoster`, which is where that join now happens.
    */
   const hiddenAgents = useQuery(agentListQueryOptions(true));
-  const setGrant = useMutation(setHandoffGrantMutationOptions(queryClient));
+  const setGrant = useMutation(
+    setHandoffGrantMutationOptions(queryClient, agentId),
+  );
+  /*
+   * The Bots whose switch has a write out. Each row waits on its own alone: pressing one leaves
+   * every other switch as it was.
+   */
+  const changing = useMutationState({
+    filters: { mutationKey: handoffGrantWriteKey(agentId), status: "pending" },
+    select: (write) =>
+      (write.state.variables as HandoffGrantChange | undefined)?.ref,
+  });
 
   if (handoff.isPending || !handoff.data) return null;
   const { enabled, canGrant, reachable, grantable } = handoff.data;
@@ -146,7 +165,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
                   <Switch
                     aria-label={`Let this Bot ask ${candidate.name}`}
                     checked={reachable.includes(candidate.id)}
-                    disabled={!canGrant || setGrant.isPending}
+                    disabled={!canGrant || changing.includes(candidate.id)}
                     onCheckedChange={(next: boolean) =>
                       setGrant.mutate({
                         agentId,
