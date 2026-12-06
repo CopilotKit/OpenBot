@@ -94,7 +94,11 @@ export function SidebarToggle({ className }: { className?: string }) {
         render={
           <Button
             aria-label={label}
-            className={cn("text-muted-foreground", className)}
+            // 40px where a finger is the pointer, as the conversation's own buttons beside it are.
+            className={cn(
+              "text-muted-foreground pointer-coarse:size-10",
+              className,
+            )}
             onClick={toggleSidebar}
             size="icon"
             variant="ghost"

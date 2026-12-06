@@ -1,5 +1,6 @@
 import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
+import { useTouchTyping } from "@/hooks/use-touch-typing";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -70,6 +71,8 @@ export function ChannelItemContent({
 }) {
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
+  // A finger is the only pointer: the one-line row is taller there, and its orb a size up with it.
+  const touch = useTouchTyping();
   const onOrb = oneOrb && (view !== "compact" || avatar);
   // Under its Bot (a compact row with no avatar), the arcs at the title's corner say it.
   const underItsBot = view === "compact" && !avatar;
@@ -132,7 +135,7 @@ export function ChannelItemContent({
             <ChannelAvatar
               participantIds={participantIds}
               routine={routine}
-              size={20}
+              size={touch ? 24 : 20}
               typing={busy}
               waiting={unread}
             />
@@ -159,8 +162,9 @@ export function ChannelItemContent({
             <span className="waiting-arcs-left" />
           </span>
         ) : null}
+        {/* A size up where a finger is the pointer, as the row is taller there (channel.tsx). */}
         <span
-          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] pointer-coarse:text-base pointer-coarse:leading-6 ${unread ? "font-semibold" : "font-normal"}`}
           title={title}
         >
           {displayedTitle}

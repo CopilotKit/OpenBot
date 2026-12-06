@@ -454,7 +454,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
           aria-label="New conversation"
           aria-keyshortcuts="Shift+N"
           title="New conversation (Shift+N)"
-          className="hover:bg-foreground/5"
+          className="hover:bg-foreground/5 pointer-coarse:size-11"
           size="icon"
           variant="ghost"
           render={(props) => (

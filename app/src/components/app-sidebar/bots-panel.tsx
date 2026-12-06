@@ -69,9 +69,12 @@ const HeldReads = createContext<(botId: string, held: unknown) => void>(
   () => {},
 );
 
-/** The rows under a Bot that are not a conversation: New conversation, and Show more. */
+/**
+ * The rows under a Bot that are not a conversation: New conversation, and Show more. Where a finger
+ * is the pointer (`pointer-coarse`), 44px tall and a size up, as a conversation's row is there.
+ */
 const BOT_LIST_ACTION_ROW =
-  "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm";
+  "w-full justify-start px-2.5 font-normal text-muted-foreground text-sm pointer-coarse:h-11 pointer-coarse:text-base";
 
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
@@ -184,10 +187,10 @@ function BotConversations({ botId }: { botId: string }) {
 
 /**
  * The gear on the open Bot's row, a square with a hover of its own. Positioned, so it sits above the
- * Bot's press, which covers the rest of the row.
+ * Bot's press, which covers the rest of the row. 44px where a finger is the pointer, as the row is.
  */
 const BOT_ROW_SQUARE =
-  "relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
+  "relative flex size-9 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
 
 /** How the gear and a Bot's conversations come and go: the app's entrance (lib/motion.ts). */
 const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
@@ -231,14 +234,14 @@ function BotRow({
        * space around it included; only the gear sits above it.
        */}
       <div
-        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
+        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5 pointer-coarse:h-11"
         data-slot="bot-row"
       >
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
             <button
               aria-expanded={expanded}
-              className="flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg pl-2.5 text-left text-sm outline-hidden ring-sidebar-ring after:absolute after:inset-0 after:rounded-lg focus-visible:ring-2"
+              className="flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg pl-2.5 text-left text-sm outline-hidden ring-sidebar-ring after:absolute after:inset-0 after:rounded-lg focus-visible:ring-2 pointer-coarse:h-11 pointer-coarse:text-base"
               onClick={expanded ? onClose : onOpen}
               type="button"
             >
@@ -298,7 +301,7 @@ function BotRow({
         <span
           aria-hidden="true"
           className={cn(
-            "pointer-events-none flex size-9 shrink-0 items-center justify-center text-muted-foreground transition-colors",
+            "pointer-events-none flex size-9 shrink-0 items-center justify-center text-muted-foreground transition-colors pointer-coarse:h-11",
             !expanded &&
               "text-muted-foreground/40 group-hover/bot-row:text-muted-foreground",
           )}
@@ -430,7 +433,7 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
       actions={
         <Button
           aria-label="New Bot"
-          className="hover:bg-foreground/5"
+          className="hover:bg-foreground/5 pointer-coarse:size-11"
           render={(props) => (
             <Link {...props} search={{ new: true }} to="/bots" />
           )}
