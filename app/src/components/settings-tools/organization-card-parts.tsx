@@ -193,15 +193,21 @@ export function NamedRows({
   /** One and many: ["Bot", "Bots"]. */
   noun: readonly [string, string];
 }) {
-  const shown = names.slice(0, BOTS_SHOWN);
+  // Two Bots may share a name, so each is keyed by its name and which of that name it is.
+  const seen = new Map<string, number>();
+  const shown = names.slice(0, BOTS_SHOWN).map((name) => {
+    const nth = (seen.get(name) ?? 0) + 1;
+    seen.set(name, nth);
+    return { name, key: `${name}#${nth}` };
+  });
   const more = Math.max(0, total - shown.length);
   if (shown.length === 0 && more === 0) return null;
   return (
     <div data-named={noun[1]}>
       <CardLabel>{label}</CardLabel>
       <CardRows>
-        {shown.map((name, index) => (
-          <Fragment key={`${name}-${index}`}>
+        {shown.map(({ name, key }, index) => (
+          <Fragment key={key}>
             {index > 0 ? <Separator /> : null}
             <Item size="sm">
               <ItemMedia variant="icon">
