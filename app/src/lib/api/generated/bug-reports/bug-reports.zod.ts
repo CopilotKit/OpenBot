@@ -256,7 +256,7 @@ export const ListBugReportsQueryParams = zod.object({
     .regex(listBugReportsQuerySearchRegExp)
     .optional()
     .describe(
-      "Part of what happened, of the reporter's name or address, or the report's number (12 or #12), matched without regard to case. Leading and trailing spaces are ignored; empty lists every report.",
+      "Part of what happened, or of the reporter's name or address, matched without regard to case; or a report's number, where #12 is that report alone and 12 is that report beside any whose words hold 12. Leading and trailing spaces are ignored; empty lists every report.",
     ),
   limit: zod
     .int()
