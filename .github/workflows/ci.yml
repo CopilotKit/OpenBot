@@ -762,13 +762,16 @@ jobs:
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
-            app/tests/admin-switches-at-once-browser.test.tsx
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
+            app/tests/admin-switches-at-once-browser.test.tsx
             app/tests/agent-orb-zoom.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/app-access-press.test.tsx
+            app/tests/app-account-presses-browser.test.tsx
             app/tests/app-error-reporting-browser.test.ts
             app/tests/app-frame-skeleton-still.test.tsx
+            app/tests/app-grant-switch-browser.test.tsx
             app/tests/approval-answer-carries-on-browser.test.tsx
             app/tests/approval-answered-layout.test.tsx
             app/tests/approval-card-reads-edits.test.tsx
@@ -815,6 +818,7 @@ jobs:
             app/tests/composer-touch-return.test.tsx
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
+            app/tests/computers-press-at-once-browser.test.tsx
             app/tests/connected-bot-mistakes-layout.test.tsx
             app/tests/conversation-access-ended.test.tsx
             app/tests/conversation-allowances-layout.test.tsx
@@ -860,6 +864,7 @@ jobs:
             app/tests/organization-unavailable-admin-pages.test.tsx
             app/tests/organization-unavailable-chat.test.tsx
             app/tests/organization-unavailable-pages.test.tsx
+            app/tests/people-at-once-browser.test.tsx
             app/tests/people-lists.test.tsx
             app/tests/plan-notices-layout.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
@@ -909,6 +914,7 @@ jobs:
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
             app/tests/upload-in-parts-browser.test.tsx
+            app/tests/vault-delete-at-once-browser.test.tsx
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx
