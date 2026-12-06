@@ -883,6 +883,7 @@ jobs:
             app/tests/settings-tool-cards-core.test.tsx
             app/tests/settings-tool-cards-docs.test.tsx
             app/tests/settings-tool-cards-governance-layout.test.tsx
+            app/tests/settings-tool-cards-mine-layout.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
             app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx

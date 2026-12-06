@@ -465,6 +465,43 @@ function settingsAsk(
         }[String(asked)] ?? "change your organization's boundaries"
       );
     }
+    case "manage_my_connections": {
+      // A Bot's browser by the name its preview gives (`change.bot`).
+      if (asked === "reset_bot_browser") {
+        const change =
+          target && typeof target === "object"
+            ? (target as { change?: { bot?: { name?: unknown } } }).change
+            : undefined;
+        const name =
+          typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        return name ? `reset ${name}'s browser` : "reset a Bot's browser";
+      }
+      return (
+        {
+          disconnect_app: "disconnect one of your apps",
+          disconnect_account: "disconnect one of your accounts",
+          default_account: "change which account your Bots use",
+          remove_ai: "remove your own AI",
+          default_ai: "change your default AI",
+          revoke_api_key: "revoke an API key",
+          revoke_vault_key: "remove a key from your Vault",
+          delete_saved_login: "delete a saved login",
+          disconnect_browser: "disconnect a browser from the Recorder",
+          revoke_folder: "take a folder back from a Bot",
+          stop_folders: "stop every Bot reading your folders",
+          clear_my_browser: "clear your OpenBot browser",
+        }[String(asked)] ?? "change what you've connected"
+      );
+    }
+    case "manage_my_membership":
+      return (
+        {
+          accept_invitation: "join an organization",
+          decline_invitation: "decline an invitation",
+          leave_organization: "leave this organization",
+          create_organization: "make a new organization",
+        }[String(asked)] ?? "change which organizations you're in"
+      );
     default:
       return undefined;
   }

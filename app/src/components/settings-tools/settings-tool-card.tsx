@@ -21,6 +21,7 @@ import {
   governanceSettingsApprovalBodies,
   governanceSettingsToolCards,
 } from "./settings-tool-cards-governance";
+import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
   personalSettingsApprovalBodies,
@@ -45,6 +46,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...docsSettingsToolCards,
   ...botSettingsToolCards,
   ...governanceSettingsToolCards,
+  ...mineSettingsToolCards,
 };
 
 /** Every tool's own approval body, by tool name. */
