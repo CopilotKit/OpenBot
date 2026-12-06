@@ -1,5 +1,5 @@
 import { Redirect, router, Stack } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, View } from "react-native";
 import { ME, ORGANIZATION_ID } from "../src/api";
 import { createApp, deleteApp, getApp } from "../src/api/generated/apps/apps";
@@ -13,6 +13,7 @@ import {
   AppLogo,
   AppStateIcon,
   EmptyState,
+  LoadMore,
   Notice,
   Row,
   Rows,
@@ -32,7 +33,7 @@ import {
   slugOf,
   type YourApp,
 } from "../src/connect-app";
-import { pressDirectory, searchDirectory } from "../src/directory";
+import { directorySearch, pressDirectory } from "../src/directory";
 import { headerActions } from "../src/header";
 import {
   IconLayoutGrid,
@@ -46,7 +47,9 @@ import { PHONE_CONNECT } from "../src/phone-connect";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
+import { useLoadPages } from "../src/use-load-pages";
 import { usePull } from "../src/use-pull";
+import { useSettled } from "../src/use-settled";
 import { loadYourConnections } from "../src/your-apps";
 
 /** What each row says about where the app stands. */
@@ -112,33 +115,24 @@ export default function Connections() {
   const pull = usePull(refresh);
   const data = connections.data;
   const query = search.trim().toLocaleLowerCase();
-  // The directory's matches for what is typed, once the typing settles. A term is never sent empty.
-  const [found, setFound] = useState<{
-    term: string;
-    entries: DirectoryAppEntry[];
-    failed: boolean;
-  }>();
+  /*
+   * The directory's matches for what is typed, once the typing settles: 20 at a time, the next only as the person
+   * asks. A term is never sent empty.
+   */
   const directoryAvailable = data?.directoryAvailable ?? false;
-  useEffect(() => {
-    if (!directoryAvailable || !query) {
-      setFound(undefined);
-      return;
-    }
-    let current = true;
-    const timer = setTimeout(() => {
-      void searchDirectory(query)
-        .then((entries) => {
-          if (current) setFound({ term: query, entries, failed: false });
-        })
-        .catch(() => {
-          if (current) setFound({ term: query, entries: [], failed: true });
-        });
-    }, SETTLE_MS);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [query, directoryAvailable]);
+  const settledQuery = useSettled(query, SETTLE_MS);
+  const directory = useLoadPages(
+    directorySearch(settledQuery),
+    directoryAvailable && Boolean(settledQuery),
+  );
+  const found =
+    directoryAvailable && settledQuery
+      ? {
+          term: settledQuery,
+          entries: directory.data,
+          failed: Boolean(directory.error) && !directory.data,
+        }
+      : undefined;
   if (!session && !isPending) return <Redirect href="/" />;
   const matches = (text: string) => text.toLocaleLowerCase().includes(query);
   const apps = data?.apps.filter((app) => matches(app.title));
@@ -153,7 +147,7 @@ export default function Connections() {
   );
   const fromDirectory =
     found && found.term === query
-      ? found.entries.filter(
+      ? (found.entries ?? []).filter(
           (entry) =>
             entry.appId === null &&
             !listedTitles.has(entry.title.toLocaleLowerCase()),
@@ -279,14 +273,19 @@ export default function Connections() {
     />
   );
   const browse = directoryAvailable && !query;
-  const connectAnApp = toAdd.length + fromDirectory.length > 0 || browse;
+  // More of the directory's matches, for what is typed now.
+  const moreFound = found?.term === query && directory.more;
+  const connectAnApp =
+    toAdd.length + fromDirectory.length > 0 || browse || moreFound;
   const searching = Boolean(query);
   const noMatches =
     searching &&
     !apps?.length &&
     !toAdd.length &&
     !fromDirectory.length &&
-    (!directoryAvailable || (found?.term === query && !found.failed));
+    !moreFound &&
+    (!directoryAvailable ||
+      (found?.term === query && found.entries !== undefined && !found.failed));
   const nothing = !searching && data && data.apps.length === 0 && !connectAnApp;
   return (
     <ScrollScreen refreshing={pull.refreshing} onRefresh={pull.onRefresh}>
@@ -407,6 +406,11 @@ export default function Connections() {
               />
             ) : null}
           </Rows>
+          <LoadMore
+            more={moreFound}
+            loading={directory.loadingMore}
+            onPress={() => void directory.loadMore()}
+          />
         </Section>
       ) : null}
       {noMatches ? (

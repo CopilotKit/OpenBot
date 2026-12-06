@@ -1,6 +1,7 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Button } from "heroui-native/button";
-import { Share } from "react-native";
+import { useState } from "react";
+import { Share, View } from "react-native";
 import { ORGANIZATION_ID } from "../src/api";
 import { updateBot } from "../src/api/generated/bots/bots";
 import { getAppsSetting } from "../src/api/generated/organization-settings/organization-settings";
@@ -22,6 +23,8 @@ import {
   mayChangeVisibility,
   mayPublish,
   publishedTo,
+  teamOfValue,
+  teamValue,
   visibilityChoices,
   visibilitySentence,
 } from "../src/bot-settings";
@@ -34,9 +37,10 @@ import {
   Section,
   Text,
 } from "../src/components";
+import { TeamPicker } from "../src/components/team-picker";
 import { IconLink, IconPlus, IconUsersGroup } from "../src/icons";
-import { MenuRow } from "../src/menu-row";
 import { queries } from "../src/queries";
+import { useTeamsNamed } from "../src/teams";
 import { useAction } from "../src/use-action";
 import { useBotContext } from "../src/use-bot-context";
 import { useLoad } from "../src/use-load";
@@ -61,7 +65,18 @@ export default function BotSharingScreen() {
   const bot = useLoad(queries.bot(botId), signedIn);
   const value = bot.data?.bot;
   const published = useLoad(queries.botPublication(botId), signedIn);
-  const teams = useLoad(queries.teams(), signedIn);
+  const [assigning, setAssigning] = useState(false);
+  // The teams it is published or assigned to, each read by itself for its name: not every team in the organization.
+  const named = useTeamsNamed(
+    [
+      ...(published.data?.teams ?? []),
+      ...(published.data?.assignedGroups ?? []).flatMap((group) => {
+        const teamId = teamOfValue(group);
+        return teamId ? [teamId] : [];
+      }),
+    ],
+    signedIn,
+  );
   // Only the Bot's owner or an admin may read its shared accounts: whoever may manage it.
   const shared = useLoad(
     {
@@ -74,12 +89,7 @@ export default function BotSharingScreen() {
     },
     signedIn && Boolean(value?.canManage) && !context.personal,
   );
-  const pull = usePull(
-    bot.refresh,
-    published.refresh,
-    teams.refresh,
-    shared.refresh,
-  );
+  const pull = usePull(bot.refresh, published.refresh, shared.refresh);
   if (!session && !isPending) return <Redirect href="/" />;
   if (!value || published.data === undefined)
     return (
@@ -89,7 +99,7 @@ export default function BotSharingScreen() {
     );
 
   const teamBot = published.data ?? undefined;
-  const teamList = teams.data;
+  const teamList = named;
   const choices = visibilityChoices(context.organizationName);
   // "Everyone in Acme", as the visibility choice says it.
   const everyone = choices[1]?.label ?? "";
@@ -136,13 +146,7 @@ export default function BotSharingScreen() {
         private.
       </Text>
       <Notice
-        message={
-          action.error ||
-          bot.error ||
-          published.error ||
-          teams.error ||
-          shared.error
-        }
+        message={action.error || bot.error || published.error || shared.error}
       />
       <Section title="Published">
         {teamBot ? (
@@ -250,24 +254,56 @@ export default function BotSharingScreen() {
                 />
               );
             })}
-            <MenuRow
+            <Row
               icon={IconPlus}
               title="Assign to a team or everyone"
               description={
                 assigned.length === 0 ? "Not assigned to anyone." : undefined
               }
-              menuTitle="It's pinned at the top of their Bots list, and they can't hide it."
-              disabled={Boolean(action.busy)}
-              groups={[
-                {
-                  choices: assignChoices(assigned, teamList ?? []).map(
-                    (choice) => ({ id: choice.value, title: choice.label }),
-                  ),
-                },
-              ]}
-              onPick={(group) => assign(group)}
+              chevron={false}
+              onPress={() => setAssigning((now) => !now)}
             />
           </Rows>
+          {/*
+           * Everyone, or a team found by its name, a page at a time: however many teams the organization has, only
+           * what the admin asks for is read.
+           */}
+          {assigning ? (
+            <View className="gap-2">
+              <Text tone="muted" className="px-1 text-sm">
+                It's pinned at the top of their Bots list, and they can't hide
+                it.
+              </Text>
+              {assignChoices(assigned, []).length ? (
+                <Rows>
+                  {assignChoices(assigned, []).map((choice) => (
+                    <Row
+                      key={choice.value}
+                      icon={IconUsersGroup}
+                      title={choice.label}
+                      chevron={false}
+                      onPress={
+                        action.busy ? undefined : () => assign(choice.value)
+                      }
+                    />
+                  ))}
+                </Rows>
+              ) : null}
+              <TeamPicker
+                enabled={signedIn}
+                disabled={Boolean(action.busy)}
+                leftOut={
+                  new Set(
+                    assigned.flatMap((group) => {
+                      const teamId = teamOfValue(group);
+                      return teamId ? [teamId] : [];
+                    }),
+                  )
+                }
+                onPick={(team) => assign(teamValue(team.id))}
+              />
+            </View>
+          ) : null}
         </Section>
       ) : null}
       <Section title="Visibility">
