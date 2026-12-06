@@ -14,9 +14,11 @@ import {
   updateTeam,
 } from "@/lib/api/generated/teams/teams";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
 import { teamBotKeys } from "@/lib/team-bots";
 import {
+  type TeamList,
   type TeamModelList,
   type TeamPerson,
   type TeamSummary,
@@ -37,6 +39,14 @@ const once = () => ({ "Idempotency-Key": idempotencyKey() });
 const invalidateTeams = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: teamKeys.all });
 
+/**
+ * A team as the server just answered it, on its own page's read, so the page a create or a change
+ * leads to draws it at once. The refetch that follows (`inBackground`) brings the lists in step.
+ */
+function putTeam(queryClient: QueryClient, team: TeamSummary) {
+  queryClient.setQueryData(teamKeys.detail(team.id), team);
+}
+
 export function createTeamMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async (input: TeamInput): Promise<TeamSummary> =>
@@ -45,7 +55,10 @@ export function createTeamMutationOptions(queryClient: QueryClient) {
           fallback: FALLBACK,
         })
       ).team,
-    onSuccess: () => invalidateTeams(queryClient),
+    onSuccess: (team) => {
+      putTeam(queryClient, team);
+      inBackground(invalidateTeams(queryClient));
+    },
   });
 }
 
@@ -64,7 +77,10 @@ export function updateTeamMutationOptions(queryClient: QueryClient) {
           { fallback: FALLBACK },
         )
       ).team,
-    onSuccess: () => invalidateTeams(queryClient),
+    onSuccess: (team) => {
+      putTeam(queryClient, team);
+      inBackground(invalidateTeams(queryClient));
+    },
   });
 }
 
@@ -92,15 +108,22 @@ export function deleteTeamMutationOptions(queryClient: QueryClient) {
         fallback: FALLBACK,
       });
     },
-    onSuccess: (_data, teamId) =>
-      Promise.all([
+    onSuccess: (_data, teamId) => {
+      // Off the list a delete leads back to, at once.
+      queryClient.setQueryData<TeamList>(teamKeys.list(), (list) =>
+        list
+          ? { ...list, teams: list.teams.filter((team) => team.id !== teamId) }
+          : list,
+      );
+      inBackground(
         queryClient.invalidateQueries({
           queryKey: teamKeys.all,
           predicate: (query) => !aboutTeam(query.queryKey, teamId),
         }),
         queryClient.invalidateQueries({ queryKey: teamBotKeys.all }),
         queryClient.invalidateQueries({ queryKey: modelKeys.all }),
-      ]),
+      );
+    },
   });
 }
 
@@ -130,6 +153,11 @@ export function putTeamMemberMutationOptions(queryClient: QueryClient) {
           { fallback: FALLBACK },
         )
       ).member,
+    /*
+     * Waited for: a role is changed in place, and its select shows the chosen role only while this
+     * is pending (`shownRole` in components/teams/team-page.tsx), so the read that carries it lands
+     * first.
+     */
     onSuccess: () => invalidateTeams(queryClient),
   });
 }

@@ -14,17 +14,53 @@ import {
 } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
+import { inBackground } from "@/lib/in-background";
 import { settingsKeys } from "@/lib/settings/queries";
 import { noteBusyHere } from "./held-busy";
 import {
   type AgentChannel,
   type ChannelPage,
+  type ChannelSummary,
   channelKeys,
   channelOf,
 } from "./queries";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
+
+/** Every place a conversation's row is listed: the roster, its searches and the Bots panel's lists. */
+const ROW_LISTS = [
+  channelKeys.list(),
+  channelKeys.searches(),
+  channelKeys.byBots(),
+] as const;
+
+/**
+ * One conversation's row changed (or, with `null`, taken away) in every list that holds it, so the
+ * screen a write leaves on shows it at once. The refetch that follows (`inBackground`) corrects
+ * whatever else the server decided.
+ */
+function patchRows(
+  queryClient: QueryClient,
+  channelId: string,
+  change: Partial<ChannelSummary> | null,
+) {
+  const patch = (data: InfiniteData<ChannelPage> | undefined) =>
+    data && {
+      ...data,
+      pages: data.pages.map((page) => ({
+        ...page,
+        channels:
+          change === null
+            ? page.channels.filter((row) => row.id !== channelId)
+            : page.channels.map((row) =>
+                row.id === channelId ? { ...row, ...change } : row,
+              ),
+      })),
+    };
+  for (const queryKey of ROW_LISTS)
+    queryClient.setQueriesData<InfiniteData<ChannelPage>>({ queryKey }, patch);
+}
 
 /**
  * Start a new channel with one or more coworkers.
@@ -42,14 +78,17 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
       );
       return channelOf(made.conversation);
     },
-    onSuccess: () =>
-      Promise.all([
+    // The conversation as the server made it, so its screen opens on it without asking again.
+    onSuccess: (channel) => {
+      queryClient.setQueryData(channelKeys.detail(channel.id), channel);
+      inBackground(
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
         // Creating the first starter-Bot conversation claims this person's tour on the server.
         queryClient.invalidateQueries({
           queryKey: [...settingsKeys.all, "preferences"],
         }),
-      ]),
+      );
+    },
   });
 }
 
@@ -119,8 +158,12 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't pin this conversation." },
       );
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    onSuccess: (_done, { channelId, pinned }) => {
+      patchRows(queryClient, channelId, { pinned });
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      );
+    },
   });
 }
 
@@ -141,13 +184,22 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't rename this conversation." },
       );
     },
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (_done, { channelId, title }) => {
+      const refresh = Promise.all([
         queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
         // A search found it by its old name, or would find it by its new one.
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
-      ]),
+      ]);
+      const name = title.trim();
+      /*
+       * A name given is what the row says from now on. A name cleared goes back to words only the
+       * server has, so that one waits for them rather than drawing the old name again.
+       */
+      if (name === "") return refresh;
+      patchRows(queryClient, channelId, { summary: name });
+      inBackground(refresh);
+    },
   });
 }
 
@@ -226,12 +278,14 @@ export function deleteChannelMutationOptions(
     // fresh 404 and flash an error before the navigate-home lands; left alone, it keeps its cache
     // and the navigation happens with nothing to complain about. The Bots list too: its
     // `lastConversationAt` orders the Bots panel and may have been this conversation's.
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (_done, channelId) => {
+      patchRows(queryClient, channelId, null);
+      inBackground(
         queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
         queryClient.invalidateQueries({ queryKey: agentKeys.lists() }),
-      ]),
+      );
+    },
   });
 }
