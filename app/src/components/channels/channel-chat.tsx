@@ -103,7 +103,7 @@ import {
   observeApprovalAgent,
   whileObserved,
 } from "@/lib/copilot/approval-context";
-import { offerItsOwnTools } from "@/lib/copilot/bot-offer";
+import { factsFor, offerItsOwnTools } from "@/lib/copilot/bot-offer";
 import { isBrokenStream, STREAM_BROKE } from "@/lib/copilot/broken-stream";
 import {
   endsOnStep,
@@ -835,6 +835,14 @@ export function ChannelChat({
     offerItsOwnTools(agent, runtimeAgentId, queries);
     return observeApprovalAgent(agent);
   }, [agent, runtimeAgentId, queries]);
+  /*
+   * What the offer reads about the Bot, read as the conversation opens. A run waits for any of it
+   * never read before, so the first message's run left the browser a round trip or more after Send
+   * (four on a new conversation: its Bot, its components, what the person may do, its skills).
+   */
+  useEffect(() => {
+    void factsFor(queries, runtimeAgentId);
+  }, [runtimeAgentId, queries]);
   // The Bot waiting to try its model again, said on the turn's live line (`reconnecting.ts`).
   const reconnecting = useReconnecting(agent);
 
@@ -974,7 +982,18 @@ export function ChannelChat({
    * for it to reach. Cleared when the join turns out to carry the Bot's answer (`onAnswering`), which
    * is a run Stop does reach, and when the join is over.
    */
-  const [replaying, setReplaying] = useState(false);
+  const [replaying, setReplayingState] = useState(false);
+  /** `replaying` as of now, for `say`, which decides before the next render. */
+  const replayingRef = useRef(false);
+  const setReplaying = useCallback((now: boolean) => {
+    replayingRef.current = now;
+    setReplayingState(now);
+  }, []);
+  /**
+   * The person's message sent and not yet on the agent: drawn at the end of the transcript from the
+   * frame it is sent until `deliver` has put it on the agent, or let it go. See `say`.
+   */
+  const [outgoing, setOutgoing] = useState<Message | null>(null);
   /**
    * The stored history, read alongside the join and drawn while the join replays the thread.
    *
@@ -1546,6 +1565,8 @@ export function ChannelChat({
     historyShare,
     // Taken once per mount, so it never restarts the join; read by the history reads above.
     kept,
+    // Stable: made once.
+    setReplaying,
   ]);
 
   /*
@@ -2512,6 +2533,8 @@ export function ChannelChat({
     };
     turnMessageId.current = turnMessage.id;
     target.addMessage(turnMessage);
+    // The agent draws it from here on (`outgoing`).
+    setOutgoing((drawn) => (drawn?.id === turnMessage.id ? null : drawn));
     report(trimmed || describeAttachments(attachments), null);
 
     // Providers reject later turns if prior tool calls have no result; repair before sending.
@@ -3029,10 +3052,20 @@ export function ChannelChat({
     // enabled and inert.
     if (!trimmed && attachments.length === 0) return "";
 
-    // Voice and typed requests share this turn boundary, including gaps between frontend tools.
+    /*
+     * Voice and typed requests share this turn boundary, including gaps between frontend tools.
+     *
+     * NOT WHILE THE JOIN ONLY REPLAYS THE THREAD (`replaying`). The agent says it is running then
+     * with nothing running, and a message sent in a conversation just opened was parked as queued
+     * behind no turn at all: "Queued" under it, no "Thinking", for as long as the replay took (a
+     * second or more on OpenBot Cloud). It is a turn now, drawn at once (`outgoing`), and `deliver`
+     * waits for the join as every turn does. A join that finds the Bot answering clears `replaying`
+     * at once, so a message sent into a real turn still waits as queued.
+     */
+    const running = agentRef.current.isRunning && !replayingRef.current;
     if (
       turnsRef.current > 0 ||
-      agentRef.current.isRunning ||
+      running ||
       turnsGoingAway(channel.id) > 0 ||
       // And while the server carries the last turn on: the next message waits for it to be over.
       carriedByServerRef.current
@@ -3050,13 +3083,25 @@ export function ChannelChat({
       if (!(await freeToSend())) throw new StillWorkingError();
       if (
         turnsRef.current > 0 ||
-        agentRef.current.isRunning ||
+        (agentRef.current.isRunning && !replayingRef.current) ||
         turnsGoingAway(channel.id) > 0 ||
         carriedByServerRef.current
       )
         throw new StillWorkingError();
     }
 
+    /*
+     * THE MESSAGE IS ON SCREEN IN THE FRAME IT IS SENT, with "Thinking" under it (`turnsInFlight`),
+     * as Claude, ChatGPT and Gemini draw a sent message. `deliver` may still wait for the runtime's
+     * agent and for the join before it puts the message on the agent; until then it is drawn from
+     * here (`outgoing`), under the same id, so nothing moves when the agent has it.
+     */
+    const message: Message = sent ?? {
+      content: toMessageContent(trimmed, attachments),
+      id: newId(),
+      role: "user" as const,
+    };
+    setOutgoing(message);
     const turn = {};
     turnTokens.current.add(turn);
     turnsRef.current += 1;
@@ -3065,7 +3110,7 @@ export function ChannelChat({
       void setChannelBusy({ channelId: channel.id, busy: true });
     }
     try {
-      const reply = await deliver(trimmed, attachments, sent);
+      const reply = await deliver(trimmed, attachments, message);
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
        * without this screen. The run-finished subscription that tells the roster what the Bot said went with it, so the
@@ -3082,6 +3127,8 @@ export function ChannelChat({
       }
       return reply;
     } finally {
+      // On the agent by now, or never sent (`deliver` took it off again): not drawn from here.
+      setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
       turnsRef.current -= 1;
       setTurnsInFlight(turnsRef.current);
       // Sent from here rather than from an effect on `turnsInFlight`: this runs after unmount, that
@@ -3508,6 +3555,16 @@ export function ChannelChat({
   for (const [messageId, sentence] of refusals)
     refused.refusals.set(messageId, sentence);
   /*
+   * The message just sent, at the end, until the agent has it (`say`). Not while the first message's
+   * seed stands in for it: that is the same message, already drawn.
+   */
+  const transcript =
+    outgoing !== null &&
+    !refused.messages.some((message) => message.id === outgoing.id) &&
+    !(seed !== null && refused.messages.some((m) => m.id === seed.id))
+      ? [...refused.messages, outgoing]
+      : refused.messages;
+  /*
    * The notice under the last turn, put down by the person, stays down for that turn: through a
    * refresh, and through a reload whose replay says again how the run ended. See
    * `useStoppedTurnDismissal`.
@@ -3638,7 +3695,7 @@ export function ChannelChat({
             // Readiness is handled by `say`; deletion is the only disabled-chat state.
             disabled={!channel.active}
             messages={withVoiceChats(
-              refused.messages.map(shownAnswer),
+              transcript.map(shownAnswer),
               voiceArchive.entries,
             )}
             attached={
@@ -3759,9 +3816,12 @@ export function ChannelChat({
              * conversation it is idle in between is what would drain a parked correction into the
              * middle of an answer: a second turn racing the first on one thread, with a fabricated
              * result stitched over a tool call that is still executing.
+             *
+             * Not a join that only replays the thread (`replaying`): nothing is running then, and a
+             * message sent meanwhile is a turn of its own, drawn at once (see `say`).
              */
             pending={
-              agent.isRunning ||
+              (agent.isRunning && !replaying) ||
               turnsInFlight > 0 ||
               turnsAway > 0 ||
               carryingOn ||

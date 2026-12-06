@@ -10,6 +10,7 @@ import { forgetSavedDraft } from "@/components/channels/composer/saved-draft";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { newConversationBot } from "@/lib/agents/default-agent";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { factsFor } from "@/lib/copilot/bot-offer";
 import {
   createGroupMutationOptions,
   groupQueryOptions,
@@ -197,6 +198,12 @@ export function useStartChannel(
     files: readonly Attachment[] = [],
   ) => {
     let attachments: readonly Attachment[] = [];
+    /*
+     * What the first run is offered is read about its Bot while the conversation is made, not after:
+     * the run waits for whatever of it was never read, and on a new conversation that was a round trip
+     * or more between the conversation opening and its run leaving (`factsFor`).
+     */
+    void factsFor(queryClient, agentId);
     return startWithModel({
       pick: pick ?? null,
       create: async () => {

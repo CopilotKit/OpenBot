@@ -17,12 +17,14 @@ import type {
   ConversationMessage,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import {
   type AgentChannel,
   channelKeys,
   channelOf,
 } from "@/lib/channels/queries";
 import type { SentFile } from "@/lib/computers/sent-file";
+import { inBackground } from "@/lib/in-background";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -228,8 +230,59 @@ export function sendGroupMessageMutationOptions(
         { fallback: "Your message could not be sent to the group." },
       );
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    /*
+     * THE MESSAGE IS IN THE TRANSCRIPT FROM THE MOMENT IT IS SENT, as Claude and ChatGPT draw a sent
+     * message, and "Thinking" with it (`awaitingFirstReply`). It used to appear only once the server
+     * had taken it and the transcript had been read again: two round trips after Send, with the box
+     * already empty. Written here under the id the server stores it under, so the line read back
+     * takes its place without a move (TanStack Query's optimistic update through the cache).
+     */
+    onMutate: async (input) => {
+      const key = groupKeys.detail(channelId);
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<GroupConversation>(key);
+      if (before)
+        queryClient.setQueryData<GroupConversation>(key, {
+          ...before,
+          messages: [
+            ...before.messages,
+            {
+              id: input.id,
+              channelId,
+              ownerUserId:
+                queryClient.getQueryData<AuthenticatedUser>(
+                  authKeys.currentUser(),
+                )?.id ?? "",
+              agentId: null,
+              text: input.text,
+              status: "completed",
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        });
+    },
+    /*
+     * Not sent: taken off again, and only it, so a read that landed meanwhile keeps what it brought.
+     * Its words go back in the box, with why above it.
+     */
+    onError: (_error, input) => {
+      queryClient.setQueryData<GroupConversation>(
+        groupKeys.detail(channelId),
+        (now) =>
+          now && {
+            ...now,
+            messages: now.messages.filter((line) => line.id !== input.id),
+          },
+      );
+    },
+    // Read again behind the screen, which already shows the message (`in-background.ts`).
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: groupKeys.detail(channelId),
+        }),
+      );
+    },
   });
 }
 
@@ -245,8 +298,18 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
       );
       return channelOf(made.conversation);
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    /*
+     * Not waited for. A returned invalidation holds the mutation until every conversation list is
+     * read again (TanStack Query waits on what `onSuccess` returns), and the group's first message
+     * was sent only after that: a round trip, or a long list's every page, between Send and the Bots
+     * starting. The lists catch up beside the send.
+     */
+    onSuccess: (made) => {
+      queryClient.setQueryData(channelKeys.detail(made.id), made);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      );
+    },
   });
 }
 

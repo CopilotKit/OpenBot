@@ -74,8 +74,32 @@ export function GroupChat({ channelId }: { channelId: string }) {
       person.name || person.email,
     ]),
   );
-  const messages = group.data?.messages ?? [];
-  const working = messages.some(
+  /*
+   * THE MESSAGE BEING SENT IS DRAWN AT ONCE, with "Thinking" under it: the send writes it into the
+   * transcript as it starts (`sendGroupMessageMutationOptions`). And from the send's own words while
+   * it goes, too, so a read of the transcript that lands before the server has taken it (the page
+   * reads it every second and a half while a turn is owed) can't take the line away again. Under the
+   * id the server stores it under, so the line read back takes its place without a move. A send that
+   * fails is not drawn: its words go back in the box, with why above it.
+   */
+  const sending = send.isPending ? send.variables : undefined;
+  const read = group.data?.messages ?? [];
+  const messages: GroupMessage[] =
+    sending && !read.some((message) => message.id === sending.id)
+      ? [
+          ...read,
+          {
+            id: sending.id,
+            channelId,
+            ownerUserId: me?.id ?? "",
+            agentId: null,
+            text: sending.text,
+            status: "completed",
+            createdAt: new Date().toISOString(),
+          },
+        ]
+      : read;
+  const working = read.some(
     (message) => message.status === "running" || message.status === "queued",
   );
 
@@ -224,7 +248,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
            * to a second and a half later: a first message sat alone under the box for that long,
            * and read as broken. Which Bot goes first is the server's to say, so the line names none.
            */}
-          {awaitingFirstReply(group.data) ? (
+          {sending !== undefined || awaitingFirstReply(group.data) ? (
             <p
               className="tool-line-running text-sm text-muted-foreground"
               role="status"
