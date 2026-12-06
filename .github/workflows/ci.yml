@@ -879,6 +879,7 @@ jobs:
             app/tests/self-contained-account-menu.test.tsx
             app/tests/service-terms.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
+            app/tests/settings-tool-cards-bots-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
             app/tests/settings-tool-cards-docs.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
