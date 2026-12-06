@@ -1,4 +1,6 @@
 import {
+  type InfiniteData,
+  infiniteQueryOptions,
   mutationOptions,
   type QueryClient,
   queryOptions,
@@ -43,9 +45,61 @@ export const memoryKeys = {
   all: ["memory"] as const,
   sources: ["memory", "sources"] as const,
   available: (id: string) => ["memory", "available", id] as const,
+  /** The Memory page's list, a page at a time, for what was typed in its search ("" for none). */
+  pages: (search: string) => ["memory", "pages", search] as const,
 };
 
-/** Every memory the person's Bots hold about them, read to the end of the list. */
+/** How many memories the Memory page reads at a time. */
+export const MEMORY_PAGE = 50;
+
+/** The longest search the server takes (the spec's `search`, maxLength 200). */
+export const MEMORY_SEARCH_MAX = 200;
+
+/** One page of the Memory page's list, as the server answers it. */
+export type MemoryPage = {
+  memories: MemoryRecord[];
+  nextCursor: string | null;
+};
+
+/**
+ * The Memory page's list, a page at a time: the first page as soon as it is read, and the next when
+ * the page asks for it (`fetchNextPage`). With `search`, only the memories holding it, found by the
+ * server among all of them, not just the ones already read. A page can come back with none and still
+ * have more after it; only a null cursor ends the list. A cursor the server hands back unchanged ends
+ * it too, so a server that never moves on can't keep the page reading.
+ *
+ * Read again on the server's word that memory changed (`hinted`), every page read so far, so a
+ * memory forgotten, edited or paused anywhere shows here as it now is.
+ */
+export const memoryPagesQueryOptions = (search = "") =>
+  infiniteQueryOptions({
+    queryKey: memoryKeys.pages(search),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<MemoryPage> => {
+      const page = await listMemories(
+        organizationId(),
+        ME,
+        {
+          limit: MEMORY_PAGE,
+          ...(search ? { search } : {}),
+          ...(pageParam ? { cursor: pageParam } : {}),
+        },
+        { signal, fallback: "Could not load memory" },
+      );
+      return { memories: page.memories, nextCursor: page.nextCursor };
+    },
+    getNextPageParam: (page: MemoryPage, _pages, pageParam: string) =>
+      page.nextCursor && page.nextCursor !== pageParam
+        ? page.nextCursor
+        : undefined,
+    ...hinted("memory"),
+  });
+
+/**
+ * Every memory the person's Bots hold about them, read to the end of the list. For a reader that
+ * needs one memory wherever it is in the list (a memory card in a conversation). The Memory page
+ * reads a page at a time (`memoryPagesQueryOptions`).
+ */
 export const memoriesQueryOptions = () =>
   queryOptions({
     queryKey: memoryKeys.all,
@@ -176,9 +230,36 @@ export const updateMemoryMutationOptions = (queryClient: QueryClient) =>
       updateMemory(id, input),
     onSettled: settleMemory(queryClient),
   });
+/**
+ * Take a forgotten memory off every list already read, at once: each page of the Memory page's
+ * list, under any search, and the whole list. The read after the write (`settleMemory`) is what the
+ * list then is, the page boundaries included; this only stops the row lingering until then.
+ */
+function dropFromLists(queryClient: QueryClient, id: string) {
+  queryClient.setQueriesData<InfiniteData<MemoryPage, string>>(
+    { queryKey: ["memory", "pages"] },
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          memories: page.memories.filter((memory) => memory.id !== id),
+        })),
+      },
+  );
+  queryClient.setQueryData<MemoryRecord[]>(memoryKeys.all, (all) =>
+    all?.filter((memory) => memory.id !== id),
+  );
+}
+
 export const deleteMemoryMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: deleteMemory,
+    onMutate: async (id: string) => {
+      // A read already on its way would put the row back; the read after the write replaces it.
+      await queryClient.cancelQueries({ queryKey: memoryKeys.all });
+      dropFromLists(queryClient, id);
+    },
     onSettled: settleMemory(queryClient),
   });
 
