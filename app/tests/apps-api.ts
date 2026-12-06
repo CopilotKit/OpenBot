@@ -392,6 +392,35 @@ export function answerAppsApi(
   const below = path.startsWith(`${APPS_PATH}/`)
     ? path.slice(APPS_PATH.length + 1)
     : null;
+  /*
+   * One app's tools a page at a time (listAppTools), as the server answers them: by name compared
+   * character by character, a search on name or description ignoring case, fifty to a page unless
+   * asked for fewer or more, and how many match.
+   */
+  const toolsOf = below?.match(/^([^/]+)\/tools$/);
+  if (toolsOf) {
+    const found = (fixture.servers ?? []).find(
+      (server) => server.id === decodeURIComponent(toolsOf[1] ?? ""),
+    );
+    if (!found) return undefined;
+    const search = (url.searchParams.get("search") ?? "").trim().toLowerCase();
+    const tools = appBody(found)
+      .tools.filter(
+        (tool) =>
+          !search ||
+          tool.name.toLowerCase().includes(search) ||
+          tool.description.toLowerCase().includes(search),
+      )
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const start = Number(url.searchParams.get("cursor") ?? 0);
+    const size = Number(url.searchParams.get("limit") ?? 50);
+    const end = start + size;
+    return NativeResponse.json({
+      tools: tools.slice(start, end),
+      nextCursor: end < tools.length ? String(end) : null,
+      total: tools.length,
+    });
+  }
   if (below !== null && !below.includes("/")) {
     const appId = decodeURIComponent(below);
     const found = (fixture.servers ?? []).find((server) => server.id === appId);
