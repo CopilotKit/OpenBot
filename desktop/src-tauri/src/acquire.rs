@@ -4524,19 +4524,30 @@ table ip nat { # handle 5
 
     /// The ping, against a real named pipe served by PowerShell's `NamedPipeServerStream`, and a
     /// pipe that is not there, which is what the live Windows run found after the update.
+    ///
+    /// The server answers one connection after another until it is killed. A single-use server
+    /// made the test flaky: a ping that connected but timed out or went away used the only
+    /// connection up, and every retry after it found no pipe to open.
     #[test]
     #[cfg(windows)]
     fn the_api_ping_opens_a_named_pipe() {
         let name = format!("openbot-ping-test-{}", std::process::id());
         let script = format!(
-            "$pipe = New-Object System.IO.Pipes.NamedPipeServerStream('{name}', \
+            "while ($true) {{ \
+             $pipe = $null; \
+             try {{ \
+             $pipe = New-Object System.IO.Pipes.NamedPipeServerStream('{name}', \
              [System.IO.Pipes.PipeDirection]::InOut); \
              $pipe.WaitForConnection(); \
-             $buffer = New-Object byte[] 256; [void]$pipe.Read($buffer, 0, 256); \
+             $buffer = New-Object byte[] 256; $read = $pipe.Read($buffer, 0, 256); \
+             if ($read -gt 0) {{ \
              $crlf = [string][char]13 + [char]10; \
              $answer = [System.Text.Encoding]::ASCII.GetBytes('HTTP/1.1 200 OK' + $crlf + \
              'Content-Length: 2' + $crlf + $crlf + 'OK'); \
-             $pipe.Write($answer, 0, $answer.Length); $pipe.Flush(); Start-Sleep -Seconds 5; $pipe.Dispose()"
+             $pipe.Write($answer, 0, $answer.Length); $pipe.Flush(); \
+             [void]$pipe.Read($buffer, 0, 256) \
+             }} \
+             }} catch {{ }} finally {{ if ($null -ne $pipe) {{ $pipe.Dispose() }} }} }}"
         );
         let mut server = crate::quiet::command("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
