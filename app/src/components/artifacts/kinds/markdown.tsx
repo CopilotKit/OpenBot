@@ -9,6 +9,7 @@ import {
   BotMarkdown,
   markdownComponents,
   markdownPlugins,
+  replyMarkdownComponents,
   replyRemarkPlugins,
 } from "@/lib/markdown";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
@@ -33,12 +34,22 @@ const STAND_IN = "https://artifact-image.openbot.invalid/";
 const STORED_IMAGE =
   /asset:[0-9a-f]{64}|data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+/g;
 
+/**
+ * A document's words, set as a page: the typeset rules a Bot's reply is set by (`typeset.css`, tuned
+ * for a document by `.typeset-document` in styles.css), with headings and lists drawn bare so those
+ * rules reach them, and tables and code as a reply draws them.
+ */
+export const DOCUMENT_TYPESET_CLASS = "typeset typeset-reply typeset-document";
+
 export function ArtifactMarkdown({
   children,
   className,
+  page = false,
 }: {
   children: string | undefined;
   className?: string;
+  /** Set as a document's page (typeset), rather than as a card's or a slide's words. */
+  page?: boolean;
 }) {
   const medium = useArtifactMedium();
   const onPaper = medium === "print";
@@ -53,7 +64,7 @@ export function ArtifactMarkdown({
   }, [text]);
   const components = useMemo(
     () => ({
-      ...markdownComponents,
+      ...(page ? replyMarkdownComponents : markdownComponents),
       img: ({ src, alt }: ComponentProps<"img">) => (
         <MarkdownImage
           alt={alt ?? ""}
@@ -63,15 +74,22 @@ export function ArtifactMarkdown({
         />
       ),
     }),
-    [sources, onPaper],
+    [sources, onPaper, page],
   );
   useMathsOnPaper(onPaper ? text : "");
   if (!children) return null;
   return (
     <BotMarkdown
-      className={cn("break-words", onPaper && "print-markdown", className)}
+      className={cn(
+        "break-words",
+        page && DOCUMENT_TYPESET_CLASS,
+        onPaper && "print-markdown",
+        className,
+      )}
       components={components}
       controls={!onPaper}
+      // A document's tables show every row; the page scrolls, not the table.
+      tableMaxHeight={page ? "none" : undefined}
       lineNumbers={onPaper ? false : undefined}
       mode="static"
       plugins={onPaper ? undefined : markdownPlugins}

@@ -25,7 +25,11 @@ import {
 } from "@/components/icons";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { apiUrl } from "@/lib/embed/config";
-import { MarkdownTable, TABLE_EXPORT_SKIP } from "@/lib/markdown-table";
+import {
+  MarkdownTable,
+  MarkdownTableHead,
+  TABLE_EXPORT_SKIP,
+} from "@/lib/markdown-table";
 import { hasMaths, withMathDelimiters } from "@/lib/maths";
 import {
   NO_SLACK_NAMES,
@@ -357,6 +361,7 @@ function FileLink({
 export const markdownComponents = {
   // Streamdown's table, whose Copy and Download keep the table's links (`lib/markdown-table.tsx`).
   table: MarkdownTable,
+  thead: MarkdownTableHead,
   a: ({ href, children, ...rest }: ComponentProps<"a">) => {
     const path = inAppPath(href);
     const file = path === null ? null : fileAddress(path);

@@ -5,14 +5,16 @@ import {
   type DocumentDirective,
   splitDocument,
 } from "@openbot/shared/artifacts/kinds";
-import { IconAlertTriangle } from "@/components/icons";
 import type { ReactNode } from "react";
 import { MetricsCard, NoticeCard } from "@/components/gallery/cards";
+import { UnboxedFrames } from "@/components/gallery/frame";
 import { QuoteCard } from "@/components/gallery/quote";
+import { IconAlertTriangle } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
 import { MermaidDiagram } from "./diagram";
 import { ArtifactMarkdown } from "./markdown";
+import { useArtifactMedium } from "./medium";
 import { changeTone, metricText } from "./metric";
 import { ArtifactTable } from "./table";
 import { ArtifactThemeScope, mergeThemes } from "./theme";
@@ -27,7 +29,7 @@ import type { KindViewProps } from "./types";
  */
 
 function Prose({ children }: { children: string }) {
-  return <ArtifactMarkdown>{children}</ArtifactMarkdown>;
+  return <ArtifactMarkdown page>{children}</ArtifactMarkdown>;
 }
 
 function Unreadable({ name, line }: { name: string; line: number }) {
@@ -157,12 +159,15 @@ export function DocumentView({
   mode,
 }: KindViewProps<DocumentContent>) {
   const merged = mergeThemes(content.theme, theme);
+  const onPaper = useArtifactMedium() === "print";
   if (mode === "thumbnail") {
     return (
       <ArtifactThemeScope theme={merged}>
         <ScaledThumbnail kind="document" width={720}>
           <article className="text-sm">
-            <DocumentBody content={content} />
+            <UnboxedFrames.Provider value>
+              <DocumentBody content={content} />
+            </UnboxedFrames.Provider>
           </article>
         </ScaledThumbnail>
       </ArtifactThemeScope>
@@ -170,18 +175,27 @@ export function DocumentView({
   }
   return (
     <ArtifactThemeScope
-      surfaceClassName="rounded-xl bg-background px-6 py-6"
+      // Drawn straight on the viewer's page, with no edge of its own; a theme with a background of its
+      // own gives it that ground. On paper the print page sets the margins.
+      className={
+        onPaper
+          ? undefined
+          : "mx-auto w-full max-w-4xl px-2 py-4 sm:px-8 sm:py-8"
+      }
+      surfaceClassName="rounded-xl bg-background"
       theme={merged}
     >
       <article
         className={cn(
-          "mx-auto w-full max-w-3xl text-sm leading-relaxed",
+          "mx-auto w-full max-w-3xl",
           "[&_[data-slot=gallery-frame]]:max-w-none",
         )}
         data-kind="document"
         data-mode="view"
       >
-        <DocumentBody content={content} />
+        <UnboxedFrames.Provider value>
+          <DocumentBody content={content} />
+        </UnboxedFrames.Provider>
       </article>
     </ArtifactThemeScope>
   );
