@@ -77,6 +77,19 @@ export function settingsToolOf(name: string): string | null {
     : null;
 }
 
+/**
+ * How the model names a tool of OpenBot's Routines app. The Routines tools that do what a Routines
+ * screen does draw the same kind of card as a settings tool, from the same kind of JSON answer.
+ */
+export const ROUTINES_TOOL_PREFIX = "mcp__routines__";
+
+/** The Routines tool a call is for, or null when it isn't one. */
+export function routinesToolOf(name: string): string | null {
+  return name.startsWith(ROUTINES_TOOL_PREFIX)
+    ? name.slice(ROUTINES_TOOL_PREFIX.length)
+    : null;
+}
+
 /** A call's arguments as the model wrote them, or nothing when they don't read as an object. */
 export function settingsArgs(
   args: string | undefined,
