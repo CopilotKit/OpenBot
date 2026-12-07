@@ -35,6 +35,18 @@ export function shouldDrawEarlier(view: {
 }
 
 /**
+ * Whether the reader, with every row held drawn, is near enough the top to read the older page of a
+ * long conversation (`OlderMessages` in `chat-transcript.tsx`). The same margin as drawing a page, so
+ * the read is on its way well before the top is reached. An unmeasured viewport decides nothing.
+ */
+export function shouldReadOlder(view: {
+  scrollTop: number;
+  scrollHeight: number;
+}): boolean {
+  return view.scrollHeight > 0 && view.scrollTop < LOAD_MARGIN_PX;
+}
+
+/**
  * Which rows are drawn: `items.slice(from)`. `split` is where drawing started when the conversation
  * opened, fixed for as long as it stays open; rows before it were added later, above, and render in
  * a region of their own (see the `contents` block in `chat-transcript.tsx`).
@@ -51,6 +63,8 @@ export function shouldDrawEarlier(view: {
 export function useTranscriptPages(
   ids: readonly string[],
   restoring: boolean,
+  /** Older pages are read from the store as the reader reaches the top (`older` in chat-transcript.tsx). */
+  readsOlder = false,
 ): {
   from: number;
   split: number;
@@ -63,6 +77,8 @@ export function useTranscriptPages(
     opening: { split: Mark };
     from: Mark;
   } | null>(null);
+  /** Whether the last render drew every row, down to the first. */
+  const drawnToStart = useRef(false);
 
   if (restoring) {
     openingRef.current = null;
@@ -71,10 +87,26 @@ export function useTranscriptPages(
   }
   const opening = openingRef.current;
   const split = opening === null ? 0 : place(ids, opening.split);
-  const from =
+  let from =
     earlier !== null && earlier.opening === opening
       ? Math.min(place(ids, earlier.from), split)
       : split;
+  /*
+   * ROWS PUT IN ABOVE A TRANSCRIPT DRAWN TO ITS FIRST ROW ARE DRAWN IN THE SAME COMMIT, a page of
+   * them. That is a long conversation's older page arriving from the store (`older` in
+   * chat-transcript.tsx), read because the reader is at the top. Left for the next scroll to draw,
+   * the line that said it was coming went first, alone, and the scroller read a first child gone
+   * with nothing in its place as the end of the conversation moving: it took the reader most of the
+   * way back down, away from the top where the page was waiting. Drawn now, the page is the
+   * scroller's own "rows were put in above" case, and the reader stays on the row they were reading.
+   * Only where older pages are read: a conversation held whole draws rows put in above as before.
+   */
+  if (readsOlder && drawnToStart.current && from > 0 && opening !== null) {
+    const next = earlierFrom(from);
+    setEarlier({ opening, from: markAt(ids, next) });
+    from = next;
+  }
+  drawnToStart.current = !restoring && from === 0 && ids.length > 0;
 
   const stateRef = useRef({ ids, from });
   stateRef.current = { ids, from };

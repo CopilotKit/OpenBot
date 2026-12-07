@@ -10,10 +10,9 @@ import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { organizationKeys } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
 import { LIMIT_BOT, LIMIT_ROWS } from "./computer-limit-audit-rows";
-import { seedAuditPage } from "./seed-audit-page";
+import { seedAuditPage, seedPeopleNamed } from "./seed-audit-page";
 
 /**
  * Admin's Activity with the rows a limit on computers writes, as a page of its own for
@@ -36,7 +35,7 @@ queryClient.setQueryData(agentKeys.list(false), [
 ]);
 queryClient.setQueryData(agentKeys.list(true), []);
 // Who started each row, by the address the People page shows.
-queryClient.setQueryData(organizationKeys.members("default"), [
+seedPeopleNamed(queryClient, LIMIT_ROWS, [
   { id: "ben", email: "ben.okafor@northwind.example", name: "Ben Okafor" },
 ]);
 
