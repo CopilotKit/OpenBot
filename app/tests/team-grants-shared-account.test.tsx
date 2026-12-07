@@ -30,6 +30,7 @@ import {
 } from "./apps-api";
 import { answerBotsPage, listedBot } from "./bots-list-server";
 import { settleReactWork } from "./settle-react-work";
+import { answerTeamsApi } from "./team-grants-api";
 
 /**
  * A shared app account's audience names the organization's teams.
@@ -48,7 +49,6 @@ afterAll(async () => {
 });
 
 const ORGANIZATION = "/api/v2/organizations/default";
-const TEAMS_PATH = `${ORGANIZATION}/teams`;
 const SHARED_USE_REQUESTS = `${ORGANIZATION}/shared-use-requests`;
 
 const team = (id: string, name: string): Team => ({
@@ -167,12 +167,8 @@ beforeEach(() => {
         return meResponse({
           user: { id: "me", email: "me@example.test", role: "admin" },
         });
-      if (path === TEAMS_PATH)
-        return Response.json({
-          teams: [SUPPORT, FIELD_SALES],
-          canCreate: true,
-          nextCursor: null,
-        });
+      const teams = answerTeamsApi(input, init, [SUPPORT, FIELD_SALES]);
+      if (teams) return teams;
       if (path === `${ORGANIZATION}/bots/bot-1/shared-use`)
         return Response.json({
           apps: [

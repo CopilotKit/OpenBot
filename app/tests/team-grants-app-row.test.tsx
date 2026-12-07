@@ -24,7 +24,6 @@ import {
   getReplaceAppTeamGrantsMockHandler,
 } from "@/lib/api/generated/bot-grants/bot-grants.msw";
 import type { Team } from "@/lib/api/generated/model";
-import { getListTeamsMockHandler } from "@/lib/api/generated/teams/teams.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { answerAppsApi } from "./apps-api";
@@ -41,6 +40,7 @@ import {
   recordWrites,
   type SentWrite,
   team,
+  teamsApi,
 } from "./team-grants-api";
 
 /**
@@ -60,7 +60,7 @@ let writes: SentWrite[];
 let reads: string[];
 
 const server = setupServer(
-  getListTeamsMockHandler(() => ({ teams, canCreate: true, nextCursor: null })),
+  ...teamsApi(() => teams),
   getGetAppTeamGrantsMockHandler(({ params }) => ({
     teams: granted[params.appId] ?? [],
   })),
