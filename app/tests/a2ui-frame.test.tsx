@@ -9,10 +9,11 @@ import { compile } from "tailwindcss";
  *
  * CopilotKit draws its own frame, a border and 12px of padding, around every interface in a chat.
  * The catalog's Card draws a border too, and a Bot puts most interfaces in one, so the trip budget
- * the starter task asks for showed a box inside a box with a gap between them. When the interface's
- * top component is a Card that draws a box, the frame gives up its border and padding and the Card
- * is the one frame, the way the app's other cards sit in a conversation. An interface without one
- * (a bare Column, or a Card drawn as a borderless section) keeps the frame, its only box.
+ * the starter task asks for showed a box inside a box with a gap between them. When the interface
+ * holds a Card that draws a box, on top or side by side with another in a Row, the frame gives up
+ * its border and padding and the Cards are the boxes, the way the app's other cards sit in a
+ * conversation. An interface without one (a bare Column, or a Card drawn as a borderless section)
+ * keeps the frame, its only box.
  *
  * Rendered in a real Chromium, because whether two boxes are drawn is the cascade of CopilotKit's
  * stylesheet, the app's and the catalog's inline styles. The transcript is the real component, the
@@ -215,7 +216,7 @@ function frames(page: Page) {
 }
 
 describe.skipIf(!asked)("the frame around an interface a Bot draws", () => {
-  test("a Card on top is the one frame; without one, the frame stays", async () => {
+  test("a Card is the one frame, on top or side by side; without one, the frame stays", async () => {
     const page = await open();
     try {
       expect(await frames(page)).toEqual([
@@ -234,6 +235,8 @@ describe.skipIf(!asked)("the frame around an interface a Bot draws", () => {
         },
         // Nothing else draws a box, so the frame keeps its border and padding.
         { surface: "plain", bordered: ["frame"], inset: 13, padding: "12px" },
+        // Cards side by side: they are the boxes, and the heading above them sits where a reply would.
+        { surface: "panels", bordered: [], inset: 0, padding: "0px" },
         { surface: "section", bordered: ["frame"], inset: 13, padding: "12px" },
       ]);
       // The budget is the whole interface, drawn: the total adds the three amounts.

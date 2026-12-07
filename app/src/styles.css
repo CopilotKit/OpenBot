@@ -604,25 +604,21 @@
 }
 
 /*
- * An interface a Bot draws inside a Card has one frame, not two. CopilotKit draws a frame of its own
- * around every interface in a chat (a border and 12px of padding), and the catalog's Card draws a
- * border as well, so a Card on top, the shape most interfaces take, came out as a box inside a box.
- * When the top component is a Card that draws a box, the frame gives up its border and padding and
- * the Card, drawn in the app's tokens, is the one card in the conversation. Anything else on top,
- * including a Card drawn as a borderless section or a transparent one, keeps the frame as its box.
+ * An interface a Bot draws with Cards has the Cards as its boxes, and no frame around them.
+ * CopilotKit draws a frame of its own around every interface in a chat (a border and 12px of
+ * padding), and the catalog's Card draws a border as well, so a Card on top, the shape most
+ * interfaces take, came out as a box inside a box, and two Cards side by side in a Row or a Grid as
+ * two boxes inside a third. When the interface holds a Card that draws a box, the frame gives up its
+ * border and padding: the Cards, drawn in the app's tokens, are the cards in the conversation, and
+ * what is between them sits on the page as a reply's words do. An interface with no such Card,
+ * including one whose Cards are borderless sections or transparent, keeps the frame as its box.
  *
- * `data-a2ui-card="top"` is the catalog's mark for a Card that is not inside another one. A
- * component given an accessible name it does not apply itself sits in a `display: contents` span.
+ * `data-a2ui-card="top"` is the catalog's mark for a Card that is not inside another one; one inside
+ * another draws no box unless the Bot asked for an outline.
  */
 [data-generative-ui-chat-surface]:has(
   > .a2ui-surface
-    > [data-a2ui-card="top"]:not(
-      [data-a2ui-card-variant="section"],
-      [data-a2ui-card-variant="transparent"]
-    ),
-  > .a2ui-surface
-    > [data-a2ui-accessibility]
-    > [data-a2ui-card="top"]:not(
+    [data-a2ui-card="top"]:not(
       [data-a2ui-card-variant="section"],
       [data-a2ui-card-variant="transparent"]
     )

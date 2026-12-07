@@ -32,7 +32,8 @@ test("a finished item reads as done, never as crossed out", () => {
     const row = view.getByText(item.text).closest("li");
     expect(row?.textContent).toContain(item.done ? "Done" : "To do");
   }
-  expect(view.getByText("2 of 3")).toBeDefined();
+  // No "2 of 3" beside the title: the ticks are the count, and each item says Done or To do.
+  expect(view.queryByText("2 of 3")).toBeNull();
 });
 
 test("the model is told a checklist is for work to tick off, not for presenting information", () => {

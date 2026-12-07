@@ -123,6 +123,16 @@ const SURFACES: Record<string, Component[]> = {
       color: "secondary",
     },
   ],
+  /** Two Cards side by side under a heading: the Cards are the boxes, with no frame around them. */
+  panels: [
+    { id: "root", component: "Column", children: ["title", "row"] },
+    { id: "title", component: "Text", text: "Two ways there", strong: true },
+    { id: "row", component: "Row", children: ["train", "car"] },
+    { id: "train", component: "Card", child: "trainLine" },
+    { id: "trainLine", component: "Text", text: "Train: 2h 10m, $64" },
+    { id: "car", component: "Card", child: "carLine" },
+    { id: "carLine", component: "Text", text: "Car: 1h 50m, $38 in fuel" },
+  ],
   /** A Card that draws no box of its own. */
   section: [
     { id: "root", component: "Card", variant: "section", child: "line" },
