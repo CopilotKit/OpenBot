@@ -91,10 +91,18 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
     Object.entries(chosen) as [string, AgentProfile][],
   );
   for (const bot of rows.data ?? []) known.set(bot.id, bot);
-  const drawn = rowIds.flatMap((id) => {
-    const bot = known.get(id);
-    return bot ? [bot] : [];
-  });
+  // By name, so the rows keep their places however the server lists the grants.
+  const drawn = rowIds
+    .flatMap((id) => {
+      const bot = known.get(id);
+      return bot ? [bot] : [];
+    })
+    .sort(
+      (one, other) =>
+        one.name.localeCompare(other.name, undefined, {
+          sensitivity: "base",
+        }) || one.id.localeCompare(other.id),
+    );
 
   // A Bot may not be granted itself, and the server refuses it, so it is not offered here either.
   const { candidates, granted } = handoffRoster({
