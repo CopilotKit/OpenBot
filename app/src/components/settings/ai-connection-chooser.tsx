@@ -588,13 +588,25 @@ export function ChooseConnection({
    * signed in again, so an upgrade changes nothing, and otherwise the provider's usual one.
    */
   const signInModel = (
-    (provider && login === "oauth" ? ownModel(provider.id) : null) ??
+    (provider && login === "oauth" ? ownModel(provider.id, "oauth") : null) ??
     kept?.model ??
     preset?.model ??
     // No address of its own to take one from: the model new Bots run on, as AI Gateway names it.
     (provider ? SIGN_IN_MODELS[provider.id] : undefined) ??
     ""
   ).trim();
+  /*
+   * A named provider's key asks for no model either (Google Gemini, xAI, TrustedRouter,
+   * Privatemode AI): the server reads the provider's listing at its address, and the picker offers
+   * every model in it. The connection names the model a run uses when nobody picked: the one this
+   * provider's key already names where it is being replaced, so an upgrade changes nothing, and
+   * otherwise the preset's. Only an address of the person's own asks for a model by name.
+   */
+  const endpointModel = preset
+    ? (
+        (provider ? ownModel(provider.id, "endpoint") : null) ?? preset.model
+      ).trim()
+    : typedModel;
 
   const ready =
     !!provider &&
@@ -603,21 +615,25 @@ export function ChooseConnection({
       ? usingSaved || typedKey.length > 0
       : login === "endpoint"
         ? isEndpointAddress(address) &&
-          typedModel.length > 0 &&
+          endpointModel.length > 0 &&
           (!preset || usingSaved || typedKey.length > 0)
         : login === "oauth"
           ? signedIn && signInModel.length > 0
           : signedIn);
 
   /**
-   * The model this provider's sign-in already names, in the list or as the connection in use.
+   * The model this provider's sign-in or key already names, in the list or as the connection in
+   * use.
    */
-  function ownModel(id: AiProvider["id"]): string | null {
+  function ownModel(
+    id: AiProvider["id"],
+    way: "oauth" | "endpoint",
+  ): string | null {
     const listed = adding?.connected.find(
-      (entry) => entry.provider === id && entry.login === "oauth",
+      (entry) => entry.provider === id && entry.login === way,
     );
     if (listed) return listed.model;
-    return connection?.provider === id && connection.login === "oauth"
+    return connection?.provider === id && connection.login === way
       ? connection.model
       : null;
   }
@@ -633,7 +649,7 @@ export function ChooseConnection({
         provider: provider.id,
         login,
         baseUrl: address.trim(),
-        model: typedModel,
+        model: endpointModel,
         ...(usingSaved
           ? { useSavedKey: true }
           : typedKey
@@ -1167,7 +1183,7 @@ export function ChooseConnection({
               </Field>
             ) : null}
 
-            {login === "endpoint" ? (
+            {login === "endpoint" && !preset ? (
               <Field>
                 <FieldLabel htmlFor="ai-connection-model">
                   Model name
@@ -1180,9 +1196,7 @@ export function ChooseConnection({
                     resetFailure();
                     setModel(event.target.value);
                   }}
-                  placeholder={
-                    preset?.model ?? "The name the server knows it by"
-                  }
+                  placeholder="The name the server knows it by"
                   spellCheck={false}
                   value={model}
                 />

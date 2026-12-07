@@ -179,8 +179,10 @@ import {
 } from "./attachment-view";
 import { ChannelAvatar } from "./avatar";
 import { isBrowserStep } from "./browser-activity";
+import { CanvasCard, isCanvasActivity } from "./canvas";
 import {
   attachmentModality,
+  RENDER_UI_TOOL,
   type SentAttachment,
   toVisibleChatItems,
 } from "./chat-messages";
@@ -1983,8 +1985,15 @@ const TranscriptActivity = memo(function TranscriptActivity({
     message.activityType === VOICE_CHAT_ACTIVITY
       ? (message.content.call as VoiceChatEntry)
       : null;
+  /*
+   * An answer drawn in the canvas is drawn there, beside the conversation, and is a card here that
+   * opens it (`canvas.tsx`). CopilotKit's chat renderer draws only the chat's own surfaces, and drew
+   * nothing at all for it.
+   */
   const drawn = call ? (
     <VoiceChatCard call={call} />
+  ) : isCanvasActivity(message) ? (
+    <CanvasCard message={message} />
   ) : (
     renderActivityMessage(message)
   );
@@ -2036,22 +2045,29 @@ const ToolCallBody = memo(function ToolCallBody({
     [toolCallId, name, args],
   );
 
-  // Another harness's tool under one of Claude Code's names is drawn as any other tool is.
-  const drawn = foreignCodingCall(name, args)
-    ? null
-    : renderToolCall({
-        toolCall,
-        ...(result === undefined
-          ? {}
-          : {
-              toolMessage: {
-                id: `${toolCallId}-result`,
-                role: "tool",
-                toolCallId,
-                content: result,
-              },
-            }),
-      });
+  /*
+   * Another harness's tool under one of Claude Code's names is drawn as any other tool is.
+   *
+   * So is a drawing (`render_ui`) that reaches a row: only one the runtime said drew nothing does
+   * (`toVisibleChatItems`), and CopilotKit's own renderer for it draws an empty fragment whatever the
+   * result, which left "Didn't draw an interface" unsaid and the row an empty gap.
+   */
+  const drawn =
+    foreignCodingCall(name, args) || name === RENDER_UI_TOOL
+      ? null
+      : renderToolCall({
+          toolCall,
+          ...(result === undefined
+            ? {}
+            : {
+                toolMessage: {
+                  id: `${toolCallId}-result`,
+                  role: "tool",
+                  toolCallId,
+                  content: result,
+                },
+              }),
+        });
 
   const place = useMemo(
     () => ({ toolCallId, latest, spokeAfter }),

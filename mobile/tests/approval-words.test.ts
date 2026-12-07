@@ -156,6 +156,32 @@ test("every settings tool reads exactly as the web names it", () => {
     settings("manage_teams", { action: "add_member" }),
     settings("manage_teams", { action: "remove_member" }),
     settings("manage_teams"),
+    settings("manage_people", { action: "cancel_invitation" }),
+    settings("manage_teams", { action: "leave" }),
+    settings("manage_teams", { action: "delete" }),
+    ...[
+      "approve_request",
+      "dismiss_request",
+      "withdraw_request",
+      "owner_grants",
+      "every_bot",
+      "account_mode",
+      "turn_off",
+      "component_bots",
+      "save_component",
+      "publish_component",
+      "team_grants",
+    ].map((action) => settings("manage_app_for_org", { action })),
+    settings("manage_app_for_org"),
+    ...[
+      "rename",
+      "default_ai",
+      "revoke_key",
+      "reset_computer",
+      "update_computer",
+      "stop_person_computers",
+    ].map((action) => settings("manage_organization", { action })),
+    settings("manage_organization"),
   ];
   for (const action of cases)
     expect(approvalAsk(action)).toBe(webApprovalPhrase(action));

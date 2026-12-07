@@ -20,7 +20,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botPagesQueryOptions } from "@/lib/agents/queries";
 import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
 import {
   deploymentCapabilitiesQueryOptions,
@@ -54,8 +54,12 @@ export const Route = createFileRoute("/_authed/_app/bots/")({
     const organization = currentOrganizationId();
     await loadFirstScreen(context.queryClient, [
       deploymentCapabilitiesQueryOptions(),
-      agentListQueryOptions(),
-      agentListQueryOptions(true),
+      // The first page of each section the roster draws (components/bots/bot-roster.tsx).
+      botPagesQueryOptions({ group: "pinned" }),
+      botPagesQueryOptions({ group: "mine" }),
+      botPagesQueryOptions({ group: "shared" }),
+      botPagesQueryOptions({ group: "included" }),
+      botPagesQueryOptions({ hidden: true }),
       botAttentionQueryOptions(),
       ...(capabilities?.edition === "team" && organization !== undefined
         ? [organizationHasOthersQueryOptions(organization)]

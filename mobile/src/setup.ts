@@ -317,15 +317,15 @@ export const PHONE_PROVIDERS: readonly PhoneProvider[] = [
   },
   {
     id: "privatemode",
-    name: "Privatemode",
+    name: "Privatemode AI",
     summary:
-      "Use a Privatemode API key for models run in confidential computing.",
+      "Use a Privatemode AI API key for models run in confidential computing.",
     login: "endpoint",
     preset: {
       baseUrl: "https://proxyless-api.privatemode.ai/v1",
       model: "glm-latest",
       keyUrl: "https://portal.privatemode.ai",
-      keyLink: "Get a Privatemode API key",
+      keyLink: "Get a Privatemode AI API key",
     },
   },
   {
@@ -350,6 +350,14 @@ export function isEndpointAddress(address: string): boolean {
 
 /** What the person typed on the form. */
 export type KeyForm = { apiKey: string; baseUrl: string; model: string };
+
+/**
+ * Whether the form asks for a model by name: only for an endpoint of the person's own. A named provider's key asks for
+ * none, since the picker offers every model the provider lists once it's connected; it sends the preset's.
+ */
+export function asksForModel(provider: PhoneProvider): boolean {
+  return provider.login === "endpoint" && !provider.preset;
+}
 
 /**
  * The request a filled form sends, or null while it is missing something. A key for every provider with a key page,

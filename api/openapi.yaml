@@ -149,6 +149,8 @@ tags:
     description: 'What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are.'
   - name: Bug reports
     description: A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's.
+  - name: Token usage
+    description: How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own.
 paths:
   /api/v2/organizations/{organizationId}/reactions:
     parameters:
@@ -4656,7 +4658,7 @@ paths:
         - Tasks
       operationId: listTasks
       summary: List tasks
-      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task''s status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot''s wait on the person, with no list, is listBotAttention.'
+      description: 'Return one page of the caller''s tasks: the open ones, and the ones marked done in the last 7 days, newest first, every one a page at a time however many there are. Each says where it stands and what it needs from the person. With status, only the tasks that stand at one of those, so a screen of what waits on the person reads those and not every task. A server from before status reads every task, so a client keeps its own check on each task''s status. A missing cursor starts at the first page and nextCursor null ends the list. How many tasks of each Bot''s wait on the person, with no list, is listBotAttention.'
       security:
         - webSession: []
         - appOAuth:
@@ -11204,7 +11206,7 @@ paths:
         - Routines
       operationId: createRoutine
       summary: Create a routine
-      description: 'Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most once an hour. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Create a routine owned by the caller: the Bot carries out the instruction on the schedule and posts in the conversation, which must be one the caller and the Bot share. With goalId it is the routine that runs that goal on a schedule. A person may have 20 routines switched on, and a routine runs at most every 15 minutes. updateRoutine changes one. A repeated request with the same Idempotency-Key and body returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -11643,7 +11645,7 @@ paths:
         - Routines
       operationId: listRoutineRuns
       summary: List a routine's runs
-      description: 'Return one page of the routine''s newest runs, newest first: how each ended and what started it. What a run said is not kept here: it is in the routine''s conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the routine''s runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine''s conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -12587,7 +12589,7 @@ paths:
         - Goals
       operationId: listGoalRuns
       summary: List a goal's runs
-      description: Return one page of the goal's newest runs, newest first, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: Return one page of the goal's runs, newest first, every run it ever had a page at a time, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth:
@@ -14784,7 +14786,7 @@ paths:
         - Approvals
       operationId: listApprovals
       summary: List a person's approvals
-      description: 'Return one page of the actions a person''s Bots asked them about before running: the ones still waiting, and the recent ones already decided, newest first, up to the last hundred. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the actions a person''s Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -14890,7 +14892,7 @@ paths:
         - Approvals
       operationId: listQuestions
       summary: List the questions a person's Bots asked
-      description: Return one page of the questions a person's Bots asked them and still wait on, newest first, up to the last hundred. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: 'Return one page of the questions a person''s Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -15336,13 +15338,14 @@ paths:
         - Approvals
       operationId: listConversationGrants
       summary: List what a person allowed for a conversation
-      description: Return one page of the person's "Allow for this conversation" answers still in force, in every conversation, newest first, up to the last hundred. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+      description: 'Return one page of the person''s "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
             - approvals:read
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/ConversationGrantConversation'
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -26516,7 +26519,7 @@ paths:
         - Approvals
       operationId: listConversationApprovals
       summary: List a person's approvals in one conversation
-      description: 'Return one page of the actions a person''s Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person''s whole list, which keeps only the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else''s conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the actions a person''s Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person''s whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else''s conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
@@ -30228,6 +30231,128 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/token-usage:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Token usage
+      operationId: getTokenUsage
+      summary: Read how many tokens were used
+      description: |-
+        Return how many tokens the organization's model calls used between two days, both included: the totals, the totals for each day, week or month (interval), and one page of groups (groupBy), largest first. Every model call OpenBot made for a Bot is counted, and every run a Bot reported its own usage for on AG-UI's RUN_FINISHED, the organization's own Bots and the Bots people connected alike. A run is never counted twice.
+
+        Days, weeks and months are UTC. A week starts on Monday. A period that begins before from or ends after to holds only the days the range includes.
+
+        Tokens are counted apart: inputTokens is the input that was neither read from nor written to a prompt cache, cacheReadTokens and cacheWriteTokens are the cached part, and outputTokens includes reasoningTokens. totalTokens is input, cache read, cache write and output added together. A count a provider did not report counts as 0, and unreportedRequests says how many requests reported nothing.
+
+        groupBy team counts a request in each team the person was in when it was made, so a person in two teams counts in both, and the teams' totals can add up to more than the organization's. A request whose person was in no team is in the group whose key is null, and so is a request with no person (OpenBot's own work), no Bot, or no model named, under its grouping.
+
+        Each period holds the totals of the five largest groups over the whole range (the first five of the first page) and otherTokens, the rest of the period's groups added together. A missing cursor starts at the largest group, and nextCursor null ends the list. A cursor belongs to the filters that made it.
+
+        An administrator may read everybody's. Anybody else may read only their own, by sending person=me; without it, they are refused.
+      security:
+        - webSession: []
+        - appOAuth:
+            - token-usage:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TokenUsageFrom'
+        - $ref: '#/components/parameters/TokenUsageTo'
+        - $ref: '#/components/parameters/TokenUsageInterval'
+        - $ref: '#/components/parameters/TokenUsageGroupBy'
+        - $ref: '#/components/parameters/TokenUsagePerson'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: How many tokens were used.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenUsageReport'
+              examples:
+                byPerson:
+                  $ref: '#/components/examples/TokenUsageReportExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/token-usage/export:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags:
+        - Token usage
+      operationId: exportTokenUsage
+      summary: Export token usage as CSV
+      description: 'Return the same usage as getTokenUsage, for the same days, interval and person, as one CSV file (RFC 4180): one row for each period, person, Bot, provider, model and the teams the person was in, oldest period first and the largest row first within a period. The file holds at most 50,000 rows; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the days exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. An administrator may export everybody''s. Anybody else may export only their own, with person=me.'
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth:
+            - token-usage:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TokenUsageFrom'
+        - $ref: '#/components/parameters/TokenUsageTo'
+        - $ref: '#/components/parameters/TokenUsageInterval'
+        - $ref: '#/components/parameters/TokenUsagePerson'
+      responses:
+        '200':
+          description: The usage as CSV, one header row and one row per period, person, Bot, provider, model and teams. The columns are periodStart, personId, personName, personEmail, teams (the team names, separated by semicolons), botId, botName, provider, model, requests, inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens, reasoningTokens and totalTokens. A person, Bot, provider or model that is not known is an empty cell.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            Content-Disposition:
+              description: An attachment named after the days it holds.
+              schema:
+                type: string
+              example: attachment; filename="token-usage-2026-11-07-to-2026-12-06.csv"
+            OpenBot-Export-Truncated:
+              description: 'Present only when more rows matched than the file holds: the number of rows it holds.'
+              schema:
+                type: integer
+                minimum: 1
+              example: 50000
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                periodStart,personId,personName,personEmail,teams,botId,botName,provider,model,requests,inputTokens,cacheReadTokens,cacheWriteTokens,outputTokens,reasoningTokens,totalTokens
+                2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-4-5,42,18200,96000,4100,12650,0,130950
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
 components:
   securitySchemes:
     webSession:
@@ -30359,6 +30484,7 @@ components:
             artifact-pages:write: Allow or refuse page artifacts a capability, and write page data, ask the model and run app actions for a page, as the signed-in person.
             bug-reports:read: Read the signed-in person's bug reports and download their files, and for an administrator every bug report in the organization.
             bug-reports:write: Report a bug as the signed-in person.
+            token-usage:read: Read how many tokens the signed-in person's model calls used, and for an administrator everybody's in the organization.
     apiKey:
       type: http
       scheme: bearer
@@ -30961,6 +31087,17 @@ components:
         maxLength: 200
         pattern: \S
       example: 1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f
+    ConversationGrantConversation:
+      name: conversationId
+      in: query
+      required: false
+      description: 'Only the answers given in this one conversation, by the thread its messages are in: the threadId each answer names. Left out, every conversation''s. A cursor belongs to the conversation it was given for, so changing it starts again without one.'
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
     ConversationGrantId:
       name: conversationGrantId
       in: path
@@ -31515,6 +31652,55 @@ components:
         minimum: 1
         maximum: 10000
       example: 1
+    TokenUsageFrom:
+      name: from
+      in: query
+      description: The first day counted, UTC, as YYYY-MM-DD. Leaving it out counts the 30 days that end on to.
+      schema:
+        type: string
+        format: date
+      example: '2026-11-07'
+    TokenUsageTo:
+      name: to
+      in: query
+      description: 'The last day counted, UTC, as YYYY-MM-DD: the whole day is included. Leaving it out counts up to today. From and to may be at most 366 days apart, and to may not be before from.'
+      schema:
+        type: string
+        format: date
+      example: '2026-12-06'
+    TokenUsageInterval:
+      name: interval
+      in: query
+      description: 'How long each period is: a day, a week starting on Monday, or a calendar month, all UTC.'
+      schema:
+        type: string
+        enum:
+          - day
+          - week
+          - month
+        default: day
+    TokenUsageGroupBy:
+      name: groupBy
+      in: query
+      description: 'What the groups are: each person, each team, each Bot or each model.'
+      schema:
+        type: string
+        enum:
+          - person
+          - team
+          - bot
+          - model
+        default: person
+    TokenUsagePerson:
+      name: person
+      in: query
+      description: 'Count one person''s usage only: me for the caller, or a person''s id (an administrator only). Leaving it out counts everybody''s, which only an administrator may read.'
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: me
   headers:
     PrivateNoStore:
       description: A Bot is private to the caller.
@@ -32461,6 +32647,7 @@ components:
         - narration
         - skin
         - proactive
+        - modelPicker
       properties:
         messageListEmphasis:
           $ref: '#/components/schemas/MessageListEmphasis'
@@ -32492,6 +32679,11 @@ components:
         proactive:
           $ref: '#/components/schemas/OnOff'
           description: Whether their Bots check in on their behalf at all. off stops every Bot's check-ins, whatever each Bot's own setting says.
+        modelPicker:
+          description: How the model picker offers models for them, on every device they sign in from. Null until they choose, when it offers Simplified. A client keeps the choice in the browser alone where a server answers without this.
+          oneOf:
+            - $ref: '#/components/schemas/ModelPicker'
+            - type: 'null'
         starterTourChannelId:
           type: string
           readOnly: true
@@ -32519,6 +32711,8 @@ components:
           $ref: '#/components/schemas/SkinId'
         proactive:
           $ref: '#/components/schemas/OnOff'
+        modelPicker:
+          $ref: '#/components/schemas/UpdateModelPicker'
     ApiKey:
       type: object
       description: An API key a person made. Never the key itself.
@@ -33000,6 +33194,9 @@ components:
         windowConnections:
           type: boolean
           description: Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.
+        hostTokenApps:
+          type: boolean
+          description: 'Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it.'
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -33013,6 +33210,9 @@ components:
               - microsoft
               - okta
               - apple
+        tokenUsage:
+          type: boolean
+          description: Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.
         hostedSignIn:
           type: boolean
           description: Whether people sign in through OpenBot by CopilotKit's own sign-in, with their account there. The sign-in starts at /api/auth/hosted/sign-in. Absent or false, people sign in only the ways authProviders and ssoConfigured say.
@@ -33165,7 +33365,10 @@ components:
           description: How many check-ins each Bot may run for one person in a day.
         modelSelection:
           type: boolean
-          description: Whether people may pick the model a built-in Bot answers on, per conversation.
+          deprecated: true
+          x-deprecation-date: '2026-12-07'
+          x-sunset: '2027-12-07'
+          description: 'Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team''s models, replaceTeamModels) instead.'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -34942,6 +35145,56 @@ components:
       properties:
         version:
           $ref: '#/components/schemas/ServiceTermsVersionId'
+    ModelPickerModeAnswer:
+      type: string
+      x-extensible-enum:
+        - auto
+        - all
+        - simplified
+      description: 'ModelPickerMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn''t know.'
+    ModelPickerManualModeAnswer:
+      type: string
+      x-extensible-enum:
+        - all
+        - simplified
+      description: 'ModelPickerManualMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn''t know.'
+    ModelPicker:
+      type: object
+      description: How the model picker offers models, as the person chose it.
+      required:
+        - mode
+        - manualMode
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerModeAnswer'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualModeAnswer'
+          description: The way last used with Auto off, which turning Auto off goes back to.
+    ModelPickerMode:
+      type: string
+      enum:
+        - auto
+        - all
+        - simplified
+      description: 'How the model picker offers models. auto: OpenBot picks, following the default model. all: every model and its thinking efforts. simplified: a slider of sizes on one provider.'
+    ModelPickerManualMode:
+      type: string
+      enum:
+        - all
+        - simplified
+      description: A way to choose with Auto off, all or simplified.
+    UpdateModelPicker:
+      type: object
+      description: How the model picker offers models, both halves at once.
+      additionalProperties: false
+      required:
+        - mode
+        - manualMode
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerMode'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualMode'
     CompanySignIn:
       type: object
       description: Whether a person must sign in through their company's identity provider to work in this organization, and how they can.
@@ -36283,7 +36536,7 @@ components:
         - trustedrouter
         - privatemode
         - openai-compatible
-      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
+      description: 'The AI provider OpenBot''s Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given. The list can grow: a client shows a provider it doesn''t know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.'
     AiConnectionLogin:
       type: string
       description: 'How OpenBot signs in to the provider. plan: the person''s Claude or ChatGPT plan (openai, anthropic). api-key: a key from the provider (openai, anthropic). endpoint: an address and, where it asks for one, a key (google, xai, trustedrouter, privatemode, openai-compatible). oauth: the person''s xAI or Cloudflare sign-in (xai, cloudflare). A Google sign-in (google, oauth) saved before Gemini took an API key only is still listed, with the problem sign-in-retired, and is never accepted again.'
@@ -36508,7 +36761,7 @@ components:
             - type: 'null'
     AiConnectionProvider:
       type: string
-      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
+      description: 'The AI provider OpenBot''s Bots run on. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person''s Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openai-compatible: any server that speaks OpenAI''s API, at an address given.'
       enum:
         - openai
         - anthropic
@@ -40078,7 +40331,7 @@ components:
           minLength: 1
           maxLength: 200
           pattern: \S
-          description: 'The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most once an hour.'
+          description: 'The schedule, as five cron fields: minute, hour, day of month, month, day of week. At most every 15 minutes.'
         timezone:
           type: string
           description: The IANA time zone the schedule is read in. UTC when absent.
@@ -52893,6 +53146,175 @@ components:
         sizeBytes:
           type: integer
           minimum: 1
+    TokenCounts:
+      type: object
+      description: How many tokens a set of requests used. A request is one model call, or one Bot run that reported its own usage, for each model it used.
+      required:
+        - requests
+        - unreportedRequests
+        - inputTokens
+        - cacheReadTokens
+        - cacheWriteTokens
+        - outputTokens
+        - reasoningTokens
+        - totalTokens
+      properties:
+        requests:
+          type: integer
+          format: int64
+          minimum: 0
+          description: How many requests there were.
+        unreportedRequests:
+          type: integer
+          format: int64
+          minimum: 0
+          description: How many of them reported no token counts at all, such as a Bot run whose Bot reported none.
+        inputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input tokens not read from or written to a prompt cache.
+        cacheReadTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input tokens read from a prompt cache.
+        cacheWriteTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input tokens written to a prompt cache.
+        outputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Output tokens, reasoning included.
+        reasoningTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The part of the output tokens a model spent reasoning.
+        totalTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input, cache read, cache write and output tokens added together.
+    TokenUsageGroupTotal:
+      type: object
+      description: One group's tokens in one period.
+      required:
+        - key
+        - totalTokens
+      properties:
+        key:
+          type:
+            - string
+            - 'null'
+          description: The group's key, as in groups.
+        totalTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Its total tokens in the period.
+    TokenUsagePeriod:
+      type: object
+      description: One day, week or month.
+      required:
+        - start
+        - totals
+        - groups
+        - otherTokens
+      properties:
+        start:
+          type: string
+          format: date
+          description: 'The period''s first day, UTC: the day, the Monday of the week, or the first of the month, even where from is later.'
+        totals:
+          $ref: '#/components/schemas/TokenCounts'
+        groups:
+          type: array
+          description: The five largest groups over the whole range, in the order of groups, each with its total tokens in this period, 0 included.
+          items:
+            $ref: '#/components/schemas/TokenUsageGroupTotal'
+        otherTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The total tokens of every other group in this period, added together.
+    TokenUsageGroup:
+      type: object
+      description: One person, team, Bot or model, and the tokens it used.
+      required:
+        - key
+        - name
+        - people
+        - totals
+      properties:
+        key:
+          type:
+            - string
+            - 'null'
+          description: 'The person''s id, the team''s id, the Bot''s id or the model, as the provider named it. Null: no person (OpenBot''s own work), no team, no Bot, or no model named.'
+        name:
+          type: string
+          description: 'What to call it: the person''s name, the team''s or Bot''s name as it is now, or the model. A person, team or Bot that is gone is named by its key.'
+        email:
+          type:
+            - string
+            - 'null'
+          description: The person's email, for a person who is still here. Null for anything else.
+        provider:
+          type:
+            - string
+            - 'null'
+          description: The model's provider, for a model a provider named. Null for anything else.
+        people:
+          type: integer
+          minimum: 0
+          description: How many people the group's requests were for.
+        totals:
+          $ref: '#/components/schemas/TokenCounts'
+    TokenUsageReport:
+      type: object
+      description: How many tokens were used between two days.
+      required:
+        - from
+        - to
+        - people
+        - totals
+        - periods
+        - groups
+        - nextCursor
+      properties:
+        from:
+          type: string
+          format: date
+          description: The first day counted.
+        to:
+          type: string
+          format: date
+          description: The last day counted.
+        people:
+          type: integer
+          minimum: 0
+          description: How many people used tokens in the range.
+        totals:
+          $ref: '#/components/schemas/TokenCounts'
+        periods:
+          type: array
+          description: Every day, week or month in the range, oldest first, empty ones included.
+          items:
+            $ref: '#/components/schemas/TokenUsagePeriod'
+        groups:
+          type: array
+          description: One page of groups, largest total first.
+          items:
+            $ref: '#/components/schemas/TokenUsageGroup'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: The next page of groups, or null after the last.
   responses:
     InvalidRequest:
       description: A parameter is malformed.
@@ -61992,6 +62414,7 @@ components:
         narration: null
         skin: openbot
         proactive: 'on'
+        modelPicker: null
     ApiKeyPageLast:
       summary: Every key the person made, on one page.
       value:
@@ -67793,3 +68216,80 @@ components:
       value:
         partNumber: 3
         sizeBytes: 1048576
+    TokenUsageReportExample:
+      value:
+        from: '2026-12-01'
+        to: '2026-12-02'
+        people: 2
+        totals:
+          requests: 60
+          unreportedRequests: 1
+          inputTokens: 24000
+          cacheReadTokens: 120000
+          cacheWriteTokens: 6000
+          outputTokens: 18000
+          reasoningTokens: 2000
+          totalTokens: 168000
+        periods:
+          - start: '2026-12-01'
+            totals:
+              requests: 40
+              unreportedRequests: 1
+              inputTokens: 16000
+              cacheReadTokens: 80000
+              cacheWriteTokens: 4000
+              outputTokens: 12000
+              reasoningTokens: 1500
+              totalTokens: 112000
+            groups:
+              - key: user_8f2c
+                totalTokens: 90000
+              - key: user_19ab
+                totalTokens: 22000
+            otherTokens: 0
+          - start: '2026-12-02'
+            totals:
+              requests: 20
+              unreportedRequests: 0
+              inputTokens: 8000
+              cacheReadTokens: 40000
+              cacheWriteTokens: 2000
+              outputTokens: 6000
+              reasoningTokens: 500
+              totalTokens: 56000
+            groups:
+              - key: user_8f2c
+                totalTokens: 40000
+              - key: user_19ab
+                totalTokens: 16000
+            otherTokens: 0
+        groups:
+          - key: user_8f2c
+            name: Ada Lovelace
+            email: ada@example.com
+            provider: null
+            people: 1
+            totals:
+              requests: 45
+              unreportedRequests: 1
+              inputTokens: 18000
+              cacheReadTokens: 90000
+              cacheWriteTokens: 4500
+              outputTokens: 17500
+              reasoningTokens: 1500
+              totalTokens: 130000
+          - key: user_19ab
+            name: Grace Hopper
+            email: grace@example.com
+            provider: null
+            people: 1
+            totals:
+              requests: 15
+              unreportedRequests: 0
+              inputTokens: 6000
+              cacheReadTokens: 30000
+              cacheWriteTokens: 1500
+              outputTokens: 500
+              reasoningTokens: 500
+              totalTokens: 38000
+        nextCursor: null

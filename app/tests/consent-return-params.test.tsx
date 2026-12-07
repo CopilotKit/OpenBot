@@ -14,6 +14,7 @@ import { Route as ConnectedAccountRoute } from "@/routes/_authed/_app/connection
 import { Route as AdminAppRoute } from "@/routes/_authed/admin/plugins/$key";
 import { ME_PATH } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
+import { answerBotsPage } from "./bots-list-server";
 import {
   confirmationResponse,
   connectionPage,
@@ -109,6 +110,9 @@ function install() {
     if (path.endsWith("/disconnect-preview"))
       return disconnectPreviewResponse({ siblings: [], unanswered: 0 });
     if (path.endsWith("/confirm")) return confirmationResponse(true);
+    // No Bots: the app page's grants have nobody to list.
+    const bots = answerBotsPage(input, init, []);
+    if (bots) return bots;
     return json({ connections: [], grants: [], nextCursor: null });
   }) as typeof fetch;
 }

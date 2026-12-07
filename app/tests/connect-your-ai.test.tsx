@@ -3180,6 +3180,8 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           const tab = chooser.getByRole("tab", { name: "Use an API key" });
           if (body.provider !== "google") await tab.click();
           else expect(await tab.count()).toBe(0);
+          // A key alone: the picker offers every model the provider lists once it's connected.
+          expect(await chooser.getByLabel("Model name").count()).toBe(0);
           await chooser.getByLabel(label).fill("sk-typed-key");
           await chooser.getByRole("button", { name: "Connect" }).click();
           await chooser.getByRole("status").waitFor();
@@ -3188,6 +3190,90 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         } finally {
           await page.close();
         }
+      }
+    }, 120_000);
+
+  /*
+   * ATAI'S REPORT: adding Google asked for a model name above the key, which read as picking the one
+   * model you get. The server lists every model at a named provider's address and the picker offers
+   * them all, as it does for an OpenAI or Anthropic key, so a named provider asks for its key alone.
+   * The connection still names a model, the one a run uses when nobody picked: the preset's, or,
+   * where the provider's key is being replaced, the one it already named, so nothing else changes.
+   * Only an address of the person's own asks for a model by name.
+   */
+  for (const engine of engines)
+    test(`a named provider's key asks for no model name, in ${engine}`, async () => {
+      const server = new FakeServer("none", true);
+      server.list = [
+        connectedEntry("google", "endpoint", "gemini-2.5-pro", true),
+      ];
+      const page = await open(
+        "/onboarding?step=ai",
+        server,
+        engine,
+        "light",
+        WIDE,
+      );
+      try {
+        await heading(page, "Connect your AI");
+        const chooser = page.locator("[data-ai-chooser]");
+        const presets: [RegExp, string, boolean][] = [
+          [/^Google Gemini/, "Google Gemini API key", false],
+          [/^xAI/, "xAI API key", true],
+          [/^TrustedRouter/, "TrustedRouter API key", false],
+          [/^Privatemode AI/, "Privatemode AI API key", false],
+        ];
+        for (const [name, label, tabs] of presets) {
+          const row = chooser.getByRole("button", { name });
+          await row.click();
+          if (tabs)
+            await chooser.getByRole("tab", { name: "Use an API key" }).click();
+          await chooser.getByLabel(label).waitFor();
+          expect(await chooser.getByLabel("Model name").count()).toBe(0);
+          expect(await chooser.getByLabel("Address").count()).toBe(0);
+          await chooser.getByLabel(label).fill("sk-typed-key");
+          await chooser.getByRole("button", { name: "Connect" }).click();
+          await row.getByRole("img", { name: "Connected" }).waitFor();
+        }
+        expect(server.connects).toEqual([
+          {
+            provider: "google",
+            login: "endpoint",
+            baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/",
+            // Replaced: the model it already named stays its default.
+            model: "gemini-2.5-pro",
+            apiKey: "sk-typed-key",
+          },
+          {
+            provider: "xai",
+            login: "endpoint",
+            baseUrl: "https://api.x.ai/v1",
+            model: "grok-4.7",
+            apiKey: "sk-typed-key",
+          },
+          {
+            provider: "trustedrouter",
+            login: "endpoint",
+            baseUrl: "https://api.trustedrouter.com/v1",
+            model: "anthropic/claude-sonnet-5.5",
+            apiKey: "sk-typed-key",
+          },
+          {
+            provider: "privatemode",
+            login: "endpoint",
+            baseUrl: "https://proxyless-api.privatemode.ai/v1",
+            model: "glm-latest",
+            apiKey: "sk-typed-key",
+          },
+        ]);
+
+        // An address of the person's own still asks which model it serves.
+        await chooser
+          .getByRole("button", { name: /^Any OpenAI-compatible endpoint/ })
+          .click();
+        await chooser.getByLabel("Model name").waitFor();
+      } finally {
+        await page.close();
       }
     }, 120_000);
 

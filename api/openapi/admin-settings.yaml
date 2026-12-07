@@ -1379,6 +1379,16 @@ components:
             connectSharedApp and authorizeAction), so OpenBot embedded in
             another app's page can open the sign-in in a window of its own and
             stay where it is. Absent from a server older than it.
+        hostTokenApps:
+          type: boolean
+          description: >-
+            Whether an administrator can mark a server added by its address to
+            be reached as the signed-in person through the app OpenBot is part
+            of (hostToken on replaceApp): embedded sign-in is set up and the
+            deployment has the key it signs its assertions with
+            (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint
+            only where it is true. An organization that requires single sign-on
+            still refuses it. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -1388,6 +1398,12 @@ components:
           items:
             type: string
             enum: [google, microsoft, okta, apple]
+        tokenUsage:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps how many tokens its model calls used,
+            and answers getTokenUsage and exportTokenUsage. Absent or false,
+            it keeps no token counts.
         hostedSignIn:
           type: boolean
           description: >-
@@ -1713,7 +1729,15 @@ components:
           description: How many check-ins each Bot may run for one person in a day.
         modelSelection:
           type: boolean
-          description: Whether people may pick the model a built-in Bot answers on, per conversation.
+          deprecated: true
+          x-deprecation-date: 2026-12-07
+          x-sunset: 2027-12-07
+          description: >-
+            Deprecated, and it changes nothing: people can always pick the
+            model a built-in Bot answers on, per conversation. A value sent is
+            saved and read back, and has no effect. To limit which models
+            people may pick, set modelAllowlist (or a team's models,
+            replaceTeamModels) instead.
     AppsSetting:
       type: object
       description: >-

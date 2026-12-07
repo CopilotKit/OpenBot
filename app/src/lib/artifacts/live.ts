@@ -55,6 +55,28 @@ export function noteArtifactRenamed(
 }
 
 /**
+ * An artifact was pinned or unpinned for the person, as a Bot's pin drawn in the conversation names
+ * it. Its record and every list it is in are read again, so an open viewer's Pin and Unpin and the
+ * Artifacts page's Pinned list match at once.
+ *
+ * Does nothing when the app already shows it that way, or has never read the artifact, so the cards
+ * drawn again on a reload don't read everything again.
+ */
+export function noteArtifactPinned(
+  queryClient: QueryClient,
+  event: { artifactId: string; pinned: boolean },
+): void {
+  const known = queryClient.getQueryData<Artifact>(
+    artifactKeys.detail(event.artifactId),
+  );
+  if (!known || known.pinned === event.pinned) return;
+  void queryClient.invalidateQueries({
+    queryKey: artifactKeys.detail(event.artifactId),
+  });
+  void queryClient.invalidateQueries({ queryKey: artifactKeys.lists() });
+}
+
+/**
  * How often an open viewer asks whether a newer version landed. The artifact's socket says when
  * who may see it changes, not when it is saved, so a save by a Bot in another conversation, or by
  * a person elsewhere, is found by asking.

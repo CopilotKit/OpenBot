@@ -1200,6 +1200,29 @@ export const GetPreferencesResponse = zod
       .describe(
         "Whether their Bots check in on their behalf at all. off stops every Bot's check-ins, whatever each Bot's own setting says.",
       ),
+    modelPicker: zod
+      .union([
+        zod
+          .object({
+            mode: zod
+              .string()
+              .describe(
+                "ModelPickerMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn't know.",
+              ),
+            manualMode: zod
+              .string()
+              .describe(
+                "The way last used with Auto off, which turning Auto off goes back to.",
+              ),
+          })
+          .describe(
+            "How the model picker offers models, as the person chose it.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "How the model picker offers models for them, on every device they sign in from. Null until they choose, when it offers Simplified. A client keeps the choice in the browser alone where a server answers without this.",
+      ),
     starterTourChannelId: zod
       .string()
       .optional()
@@ -1289,6 +1312,19 @@ export const UpdatePreferencesBody = zod
         "How OpenBot looks. openbot is OpenBot as it is without a skin.",
       ),
     proactive: zod.enum(["on", "off"]).optional(),
+    modelPicker: zod
+      .object({
+        mode: zod
+          .enum(["auto", "all", "simplified"])
+          .describe(
+            "How the model picker offers models. auto: OpenBot picks, following the default model. all: every model and its thinking efforts. simplified: a slider of sizes on one provider.",
+          ),
+        manualMode: zod
+          .enum(["all", "simplified"])
+          .describe("A way to choose with Auto off, all or simplified."),
+      })
+      .optional()
+      .describe("How the model picker offers models, both halves at once."),
   })
   .describe(
     "The preferences to change. At least one; the rest stay as they are.",
@@ -1365,6 +1401,29 @@ export const UpdatePreferencesResponse = zod
       .enum(["on", "off"])
       .describe(
         "Whether their Bots check in on their behalf at all. off stops every Bot's check-ins, whatever each Bot's own setting says.",
+      ),
+    modelPicker: zod
+      .union([
+        zod
+          .object({
+            mode: zod
+              .string()
+              .describe(
+                "ModelPickerMode as the server answers it. The list can grow: a client keeps the mode it has for one it doesn't know.",
+              ),
+            manualMode: zod
+              .string()
+              .describe(
+                "The way last used with Auto off, which turning Auto off goes back to.",
+              ),
+          })
+          .describe(
+            "How the model picker offers models, as the person chose it.",
+          ),
+        zod.null(),
+      ])
+      .describe(
+        "How the model picker offers models for them, on every device they sign in from. Null until they choose, when it offers Simplified. A client keeps the choice in the browser alone where a server answers without this.",
       ),
     starterTourChannelId: zod
       .string()

@@ -465,7 +465,7 @@ export function BotsPanel({
       title="Bots"
     >
       <SidebarContent className="scroll-fade-b px-2 pb-2">
-        <InputGroup className="h-9 rounded-lg bg-background text-sm">
+        <InputGroup className="bg-background text-sm">
           <InputGroupInput
             aria-label="Search Bots"
             onChange={(event) => setSearch(event.target.value)}

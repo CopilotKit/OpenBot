@@ -22,6 +22,7 @@ import { ProviderLogo } from "./brand-logo";
 import { Icon, Notice, PrimaryButton, Row, Rows, Text } from "./components";
 import { IconCheck, IconChevronLeft } from "./icons";
 import {
+  asksForModel,
   connectionInput,
   type KeyForm,
   PHONE_PROVIDERS,
@@ -293,7 +294,7 @@ export function TextLink({
   );
 }
 
-/** The provider's fields: an address and a model for an endpoint of the person's own, a model for any endpoint, and the key. */
+/** The provider's fields: an address and a model for an endpoint of the person's own, and the key. */
 function KeyFields({
   provider,
   form,
@@ -325,13 +326,11 @@ function KeyFields({
           </Description>
         </TextField>
       ) : null}
-      {provider.login === "endpoint" ? (
+      {asksForModel(provider) ? (
         <TextField>
           <Label>Model name</Label>
           <Input
-            placeholder={
-              provider.preset?.model ?? "The name the server knows it by"
-            }
+            placeholder="The name the server knows it by"
             value={form.model}
             onChangeText={(model) => onChange({ ...form, model })}
             autoCapitalize="none"

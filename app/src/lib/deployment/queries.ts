@@ -64,6 +64,12 @@ export type DeploymentCapabilities = {
    * (lib/plugins/consent-tab.ts). Absent from a server older than it.
    */
   windowConnections?: boolean;
+  /**
+   * Whether an admin can mark a server added by its address to be reached as the signed-in person
+   * through the app OpenBot is part of (`hostToken` on replaceApp): embedded sign-in with the key
+   * OpenBot signs its assertions with. Absent from a server older than it.
+   */
+  hostTokenApps?: boolean;
   transcription?: boolean;
   voice?: boolean;
   /** Whether a Bot can run inside OpenBot, with no address of its own. */
@@ -129,6 +135,12 @@ export type DeploymentCapabilities = {
    * operations answer 404: a screen shows nothing about them and doesn't ask.
    */
   managedWindowsComputers?: boolean;
+  /**
+   * Whether this OpenBot keeps how many tokens its model calls used: Admin's Usage and a person's
+   * own in Settings are drawn only then. False from a server that doesn't say, which answers no
+   * report, so a newer app never asks an older server for one.
+   */
+  tokenUsage?: boolean;
 };
 
 /**
@@ -419,6 +431,8 @@ export function deploymentCapabilitiesQueryOptions() {
           body.runHistoryByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowConnections: body.windowConnections === true,
+        hostTokenApps: body.hostTokenApps === true,
+        tokenUsage: body.tokenUsage === true,
       };
     },
   });

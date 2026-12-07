@@ -14,8 +14,8 @@ paths:
       summary: List a person's approvals
       description: >-
         Return one page of the actions a person's Bots asked them about before
-        running: the ones still waiting, and the recent ones already decided,
-        newest first, up to the last hundred. What an action was called with is
+        running, newest first: every one still waiting, however old, and the
+        last hundred besides, decided or not. What an action was called with is
         cut short for showing, with values that look like secrets masked. Only
         the person themselves may read them. A missing cursor starts at the
         first page and nextCursor null ends the list.
@@ -130,9 +130,9 @@ paths:
       summary: List the questions a person's Bots asked
       description: >-
         Return one page of the questions a person's Bots asked them and still
-        wait on, newest first, up to the last hundred. Only the person
-        themselves may read them. A missing cursor starts at the first page and
-        nextCursor null ends the list.
+        wait on, newest first: every one, however many there are, a page at a
+        time. Only the person themselves may read them. A missing cursor starts
+        at the first page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [approvals:read]
@@ -598,15 +598,17 @@ paths:
       summary: List what a person allowed for a conversation
       description: >-
         Return one page of the person's "Allow for this conversation" answers
-        still in force, in every conversation, newest first, up to the last
-        hundred. One ends when the person turns it off or deletes its
-        conversation. Only the person themselves may read them. A missing cursor
-        starts at the first page and nextCursor null ends the list.
+        still in force, newest first: every one, however many there are, in
+        every conversation, or with conversationId in that one conversation. One
+        ends when the person turns it off or deletes its conversation. Only the
+        person themselves may read them. A missing cursor starts at the first
+        page and nextCursor null ends the list.
       security:
         - webSession: []
         - appOAuth: [approvals:read]
         - apiKey: []
       parameters:
+        - $ref: '#/components/parameters/ConversationGrantConversation'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -741,7 +743,8 @@ paths:
         Return one page of the actions a person's Bots asked them about in one
         of their conversations, however long ago: the ones still waiting and
         every one already decided, newest first. Unlike the person's whole list,
-        which keeps only the last hundred, this reaches every approval the
+        which keeps what still waits and the last hundred, this reaches every
+        approval the
         conversation has, so an old conversation can still show what the person
         answered. What an action was called with is cut short for showing, with
         values that look like secrets masked. Only the person themselves may
@@ -2804,6 +2807,21 @@ components:
       description: >-
         The conversation, by the thread its messages are in: the threadId an
         approval's action names.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    ConversationGrantConversation:
+      name: conversationId
+      in: query
+      required: false
+      description: >-
+        Only the answers given in this one conversation, by the thread its
+        messages are in: the threadId each answer names. Left out, every
+        conversation's. A cursor belongs to the conversation it was given for,
+        so changing it starts again without one.
       schema:
         type: string
         minLength: 1

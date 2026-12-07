@@ -83,12 +83,24 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.",
       ),
+    hostTokenApps: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it.",
+      ),
     durableHistory: zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
     authProviders: zod
       .array(zod.enum(["google", "microsoft", "okta", "apple"]))
       .describe("The social sign-ins offered, by id."),
+    tokenUsage: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.",
+      ),
     hostedSignIn: zod
       .boolean()
       .optional()
@@ -420,7 +432,7 @@ export const GetOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -601,7 +613,7 @@ export const UpdateOrganizationSettingsBody = zod
       .boolean()
       .optional()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -749,7 +761,7 @@ export const UpdateOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
