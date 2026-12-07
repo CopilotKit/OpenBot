@@ -71,7 +71,7 @@ export const KIND_LABEL: Record<TriggerKind, string> = {
   email: "Email",
   slack: "Slack",
 };
-const KIND_ICON: Record<TriggerKind, typeof IconWebhook> = {
+export const KIND_ICON: Record<TriggerKind, typeof IconWebhook> = {
   webhook: IconWebhook,
   github: IconBrandGithub,
   linear: IconListCheck,

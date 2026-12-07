@@ -1,0 +1,67 @@
+{
+  "search": {
+    "release": "1.2.11",
+    "question": "what's the difference between a routine and a goal",
+    "results": [
+      {
+        "id": "docs/routines.md#the-box",
+        "document": "Routines",
+        "headings": ["Creating one", "The box"],
+        "passage": "A routine records the goal it runs (`routines.goal_id`): the `goalId` passed to `create_routine`, `update_routine` or\n`POST /api/v2/organizations/{organizationId}/routines` (as the New routine screen does), else the goal whose id its instruction names,\nelse the goal its firing first runs with `run_goal`. Never a goal its instruction only mentions. A routine made\nbefore 0.3.3 (`goal_by_title`) is read from its instruction, by the goal's id or its whole title in\nquotes. See `routineRunsGoal`.\n\nIts tools are OpenBot's own code, so the server brings the saved list up to date with the running\nrelease at every start, before it gives them out: a tool a release renames, rewords or adds reaches an\nexisting installation without anybody pressing Refresh. A start where nothing changed writes nothing.\n\nThe routine belongs to whoever asked for it and runs as them. See\nWho a routine runs as.",
+        "link": "https://github.com/CopilotKit/OpenBot/blob/v1.2.11/docs/routines.md#the-box"
+      },
+      {
+        "id": "docs/routines.md#one-list",
+        "document": "Routines",
+        "headings": ["One list"],
+        "passage": "Routines, goals and check-ins are one list, on each Bot's Routines page (`/bots//routines`) and,\nfor every Bot at once, on Routines in the main menu (`/routines`). A goal is a routine with an\noutcome to reach. A check-in is a routine that only tells you. They stay three stores on the server\n(routines, goals in `responsibilities`, check-ins in `proactive` settings), and the page reads all\nthree and draws them together (`app/src/lib/routines/merged.ts`).",
+        "link": "https://github.com/CopilotKit/OpenBot/blob/v1.2.11/docs/routines.md#one-list"
+      },
+      {
+        "id": "docs/routines.md#creating-one",
+        "document": "Routines",
+        "headings": ["Creating one"],
+        "passage": "- **The box**, on Routines in the main menu. See The box.\n- **New routine.** A Bot's Routines page has **New routine**, and the box's **Finish** opens it\n  when a sentence needs more; either opens one screen (`/routines/new`). It asks, in order: **Bot**,\n  **What to do**, **It should** (Act for you or Only tell you), **Starts** (On a schedule, When\n  something happens, or Now, once), **Done when** (optional), **Posts in**, and **Name**. It does\n  not ask whether you want a routine, a goal or a check-in; the answers decide: `planRoutine`\n  (`app/src/lib/routines/plan.ts`) turns them into a plan, and `createFromPlanMutationOptions`\n  writes it:\n  - Act on a schedule with nothing in Done when is a routine\n    (`POST /api/v2/organizations/{organizationId}/routines`, which writes it exactly as\n    `create_routine` does).\n  - Act on a schedule with an outcome is a goal that ends when met, plus a routine that runs it.\n  - Act when something happens is a goal with that subscription.\n  - Now, once is a goal, run at once.\n  - Only tell you is a check-in, with **How often** in place of Starts and Done when. It is offered\n    only while an admin allows check-ins.",
+        "link": "https://github.com/CopilotKit/OpenBot/blob/v1.2.11/docs/routines.md#creating-one"
+      },
+      {
+        "id": "docs/how-openbot-works.md#open-decisions",
+        "document": "How OpenBot works",
+        "headings": ["Open decisions"],
+        "passage": "- **A goal with several starts.** Today a goal can have several triggers and a routine that runs it.\n  Here that is one routine with several starts. Check it against goals people have made.\n- **Storage for routines.** Routines, goals and check-ins are three systems today. This page unifies\n  what a person sees. Whether the storage merges is a separate decision.\n- **One editor for skills.** A skill you wrote, a skill you taught and a skill OpenBot proposed each\n  open in their own editor today. They are one list; whether they become one editor is not decided.\n- **The vault in the team edition.** An admin's shared credentials are Admin → Vault, apart from\n  your own. Whether they become the \"everyone\" scope of one vault is not decided.",
+        "link": "https://github.com/CopilotKit/OpenBot/blob/v1.2.11/docs/how-openbot-works.md#open-decisions"
+      },
+      {
+        "id": "docs/architecture.md#what-started-a-run",
+        "document": "Architecture",
+        "headings": ["What started a run"],
+        "passage": "| `initiator_kind` | `initiator_id`         | What it means                                          |\n| ---------------- | ---------------------- | ------------------------------------------------------ |\n| `person`         | none                   | Somebody was in the room: the writer said so, or a person signed in the request the row was written in. |\n| `deployment`     | none                   | The deployment itself, at start-up or refusing a caller it could not identify. |\n| `routine`        | the routine's id       | A schedule fired it, as its owner, with nobody there.   |\n| `responsibility` | the goal's id          | One of a Bot's goals was triggered, as its owner, with nobody there. The value keeps the goal's code name. |\n| `memory`         | the memory source's id | Memory read a connected app to import facts, as the source's owner. |\n| `handoff`        | the Bot that handed on | Another Bot asked for this, on the person's behalf.     |\n| `directory`      | `scim`                 | A company's directory added, changed or removed a person. |",
+        "link": "https://github.com/CopilotKit/OpenBot/blob/v1.2.11/docs/architecture.md#what-started-a-run"
+      }
+    ],
+    "page": 1,
+    "pages": 5,
+    "note": "Page 1 of 5. For the next 5 results, call again with the same question and page 2."
+  },
+  "section": {
+    "release": "1.2.11",
+    "results": [],
+    "section": {
+      "id": "docs/approvals.md#what-an-admin-can-close",
+      "document": "Approvals",
+      "headings": ["What an admin can close"],
+      "text": "In the team edition, **Admin → Approvals → Actions that ask first** sets each kind for everybody:\n\n| Setting | What members see |\n| --- | --- |\n| **Members choose** (the default) | Allow once, Allow for this conversation, Always allow here, Deny. |\n| **Ask every time** | Allow once and Deny only. What members allowed before for that kind stops applying. |\n| **Members do it themselves** | The card says it is theirs to do, with **I did it myself** and **Don't do it**. The Bot never does it. |\n\nA team rule that asks or hands off also beats anything a member allowed, saved or for the\nconversation. Turning **Let members set personal rules** off turns off members' conversation answers\ntoo. Each change is on the audit trail.\n\nYou are asked once. A Bot OpenBot runs is told that OpenBot asks before these, so it doesn't put\nits own approval card in front of OpenBot's (`ASKING_GUIDANCE` in `shared/bot-prompt.ts`). A tool\nits app marks destructive can be called anything, so its description, as the Bot is offered it, also\nsays that OpenBot asks before it runs on anything that was already there, and not on what the Bot\nmade in this conversation (`DESTRUCTIVE_TOOL_NOTE`). A remote Bot is told the same for\nthe apps and tools OpenBot gives it, and told to ask you itself before one of its own tools does\nsomething that cannot be undone, because its own tools don't go through this policy\n(`BROUGHT_BOT_ASKING_GUIDANCE`).\n\nThey are recognized by what the action is called, never by what it carries. A document that says\n\"delete the old draft\", a note about a purchase, or an email draft addressed to someone is an\nordinary change. In an app's tool name the action is its first verb, so a word that only names what\nit acts on doesn't count: marking a comment as spam, bookmarking or liking a post, editing a\ncomment, cancelling a scheduled send, listing archived mail or reading archive settings, or a\nrequest sent with the web's POST method (`STRIPE_POST_V1_PLANS_OVERVIEW`). A button counts when its\nlabel starts with the action (\"Delete\", \"Yes, delete\"), so opening a folder called Sent, a tab called\nPosts or a list called Shared with me is browsing.\n\nArchive asks as deleting because some apps call their delete that: HubSpot deletes a contact with\n`HUBSPOT_ARCHIVE_CONTACT`, and Gmail's archive takes mail out of the inbox. Unarchive is not archiving.\n\nAn app can also say a tool destroys something, whatever it is named: an MCP server with the tool's\n`destructiveHint` annotation, Composio with the same tag, and Arcade with its `destructive` flag.\nOpenBot records that when it lists the app's tools (`destructive` on `mcp_tools`), and such a tool\nasks as deleting does. Composio tags `HUBSPOT_ARCHIVE_CONTACT` this way. An action a broker says\nnothing about (no flag from Arcade, no label from Composio) is not destructive: it is an ordinary\nchange, which asks only when Extra vigilant or a rule says so.",
+      "link": "https://github.com/CopilotKit/OpenBot/blob/v1.2.11/docs/approvals.md#what-an-admin-can-close",
+      "part": 1,
+      "parts": 1
+    }
+  },
+  "none": {
+    "release": "1.2.11",
+    "question": "xyzzy plugh frobnicate",
+    "results": [],
+    "page": 1,
+    "pages": 0,
+    "note": "Nothing in OpenBot's docs matches this. Say the docs don't cover it, and don't answer from memory. For how to do something on OpenBot's screens, call how_do_i."
+  }
+}
