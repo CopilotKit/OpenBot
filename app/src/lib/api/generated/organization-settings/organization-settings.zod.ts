@@ -426,7 +426,7 @@ export const GetOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -607,7 +607,7 @@ export const UpdateOrganizationSettingsBody = zod
       .boolean()
       .optional()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
@@ -755,7 +755,7 @@ export const UpdateOrganizationSettingsResponse = zod
     modelSelection: zod
       .boolean()
       .describe(
-        "Whether people may pick the model a built-in Bot answers on, per conversation.",
+        "Deprecated, and it changes nothing: people can always pick the model a built-in Bot answers on, per conversation. A value sent is saved and read back, and has no effect. To limit which models people may pick, set modelAllowlist (or a team's models, replaceTeamModels) instead.",
       ),
   })
   .describe(
