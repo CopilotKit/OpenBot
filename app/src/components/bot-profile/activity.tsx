@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import {
   IconArrowsExchange,
   type IconBell,
@@ -47,10 +47,11 @@ import {
   cancelFollowUpMutationOptions,
   stopHandoffMutationOptions,
 } from "@/lib/bot-lifecycle/mutations";
-import type {
-  ActivityItem,
-  ActivityKind,
-  BotActivity,
+import {
+  type ActivityItem,
+  type ActivityKind,
+  type BotActivity,
+  botCompletedActivityPagesQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
 import { conversationTitle } from "@/lib/channels/label";
 import { channelListQueryOptions } from "@/lib/channels/queries";
@@ -225,7 +226,12 @@ export function ActivityRow({
  * state, its routines and its check-ins, put together by `groupActivity`. The Activity page draws
  * these groups and the Bot page's row to it counts them, so the two never disagree.
  */
-function useActivityGroups(agentId: string, boardAbove = false) {
+function useActivityGroups(
+  agentId: string,
+  boardAbove = false,
+  /** Finished work read past the activity's newest with Show more, newest first. */
+  moreFinished: readonly ActivityItem[] = [],
+) {
   const activity = useBotActivity(agentId);
   const taskList = useQuery(taskListQueryOptions());
   const channels = useInfiniteQuery(channelListQueryOptions());
@@ -268,7 +274,7 @@ function useActivityGroups(agentId: string, boardAbove = false) {
   );
   const groups = activity.data
     ? groupActivity({
-        activity: activity.data,
+        activity: withMoreFinished(activity.data, moreFinished),
         tasks: orderTasks(
           (taskList.data ?? []).filter((task) => task.agentId === agentId),
           (channelId) => channel(channelId)?.busy === true,
@@ -288,6 +294,54 @@ function useActivityGroups(agentId: string, boardAbove = false) {
     groups,
     scheduleOf,
     pending: activity.isPending || taskList.isPending,
+  };
+}
+
+/** The activity with the finished work read past its newest added after it, each item once. */
+function withMoreFinished(
+  activity: BotActivity,
+  moreFinished: readonly ActivityItem[],
+): BotActivity {
+  if (moreFinished.length === 0) return activity;
+  const listed = new Set(activity.completed.map((item) => item.id));
+  return {
+    ...activity,
+    completed: [
+      ...activity.completed,
+      ...moreFinished.filter((item) => !listed.has(item.id)),
+    ],
+  };
+}
+
+/**
+ * The finished work past the newest the activity holds, read a page at a time when the person asks
+ * for it with Show more. `offered` is whether there is any: the activity's `completedNextCursor` is
+ * a cursor only when there is more, and an OpenBot from before it sends none, so nothing is offered.
+ */
+function useMoreFinished(agentId: string, after: string | null | undefined) {
+  const [asked, setAsked] = useState(false);
+  const pages = useInfiniteQuery({
+    ...botCompletedActivityPagesQueryOptions(agentId, after ?? ""),
+    enabled: asked && typeof after === "string",
+  });
+  const items = asked
+    ? (pages.data?.pages.flatMap((page) => page.completed) ?? [])
+    : [];
+  return {
+    items,
+    // Still offered after a page failed, so the person can try again.
+    offered:
+      typeof after === "string" &&
+      (!asked || pages.isPending || pages.hasNextPage || pages.isError),
+    loading:
+      asked &&
+      (pages.isPending || pages.isFetchingNextPage || pages.isRefetching),
+    error: asked ? pages.error : null,
+    showMore: () => {
+      if (!asked) setAsked(true);
+      else if (!pages.data) void pages.refetch();
+      else void pages.fetchNextPage();
+    },
   };
 }
 
@@ -487,6 +541,10 @@ export function BotActivitySections({
   /** The Needs you board sits above, so tasks and what the Bot asked are not listed twice. */
   boardAbove?: boolean;
 }) {
+  const more = useMoreFinished(
+    agentId,
+    useBotActivity(agentId).data?.completedNextCursor,
+  );
   const {
     activity,
     taskList,
@@ -496,7 +554,11 @@ export function BotActivitySections({
     groups,
     pending,
     scheduleOf,
-  } = useActivityGroups(agentId, boardAbove);
+  } = useActivityGroups(agentId, boardAbove, more.items);
+  // Show more goes under the last group of finished work, where older finished work lands.
+  const lastFinished = groups
+    .filter((group) => FINISHED_GROUPS.has(group.id))
+    .at(-1)?.id;
   const bots = useQuery(agentListQueryOptions());
   const blocked = useCheckInsBlocked();
   if (pending || activity.isPending) return null;
@@ -580,9 +642,64 @@ export function BotActivitySections({
               </>
             ) : null}
           </PageRows>
+          {group.id === lastFinished ? (
+            <MoreFinished
+              error={more.error}
+              loading={more.loading}
+              offered={more.offered}
+              onShowMore={more.showMore}
+            />
+          ) : null}
         </PageSection>
       ))}
       <BotActionsSection agentId={agentId} />
+    </>
+  );
+}
+
+/** The groups finished work is listed in: older finished work lands in one of these. */
+const FINISHED_GROUPS: ReadonlySet<ActivityGroup["id"]> = new Set([
+  "done",
+  "stopped",
+  "failed",
+]);
+
+/**
+ * Show more, under the finished work: only while the server says there is more, as on Admin's
+ * People and Teams, and what went wrong when a page couldn't be read.
+ */
+function MoreFinished({
+  error,
+  loading,
+  offered,
+  onShowMore,
+}: {
+  error: unknown;
+  loading: boolean;
+  offered: boolean;
+  onShowMore: () => void;
+}) {
+  return (
+    <>
+      {offered ? (
+        <Button
+          className="mt-4"
+          disabled={loading}
+          onClick={onShowMore}
+          size="sm"
+          variant="outline"
+        >
+          {loading ? "Loading…" : "Show more"}
+        </Button>
+      ) : null}
+      {error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          {loadFailure(
+            error,
+            "Couldn't load more of this Bot's finished work. Try again in a moment.",
+          )}
+        </p>
+      ) : null}
     </>
   );
 }
