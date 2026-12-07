@@ -492,12 +492,13 @@ function serve(
         )
       )
         return noContent();
+      // The Bots read by id (readBots) are a read, though a POST.
+      const bots = answerBotsList(input, init, { visible: [scout, fuse] });
+      if (bots) return bots;
       if (method !== "GET")
         return (
           approvalWriteResponse(input, init) ?? Response.json({ ok: true })
         );
-      const bots = answerBotsList(input, init, { visible: [scout, fuse] });
-      if (bots) return bots;
       const apps = answerAppsApi(input, init, plugins);
       if (apps) return apps;
       const waiting = answerBotAttention(input, init, {

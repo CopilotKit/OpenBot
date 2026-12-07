@@ -107,15 +107,19 @@ function freshClient() {
 test("the Bots roster lists the Bots the API returns, read at the API's address", async () => {
   const view = draw(freshClient());
 
-  // The spec's own example Bot, served by the generated mock.
-  const row = (await view.findByText("General Assistant")).closest("a");
-  expect(row?.getAttribute("href")).toBe("/bots/general-assistant");
-
-  const bots = requests.filter((line) => line.includes("bots?"));
-  expect(bots).toContain("GET /api/v2/organizations/default/bots?limit=100");
-  expect(bots).toContain(
-    "GET /api/v2/organizations/default/bots?hidden=true&limit=100",
+  // The spec's own example Bot, served by the generated mock for each section the roster asks for.
+  const [first] = await view.findAllByText("General Assistant");
+  expect(first?.closest("a")?.getAttribute("href")).toBe(
+    "/bots/general-assistant",
   );
+
+  // Each section's first page, and the hidden Bots' first page: never the whole list read to the end.
+  const bots = requests.filter((line) => line.includes("bots?"));
+  for (const group of ["pinned", "mine", "shared", "included"])
+    expect(bots).toContain(
+      `GET /api/v2/organizations/default/bots?group=${group}`,
+    );
+  expect(bots).toContain("GET /api/v2/organizations/default/bots?hidden=true");
   // What each Bot has waiting on the person is the API's too.
   expect(requests).toContain(
     "GET /api/v2/organizations/default/people/me/bot-attention?limit=100",

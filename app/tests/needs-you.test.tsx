@@ -188,9 +188,11 @@ function serving() {
       ? pathOf(input)
       : String(input);
     const method = init?.method ?? "GET";
-    if (method !== "GET") sent.push({ method, path });
-    if (method === "GET" && readsHeld) await readsHeld;
-    if (method !== "GET" && refusing) return problem(409, refusing);
+    // readBots is a read with its ids in a body, not something the person did.
+    const reading = method === "GET" || path.endsWith("/bots/read");
+    if (!reading) sent.push({ method, path });
+    if (reading && readsHeld) await readsHeld;
+    if (!reading && refusing) return problem(409, refusing);
     if (method === "GET" && failing.has(path))
       // The API refuses with a problem document; the routes not yet in it with `{ error }`.
       return path.startsWith(ORGANIZATION_PATH)

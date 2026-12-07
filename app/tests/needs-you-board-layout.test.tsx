@@ -176,6 +176,9 @@ async function answer(
     status: 200,
     body: JSON.stringify(value),
   });
+  // The Bots on the board, read by id (readBots): a read, though a POST.
+  if (method === "POST" && path.endsWith("/bots/read"))
+    return json({ bots: [BOT] });
   if (method !== "GET") return json({});
   if (path === TASKS) return json({ tasks: TASK_LIST, nextCursor: null });
   if (path === CONVERSATIONS_PATH) return json(conversationPage([]));
