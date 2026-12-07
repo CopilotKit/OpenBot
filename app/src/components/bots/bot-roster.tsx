@@ -314,11 +314,15 @@ function SearchResults({
     );
   return (
     <>
+      {/*
+       * Straight under the search box, as Teams' results are: a section with no heading only left
+       * its gap, an empty band between the box and the first match.
+       */}
       {shown.length ? (
-        <PageSection>
+        <>
           <RosterRows agents={shown} byId={byId} />
           <ShowMore pages={[found]} section="Bots that match" />
-        </PageSection>
+        </>
       ) : null}
       {hiddenOnes.length ? (
         <PageSection title="Hidden">
