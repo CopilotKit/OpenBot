@@ -400,7 +400,12 @@ const reasonRows: Record<LocalReason, ReadinessRow> = {
     "retry",
   ),
   "eula-declined": blocked("The license agreement was declined."),
-  "release-unavailable": blocked(unavailableHere),
+  // The CLI could not get the release it installs (`release_unavailable`), as when its chart or
+  // images could not be downloaded: no stack was created, and Retry asks again.
+  "release-unavailable": blocked(
+    "OpenBot couldn't download the version of its services it needs. Check your connection, then Retry.",
+    "retry",
+  ),
   "feature-disabled": blocked(unavailableHere),
   "unsupported-platform": blocked(unavailableHere),
   "incompatible-release": blocked(unavailableHere),
