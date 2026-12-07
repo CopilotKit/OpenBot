@@ -754,6 +754,50 @@ mod connected_ipc {
         }
     }
 
+    /**
+    Signed in through the relay, quit, and opened again (an update relaunches the same way): the
+    window is back on the relay at the same origin, trusted as OpenBot's, so the webview still has
+    what the app kept there. A sign-in again while it shows keeps it too. Before, every launch, and
+    every relay started again, listened at a new port: a new origin, with nothing the app had kept
+    (the model picker back on its first mode after an update, 1.2.12).
+    */
+    #[test]
+    fn the_relay_keeps_its_origin_through_a_sign_in_again_and_a_quit_and_relaunch() {
+        let address = window_stand_in(WindowStand::new(false));
+        let shell = Connected::new();
+        let (_browser, _opened) = approving_browser();
+        let connect = |shell: &Connected| {
+            shell
+                .ask_with(
+                    SETUP,
+                    "connect_to_openbot",
+                    serde_json::json!({ "address": address }),
+                )
+                .expect("connected")
+        };
+        let showing = |shell: &Connected| {
+            let origin = desktop_connected::relay_origin(shell.handle()).expect("the relay");
+            let at = shell.window.url().unwrap();
+            assert_eq!(at.origin().ascii_serialization(), origin);
+            assert_eq!(window_page(shell.handle(), &at), WindowPage::OwnedApp);
+            origin
+        };
+        connect(&shell);
+        let origin = showing(&shell);
+
+        connect(&shell);
+        assert_eq!(showing(&shell), origin, "signed in again");
+
+        // Quit, and the next launch on the same files and the same sign-in.
+        desktop_connected::stop_relay(shell.handle());
+        let next = Connected::new();
+        desktop_connected::use_for_test(next.handle(), shell.config.clone(), shell.store.clone());
+        next.ask(SETUP, "show_connected").expect("shown");
+        assert_eq!(showing(&next), origin, "opened again");
+        assert_eq!(shell.config_files(), ["connection.json", "relay.json"]);
+        desktop_connected::stop_relay(next.handle());
+    }
+
     /// What put the first screen up again, the choice on record still connected.
     #[derive(Clone, Copy, Debug)]
     enum ShownAgainBy {
