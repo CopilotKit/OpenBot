@@ -38,6 +38,9 @@ const PAIRS: [Token, Token[], number][] = [
   ["sidebar-accent-foreground", ["sidebar-accent", "sidebar"], TEXT],
   ["ring", ["background"], NON_TEXT],
   ["ring", ["card"], NON_TEXT],
+  // A button's ring is drawn outside it, on whatever it stands on: a dialog, a muted row.
+  ["ring", ["popover"], NON_TEXT],
+  ["ring", ["muted"], NON_TEXT],
   ["sidebar-ring", ["sidebar"], NON_TEXT],
 ];
 
