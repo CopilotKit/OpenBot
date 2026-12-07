@@ -19,6 +19,7 @@ import {
   artifactShareAsk,
 } from "./artifacts/tools";
 import { OFFER_CHECK_IN_TOOL } from "./check-in-offer";
+import { CURRENT_TIME_TOOL } from "./clock";
 import { SHOW_APP_ACCESS_TOOL } from "./connect-prompt";
 import { GENERATE_IMAGE_TOOL } from "./generate-image";
 import {
@@ -1113,6 +1114,12 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Checked app access",
     answersTheModel: true,
   },
+  // The time now, which a Bot reads before judging what is due or new on a long run.
+  [CURRENT_TIME_TOOL]: {
+    running: "Checking the time",
+    done: "Checked the time",
+    answersTheModel: true,
+  },
   [SEARCH_TOOLS]: {
     running: "Looking for a tool",
     done: "Looked for a tool",
@@ -1497,6 +1504,13 @@ const OWN_TOOLS: Record<string, OwnTool> = {
     done: "Noted a declined request",
   },
 };
+
+/**
+ * Every name the table above has words for: each tool OpenBot offers a Bot, and some names it reads
+ * that others offer. `shared/tests/own-tool-namespace.test.ts` holds a new one to OpenBot's own
+ * namespace.
+ */
+export const OWN_TOOL_NAMES: readonly string[] = Object.keys(OWN_TOOLS);
 
 /** One of OpenBot's own tools in words, or null for any other name. */
 export function ownToolLabel(name: string, running = false): string | null {

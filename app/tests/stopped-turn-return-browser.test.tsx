@@ -511,7 +511,7 @@ const go = (page: Page, to: string) =>
  */
 async function settled(page: Page) {
   await composer(page);
-  await page.getByText(PROMISE).waitFor({ timeout: 15_000 });
+  await page.getByText(PROMISE).first().waitFor({ timeout: 15_000 });
   // Past the join's deadline, its replay, the history read and the server's answer on the run.
   await sleep(4_000);
 }
@@ -555,7 +555,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
           try {
             await page.goto(`${origin}${HERE}?quietMs=400&theme=${theme}`);
             await send(page, ASKED);
-            await page.getByText(PROMISE).waitFor({ timeout: 15_000 });
+            await page.getByText(PROMISE).first().waitFor({ timeout: 15_000 });
 
             // The person goes to start another conversation while the Bot works.
             await go(page, "/channel/new");
@@ -644,7 +644,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await send(page, ASKED);
-        await page.getByText(PROMISE).waitFor({ timeout: 15_000 });
+        await page.getByText(PROMISE).first().waitFor({ timeout: 15_000 });
         await go(page, "/channel/new");
         await page.getByText("Somewhere else in OpenBot").waitFor();
         await sleep(4_500);

@@ -303,8 +303,10 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         // Away through the hosted sign-in and back, opened again from nothing.
         await opened;
         const readsBefore = openbot.searched.length;
+        // Signed in again, and the held removal done: the success notice, not an error's or the
+        // bare "signed in again" one, whatever its words.
         await page
-          .getByText("You're signed in again, and that's done.")
+          .locator('[data-slot="toast"][data-type="success"]')
           .first()
           .waitFor();
         expect(new URL(page.url()).pathname).toBe(PAGE);

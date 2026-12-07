@@ -515,12 +515,11 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
       test(`to take over, on a phone: the Computer gives way to the card, and opens again when asked, in ${engine}, ${theme}`, async () => {
         const page = await asking("takeOver", engine, theme, PHONE);
         try {
+          // The card's own Take control is what says the Bot is asking, not the sentence beside it.
           const takeOver = card(page).getByRole("button", {
             name: "Take control",
           });
-          await card(page)
-            .getByText("The Bot needs you.")
-            .waitFor({ timeout: 20_000 });
+          await takeOver.waitFor({ timeout: 20_000 });
           // Long enough for a Computer opening itself to have opened.
           await page.waitForTimeout(1_500);
           await shoot(page, `computer-panel-take-over-${engine}-${theme}-390`);
@@ -597,7 +596,7 @@ describe.skipIf(!asked)("a Bot asking something of the person", () => {
         const page = await asking("takeOver", engine, theme, WIDE);
         try {
           await card(page)
-            .getByText("The Bot needs you.")
+            .getByRole("button", { name: "Take control" })
             .waitFor({ timeout: 20_000 });
           const pane = page.locator('[data-slot="detail-pane"]');
           await pane

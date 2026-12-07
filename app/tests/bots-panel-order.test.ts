@@ -222,15 +222,20 @@ test("reading a conversation marks it read under its Bots as well, and a rename 
   }>(channelKeys.byBot("a"))?.pages[0]?.channels[0];
   expect(row?.lastReadAt).not.toBeNull();
 
-  for (const made of [
-    renameChannelMutationOptions(client),
-    deleteChannelMutationOptions(client),
-  ]) {
+  // Each with the variables its write was made with, as TanStack Query hands them over.
+  for (const [made, variables] of [
+    [renameChannelMutationOptions(client), { channelId: "c1", title: "Seeds" }],
+    [deleteChannelMutationOptions(client), "c1"],
+  ] as const) {
     client.setQueryData(channelKeys.byBot("b"), {
       pages: [{ channels: [], nextCursor: null }],
       pageParams: [""],
     });
-    await (made.onSuccess as unknown as (() => unknown) | undefined)?.();
+    await (
+      made.onSuccess as unknown as
+        | ((data: undefined, variables: unknown) => unknown)
+        | undefined
+    )?.(undefined, variables);
     expect(client.getQueryState(channelKeys.byBot("b"))?.isInvalidated).toBe(
       true,
     );

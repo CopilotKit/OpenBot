@@ -1,3 +1,9 @@
+import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import type { AuditEvent } from "@/components/audit/audit-cells";
+import {
+  type ReplayRow,
+  ReplayRows,
+} from "@/components/boundaries/dry-run-changes";
 import {
   IconDeviceDesktop,
   IconFolder,
@@ -7,12 +13,6 @@ import {
   IconTrash,
   IconUsers,
 } from "@/components/icons";
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import type { AuditEvent } from "@/components/audit/audit-cells";
-import {
-  type ReplayRow,
-  ReplayRows,
-} from "@/components/boundaries/dry-run-changes";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { botLabels as namesOf, inRowOrder } from "@/lib/agents/owners";
+import { inRowOrder, botLabels as namesOf } from "@/lib/agents/owners";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import type {
   ApprovalBacktest,
@@ -33,8 +33,8 @@ import type {
 } from "@/lib/approval-rules/queries";
 import type { RuleRowProblem } from "@/lib/approval-rules/translate";
 import { type ApprovalRuleInput, BEHAVIOUR_LABELS } from "@/lib/approvals";
-import { LabelSelect } from "./rules";
 import { failureSaid } from "@/lib/load-failure";
+import { LabelSelect } from "./rules";
 
 /** More than this is not one description's worth; the server refuses it too. */
 export const MAX_RULES = 8;

@@ -652,7 +652,8 @@ describe.skipIf(!asked)("the Artifacts page and full screen", () => {
       await page.waitForFunction(
         () => new URL(location.href).searchParams.get("artifact") === null,
       );
-      await page.getByText("Deleted “Q3 launch plan”").waitFor();
+      // Said done by a success notice, whatever its words; the list below is what shows it went.
+      await page.locator('[data-slot="toast"][data-type="success"]').waitFor();
       await page.waitForFunction(
         (left) =>
           document.querySelectorAll("[data-slot=artifact-tile]").length ===

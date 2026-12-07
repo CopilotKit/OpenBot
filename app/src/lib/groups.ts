@@ -17,12 +17,14 @@ import type {
   ConversationMessage,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import {
   type AgentChannel,
   channelKeys,
   channelOf,
 } from "@/lib/channels/queries";
 import type { SentFile } from "@/lib/computers/sent-file";
+import { inBackground } from "@/lib/in-background";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -228,8 +230,59 @@ export function sendGroupMessageMutationOptions(
         { fallback: "Your message could not be sent to the group." },
       );
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    /*
+     * THE MESSAGE IS IN THE TRANSCRIPT FROM THE MOMENT IT IS SENT, as Claude and ChatGPT draw a sent
+     * message, and "Thinking" with it (`awaitingFirstReply`). It used to appear only once the server
+     * had taken it and the transcript had been read again: two round trips after Send, with the box
+     * already empty. Written here under the id the server stores it under, so the line read back
+     * takes its place without a move (TanStack Query's optimistic update through the cache).
+     */
+    onMutate: async (input) => {
+      const key = groupKeys.detail(channelId);
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<GroupConversation>(key);
+      if (before)
+        queryClient.setQueryData<GroupConversation>(key, {
+          ...before,
+          messages: [
+            ...before.messages,
+            {
+              id: input.id,
+              channelId,
+              ownerUserId:
+                queryClient.getQueryData<AuthenticatedUser>(
+                  authKeys.currentUser(),
+                )?.id ?? "",
+              agentId: null,
+              text: input.text,
+              status: "completed",
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        });
+    },
+    /*
+     * Not sent: taken off again, and only it, so a read that landed meanwhile keeps what it brought.
+     * Its words go back in the box, with why above it.
+     */
+    onError: (_error, input) => {
+      queryClient.setQueryData<GroupConversation>(
+        groupKeys.detail(channelId),
+        (now) =>
+          now && {
+            ...now,
+            messages: now.messages.filter((line) => line.id !== input.id),
+          },
+      );
+    },
+    // Read again behind the screen, which already shows the message (`in-background.ts`).
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: groupKeys.detail(channelId),
+        }),
+      );
+    },
   });
 }
 
@@ -245,38 +298,110 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
       );
       return channelOf(made.conversation);
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    /*
+     * Not waited for. A returned invalidation holds the mutation until every conversation list is
+     * read again (TanStack Query waits on what `onSuccess` returns), and the group's first message
+     * was sent only after that: a round trip, or a long list's every page, between Send and the Bots
+     * starting. The lists catch up beside the send.
+     */
+    onSuccess: (made) => {
+      queryClient.setQueryData(channelKeys.detail(made.id), made);
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      );
+    },
   });
 }
 
-/** Add a person who has signed in here to a group this person is in. */
+/** The writes that add a person to one group, and those that take one out, read by its list. */
+export const groupMemberWriteKeys = {
+  add: (channelId: string) => ["groups", channelId, "add"] as const,
+  remove: (channelId: string) => ["groups", channelId, "remove"] as const,
+};
+
+/** A person being added, as the typeahead found them. */
+export type GroupPersonToAdd = {
+  userId: string;
+  email: string;
+  name: string | null;
+};
+
+/**
+ * Add a person who has signed in here to a group this person is in.
+ *
+ * IN THE LIST FROM THE PRESS, AND SAID TO BE ON THE WAY until the server has added them: the row is
+ * drawn at once (TanStack Query's optimistic update through the cache) and its line says "Adding…"
+ * while the write is out (`groupMemberWriteKeys.add`), so nobody reads them as in the group before
+ * the server says so. A refusal takes that row out again, and only it, and the dialog says why. The
+ * group is read again behind the screen either way.
+ */
 export function addGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const key = groupKeys.detail(channelId);
   return mutationOptions({
-    mutationFn: async (email: string) => {
+    mutationKey: groupMemberWriteKeys.add(channelId),
+    mutationFn: async (person: GroupPersonToAdd) => {
       await addConversationMember(
         organizationId(),
         channelId,
-        { email },
+        { email: person.email },
         once(),
         { fallback: "That person could not be added." },
       );
     },
-    // So the list of people shows them straight away.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    onMutate: async (person) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now &&
+          (now.people.some((one) => one.userId === person.userId)
+            ? now
+            : {
+                ...now,
+                people: [...now.people, { ...person, creator: false }],
+              }),
+      );
+    },
+    onError: (_error, person) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.filter((one) => one.userId !== person.userId),
+          },
+      );
+    },
+    // Read again once the last add in flight is settled, so a read can't take a later one's row away.
+    onSettled: () => {
+      if (
+        queryClient.isMutating({
+          mutationKey: groupMemberWriteKeys.add(channelId),
+        }) === 1
+      )
+        inBackground(queryClient.invalidateQueries({ queryKey: key }));
+    },
   });
 }
 
-/** Leave a group, or (its creator) take someone else out of it. */
+/**
+ * Leave a group, or (its creator) take someone else out of it.
+ *
+ * STILL IN THE LIST UNTIL THE SERVER HAS TAKEN THEM OUT: until then they still read the whole
+ * conversation, so their row stays, its button waiting (`groupMemberWriteKeys.remove`). They leave
+ * the list on the server's answer, and the group and the conversation lists are read again behind
+ * the screen. A refusal leaves the row as it was, and the dialog says why.
+ */
 export function removeGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const key = groupKeys.detail(channelId);
   return mutationOptions({
+    mutationKey: groupMemberWriteKeys.remove(channelId),
     mutationFn: async (userId: string) => {
       await removeConversationMember(
         organizationId(),
@@ -286,12 +411,21 @@ export function removeGroupMemberMutationOptions(
         { fallback: "That person could not be removed." },
       );
     },
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: groupKeys.detail(channelId),
-        }),
+    onSuccess: (_done, userId) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.filter((one) => one.userId !== userId),
+          },
+      );
+    },
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: key }),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-      ]),
+      );
+    },
   });
 }

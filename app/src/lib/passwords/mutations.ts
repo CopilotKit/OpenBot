@@ -16,18 +16,35 @@ import {
 } from "@/lib/api/generated/sign-in-requests/sign-in-requests";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
-import { ME, notServedHere, passwordKeys, type SignInRequest } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import {
+  ME,
+  notServedHere,
+  passwordKeys,
+  type SavedLogin,
+  type SignInRequest,
+} from "./queries";
 
 const FALLBACK = "The sign-in could not be completed";
 /** What the model is told when the server refused a sign-in request without saying why. */
 const NOT_MADE = "The sign-in request could not be made.";
 
-const invalidate = (queryClient: QueryClient) =>
-  queryClient.invalidateQueries({ queryKey: passwordKeys.all });
+/**
+ * Read the sign-ins and the saved logins again, behind the screen. Never waited for: each write
+ * here is done when the server answers, and what it answered is already drawn (`show`).
+ */
+const refresh = (queryClient: QueryClient) =>
+  inBackground(queryClient.invalidateQueries({ queryKey: passwordKeys.all }));
 
 /** The request as the answer left it, shown at once rather than at the next poll. */
 const show = (queryClient: QueryClient) => (request: SignInRequest) =>
   queryClient.setQueryData(passwordKeys.signIn(request.id), request);
+
+/** Every delete of one saved login, so each row of the Vault can tell its own delete from another's. */
+export const deleteSavedLoginMutationKey = [
+  ...passwordKeys.logins(),
+  "delete",
+] as const;
 
 /** What every write carries: a key of its own, and the sentence a person reads if it fails unsaid. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -59,7 +76,7 @@ export function submitSignInMutationOptions(queryClient: QueryClient) {
         )
       ).signInRequest,
     onSuccess: show(queryClient),
-    onSettled: () => invalidate(queryClient),
+    onSettled: () => refresh(queryClient),
   });
 }
 
@@ -78,7 +95,7 @@ export function submitSignInCodeMutationOptions(queryClient: QueryClient) {
         )
       ).signInRequest,
     onSuccess: show(queryClient),
-    onSettled: () => invalidate(queryClient),
+    onSettled: () => refresh(queryClient),
   });
 }
 
@@ -97,7 +114,7 @@ export function confirmSavedLoginMutationOptions(queryClient: QueryClient) {
         )
       ).signInRequest,
     onSuccess: show(queryClient),
-    onSettled: () => invalidate(queryClient),
+    onSettled: () => refresh(queryClient),
   });
 }
 
@@ -106,7 +123,11 @@ export function takeOverSignInMutationOptions(queryClient: QueryClient) {
     mutationFn: async (id: string) =>
       (await takeOverSignIn(organizationId(), ME, id, once(), said))
         .signInRequest,
-    onSuccess: () => invalidate(queryClient),
+    // The request as the server left it, at once; everything else read again behind it.
+    onSuccess: (request) => {
+      show(queryClient)(request);
+      refresh(queryClient);
+    },
   });
 }
 
@@ -115,7 +136,11 @@ export function finishSignInMutationOptions(queryClient: QueryClient) {
     mutationFn: async (id: string) =>
       (await finishSignIn(organizationId(), ME, id, once(), said))
         .signInRequest,
-    onSuccess: () => invalidate(queryClient),
+    // The request as the server left it, at once; everything else read again behind it.
+    onSuccess: (request) => {
+      show(queryClient)(request);
+      refresh(queryClient);
+    },
   });
 }
 
@@ -124,18 +149,45 @@ export function cancelSignInMutationOptions(queryClient: QueryClient) {
     mutationFn: async (id: string) =>
       (await cancelSignIn(organizationId(), ME, id, once(), said))
         .signInRequest,
-    onSuccess: () => invalidate(queryClient),
+    // The request as the server left it, at once; everything else read again behind it.
+    onSuccess: (request) => {
+      show(queryClient)(request);
+      refresh(queryClient);
+    },
   });
 }
 
+/**
+ * Delete one saved login. The row leaves when the server has deleted it, never before: until then
+ * the login can still be offered in a sign-in form, so its row stays, its own delete switched off
+ * (`deleteSavedLoginMutationKey`, read per row). The answer is the delete done, so the login comes
+ * off the list at once and the list is read again behind the screen, not waited for: the row used
+ * to stay a second round trip, for every page of the list to be read again.
+ */
 export function deleteSavedLoginMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: deleteSavedLoginMutationKey,
     mutationFn: async (loginId: string) => {
       await deleteSavedLogin(organizationId(), ME, loginId, once(), {
         fallback: "Could not delete that password",
       });
     },
-    onSuccess: () => invalidate(queryClient),
+    onSuccess: async (_done, loginId) => {
+      // A read already on its way would draw the login back.
+      await queryClient.cancelQueries({ queryKey: passwordKeys.logins() });
+      queryClient.setQueryData<{
+        passwordManager: boolean;
+        logins: SavedLogin[];
+      }>(
+        passwordKeys.logins(),
+        (data) =>
+          data && {
+            ...data,
+            logins: data.logins.filter((login) => login.id !== loginId),
+          },
+      );
+      refresh(queryClient);
+    },
   });
 }
 
@@ -165,8 +217,8 @@ export function purgeSavedLoginsMutationOptions(queryClient: QueryClient) {
         throw error;
       }
     },
-    // The admin's own saved logins may be among them.
-    onSuccess: () => invalidate(queryClient),
+    // The admin's own saved logins may be among them. The screen draws the answer itself.
+    onSuccess: () => refresh(queryClient),
   });
 }
 

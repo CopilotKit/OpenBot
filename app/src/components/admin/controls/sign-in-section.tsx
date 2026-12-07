@@ -41,20 +41,22 @@ export function SignInSection({
   const words = identityProviderWords(organizationOnly, hosted);
   return (
     <ControlsSection description={words.signInDescription} title="Sign-in">
-      {({ data, setSetting, saving }) => (
+      {({ data, setSetting, savingSetting, pressed }) => (
         <PageRows>
           <Item size="sm">
             <ItemContent>
               <ItemTitle>Require SSO</ItemTitle>
+              {/* What is in force, as the server last said: never claimed before it is so. */}
               <ItemDescription>
                 {data.settings.ssoRequired ? words.ssoOn : words.ssoOff}
               </ItemDescription>
             </ItemContent>
             <ItemActions>
+              {/* The pressed value at once, dimmed until the server has changed it. */}
               <Switch
                 aria-label="Require SSO"
-                checked={data.settings.ssoRequired}
-                disabled={saving}
+                checked={pressed("ssoRequired") ?? data.settings.ssoRequired}
+                disabled={savingSetting("ssoRequired")}
                 onCheckedChange={(checked) =>
                   setSetting("ssoRequired", checked)
                 }

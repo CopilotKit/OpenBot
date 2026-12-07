@@ -508,10 +508,14 @@ function Install({
   const short = downloads?.state === "short";
   const install = async () => {
     setChecking(true);
-    // The person chose this computer: its downloads start now, and look at the disk first.
-    await startDownloads?.();
-    const now = await earlyDownloadsMeasured();
-    setChecking(false);
+    let now: Awaited<ReturnType<typeof earlyDownloadsMeasured>>;
+    try {
+      // The person chose this computer: its downloads start now, and look at the disk first.
+      await startDownloads?.();
+      now = await earlyDownloadsMeasured();
+    } finally {
+      setChecking(false);
+    }
     if (now?.state !== "short") onInstall();
   };
   return (
@@ -521,7 +525,8 @@ function Install({
         disabled={short || checking}
         onClick={() => void install()}
       >
-        Install
+        {/* Looking at the disk can take up to half a minute on a slow one. */}
+        {checking ? "Checking…" : "Install"}
       </button>
       <p className="install-time">
         Setup takes 1 to 10 minutes, depending on your internet speed.

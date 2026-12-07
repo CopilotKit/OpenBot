@@ -17,9 +17,10 @@ import { test } from "./renderer-crash";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
- * orb's own color at its upper right, like a phone ringing. It was an orange dot at the end of the
+ * orb's own color at its upper left, like a phone ringing. It was an orange dot at the end of the
  * Bot's row. In the Conversations panel a conversation with something new in it says so the same
- * way, on its Bot's smaller orb, where it was a dot too.
+ * way, on its Bot's smaller orb, where it was a dot too. And one a routine spoke in last has a small
+ * clock drawn inside its orb, and nothing outside it.
  *
  * Rendered in a real browser, because what matters is what a person sees: that the arcs are drawn
  * where they should be, clear of the orb and never over it, with the surface between them and
@@ -110,13 +111,27 @@ const READ = {
   lastReadAt: "2026-11-20T08:00:00.000Z",
 };
 
+/** Travel's conversation, where its routine spoke last, and unread. */
+const ROUTINE = {
+  ...CONVERSATION,
+  id: "c-3",
+  agentIds: ["travel"],
+  threadId: "t-c-3",
+  lastMessageAt: "2026-11-20T09:30:00.000Z",
+  summary: "Flights for next week",
+  lastMessage: "Flights for next week",
+  lastMessageAgentId: "travel",
+  lastTurnInitiator: "routine",
+  lastReadAt: "2026-11-20T09:00:00.000Z",
+};
+
 /** What the server answers: a person of a company's own OpenBot with the Bots above. */
 function answer(path: string, search: URLSearchParams): unknown {
   switch (path) {
     case `${ORGANIZATION}/conversations`: {
       const botId = search.get("botId");
       return conversationPage(
-        [CONVERSATION, READ].filter(
+        [CONVERSATION, ROUTINE, READ].filter(
           (each) => !botId || each.agentIds.includes(botId),
         ),
       );
@@ -338,16 +353,18 @@ const MARGIN = 7;
 /**
  * Where on a 24px orb to look, as an angle clockwise from twelve o'clock and a distance from the
  * orb's middle, in CSS pixels. The orb's edge is 12 out; the near arc's line runs from 14.25 to
- * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at half past one (45°).
+ * 15.25 and the far one's from 17.25 to 17.75, each over a sweep centred at about twenty past ten
+ * (310°). Where they were, at half past one (45°), and the orb's other sides are bare.
  */
 const POINTS = {
-  near: [45, 14.75],
-  far: [45, 17.5],
-  gap: [45, 13.1],
-  between: [45, 16.25],
-  left: [270, 14.75],
+  near: [310, 14.75],
+  far: [310, 17.5],
+  gap: [310, 13.1],
+  between: [310, 16.25],
+  upperRight: [45, 14.75],
+  right: [90, 14.75],
   below: [180, 14.75],
-  lowerLeft: [225, 14.75],
+  lowerRight: [135, 14.75],
   surface: [270, 18.5],
 } as const;
 
@@ -462,10 +479,11 @@ async function calling(
       !bareAt(seen.far, seen.surface) &&
       contrast(seen.far, seen.surface) < contrast(seen.near, seen.surface),
     clear: bareAt(seen.gap, seen.surface) && bareAt(seen.between, seen.surface),
-    upperRight:
-      bareAt(seen.left, seen.surface) &&
+    upperLeft:
+      bareAt(seen.upperRight, seen.surface) &&
+      bareAt(seen.right, seen.surface) &&
       bareAt(seen.below, seen.surface) &&
-      bareAt(seen.lowerLeft, seen.surface),
+      bareAt(seen.lowerRight, seen.surface),
     standsOut: contrast(seen.near, seen.surface) >= STANDS_OUT,
   };
 }
@@ -496,7 +514,7 @@ const THEMES = ["light", "dark"] as const;
 describe.skipIf(!asked)(
   "a Bot waiting on the person, in the Bots panel",
   () => {
-    test("its orb wears two arcs of its own color at its upper right, clear of the orb, that stand out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
+    test("its orb wears two arcs of its own color at its upper left, clear of the orb, that stand out on an orb of every color, in light and dark; a Bot with nothing waiting has none, and no row has a dot", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -523,7 +541,7 @@ describe.skipIf(!asked)(
                 near: true,
                 far: true,
                 clear: true,
-                upperRight: true,
+                upperLeft: true,
                 standsOut: true,
               });
             }
@@ -558,9 +576,12 @@ describe.skipIf(!asked)(
 
     /*
      * Opening a Bot answers nothing that waits on the person, so its arcs stay while it is open. Its
-     * conversations under it have no orb of their own, so the unread one keeps its dot.
+     * conversations under it have no orb of their own, so the unread one says it with the same arcs,
+     * coming out of its title at the first letter's upper-left corner, in the dot's color:
+     * clear of the letter (a W, square at its top-left, the closest a letter comes), of the Bot's
+     * guide line and of the row above, and standing out from the surface.
      */
-    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it keeps its dot", async () => {
+    test("the arcs stay while the Bot is open and after it closes; its unread conversation under it has the arcs at its title's corner", async () => {
       for (const [engine, browser] of engines) {
         for (const theme of THEMES) {
           const page = await open(browser, { theme });
@@ -586,18 +607,130 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperRight: true,
+              upperLeft: true,
               standsOut: true,
             });
-            const unreadDots = await panel(page)
-              .locator(
-                '[data-slot="bot-conversation-row"] [data-slot="unread-dot"]',
-              )
-              .count();
-            expect({ engine, theme, unreadDots }).toEqual({
+            const rows = panel(page).locator(
+              '[data-slot="bot-conversation-row"]',
+            );
+            const row = rows.filter({ hasText: "Which vendors to shortlist" });
+            // From the guide line to past the title's first letters, and from a little above the row
+            // to the title's foot, in CSS pixels.
+            const where = await row.evaluate((row) => {
+              const title = row.querySelector("[data-slot=unread-arcs] + span");
+              const guide = row.closest(".border-l");
+              if (!title || !guide) return null;
+              const t = title.getBoundingClientRect();
+              return {
+                titleLeft: t.left,
+                guideLeft: guide.getBoundingClientRect().left,
+                rowTop: row.getBoundingClientRect().top,
+                bottom: t.bottom,
+              };
+            });
+            if (!where) throw new Error("no row");
+            const ABOVE = 4;
+            const clip = {
+              x: where.guideLeft + 1,
+              y: where.rowTop - ABOVE,
+              width: where.titleLeft + 16 - (where.guideLeft + 1),
+              height: where.bottom - (where.rowTop - ABOVE),
+            };
+            // The arcs' ink is what changes when they are hidden; the title's is what is left.
+            const arcs = row.locator(".waiting-arcs-left");
+            const drawn = await page.screenshot({ clip });
+            await arcs.evaluate((each) => {
+              (each as HTMLElement).style.visibility = "hidden";
+            });
+            const bare = await page.screenshot({ clip });
+            await arcs.evaluate((each) => {
+              (each as HTMLElement).style.visibility = "";
+            });
+            const ink = await page.evaluate(
+              async ({ shots, theme, width }) => {
+                const pixels = async (base64: string) => {
+                  const image = new Image();
+                  image.src = `data:image/png;base64,${base64}`;
+                  await image.decode();
+                  const canvas = document.createElement("canvas");
+                  canvas.width = image.naturalWidth;
+                  canvas.height = image.naturalHeight;
+                  const context = canvas.getContext("2d");
+                  if (!context) throw new Error("no 2d context");
+                  context.drawImage(image, 0, 0);
+                  return context.getImageData(
+                    0,
+                    0,
+                    canvas.width,
+                    canvas.height,
+                  );
+                };
+                const [drawn, bare] = await Promise.all(shots.map(pixels));
+                if (!drawn || !bare) throw new Error("no shots");
+                const scale = drawn.width / width;
+                const level = (data: Uint8ClampedArray, at: number) =>
+                  ((data[at] ?? 0) +
+                    (data[at + 1] ?? 0) +
+                    (data[at + 2] ?? 0)) /
+                  3;
+                const surface = level(bare.data, 0);
+                const arcs: [number, number][] = [];
+                const text: [number, number][] = [];
+                let best = surface;
+                for (let y = 0; y < drawn.height; y++)
+                  for (let x = 0; x < drawn.width; x++) {
+                    const at = (y * drawn.width + x) * 4;
+                    const with_ = level(drawn.data, at);
+                    const without = level(bare.data, at);
+                    if (Math.abs(with_ - without) >= 40) {
+                      arcs.push([x, y]);
+                      best =
+                        theme === "light"
+                          ? Math.min(best, with_)
+                          : Math.max(best, with_);
+                    }
+                    if (Math.abs(without - surface) >= 40) text.push([x, y]);
+                  }
+                let first = Infinity;
+                let top = Infinity;
+                let nearest = Infinity;
+                for (const [x, y] of arcs) {
+                  first = Math.min(first, x / scale);
+                  top = Math.min(top, y / scale);
+                  for (const [u, v] of text)
+                    nearest = Math.min(
+                      nearest,
+                      Math.hypot(x - u, y - v) / scale,
+                    );
+                }
+                return { count: arcs.length, first, top, nearest, best };
+              },
+              {
+                shots: [drawn, bare].map((shot) => shot.toString("base64")),
+                theme,
+                width: clip.width,
+              },
+            );
+            expect({
               engine,
               theme,
-              unreadDots: 1,
+              dots: await rows.locator('[data-slot="unread-dot"]').count(),
+              arcs: await rows.locator('[data-slot="unread-arcs"]').count(),
+              drawn: ink.count > 0,
+              clearOfGuide: ink.first >= 1,
+              inItsRow: ink.top >= ABOVE,
+              clearOfTitle: ink.nearest >= 1,
+              inked: theme === "light" ? ink.best < 90 : ink.best > 165,
+            }).toEqual({
+              engine,
+              theme,
+              dots: 0,
+              arcs: 1,
+              drawn: true,
+              clearOfGuide: true,
+              inItsRow: true,
+              clearOfTitle: true,
+              inked: true,
             });
 
             await research.getByRole("button", { name: /^Research/ }).click();
@@ -617,7 +750,7 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperRight: true,
+              upperLeft: true,
               standsOut: true,
             });
           } finally {
@@ -672,7 +805,7 @@ describe.skipIf(!asked)(
               near: true,
               far: true,
               clear: true,
-              upperRight: true,
+              upperLeft: true,
               standsOut: true,
             });
             expect({
@@ -688,6 +821,135 @@ describe.skipIf(!asked)(
               .locator('[data-slot="unread-dot"]')
               .count();
             expect({ engine, theme, dots }).toEqual({ engine, theme, dots: 0 });
+          } finally {
+            await page.close();
+          }
+        }
+      }
+    }, 120_000);
+
+    /*
+     * A conversation a routine spoke in last wears a small clock inside its Bot's orb. Drawn with
+     * the clock and again without it, the orb differs inside and not a pixel outside: not past its
+     * edge, and not in the waiting arcs beside it, since this one is unread too.
+     */
+    test("in the Conversations panel, a conversation a routine spoke in last has a clock inside its orb and nothing outside, in light and dark", async () => {
+      for (const [engine, browser] of engines) {
+        for (const theme of THEMES) {
+          const page = await open(browser, { theme });
+          try {
+            await page.getByRole("button", { name: /^Chats/ }).click();
+            const conversations = page.locator('[data-slot="section-panel"]', {
+              has: page.getByRole("heading", {
+                level: 2,
+                name: "Conversations",
+              }),
+            });
+            const row = (title: string) =>
+              conversations.locator("a", { hasText: title });
+            await row("Flights for next week").waitFor();
+            await page.mouse.move(900, 600);
+            await still(page);
+            const routine = row("Flights for next week").locator(".bot-orb");
+            expect({
+              engine,
+              theme,
+              startedBy: await routine.getAttribute("data-started-by"),
+              state: await routine.getAttribute("data-state"),
+              others: await conversations
+                .locator(".bot-orb[data-started-by]")
+                .count(),
+            }).toEqual({
+              engine,
+              theme,
+              startedBy: "routine",
+              state: "waiting",
+              others: 1,
+            });
+            const box = await routine.boundingBox();
+            if (!box) throw new Error("no orb");
+            const clip = {
+              x: box.x - MARGIN,
+              y: box.y - MARGIN,
+              width: box.width + 2 * MARGIN,
+              height: box.height + 2 * MARGIN,
+            };
+            // Every entrance on the orb done first, the arcs' and the clock's, so the two pictures
+            // differ by the clock alone.
+            const settled = () =>
+              routine.evaluate((element) =>
+                Promise.all(
+                  element
+                    .getAnimations({ subtree: true })
+                    .map((animation) => animation.finished),
+                ).then(() => undefined),
+              );
+            await settled();
+            const withClock = await page.screenshot({ clip });
+            await routine.evaluate((element) => {
+              delete (element as HTMLElement).dataset.startedBy;
+            });
+            await still(page);
+            await settled();
+            const without = await page.screenshot({ clip });
+            const seen = await page.evaluate(
+              async ({ a, b, margin, size }) => {
+                const decode = async (base64: string) => {
+                  const image = new Image();
+                  image.src = `data:image/png;base64,${base64}`;
+                  await image.decode();
+                  const canvas = document.createElement("canvas");
+                  canvas.width = image.naturalWidth;
+                  canvas.height = image.naturalHeight;
+                  const context = canvas.getContext("2d");
+                  if (!context) throw new Error("no 2d context");
+                  context.drawImage(image, 0, 0);
+                  return context.getImageData(
+                    0,
+                    0,
+                    canvas.width,
+                    canvas.height,
+                  );
+                };
+                const [one, two] = [await decode(a), await decode(b)];
+                const scale = one.width / (size + 2 * margin);
+                const middle = (margin + size / 2) * scale;
+                let inside = 0;
+                let outside = 0;
+                for (let y = 0; y < one.height; y++)
+                  for (let x = 0; x < one.width; x++) {
+                    const at = (y * one.width + x) * 4;
+                    const differs = Math.max(
+                      Math.abs((one.data[at] ?? 0) - (two.data[at] ?? 0)),
+                      Math.abs(
+                        (one.data[at + 1] ?? 0) - (two.data[at + 1] ?? 0),
+                      ),
+                      Math.abs(
+                        (one.data[at + 2] ?? 0) - (two.data[at + 2] ?? 0),
+                      ),
+                    );
+                    const reach =
+                      Math.hypot(x + 0.5 - middle, y + 0.5 - middle) / scale;
+                    if (reach < size / 2 - 1)
+                      inside = Math.max(inside, differs);
+                    else if (reach > size / 2 + 0.5)
+                      outside = Math.max(outside, differs);
+                  }
+                return { inside, outside };
+              },
+              {
+                a: withClock.toString("base64"),
+                b: without.toString("base64"),
+                margin: MARGIN,
+                size: box.width,
+              },
+            );
+            expect({
+              engine,
+              theme,
+              drawnInside: seen.inside >= 48,
+              outside: seen.outside,
+            }).toEqual({ engine, theme, drawnInside: true, outside: 0 });
           } finally {
             await page.close();
           }

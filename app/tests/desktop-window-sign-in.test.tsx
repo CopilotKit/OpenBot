@@ -1006,14 +1006,20 @@ describe.skipIf(!asked)("Desktop's sign-in in the person's own browser", () => {
   }
 });
 
-/** The offer's Try again, by the toast's own action slot. */
+/**
+ * The offer's Try again, by the toast's own action slot. Not by role: Base UI keeps a high-priority
+ * toast `aria-hidden` until it has the focus, and says it through its own live region instead.
+ */
 const tryAgain = (page: Page) =>
   page.locator('[data-slot="toast-action"]').getByText("Try again");
-/** The renewal's offer inside the window, once it shows. */
+/** The renewal's offer inside the window, once it shows: the error notice with an action. */
 const offer = (page: Page) =>
   page
-    .locator('[data-slot="toast-description"]')
-    .getByText("Finish in your browser, then try again.");
+    .locator('[data-slot="toast"][data-type="error"]')
+    .filter({ has: page.locator('[data-slot="toast-action"]') });
+/** The success notice once the renewal finished the held write, whatever its words. */
+const renewedAndDone = (page: Page) =>
+  page.locator('[data-slot="toast"][data-type="success"]');
 describe.skipIf(!asked)(
   "A hosted sign-in renewal inside Desktop in cookie mode",
   () => {
@@ -1044,10 +1050,7 @@ describe.skipIf(!asked)(
             // Renewed in the browser; back in the window, it asks again.
             openbot.renewed = true;
             await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-            await page
-              .locator('[data-slot="toast-title"]')
-              .getByText("You're signed in again, and that's done.")
-              .waitFor();
+            await renewedAndDone(page).waitFor();
             // The write went out twice in all: refused once, then sent once more with its own key.
             expect(openbot.writes).toEqual(["key-1", "key-1"]);
             expect(named(calls, "open_in_browser")).toHaveLength(1);
@@ -1070,10 +1073,7 @@ describe.skipIf(!asked)(
 
             openbot.renewed = true;
             await tryAgain(page).click();
-            await page
-              .locator('[data-slot="toast-title"]')
-              .getByText("You're signed in again, and that's done.")
-              .waitFor();
+            await renewedAndDone(page).waitFor();
             expect(openbot.writes).toEqual(["key-1", "key-1", "key-1"]);
           },
         );

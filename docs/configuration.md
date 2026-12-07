@@ -105,6 +105,13 @@ server on the container's loopback, and wires it in with nothing set (see
 [deployment.md](deployment.md)); `EMBEDDED_ENGINE=off` turns that off, for an image pointed at an
 engine that runs elsewhere through this address.
 
+Asked to stop, the engine finishes the runs it is in the middle of, as the server does: it keeps
+serving for `SHUTDOWN_KEEP_SERVING_SECONDS` (0 unless set) while a load balancer stops sending it
+new runs, then stops taking connections and lets the runs under way finish for at most
+`SHUTDOWN_DRAIN_SECONDS` (6 unless set, so it fits inside the ten seconds `docker stop` gives). A
+run still going then is cut, and the server carries it on from where it was. The Helm chart sets
+both, and a termination grace period that covers them.
+
 `OPENBOT_DEFAULT_BOT_ENGINE=built-in` puts every Bot back on the server's built-in agent, for a
 deployment that does not run the engine.
 
