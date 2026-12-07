@@ -6,6 +6,7 @@ import {
   type IconBell,
   IconCalendarRepeat,
   IconChecks,
+  IconChevronDown,
   IconChevronRight,
   IconClock,
   IconClockPlay,
@@ -555,6 +556,8 @@ export function BotActivitySections({
     pending,
     scheduleOf,
   } = useActivityGroups(agentId, boardAbove, more.items);
+  // The kinds of waiting work the person opened past their newest few (`foldedByKind`).
+  const [unfolded, setUnfolded] = useState<string[]>([]);
   // Show more goes under the last group of finished work, where older finished work lands.
   const lastFinished = groups
     .filter((group) => FINISHED_GROUPS.has(group.id))
@@ -596,21 +599,36 @@ export function BotActivitySections({
       {groups.map((group) => (
         <PageSection key={group.id} title={group.title}>
           <PageRows>
-            {group.entries.map((entry, index) => (
-              <Fragment key={entry.key}>
+            {/*
+             * What waits on the person comes in kinds (approvals, questions, tasks, stalled
+             * hand-offs), and a Bot can pile up a hundred of one. Each kind shows its newest few,
+             * with the rest of it a click away, as Needs you does (`NeedsYouRows`).
+             */}
+            {(group.id === "needs_you"
+              ? foldedByKind(group.entries, unfolded)
+              : group.entries.map((entry) => ({ entry }) as FoldedRow)
+            ).map((row, index) => (
+              <Fragment key={"entry" in row ? row.entry.key : row.key}>
                 {index > 0 ? <Separator /> : null}
-                <EntryRow
-                  agentId={agentId}
-                  blocked={blocked}
-                  botName={
-                    bots.data?.find((bot) => bot.id === agentId)?.name ??
-                    "This Bot"
-                  }
-                  entry={entry}
-                  scheduleOf={scheduleOf}
-                  settled={group.id === "done"}
-                  titleOf={titleOf}
-                />
+                {"entry" in row ? (
+                  <EntryRow
+                    agentId={agentId}
+                    blocked={blocked}
+                    botName={
+                      bots.data?.find((bot) => bot.id === agentId)?.name ??
+                      "This Bot"
+                    }
+                    entry={row.entry}
+                    scheduleOf={scheduleOf}
+                    settled={group.id === "done"}
+                    titleOf={titleOf}
+                  />
+                ) : (
+                  <ShowMoreOfKind
+                    count={row.hidden}
+                    onShow={() => setUnfolded((open) => [...open, row.kind])}
+                  />
+                )}
               </Fragment>
             ))}
             {/* The Bot's routines are changed on one page, its Routines. This row goes there. */}
@@ -654,6 +672,73 @@ export function BotActivitySections({
       ))}
       <BotActionsSection agentId={agentId} />
     </>
+  );
+}
+
+/** How many of one kind of waiting work show before the rest of that kind folds away. */
+const WAITING_SHOWN = 3;
+
+/** A row of a group: an entry, or the row that opens the rest of one kind. */
+type FoldedRow =
+  | { entry: ActivityEntry }
+  | { key: string; kind: string; hidden: number };
+
+/** The kind a waiting entry is folded with: a task, or an item's own kind. */
+function waitingKind(entry: ActivityEntry): string {
+  return entry.kind === "item" ? entry.item.kind : entry.kind;
+}
+
+/**
+ * What waits on the person, kind by kind, in the order each kind's newest arrived: each kind's
+ * newest {@link WAITING_SHOWN}, then a row for the rest of that kind, unless the person opened it
+ * (`unfolded`). Nothing is dropped: every entry is behind its kind's row.
+ */
+export function foldedByKind(
+  entries: readonly ActivityEntry[],
+  unfolded: readonly string[],
+): FoldedRow[] {
+  const kinds = new Map<string, ActivityEntry[]>();
+  for (const entry of entries) {
+    const kind = waitingKind(entry);
+    kinds.set(kind, [...(kinds.get(kind) ?? []), entry]);
+  }
+  return [...kinds].flatMap(([kind, ofKind]): FoldedRow[] => {
+    const open = unfolded.includes(kind) || ofKind.length <= WAITING_SHOWN;
+    const shown = open ? ofKind : ofKind.slice(0, WAITING_SHOWN);
+    return [
+      ...shown.map((entry) => ({ entry })),
+      ...(open
+        ? []
+        : [
+            {
+              key: `more:${kind}`,
+              kind,
+              hidden: ofKind.length - WAITING_SHOWN,
+            },
+          ]),
+    ];
+  });
+}
+
+/** The row that opens the rest of one kind, in the words and look of Needs you's. */
+function ShowMoreOfKind({
+  count,
+  onShow,
+}: {
+  count: number;
+  onShow: () => void;
+}) {
+  return (
+    <Item onClick={onShow} render={<button type="button" />} size="sm">
+      <ItemContent>
+        <ItemTitle className="text-muted-foreground">
+          Show {count} more
+        </ItemTitle>
+      </ItemContent>
+      <ItemActions>
+        <IconChevronDown className="size-4 text-muted-foreground" />
+      </ItemActions>
+    </Item>
   );
 }
 

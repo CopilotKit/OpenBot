@@ -132,6 +132,51 @@ test("Show more reads the rest of the finished work a page at a time, into Done 
     expect(view.getAllByText(`Morning summary ${n}`)).toHaveLength(1);
 });
 
+/** Something the Bot asked the person and is waiting on, newest first by `n`. */
+function waiting(kind: "question" | "approval", n: number): ActivityItem {
+  return {
+    id: `${kind}:${kind}-${n}`,
+    kind,
+    title: `${kind === "question" ? "Which account" : "Send invoice"} ${n}`,
+    detail: null,
+    status: "waiting for you",
+    at: new Date(Date.UTC(2026, 10, 30) - n * 1000).toISOString(),
+    channelId: null,
+    needsYou: true,
+    stoppable: false,
+    cancellable: false,
+  };
+}
+
+test("Needs you shows each kind's newest few and folds the rest of it behind Show N more, every item a click away", async () => {
+  const questions = Array.from({ length: 130 }, (_, n) =>
+    waiting("question", n),
+  );
+  const approvals = Array.from({ length: 5 }, (_, n) => waiting("approval", n));
+  const view = await renderActivity(
+    activityOf({
+      inProgress: [...questions, ...approvals],
+      completed: range(0, 1),
+      completedNextCursor: null,
+    }),
+  );
+  await view.findByText("Needs you");
+  expect(view.getByText("Which account 2")).toBeTruthy();
+  expect(view.queryByText("Which account 3")).toBeNull();
+  expect(view.getByText("Send invoice 2")).toBeTruthy();
+  expect(view.queryByText("Send invoice 3")).toBeNull();
+
+  fireEvent.click(view.getByRole("button", { name: "Show 127 more" }));
+  await view.findByText("Which account 129");
+  for (let n = 0; n < 130; n += 1)
+    expect(view.getAllByText(`Which account ${n}`)).toHaveLength(1);
+  // The approvals keep their own fold until they are opened too.
+  expect(view.queryByText("Send invoice 3")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Show 2 more" }));
+  await view.findByText("Send invoice 4");
+  expect(view.queryByRole("button", { name: /^Show \d+ more$/ })).toBeNull();
+});
+
 test("no Show more when the activity holds all the finished work", async () => {
   const view = await renderActivity(
     activityOf({ completed: range(0, 3), completedNextCursor: null }),
