@@ -1,11 +1,11 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import {
   IconBrandGithub,
   IconBrandSlack,
   IconCheck,
   IconLink,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -414,7 +414,7 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
             disabled={unlink.isPending}
             onClick={() => unlink.mutate(account.id)}
           >
-            Disconnect
+            {unlink.isPending ? "Disconnecting…" : "Disconnect"}
           </Button>
         </ItemActions>
       </Item>

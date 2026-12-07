@@ -20,6 +20,7 @@ import {
   approvalQueueOptions,
   conversationApprovalsQueryOptions,
   decideApproval,
+  markDecided,
 } from "@/lib/approvals";
 import { noteAnswered } from "@/lib/computers/activity";
 import { failureSaid } from "@/lib/load-failure";
@@ -120,11 +121,15 @@ export function InlineApproval({
   const decision = useMutation({
     mutationFn: (choice: ApprovalDecision) =>
       decideApproval(request?.id ?? "", choice),
-    onSuccess: (_, choice) => {
+    /*
+     * Answered once the server says so, and not a refetch later: the server's answer goes into the
+     * lists the card is drawn from, and they are read again behind the screen.
+     */
+    onSuccess: (answer, choice) => {
       setAnswered(choice);
       // Answered here, so the step's entry in Activity says when, even on a page opened after it was asked.
       if (toolCallId) noteAnswered(toolCallId);
-      return cache.invalidateQueries({ queryKey: ["approvals"] });
+      if (request) markDecided(cache, request.id, answer);
     },
   });
   const request = toolCallId

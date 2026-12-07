@@ -29,6 +29,9 @@ const OUTSIDE_AN_ORGANIZATION = [
   "/api/v2/people/me/invitations/{invitationId}/decline",
   "/api/v2/people/me/account-deletion",
   "/api/v2/people/me/account-deletion/cancel",
+  // What deleting an account did, read after the account (and its organizations) are gone: no
+  // organization to name, and nobody signed in.
+  "/api/v2/account-deletion-receipts/{receiptId}",
   // An outside person opening an artifact with an invitation's code: they belong to no organization.
   "/api/v2/artifact-invites/redeem",
   // An error the app hit before anyone is signed in to an organization (signing in): there is none to name.

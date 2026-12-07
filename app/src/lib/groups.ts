@@ -313,33 +313,95 @@ export function createGroupMutationOptions(queryClient: QueryClient) {
   });
 }
 
-/** Add a person who has signed in here to a group this person is in. */
+/** The writes that add a person to one group, and those that take one out, read by its list. */
+export const groupMemberWriteKeys = {
+  add: (channelId: string) => ["groups", channelId, "add"] as const,
+  remove: (channelId: string) => ["groups", channelId, "remove"] as const,
+};
+
+/** A person being added, as the typeahead found them. */
+export type GroupPersonToAdd = {
+  userId: string;
+  email: string;
+  name: string | null;
+};
+
+/**
+ * Add a person who has signed in here to a group this person is in.
+ *
+ * IN THE LIST FROM THE PRESS, AND SAID TO BE ON THE WAY until the server has added them: the row is
+ * drawn at once (TanStack Query's optimistic update through the cache) and its line says "Adding…"
+ * while the write is out (`groupMemberWriteKeys.add`), so nobody reads them as in the group before
+ * the server says so. A refusal takes that row out again, and only it, and the dialog says why. The
+ * group is read again behind the screen either way.
+ */
 export function addGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const key = groupKeys.detail(channelId);
   return mutationOptions({
-    mutationFn: async (email: string) => {
+    mutationKey: groupMemberWriteKeys.add(channelId),
+    mutationFn: async (person: GroupPersonToAdd) => {
       await addConversationMember(
         organizationId(),
         channelId,
-        { email },
+        { email: person.email },
         once(),
         { fallback: "That person could not be added." },
       );
     },
-    // So the list of people shows them straight away.
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    onMutate: async (person) => {
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now &&
+          (now.people.some((one) => one.userId === person.userId)
+            ? now
+            : {
+                ...now,
+                people: [...now.people, { ...person, creator: false }],
+              }),
+      );
+    },
+    onError: (_error, person) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.filter((one) => one.userId !== person.userId),
+          },
+      );
+    },
+    // Read again once the last add in flight is settled, so a read can't take a later one's row away.
+    onSettled: () => {
+      if (
+        queryClient.isMutating({
+          mutationKey: groupMemberWriteKeys.add(channelId),
+        }) === 1
+      )
+        inBackground(queryClient.invalidateQueries({ queryKey: key }));
+    },
   });
 }
 
-/** Leave a group, or (its creator) take someone else out of it. */
+/**
+ * Leave a group, or (its creator) take someone else out of it.
+ *
+ * STILL IN THE LIST UNTIL THE SERVER HAS TAKEN THEM OUT: until then they still read the whole
+ * conversation, so their row stays, its button waiting (`groupMemberWriteKeys.remove`). They leave
+ * the list on the server's answer, and the group and the conversation lists are read again behind
+ * the screen. A refusal leaves the row as it was, and the dialog says why.
+ */
 export function removeGroupMemberMutationOptions(
   queryClient: QueryClient,
   channelId: string,
 ) {
+  const key = groupKeys.detail(channelId);
   return mutationOptions({
+    mutationKey: groupMemberWriteKeys.remove(channelId),
     mutationFn: async (userId: string) => {
       await removeConversationMember(
         organizationId(),
@@ -349,12 +411,21 @@ export function removeGroupMemberMutationOptions(
         { fallback: "That person could not be removed." },
       );
     },
-    onSettled: () =>
-      Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: groupKeys.detail(channelId),
-        }),
+    onSuccess: (_done, userId) => {
+      queryClient.setQueryData<GroupConversation>(
+        key,
+        (now) =>
+          now && {
+            ...now,
+            people: now.people.filter((one) => one.userId !== userId),
+          },
+      );
+    },
+    onSettled: () => {
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: key }),
         queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-      ]),
+      );
+    },
   });
 }

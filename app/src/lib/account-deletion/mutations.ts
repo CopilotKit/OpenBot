@@ -2,6 +2,7 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { DeletedAccount } from "@/lib/api/generated/model";
 import { requestAccountDeletion } from "@/lib/api/generated/people/people";
 import { idempotencyKey } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { accountDeletionKeys } from "./queries";
 
 const REQUEST_FALLBACK = "Couldn't delete your account. Try again.";
@@ -35,7 +36,10 @@ export function requestAccountDeletionMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: REQUEST_FALLBACK },
       ),
+    // The refusal is said at once; the deletion's own read follows it behind the screen.
     onError: () =>
-      queryClient.invalidateQueries({ queryKey: accountDeletionKeys.all }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: accountDeletionKeys.all }),
+      ),
   });
 }

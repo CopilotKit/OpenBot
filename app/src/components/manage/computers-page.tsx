@@ -1,15 +1,9 @@
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
 import {
-  IconAlertTriangle,
-  IconBolt,
-  IconDeviceDesktop,
-  IconDeviceDesktopOff,
-  IconSearch,
-} from "@/components/icons";
-import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -20,6 +14,13 @@ import {
   ClearBrowserDialog,
   useClearBrowserData,
 } from "@/components/browser/browser-bar";
+import {
+  IconAlertTriangle,
+  IconBolt,
+  IconDeviceDesktop,
+  IconDeviceDesktopOff,
+  IconSearch,
+} from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -55,11 +56,16 @@ import {
   type HostAccessPendingOperation,
   type HostFolderGrant,
   hostAccessQueryOptions,
+  requestHostFolderGrantMutationKey,
   requestHostFolderGrantMutationOptions,
+  revokeHostFolderGrantMutationKey,
   revokeHostFolderGrantMutationOptions,
   stopHostAccessMutationOptions,
 } from "@/lib/computers/host-access";
-import { setComputerStateMutationOptions } from "@/lib/computers/mutations";
+import {
+  computerStateMutationKey,
+  setComputerStateMutationOptions,
+} from "@/lib/computers/mutations";
 import {
   type ComputerProfile,
   computerFleetPagesQueryOptions,
@@ -139,8 +145,19 @@ export function ComputersPage({
   const paths = useManagePaths();
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
-  /** The row currently running a stop/reset request. */
-  const [busy, setBusy] = useState<string | null>(null);
+  /*
+   * The rows running a stop, reset or update, each on its own: a second row's press used to take
+   * the first one's "Working…" away while it was still out.
+   */
+  const busy = useMutationState({
+    filters: { mutationKey: computerStateMutationKey, status: "pending" },
+    select: (write) => {
+      const target = write.state.variables as
+        | { computer: string; botId?: string }
+        | undefined;
+      return target ? `${target.computer}|${target.botId ?? ""}` : undefined;
+    },
+  });
   /** Reset deletes the browser profiles, so it requires confirmation. */
   const reset = useConfirmation();
   const confirming = reset.about;
@@ -222,6 +239,27 @@ export function ComputersPage({
   const stopHostAccess = useMutation(
     stopHostAccessMutationOptions(queryClient),
   );
+  /*
+   * Each Bot's folder request and each folder's revoke, on its own row: one mutation's variables
+   * named only the last press, so a second Revoke took the first one's "Revoking…" away while it
+   * was still out, and switched its button back on.
+   */
+  const requestingBotIds = useMutationState({
+    filters: {
+      mutationKey: requestHostFolderGrantMutationKey,
+      status: "pending",
+    },
+    select: (write) =>
+      (write.state.variables as { botId: string } | undefined)?.botId,
+  });
+  const revokingGrantIds = useMutationState({
+    filters: {
+      mutationKey: revokeHostFolderGrantMutationKey,
+      status: "pending",
+    },
+    select: (write) =>
+      (write.state.variables as { grantId: string } | undefined)?.grantId,
+  });
 
   const computers =
     fleet.data?.pages
@@ -254,17 +292,13 @@ export function ComputersPage({
     computer: ComputerProfile,
     action: "stop" | "reset" | "update",
   ) => {
-    setBusy(rowId(computer));
     reset.close();
     update.close();
-    setState.mutate(
-      {
-        action,
-        computer: computer.computer,
-        ...(computer.botId ? { botId: computer.botId } : {}),
-      },
-      { onSettled: () => setBusy(null) },
-    );
+    setState.mutate({
+      action,
+      computer: computer.computer,
+      ...(computer.botId ? { botId: computer.botId } : {}),
+    });
   };
 
   /**
@@ -376,16 +410,8 @@ export function ComputersPage({
           personal={personal}
           problem={hostProblem}
           unread={Boolean(hostUnread)}
-          requestingBotId={
-            requestGrant.isPending
-              ? (requestGrant.variables?.botId ?? null)
-              : null
-          }
-          revokingGrantId={
-            revokeGrant.isPending
-              ? (revokeGrant.variables?.grantId ?? null)
-              : null
-          }
+          requestingBotIds={requestingBotIds}
+          revokingGrantIds={revokingGrantIds}
           stopping={stopHostAccess.isPending}
         />
       )}
@@ -486,7 +512,7 @@ export function ComputersPage({
                       ) : null}
                       {computer.updateAvailable ? (
                         <Button
-                          disabled={busy === rowId(computer)}
+                          disabled={busy.includes(rowId(computer))}
                           onClick={() => update.ask(computer)}
                           size="sm"
                           variant="outline"
@@ -495,17 +521,21 @@ export function ComputersPage({
                         </Button>
                       ) : null}
                       <Button
-                        disabled={busy === rowId(computer) || !computer.running}
+                        disabled={
+                          busy.includes(rowId(computer)) || !computer.running
+                        }
                         onClick={() => void run(computer, "stop")}
                         size="sm"
                         variant="outline"
                       >
-                        {busy === rowId(computer) ? "Working…" : "Stop browser"}
+                        {busy.includes(rowId(computer))
+                          ? "Working…"
+                          : "Stop browser"}
                       </Button>
                       {personal && isOwnBrowser(computer) ? (
                         <Button
                           disabled={
-                            busy === rowId(computer) ||
+                            busy.includes(rowId(computer)) ||
                             clearOwnBrowser.isPending
                           }
                           onClick={clearing.ask}
@@ -516,7 +546,7 @@ export function ComputersPage({
                         </Button>
                       ) : (
                         <Button
-                          disabled={busy === rowId(computer)}
+                          disabled={busy.includes(rowId(computer))}
                           onClick={() => reset.ask(computer)}
                           size="sm"
                           variant="outline"
@@ -594,7 +624,9 @@ export function ComputersPage({
             </Button>
             <Button
               disabled={
-                reset.open && confirming !== null && busy === rowId(confirming)
+                reset.open &&
+                confirming !== null &&
+                busy.includes(rowId(confirming))
               }
               onClick={() => {
                 if (confirming) void run(confirming, "reset");
@@ -602,7 +634,9 @@ export function ComputersPage({
               size="sm"
               variant="destructive"
             >
-              {reset.open && confirming !== null && busy === rowId(confirming)
+              {reset.open &&
+              confirming !== null &&
+              busy.includes(rowId(confirming))
                 ? "Resetting…"
                 : "Reset it"}
             </Button>
@@ -641,7 +675,7 @@ export function ComputersPage({
               disabled={
                 update.open &&
                 confirmingUpdate !== null &&
-                busy === rowId(confirmingUpdate)
+                busy.includes(rowId(confirmingUpdate))
               }
               onClick={() => {
                 if (confirmingUpdate) void run(confirmingUpdate, "update");
@@ -650,7 +684,7 @@ export function ComputersPage({
             >
               {update.open &&
               confirmingUpdate !== null &&
-              busy === rowId(confirmingUpdate)
+              busy.includes(rowId(confirmingUpdate))
                 ? "Updating…"
                 : "Update it"}
             </Button>
@@ -736,8 +770,10 @@ type HostFoldersSectionProps = {
   problem: unknown;
   /** The desktop app's state or the Bots couldn't be read, so neither is guessed at. */
   unread: boolean;
-  requestingBotId: string | null;
-  revokingGrantId: string | null;
+  /** The Bots whose folder request is out. */
+  requestingBotIds: readonly (string | undefined)[];
+  /** The folders whose revoke is out. */
+  revokingGrantIds: readonly (string | undefined)[];
   stopping: boolean;
 };
 
@@ -755,8 +791,8 @@ function HostFoldersSection({
   personal,
   problem,
   unread,
-  requestingBotId,
-  revokingGrantId,
+  requestingBotIds,
+  revokingGrantIds,
   stopping,
 }: HostFoldersSectionProps) {
   const paths = useManagePaths();
@@ -808,17 +844,19 @@ function HostFoldersSection({
                     onRevoke={onRevoke}
                     pending={pending}
                     personal={personal}
-                    revokingGrantId={revokingGrantId}
+                    revokingGrantIds={revokingGrantIds}
                   />
                 </ItemContent>
                 <ItemActions>
                   <Button
-                    disabled={!connected || requestingBotId === botId}
+                    disabled={!connected || requestingBotIds.includes(botId)}
                     onClick={() => onGrant(botId)}
                     size="sm"
                     variant="outline"
                   >
-                    {requestingBotId === botId ? "Waiting…" : "Choose folder"}
+                    {requestingBotIds.includes(botId)
+                      ? "Waiting…"
+                      : "Choose folder"}
                   </Button>
                 </ItemActions>
               </Item>
@@ -859,14 +897,14 @@ function FolderGrantList({
   onRevoke,
   pending,
   personal,
-  revokingGrantId,
+  revokingGrantIds,
 }: {
   botId: string;
   grants: HostFolderGrant[];
   onRevoke: (grantId: string) => void;
   pending: HostAccessPendingOperation[];
   personal: boolean;
-  revokingGrantId: string | null;
+  revokingGrantIds: readonly (string | undefined)[];
 }) {
   const botGrants = grants.filter(
     (grant) => grant.botId === botId && !grant.revoked,
@@ -891,12 +929,12 @@ function FolderGrantList({
             </p>
           </div>
           <Button
-            disabled={revokingGrantId === grant.id}
+            disabled={revokingGrantIds.includes(grant.id)}
             onClick={() => onRevoke(grant.id)}
             size="sm"
             variant="ghost"
           >
-            {revokingGrantId === grant.id ? "Revoking…" : "Revoke"}
+            {revokingGrantIds.includes(grant.id) ? "Revoking…" : "Revoke"}
           </Button>
         </div>
       ))}

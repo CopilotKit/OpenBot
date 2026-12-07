@@ -23,7 +23,9 @@ import type {
   UpdateMemoryRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
+import { optimistically } from "@/lib/optimistic";
 import { everyPage } from "@/lib/routines/queries";
 
 /** Memory is always the signed-in person's own: the API addresses them as `me`. */
@@ -162,42 +164,118 @@ export async function memorySourceAction(
     );
 }
 
-const settleMemory = (queryClient: QueryClient) => () =>
-  queryClient.invalidateQueries({ queryKey: memoryKeys.all });
+/** Everything about memory, read again behind the screen: the write does not wait for it. */
+const refreshMemory = (queryClient: QueryClient) =>
+  inBackground(queryClient.invalidateQueries({ queryKey: memoryKeys.all }));
 
+/** One memory as the server answered it, in its place in the list, or added at the end. */
+const withMemory = (queryClient: QueryClient, memory: MemoryRecord) =>
+  queryClient.setQueryData<MemoryRecord[]>(memoryKeys.all, (memories) =>
+    memories?.some((entry) => entry.id === memory.id)
+      ? memories.map((entry) => (entry.id === memory.id ? memory : entry))
+      : memories && [...memories, memory],
+  );
+
+/** The new fact in the list from the server's answer, so the dialog closes on it. */
 export const createMemoryMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: createMemory,
-    onSettled: settleMemory(queryClient),
+    onSuccess: (memory) => withMemory(queryClient, memory),
+    onSettled: () => refreshMemory(queryClient),
   });
+
+/**
+ * Change a memory. Whether Bots use it is a switch, drawn in its new place from the frame it is
+ * pressed in and put back with the server's reason when refused (`optimistically`). New words and a
+ * confirmation are drawn from the server's answer, when it has saved them.
+ */
 export const updateMemoryMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: ({ id, input }: { id: string; input: MemoryChange }) =>
       updateMemory(id, input),
-    onSettled: settleMemory(queryClient),
+    ...optimistically<{ id: string; input: MemoryChange }, MemoryRecord[]>(
+      queryClient,
+      {
+        mutationKey: [...memoryKeys.all, "write"],
+        queryKey: memoryKeys.all,
+        apply: (memories, { id, input: { enabled } }) =>
+          enabled === undefined
+            ? memories
+            : memories.map((memory) =>
+                memory.id === id ? { ...memory, enabled } : memory,
+              ),
+      },
+    ),
+    onSuccess: (memory) => withMemory(queryClient, memory),
   });
+
+/**
+ * Forget a memory. It leaves the list once the server has forgotten it: until then Bots still use
+ * it, so its row stays.
+ */
 export const deleteMemoryMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: deleteMemory,
-    onSettled: settleMemory(queryClient),
+    onSuccess: (_answer, id) =>
+      queryClient.setQueryData<MemoryRecord[]>(memoryKeys.all, (memories) =>
+        memories?.filter((memory) => memory.id !== id),
+      ),
+    onSettled: () => refreshMemory(queryClient),
   });
 
-/** Opt a Bot in to reading one of its connected apps' actions as a memory source. */
+/** One source as the server answered it, in its place in the list, or added at the end. */
+const withSource = (queryClient: QueryClient, source: MemorySource) =>
+  queryClient.setQueryData<MemorySource[]>(memoryKeys.sources, (sources) =>
+    sources?.some((entry) => entry.id === source.id)
+      ? sources.map((entry) => (entry.id === source.id ? source : entry))
+      : sources && [...sources, source],
+  );
+
+/**
+ * Opt a Bot in to reading one of its connected apps' actions as a memory source. The answer is the
+ * source after its first read, which goes into the list so the dialog closes on it.
+ */
 export const addMemorySourceMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: addMemorySource,
-    onSuccess: settleMemory(queryClient),
+    onSuccess: (sync) => {
+      withSource(queryClient, sync.source);
+      refreshMemory(queryClient);
+    },
   });
 
-/** Sync, remove, enable or disable one memory source. */
+type SourceAction = {
+  sourceId: string;
+  name: "sync" | "remove" | "enable" | "disable";
+};
+
+/**
+ * Sync, remove, enable or disable one memory source. Turning one on or off is a switch, drawn in its
+ * new place at once (`optimistically`); a removed source leaves the list once the server has removed
+ * it, and a sync's facts arrive with the read that follows it.
+ */
 export const memorySourceActionMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
-    mutationFn: ({
-      sourceId,
-      name,
-    }: {
-      sourceId: string;
-      name: "sync" | "remove" | "enable" | "disable";
-    }) => memorySourceAction(sourceId, name),
-    onSuccess: settleMemory(queryClient),
+    mutationFn: ({ sourceId, name }: SourceAction) =>
+      memorySourceAction(sourceId, name),
+    ...optimistically<SourceAction, MemorySource[]>(queryClient, {
+      mutationKey: [...memoryKeys.sources, "write"],
+      queryKey: memoryKeys.sources,
+      apply: (sources, { sourceId, name }) =>
+        name === "enable" || name === "disable"
+          ? sources.map((source) =>
+              source.id === sourceId
+                ? { ...source, enabled: name === "enable" }
+                : source,
+            )
+          : sources,
+      refresh: [memoryKeys.all],
+    }),
+    onSuccess: (_answer, { sourceId, name }) => {
+      if (name === "remove")
+        queryClient.setQueryData<MemorySource[]>(
+          memoryKeys.sources,
+          (sources) => sources?.filter((source) => source.id !== sourceId),
+        );
+    },
   });
