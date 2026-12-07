@@ -18371,13 +18371,28 @@ paths:
         - Computers
       operationId: listComputers
       summary: List the organization's computers
-      description: 'Return one page of the computers the organization''s Bots run on: each person''s, and each isolated Bot''s. Where every person''s Bots share one computer, each entry is one person''s seat on one Bot there. A computer another organization''s Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the computers the organization''s Bots run on: each person''s, and each isolated Bot''s. Where every person''s Bots share one computer, each entry is one person''s seat on one Bot there. A computer another organization''s Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list. With search or botId, only the computers that match, in the same order; a cursor is read only with the search and botId it was given with.'
       security:
         - webSession: []
         - appOAuth:
             - computers:read
         - apiKey: []
       parameters:
+        - name: search
+          in: query
+          description: Part of the name or address of the person a computer is for, of the name of its Bot, or of the computer itself (person:<id> or bot:<id>), matched without regard to case. Leading and trailing spaces are ignored; empty lists every computer.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - name: botId
+          in: query
+          description: 'Only the computers of this Bot: an isolated Bot''s own computer, and on a shared computer each person''s seat on this Bot. A Bot with none answers an empty page.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -29561,7 +29576,7 @@ paths:
         - Bug reports
       operationId: listBugReports
       summary: List bug reports
-      description: The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list.
+      description: The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
       security:
         - webSession: []
         - appOAuth:
@@ -29577,6 +29592,13 @@ paths:
               - mine
               - organization
             default: mine
+        - name: search
+          in: query
+          description: 'Part of what happened, or of the reporter''s name or address, matched without regard to case; or a report''s number, where #12 is that report alone and 12 is that report beside any whose words hold 12. Leading and trailing spaces are ignored; empty lists every report.'
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
