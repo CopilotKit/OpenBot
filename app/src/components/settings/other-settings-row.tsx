@@ -1,5 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { IconSettings, IconShieldLock } from "@/components/icons";
+import {
+  IconArrowRight,
+  IconSettings,
+  IconShieldLock,
+} from "@/components/icons";
 import {
   SidebarGroup,
   SidebarMenu,
@@ -38,6 +42,8 @@ export function OtherSettingsRow({ to }: { to: keyof typeof OTHER }) {
               <Link {...link} {...props}>
                 <Icon className="mr-2 h-4 w-4" />
                 {label}
+                {/* Back to app's arrow points back; this one points on, to the other settings. */}
+                <IconArrowRight className="ml-auto h-4 w-4" />
               </Link>
             )}
           />

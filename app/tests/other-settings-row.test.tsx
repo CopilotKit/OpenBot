@@ -127,6 +127,26 @@ test("Admin always offers Go to your settings, linking to /settings", async () =
   expect(row.getAttribute("href")).toBe("/settings");
 });
 
+test("The row ends in a right arrow, in both sidebars", async () => {
+  signedInAs("admin");
+  const settings = open(() => <SettingsSidebar />, "/settings");
+  const toAdmin = await settings.findByRole("link", {
+    name: "Go to Admin settings",
+  });
+  expect(toAdmin.lastElementChild?.classList.contains("icon-arrow-right")).toBe(
+    true,
+  );
+  cleanup();
+
+  const admin = open(() => <AdminSidebar />, "/admin");
+  const toSettings = await admin.findByRole("link", {
+    name: "Go to your settings",
+  });
+  expect(
+    toSettings.lastElementChild?.classList.contains("icon-arrow-right"),
+  ).toBe(true);
+});
+
 test("The row comes right after Back to app, in both sidebars", async () => {
   signedInAs("owner");
   const settings = open(() => <SettingsSidebar />, "/settings");
