@@ -1301,13 +1301,20 @@ export const ReadBotsHeader = zod.object({
 
 export const readBotsBodyIdsItemMax = 200;
 
+export const readBotsBodyIdsItemRegExp = new RegExp("^[^\\x00]*$");
 export const readBotsBodyIdsMax = 100;
 
 export const readBotsBodyScopeDefault = `caller`;
 
 export const ReadBotsBody = zod.object({
   ids: zod
-    .array(zod.string().min(1).max(readBotsBodyIdsItemMax))
+    .array(
+      zod
+        .string()
+        .min(1)
+        .max(readBotsBodyIdsItemMax)
+        .regex(readBotsBodyIdsItemRegExp),
+    )
     .min(1)
     .max(readBotsBodyIdsMax)
     .describe("The Bots to read, by id, at most 100."),
