@@ -26,11 +26,15 @@ import {
   getConversation,
   listConversations,
 } from "./api/generated/conversations/conversations";
+import type { ConversationSummary } from "./api/generated/model";
 import { getModelCatalogue } from "./api/generated/models/models";
 import { getPerson } from "./api/generated/people/people";
 import { getRoutine, listRoutines } from "./api/generated/routines/routines";
 import { listTasks } from "./api/generated/tasks/tasks";
-import { everyTeam, loadDestinations, loadPublished } from "./bot-context";
+import { loadDestinations, loadPublished } from "./bot-context";
+import { SEARCH_PAGE, searchText } from "./conversation-search";
+import { type LoadPages, PAGE_SIZE } from "./load-pages";
+import type { NewestLoad } from "./newest-pages";
 import { WAITS_ON_YOU, waitingTasks } from "./tasks";
 
 /** The kinds of data the socket names, and the first part of every key that holds one. */
@@ -99,14 +103,58 @@ export const queries = {
     queryKey: [...KINDS.bots, botId, "destinations"],
     queryFn: () => loadDestinations(botId),
   }),
-  /** The newest conversations, every Bot's, or one Bot's (`botId`). */
-  conversations: (botId?: string) => ({
+  /**
+   * The conversations newest first, every Bot's or one Bot's (`botId`), a page at a time (./use-newest-pages.ts). A
+   * conversation's activity reads the newest page again (./live-updates.ts), never the older pages read before it.
+   * The Chats tab asks for 100 a page, as it always has; a Bot's page for 50.
+   */
+  conversationPages: (botId?: string): NewestLoad<ConversationSummary> => ({
     queryKey: [...KINDS.conversations, "list", botId ?? null],
-    queryFn: () =>
-      listConversations(ORGANIZATION_ID, {
-        limit: 100,
+    pageSize: botId ? PAGE_SIZE : 100,
+    idOf: (conversation) => conversation.id,
+    readPage: async (page) => {
+      const answer = await listConversations(ORGANIZATION_ID, {
+        ...page,
         ...(botId ? { botId } : {}),
-      }),
+      });
+      return { items: answer.conversations, nextCursor: answer.nextCursor };
+    },
+  }),
+  /**
+   * The person's chats that match a search, from their whole history, {@link SEARCH_PAGE} at a time. Its own key under
+   * `search`, so a message read in no chat doesn't read a search again; ./live-updates.ts writes a chat's newest
+   * message into the matches the phone holds instead.
+   */
+  conversationSearch: (typed: string): LoadPages<ConversationSummary> => {
+    const q = searchText(typed);
+    return {
+      queryKey: [...KINDS.conversations, "search", q],
+      pageSize: SEARCH_PAGE,
+      readPage: async (page) => {
+        const answer = await listConversations(ORGANIZATION_ID, {
+          q,
+          ...page,
+        });
+        return { items: answer.conversations, nextCursor: answer.nextCursor };
+      },
+    };
+  },
+  /**
+   * One Bot's newest conversations, to pick which one Slack, Teams or a phone continues (app/bot-reach.tsx), older ones
+   * a page at a time as the person asks. Under `reach`, which a chat's activity reads again only when it names a
+   * conversation this page doesn't have (./live-updates.ts): a new message in a chat already listed changes nothing
+   * the picker shows.
+   */
+  reachConversations: (botId: string): NewestLoad<ConversationSummary> => ({
+    queryKey: [...KINDS.conversations, "reach", botId],
+    idOf: (conversation) => conversation.id,
+    readPage: async (page) => {
+      const answer = await listConversations(ORGANIZATION_ID, {
+        ...page,
+        botId,
+      });
+      return { items: answer.conversations, nextCursor: answer.nextCursor };
+    },
   }),
   conversation: (channelId: string) => ({
     queryKey: [...KINDS.conversations, channelId],
@@ -211,6 +259,4 @@ export const queries = {
     queryKey: ["models", "catalogue"],
     queryFn: () => getModelCatalogue(ORGANIZATION_ID),
   }),
-  /** Every team in the organization. */
-  teams: () => ({ queryKey: ["teams"], queryFn: everyTeam }),
 };

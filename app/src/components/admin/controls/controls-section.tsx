@@ -1,8 +1,12 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { ForATeam, useEdition } from "@/components/edition/for-a-team";
 import { PageSection } from "@/components/layout/page-shell";
 import {
+  type CapabilityChange,
+  capabilityWriteKey,
+  type EnterpriseSettingChange,
+  enterpriseSettingWriteKey,
   setCapabilityMutationOptions,
   setEnterpriseSettingMutationOptions,
 } from "@/lib/enterprise/mutations";
@@ -24,8 +28,44 @@ export type Controls = {
   ) => void;
   /** At the organization's scope. Roles and teams are set in the overrides dialog. */
   setCapability: (capability: CapabilityKey, allowed: boolean) => void;
-  saving: boolean;
+  /** Whether a write of this setting is out: its row waits on its own write alone. */
+  savingSetting: (key: keyof EnterpriseSettings) => boolean;
+  /**
+   * The value pressed for a setting whose write is out, or undefined. A setting about who may sign
+   * in is drawn changed only once the server has changed it, so its switch shows this, dimmed.
+   */
+  pressed: <K extends keyof EnterpriseSettings>(
+    key: K,
+  ) => EnterpriseSettings[K] | undefined;
+  /** Whether a write of this permission switch is out, at any scope. */
+  savingCapability: (capability: CapabilityKey) => boolean;
 };
+
+/**
+ * The writes of the organization's settings and switches that are out, by what each changes, from
+ * every section on the page: a row waits on its own write, and the others stay as they were.
+ */
+export function useEnterpriseWrites() {
+  const settings = useMutationState({
+    filters: { mutationKey: enterpriseSettingWriteKey, status: "pending" },
+    select: (write) =>
+      write.state.variables as EnterpriseSettingChange | undefined,
+  });
+  const capabilities = useMutationState({
+    filters: { mutationKey: capabilityWriteKey, status: "pending" },
+    select: (write) => write.state.variables as CapabilityChange | undefined,
+  });
+  return {
+    savingSetting: (key: keyof EnterpriseSettings) =>
+      settings.some((change) => change?.key === key),
+    pressed: <K extends keyof EnterpriseSettings>(key: K) =>
+      settings.findLast((change) => change?.key === key)?.value as
+        | EnterpriseSettings[K]
+        | undefined,
+    savingCapability: (capability: CapabilityKey) =>
+      capabilities.some((change) => change?.capability === capability),
+  };
+}
 
 /**
  * One section of the controls that apply to everybody, drawn on the admin page it is about.
@@ -59,6 +99,7 @@ export function ControlsSection({
   const setSetting = useMutation(
     setEnterpriseSettingMutationOptions(queryClient),
   );
+  const writes = useEnterpriseWrites();
   if (edition === undefined) return null;
   if (edition === "personal")
     return title ? (
@@ -115,7 +156,7 @@ export function ControlsSection({
             capability,
             allowed,
           }),
-        saving: setCapability.isPending || setSetting.isPending,
+        ...writes,
       })}
     </PageSection>
   );

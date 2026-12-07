@@ -4,7 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { MemoryList } from "@/components/memory/memories";
+import { MemoryList, RememberFact } from "@/components/memory/memories";
 import { queryClient as appClient } from "@/query-client";
 import { answerBotsList } from "./bots-api";
 import {
@@ -102,9 +102,22 @@ type Read = {
   search: string | null;
 };
 
+/** A door a request waits at until the test opens it. */
+function door() {
+  let open: () => void = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open };
+}
+
 /**
  * The memory list as the server pages it. `empty` makes the first page of a search come back with
  * nothing and a cursor, as a server that stopped looking for the time being does.
+ *
+ * `hold.writes` keeps a forget, a change or a new fact waiting until it is opened; `hold.reads` does
+ * the same to every read of the list after it is set, so a test sees what a write drew before the
+ * list is read again. `refuse` answers the next change with the server's refusal.
  */
 function serving(
   memories = ALL,
@@ -112,13 +125,20 @@ function serving(
 ) {
   const reads: Read[] = [];
   const deleted: string[] = [];
+  const hold: {
+    writes: ReturnType<typeof door> | null;
+    reads: ReturnType<typeof door> | null;
+    refuse: string | null;
+  } = { writes: null, reads: null, refuse: null };
   let live = [...memories];
+  let made = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = requestOf(input, init);
     const bots = answerBotsList(input, init, { visible: [] });
     if (bots) return bots;
     if (request.path === MEMORY.sources)
       return page(memoryContract.ListMemorySourcesResponse, "sources", []);
+    if (request.method !== "GET" && hold.writes) await hold.writes.opened;
     if (
       request.method === "DELETE" &&
       request.path.startsWith(MEMORY.memories)
@@ -128,8 +148,34 @@ function serving(
       live = live.filter((memory) => memory.id !== id);
       return noContent();
     }
+    if (
+      request.method === "PATCH" &&
+      request.path.startsWith(`${MEMORY.memories}/`)
+    ) {
+      if (hold.refuse) {
+        const sentence = hold.refuse;
+        hold.refuse = null;
+        return problem(409, sentence, "CONFLICT");
+      }
+      const id = decodeURIComponent(request.path.split("/").at(-1) ?? "");
+      const changed = { ...live.find((memory) => memory.id === id)! };
+      Object.assign(changed, request.body);
+      if (request.body?.content !== undefined) changed.reviewState = "edited";
+      live = live.map((memory) => (memory.id === id ? changed : memory));
+      return served(memoryContract.UpdateMemoryResponse, changed);
+    }
+    if (request.method === "POST" && request.path === MEMORY.memories) {
+      const added = {
+        ...memoryBody({ content: String(request.body?.content) }),
+        id: `new${made++}`,
+      };
+      // Newest first.
+      live = [added, ...live];
+      return served(memoryContract.CreateMemoryResponse, added);
+    }
     if (request.path !== MEMORY.memories)
       return problem(404, "Not found.", "NOT_FOUND");
+    if (hold.reads) await hold.reads.opened;
     const read: Read = {
       limit: request.query.get("limit"),
       cursor: request.query.get("cursor"),
@@ -157,7 +203,7 @@ function serving(
       nextCursor: last + 1 < matching.length ? `after${last}` : null,
     });
   }) as unknown as typeof fetch;
-  return { reads, deleted };
+  return { reads, deleted, hold };
 }
 
 /*
@@ -266,27 +312,95 @@ test("with no memories it says how they arrive, and offers no search", async () 
   expect(view.queryByRole("searchbox")).toBeNull();
 });
 
-test("forgetting a memory takes it off the list at once", async () => {
-  const { deleted } = serving(ALL.slice(0, 3));
-  let release: () => void = () => {};
-  const answered = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const served = global.fetch;
-  // The server takes its time over the forget: the row is gone before it answers.
-  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if ((init?.method ?? "GET").toUpperCase() === "DELETE") await answered;
-    return served(input, init);
-  }) as typeof fetch;
+/*
+ * The writes on a row reach the list the page draws, a page at a time. FOUND MERGING THE MEMORY PAGES
+ * WITH "EVERY PRESS ANSWERS AT ONCE": the writes put the press and the server's answer in the whole
+ * list (`["memory"]`), which the page no longer reads, so a switch didn't move when pressed and a
+ * forget, an edit or a new fact showed only once every page had been read again.
+ */
+
+test("a forgotten memory stays while the server forgets it, and leaves on its answer", async () => {
+  const { deleted, hold } = serving(ALL.slice(0, 3));
   const view = draw(<MemoryList />);
   const user = userEvent.setup({ document });
   await view.findByText("Fact 1.");
+  hold.writes = door();
   await user.click(view.getAllByRole("button", { name: "Forget" })[1]!);
-  await waitFor(() => expect(view.queryByText("Fact 1.")).toBeNull());
-  expect(view.getByText("Fact 0.")).toBeTruthy();
-  release();
+  // Until the server has forgotten it, Bots still use it, so its row stays.
+  await settleReactWork();
+  expect(view.getByText("Fact 1.")).toBeTruthy();
+  // The server answers; the list isn't read again yet.
+  hold.reads = door();
+  hold.writes.open();
   await waitFor(() => expect(deleted).toEqual(["m1"]));
-  await waitFor(() => expect(rows(view)).toBe(2));
+  await waitFor(() => expect(view.queryByText("Fact 1.")).toBeNull());
+  expect(rows(view)).toBe(2);
+  hold.reads.open();
+});
+
+test("the switch moves when pressed, and goes back with the server's reason when refused", async () => {
+  const { hold } = serving(ALL.slice(0, 3));
+  const view = draw(<MemoryList />);
+  const user = userEvent.setup({ document });
+  await view.findByText("Fact 1.");
+  const toggle = () =>
+    view.getByRole("switch", { name: "Use this memory: Fact 1." });
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  hold.writes = door();
+  hold.reads = door();
+  await user.click(toggle());
+  // Drawn off before the server answers.
+  await waitFor(() =>
+    expect(toggle().getAttribute("aria-checked")).toBe("false"),
+  );
+  // Refused: back on, with the server's sentence.
+  hold.refuse = "This memory changed elsewhere.";
+  hold.writes.open();
+  expect(await view.findByText("This memory changed elsewhere.")).toBeTruthy();
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  hold.reads.open();
+});
+
+test("new words show from the server's answer, before the list is read again", async () => {
+  const { hold } = serving(ALL.slice(0, 3));
+  const view = draw(<MemoryList />);
+  const user = userEvent.setup({ document });
+  await view.findByText("Fact 1.");
+  hold.reads = door();
+  await user.click(view.getAllByRole("button", { name: "Edit" })[1]!);
+  const words = await view.findByRole("textbox");
+  await user.clear(words);
+  await user.type(words, "Fact 1, edited.");
+  await user.click(view.getByRole("button", { name: "Save" }));
+  expect(await view.findByText("Fact 1, edited.")).toBeTruthy();
+  expect(view.queryByText("Fact 1.")).toBeNull();
+  hold.reads.open();
+});
+
+test("a fact added shows on the list from the server's answer, newest first", async () => {
+  const { hold } = serving(ALL.slice(0, 3));
+  const view = draw(
+    <>
+      <RememberFact />
+      <MemoryList />
+    </>,
+  );
+  const user = userEvent.setup({ document });
+  await view.findByText("Fact 0.");
+  hold.reads = door();
+  await user.click(view.getByRole("button", { name: "Add fact" }));
+  await user.type(
+    await view.findByRole("textbox", {
+      name: "Something you want your Bots to know",
+    }),
+    "I take the train.",
+  );
+  await user.click(view.getByRole("button", { name: "Remember" }));
+  expect(await view.findByText("I take the train.")).toBeTruthy();
+  expect(
+    view.container.querySelector("[data-slot=item]")?.textContent,
+  ).toContain("I take the train.");
+  hold.reads.open();
 });
 
 test("a long list draws only the rows near the screen", async () => {

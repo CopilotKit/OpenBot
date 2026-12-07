@@ -14,12 +14,30 @@ import {
   takeWindowsComputerControl,
 } from "@/lib/api/generated/windows-computer/windows-computer";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { windowsComputerKeys } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import { type WindowsComputer, windowsComputerKeys } from "./queries";
 
 const FALLBACK = "Couldn't change your Windows computer. Try again.";
 
 const invalidateWindowsComputer = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: windowsComputerKeys.all });
+
+/**
+ * The Windows computer with what the server just answered in it, who has it or what is recorded,
+ * drawn at once and read again behind the screen rather than waited for. The read is polled, so one
+ * already on its way, asked before the write, is dropped first.
+ */
+async function answered(
+  queryClient: QueryClient,
+  change: (computer: WindowsComputer) => WindowsComputer,
+) {
+  await queryClient.cancelQueries({ queryKey: windowsComputerKeys.current });
+  queryClient.setQueryData<WindowsComputer | null>(
+    windowsComputerKeys.current,
+    (computer) => computer && change(computer),
+  );
+  inBackground(invalidateWindowsComputer(queryClient));
+}
 
 /** Take over the Windows computer: the Bot's actions are refused until it is handed back. */
 export function takeWindowsComputerMutationOptions(queryClient: QueryClient) {
@@ -30,7 +48,8 @@ export function takeWindowsComputerMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateWindowsComputer(queryClient),
+    onSuccess: (control) =>
+      answered(queryClient, (computer) => ({ ...computer, control })),
   });
 }
 
@@ -45,7 +64,8 @@ export function releaseWindowsComputerMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
-    onSuccess: () => invalidateWindowsComputer(queryClient),
+    onSuccess: (control) =>
+      answered(queryClient, (computer) => ({ ...computer, control })),
   });
 }
 
@@ -63,7 +83,8 @@ export function startWindowsComputerRecordingMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't start recording. Try again." },
       ),
-    onSuccess: () => invalidateWindowsComputer(queryClient),
+    onSuccess: (recording) =>
+      answered(queryClient, (computer) => ({ ...computer, recording })),
   });
 }
 
@@ -81,7 +102,8 @@ export function stopWindowsComputerRecordingMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't stop recording. Try again." },
       ),
-    onSuccess: () => invalidateWindowsComputer(queryClient),
+    onSuccess: (recording) =>
+      answered(queryClient, (computer) => ({ ...computer, recording })),
   });
 }
 

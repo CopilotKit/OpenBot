@@ -10,6 +10,7 @@
  * It imports nothing from the phone, so it can be tested without one.
  */
 import { QueryClient, type QueryKey } from "@tanstack/react-query";
+import { pageHolds } from "./load-pages";
 
 /** An answer younger than this is shown as it is when a screen opens on it again; an older one is read again too. */
 const FRESH_MS = 30_000;
@@ -51,6 +52,71 @@ function readWaiting() {
   waiting.clear();
   for (const queryKey of prefixes)
     void queryClient.invalidateQueries({ queryKey });
+}
+
+/**
+ * Read again the newest pages under `prefix` (./newest-pages.ts) that don't have the item `id` on them, for the screens
+ * that show them now: a message in a chat already listed changes nothing such a list shows, a new chat does.
+ */
+export function readAgainUnlessHeld(prefix: QueryKey, id: string): void {
+  void queryClient.invalidateQueries({
+    queryKey: prefix,
+    predicate: (query) => !pageHolds(query.state.data, id),
+  });
+}
+
+/** A conversation's newest message, as its activity on the socket says it (./conversation-events.ts). */
+export type NewestMessage = {
+  channelId: string;
+  deleted?: boolean;
+  lastMessage?: string | null;
+  lastMessageAt?: string | null;
+};
+
+/**
+ * Write a conversation's newest message into the pages read a page at a time under `prefix` (a search's matches),
+ * rather than read every page again: its last message and when, or the conversation taken out once it is deleted.
+ * Pages that don't have it are left as they are.
+ */
+export function writeNewestMessage(
+  prefix: QueryKey,
+  message: NewestMessage,
+): void {
+  type Item = { id: string; lastMessage?: unknown; lastMessageAt?: unknown };
+  type Pages = { pages: { items: Item[] }[]; pageParams: unknown[] };
+  const said =
+    message.lastMessage !== undefined || message.lastMessageAt !== undefined;
+  if (!said && !message.deleted) return;
+  queryClient.setQueriesData<Pages>({ queryKey: prefix }, (held) => {
+    if (!held || !Array.isArray(held.pages)) return held;
+    if (
+      !held.pages.some((page) =>
+        page.items?.some((item) => item.id === message.channelId),
+      )
+    )
+      return held;
+    return {
+      ...held,
+      pages: held.pages.map((page) => ({
+        ...page,
+        items: message.deleted
+          ? page.items.filter((item) => item.id !== message.channelId)
+          : page.items.map((item) =>
+              item.id === message.channelId
+                ? {
+                    ...item,
+                    ...(message.lastMessage !== undefined
+                      ? { lastMessage: message.lastMessage }
+                      : {}),
+                    ...(message.lastMessageAt !== undefined
+                      ? { lastMessageAt: message.lastMessageAt }
+                      : {}),
+                  }
+                : item,
+            ),
+      })),
+    };
+  });
 }
 
 /**

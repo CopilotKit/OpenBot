@@ -16,6 +16,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { BotRows } from "@/components/manage/bot-switch-rows";
 import { ORGANIZATION_SWITCH } from "@/components/manage/organization-app-switch";
 import { AccessRequestsSection } from "@/components/plugins/access-requests";
@@ -57,6 +58,11 @@ import { useBotListScope } from "@/lib/agents/list-scope";
 import { botLabels, inRowOrder } from "@/lib/agents/owners";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
+  type BulkGrantOutcome,
+  type BulkGrantProgress,
+  grantToBotsMutationOptions,
+} from "@/lib/app-grants/mutations";
+import {
   addCuratedServerMutationOptions,
   refreshPluginServerMutationOptions,
   registerOAuthClientMutationOptions,
@@ -83,14 +89,12 @@ import {
   loadFailure,
 } from "@/lib/load-failure";
 import { atStart, useManagePaths } from "@/lib/manage-paths";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
 import {
   connectAccountMutationOptions,
   disconnectBrokeredMutationOptions,
-  grantPlugin,
-  invalidatePlugins,
 } from "@/lib/plugins/mutations";
-import { useConsentTab } from "@/lib/plugins/consent-tab";
 import {
   brokeredConnectionDescription,
   brokeredDisconnectNote,
@@ -109,7 +113,7 @@ import {
   botSharedAppsQueryOptions,
   describeApproval,
 } from "@/lib/plugins/shared-use";
-import { toolInWords, toolName } from "@/lib/plugins/tool-words";
+import { toolName } from "@/lib/plugins/tool-words";
 import {
   listsToolsOnceConnected,
   toolsListError,
@@ -185,26 +189,6 @@ function BotApprovalText({
         ? describeApproval(app.approval, teams.data?.teams)
         : "Not approved"}
     </span>
-  );
-}
-
-/**
- * One tool's row content in the personal edition: its words, as Activity names the same tool, and
- * the first sentence of what it does. Admin keeps the stored name. See `toolInWords`.
- */
-function ToolInWords({
-  serverId,
-  tool,
-}: {
-  serverId: string;
-  tool: { name: string; description: string };
-}) {
-  const { label, summary } = toolInWords(serverId, tool);
-  return (
-    <>
-      <ItemTitle>{label}</ItemTitle>
-      {summary ? <ItemDescription>{summary}</ItemDescription> : null}
-    </>
   );
 }
 
@@ -413,16 +397,18 @@ export function PluginPage({
     new Set(),
   );
   /**
-   * How far through a batch of grants we are, or null when none is running.
+   * How many of the chosen Bots a bulk grant has finished, or null when none is running.
    *
-   * A count rather than a boolean because a bulk grant is honestly N writes: a Bot times twelve
-   * tools is twelve requests, and a button that says only "Granting…" for the length of them gives
-   * an administrator no way to tell a slow batch from a stuck one.
+   * A count rather than a boolean because a bulk grant is one write per Bot, and a button that says
+   * only "Granting…" for the length of them gives an admin no way to tell a slow batch from a stuck
+   * one.
    */
-  const [granting, setGranting] = useState<{
-    done: number;
-    total: number;
-  } | null>(null);
+  const [granting, setGranting] = useState<BulkGrantProgress | null>(null);
+  /** The Bots the last bulk grant couldn't give the tools to, each with why. */
+  const [grantFailures, setGrantFailures] = useState<
+    BulkGrantOutcome["failed"]
+  >([]);
+  const grantToBots = useMutation(grantToBotsMutationOptions(queryClient));
 
   /* Every write reports into one banner rather than each growing its own handler. */
   const report = { onError: (thrown: Error) => setError(thrown) };
@@ -716,36 +702,36 @@ export function PluginPage({
   };
 
   /*
-   * One write per grant, in selection order. The server records each grant as its own audit row, so
-   * a bulk action here is honestly N decisions; a refusal stops the rest and leaves the dialog open
-   * with the banner saying why.
-   *
-   * One refetch for the batch, at the end. Going through the grant mutation invalidated every plugin
-   * query after each write and awaited it, so a batch of twenty grants was twenty round trips
-   * interleaved with twenty refetches of a list nobody could see behind the dialog — most of the
-   * wait, for nothing anybody read. It is invalidated even when a grant is refused, because the ones
-   * before it landed and the screen behind is now stale about them.
+   * One write per Bot, a few Bots at a time (`grantToBotsMutationOptions`). It was one write per
+   * tool per Bot, one after another: "Select all" on an app of two hundred tools for six Bots was
+   * twelve hundred requests in a row. Each Bot is given every chosen tool or none, and one Bot
+   * refused never stops the others: the dialog stays open naming each Bot it couldn't give them to,
+   * with the reason, and Try again asks only for those.
    */
-  const grantSelected = async () => {
+  const grantSelected = async (agentIds: readonly string[]) => {
     setError(null);
-    const total = selectedBots.size * selectedRefs.size;
-    setGranting({ done: 0, total });
-    let done = 0;
+    setGrantFailures([]);
+    let outcome: BulkGrantOutcome;
     try {
-      for (const agentId of selectedBots) {
-        for (const ref of selectedRefs) {
-          await grantPlugin({ agentId, kind: "mcp", ref });
-          done += 1;
-          setGranting({ done, total });
-        }
-      }
-      setDialog(null);
+      outcome = await grantToBots.mutateAsync({
+        app: key,
+        refs: [...selectedRefs],
+        agentIds,
+        onProgress: setGranting,
+      });
     } catch (thrown) {
       setError(failureOf(thrown, String(thrown)));
+      return;
     } finally {
-      await invalidatePlugins(queryClient);
       setGranting(null);
     }
+    if (outcome.failed.length === 0) {
+      setDialog(null);
+      return;
+    }
+    setGrantFailures(outcome.failed);
+    // Only the Bots still to give them to stay chosen, so Try again asks for those alone.
+    setSelectedBots(new Set(outcome.failed.map((failed) => failed.agentId)));
   };
 
   /*
@@ -1637,6 +1623,7 @@ export function PluginPage({
                   onClick={() => {
                     setSelectedBots(new Set());
                     setSelectedRefs(new Set());
+                    setGrantFailures([]);
                     setDialog("grant");
                   }}
                   size="sm"
@@ -1678,67 +1665,16 @@ export function PluginPage({
                   })?.text ?? "Refresh tools to check again.")}
             </PageEmpty>
           ) : (
-            <PageRows>
-              {listed.map((tool, index) => (
-                <React.Fragment key={tool.ref}>
-                  {/* A real link with no children: children passed to `render` replace the row's own. */}
-                  {/* A list in the personal edition: there is nobody to give a tool to one at a time. */}
-                  <Item
-                    render={
-                      personal ? undefined : (
-                        <Link {...paths.pluginTool(key, tool.name)} />
-                      )
-                    }
-                    size="sm"
-                  >
-                    <ItemContent>
-                      {personal ? (
-                        <ToolInWords serverId={key} tool={tool} />
-                      ) : (
-                        <>
-                          <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
-                            {tool.name}
-                          </ItemTitle>
-                          <ItemDescription>{tool.description}</ItemDescription>
-                        </>
-                      )}
-                    </ItemContent>
-                    <ItemActions>
-                      {/*
-                       * How many Bots hold it, not which. The names were here as a chip each and
-                       * turned every row into a wrapping cluster of controls — twenty-four of them
-                       * across this list — with the tool's own name losing the fight for attention.
-                       * A count is what a reader scanning for "what is exposed, and how widely" is
-                       * actually asking, and the names are one click away where they can be switched
-                       * one at a time.
-                       */}
-                      {personal ? null : (
-                        <span className="text-muted-foreground text-xs">
-                          {grantSummary(tool.grantedTo.length, bots.length)}
-                        </span>
-                      )}
-                      {/*
-                       * The effect, not a description. It is what a boundary written about writes
-                       * evaluates, and an operator writing that rule has no other way to know.
-                       */}
-                      <span
-                        className={
-                          tool.effect === "write"
-                            ? "text-warning text-xs"
-                            : "text-muted-foreground text-xs"
-                        }
-                      >
-                        {tool.effect === "write" ? "changes things" : "reads"}
-                      </span>
-                      {personal ? null : (
-                        <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                      )}
-                    </ItemActions>
-                  </Item>
-                  {index !== server.tools.length - 1 && <Separator />}
-                </React.Fragment>
-              ))}
-            </PageRows>
+            /*
+             * A page at a time, with a search: an app can offer hundreds of tools. Each row says how
+             * many Bots hold it, not which; the names are one click away on the tool's own page.
+             */
+            <AppToolRows
+              appId={key}
+              botCount={bots.length}
+              listed={listed}
+              personal={personal}
+            />
           )}
 
           {/*
@@ -1976,12 +1912,44 @@ export function PluginPage({
             <DialogHeader>
               <DialogTitle>Grant tools</DialogTitle>
               <DialogDescription>
-                Each grant is its own row in {paths.auditLabel}. Tools that
+                Each Bot's grant is one row in {paths.auditLabel}. Tools that
                 change things are still checked against the boundaries on every
                 call.
               </DialogDescription>
             </DialogHeader>
             <DialogBody className="mt-4 space-y-5">
+              {/*
+               * What the last Grant couldn't do, Bot by Bot, with the server's reason. The Bots it
+               * gave them to are done; those named here stay chosen, so Try again asks for them.
+               */}
+              {grantFailures.length > 0 ? (
+                <div
+                  className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+                  role="alert"
+                >
+                  <p className="font-medium text-destructive">
+                    {`Couldn't grant to ${grantFailures.length} of the Bots you chose. The others have the tools.`}
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {grantFailures.map((failed) => (
+                      <li key={failed.agentId}>
+                        <span className="font-medium">
+                          {botNames[failed.agentId] ?? failed.agentId}
+                        </span>
+                        {": "}
+                        <span className="text-muted-foreground">
+                          {failureSaid(
+                            failureOf(
+                              failed.failure,
+                              "Couldn't change that Bot.",
+                            ),
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
               {/*
                * Each set of tickboxes is a group named by its own heading, so a screen reader
                * reaching a bare tool name is told which list it is in. "Changes things" is the whole
@@ -2147,13 +2115,17 @@ export function PluginPage({
                   selectedBots.size === 0 ||
                   selectedRefs.size === 0
                 }
-                onClick={() => void grantSelected()}
+                onClick={() => void grantSelected([...selectedBots])}
                 size="sm"
               >
-                {/* The one in flight, not the ones finished: a count that starts at zero of twelve reads as nothing happening. */}
+                {/* Bots finished of Bots chosen, once there is more than one to count. */}
                 {granting
-                  ? `Granting ${Math.min(granting.done + 1, granting.total)} of ${granting.total}…`
-                  : "Grant"}
+                  ? granting.total > 1
+                    ? `Granting… ${granting.done} of ${granting.total} Bots done`
+                    : "Granting…"
+                  : grantFailures.length > 0
+                    ? "Try again"
+                    : "Grant"}
               </Button>
             </DialogFooter>
           </DialogContent>
