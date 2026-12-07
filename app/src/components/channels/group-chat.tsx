@@ -264,6 +264,16 @@ export function GroupChat({ channelId }: { channelId: string }) {
         className="min-h-0 flex-1 scrollbar-thin scrollbar-gutter-stable overflow-y-auto"
         onScroll={(event) => {
           atBottom.current = isNearBottom(event.currentTarget);
+          /*
+           * While a page is on its way, where the reader is now is what is held when it lands: a
+           * scroll carries on after the read began (WebKit keeps a wheel's going), and the place
+           * taken then put the reader most of a screen away from where they had come to rest.
+           */
+          if (prepending.current && olderLines.isPending)
+            prepending.current = {
+              height: event.currentTarget.scrollHeight,
+              top: event.currentTarget.scrollTop,
+            };
           readOlderNearTop();
         }}
         ref={viewportRef}
