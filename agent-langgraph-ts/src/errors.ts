@@ -108,6 +108,15 @@ const NOT_CONNECTED = new Set([
   "EAI_AGAIN",
 ]);
 
+/**
+ * A connection that broke after the model's answer began, by the codes and words Node's and
+ * undici's fetch give it: undici's "terminated" around a socket's `ECONNRESET`, "other side closed"
+ * (`UND_ERR_SOCKET`), Node's "socket hang up". The same as the server's `BROKEN_SOCKET`.
+ */
+const CUT_CODES = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+const CUT_WORDS =
+  /^terminated$|other side closed|socket hang up|socket connection was closed unexpectedly/i;
+
 type Link = Record<string, unknown> & { message?: unknown; name?: unknown };
 
 /** The error and every error it was raised from. */
@@ -301,6 +310,44 @@ export function unreached(error: unknown): boolean {
 }
 
 /**
+ * The code of a connection to the model that broke part way through its answer, or undefined.
+ *
+ * FOUND ON OPENBOT CLOUD, 2026-12-03. A Bot on GPT-6.1 Terra had said a line and was writing a
+ * Google Slides deck into a call's arguments when OpenAI's stream broke 44 seconds in. The model
+ * gateway's answer broke with it, and this engine's fetch threw undici's `TypeError: terminated`,
+ * caused by `read ECONNRESET`. That has no status and is not a connection that never opened, so the
+ * run ended with `RUN_FAILED`, and the person read "The Bot stopped before it finished answering"
+ * with no way on.
+ *
+ * Inside a run the only connection is the model's: OpenBot's tools go back to the caller as
+ * pending calls, and the one tool answered here (recall) reads memory. A stop the caller asked for
+ * aborts, and is the caller's, not the connection's.
+ */
+export function droppedConnection(error: unknown): string | undefined {
+  const chain = links(error);
+  if (chain.some((link) => link.name === "AbortError")) return undefined;
+  for (const link of chain)
+    if (typeof link.code === "string" && CUT_CODES.has(link.code))
+      return link.code;
+  for (const link of chain)
+    if (typeof link.message === "string" && CUT_WORDS.test(link.message.trim()))
+      return link.message.trim();
+  return undefined;
+}
+
+/**
+ * The words a dropped connection ends the run with. The server reads "Connection dropped" as one
+ * (`connection_dropped` in provider-refusal.ts), as it reads Claude Code's "API Error: Connection
+ * dropped (ECONNRESET)", and tells the person the connection to their model dropped, with Carry
+ * on: the turn may already have done work, so it is carried on rather than sent again.
+ */
+export function droppedMessage(code: string, provider: string): string {
+  const who =
+    provider === "Your model provider" ? "your model provider" : provider;
+  return `Connection dropped (${code}) before ${who} finished answering.`;
+}
+
+/**
  * Where the model was dialled, as host and port only: a base URL can carry a user and password,
  * and some gateways put a key in the path. Nothing for OpenBot's own sign-in proxy, whose address
  * is OpenBot's and not the model's.
@@ -403,6 +450,17 @@ export function runFailure(
     return {
       message: unreachableMessage(shownAddress(context.baseUrl)),
       code: MODEL_UNREACHABLE,
+    };
+  }
+
+  const dropped = droppedConnection(error);
+  if (dropped) {
+    return {
+      message: droppedMessage(dropped, context.provider),
+      code: MODEL_REFUSED,
+      // Not `server_error`: behind OpenBot's sign-in proxy the server lets that category decide
+      // (`PROXY_DECIDES`), and the person would read that the provider is having problems.
+      category: "unknown",
     };
   }
 

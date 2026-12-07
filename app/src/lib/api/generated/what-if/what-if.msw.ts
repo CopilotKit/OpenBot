@@ -11,6 +11,7 @@ import type {
   WhatIfQuestion,
   WhatIfReading,
   WhatIfVocabulary,
+  WhatIfVocabularyBotPage,
 } from "../model";
 
 export const getGetWhatIfVocabularyResponseMock = (): WhatIfVocabulary => ({
@@ -28,6 +29,28 @@ export const getGetWhatIfVocabularyResponseMock = (): WhatIfVocabulary => ({
     },
   ],
 });
+
+export const getListWhatIfVocabularyBotsResponseMock =
+  (): WhatIfVocabularyBotPage => ({
+    bots: [
+      {
+        id: "general-assistant-2b7c",
+        name: "General Assistant",
+        owner: {
+          id: "user_2b7c",
+          name: "Dana Reyes",
+          email: "dana@example.com",
+        },
+      },
+      {
+        id: "general-assistant-8d2f",
+        name: "General Assistant",
+        owner: { id: "user_8d2f", name: "Sam Lee", email: "sam@example.com" },
+      },
+      { id: "knowledge", name: "Knowledge", owner: null },
+    ],
+    nextCursor: "eyJ2IjoxLCJvIjoiZGVmYXVsdCJ9",
+  });
 
 export const getAskWhatIfResponseMock = (): WhatIfReading => ({
   understood: "yes",
@@ -167,6 +190,32 @@ export const getGetWhatIfVocabularyMockHandler = (
   );
 };
 
+export const getListWhatIfVocabularyBotsMockHandler = (
+  overrideResponse?:
+    | WhatIfVocabularyBotPage
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<WhatIfVocabularyBotPage> | WhatIfVocabularyBotPage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/what-if/vocabulary/bots",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getListWhatIfVocabularyBotsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAskWhatIfMockHandler = (
   overrideResponse?:
     | WhatIfReading
@@ -258,6 +307,7 @@ export const getExplainAuditEventMockHandler = (
 };
 export const getWhatIfMock = () => [
   getGetWhatIfVocabularyMockHandler(),
+  getListWhatIfVocabularyBotsMockHandler(),
   getAskWhatIfMockHandler(),
   getCheckWhatIfMockHandler(),
   getExplainAuditEventMockHandler(),

@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -63,6 +64,7 @@ import { NO_PARENT, teamDetailsFrom } from "@/lib/teams/form";
 import {
   deleteTeamMutationOptions,
   forgetTeam,
+  putTeamMemberKey,
   putTeamMemberMutationOptions,
   removeTeamMemberMutationOptions,
   updateTeamMutationOptions,
@@ -70,17 +72,15 @@ import {
 import {
   isInTeam,
   type OrganizationPerson,
-  possibleParents,
   type TeamPerson,
   type TeamSummary,
-  teamListQueryOptions,
   teamMemberMatchesQueryOptions,
   teamMemberPagesQueryOptions,
   teamQueryOptions,
 } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
-import { parentLabels } from "./new-team-page";
 import { PeopleTypeahead } from "./people-typeahead";
+import { TeamCombobox, useNoParentToChoose } from "./team-combobox";
 import { TeamModelsRow } from "./team-models";
 import {
   backToTeams,
@@ -89,6 +89,7 @@ import {
   teamPaths,
 } from "./team-paths";
 import { ROLE_WORDS, TEAMS_DESCRIPTION } from "./team-words";
+import { useTeamsNamed } from "./use-teams";
 
 /**
  * One team: what it is called and for, the team it is under, and its people.
@@ -101,7 +102,6 @@ import { ROLE_WORDS, TEAMS_DESCRIPTION } from "./team-words";
  */
 function Team({ teamId, paths }: { teamId: string; paths: TeamPaths }) {
   const team = useQuery(teamQueryOptions(teamId));
-  const list = useQuery(teamListQueryOptions());
 
   if (team.isPending) return null;
   if (team.error) {
@@ -113,28 +113,22 @@ function Team({ teamId, paths }: { teamId: string; paths: TeamPaths }) {
       </PageShell>
     );
   }
-  return (
-    <TeamDetail paths={paths} team={team.data} teams={list.data?.teams ?? []} />
-  );
+  return <TeamDetail paths={paths} team={team.data} />;
 }
 
-function TeamDetail({
-  paths,
-  team,
-  teams,
-}: {
-  paths: TeamPaths;
-  team: TeamSummary;
-  /** The organization's teams, to name this one's parent and to choose another from. */
-  teams: readonly TeamSummary[];
-}) {
+function TeamDetail({ paths, team }: { paths: TeamPaths; team: TeamSummary }) {
   const [open, setOpen] = useState<"details" | "parent" | "delete" | null>(
     null,
   );
   const fromDirectory = team.source === "directory";
   const canEdit = team.canManage;
   const canMove = team.canMove;
-  const parent = teams.find((other) => other.id === team.parentTeamId);
+  // The parent is read on its own, to name it: never the whole organization.
+  const parentRead = useTeamsNamed(
+    team.parentTeamId ? [team.parentTeamId] : [],
+  );
+  const parent = parentRead.byId.get(team.parentTeamId ?? "") ?? undefined;
+  const parentPending = parentRead.isPending;
   const close = () => setOpen(null);
 
   return (
@@ -194,7 +188,10 @@ function TeamDetail({
               <ItemDescription className="line-clamp-none wrap-break-word">
                 {parent
                   ? `${parent.name}. People here can also use what ${parent.name} is given.`
-                  : "None"}
+                  : team.parentTeamId && parentPending
+                    ? // Its name is on its way: nothing, rather than "None" taken back.
+                      ""
+                    : "None"}
               </ItemDescription>
             </ItemContent>
             {canMove ? (
@@ -228,9 +225,7 @@ function TeamDetail({
       {open === "details" ? (
         <DetailsDialog onClose={close} team={team} />
       ) : null}
-      {open === "parent" ? (
-        <ParentDialog onClose={close} team={team} teams={teams} />
-      ) : null}
+      {open === "parent" ? <ParentDialog onClose={close} team={team} /> : null}
       {open === "delete" ? (
         <DeleteDialog onClose={close} paths={paths} team={team} />
       ) : null}
@@ -260,9 +255,30 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
   // The person reading, from their own row (the server marks it), once they press Leave team.
   const [leaving, setLeaving] = useState<TeamPerson | null>(null);
   const fromDirectory = team.source === "directory";
-  const busy = putMember.isPending || removeMember.isPending;
+  /*
+   * Each person's row waits on its own role change alone: one change used to disable every row's
+   * role, Remove and Leave until the server and every teams read had answered. A person being taken
+   * out is off the list from the press (`removeTeamMemberMutationOptions`).
+   */
+  const roleChanges = useMutationState({
+    filters: { mutationKey: putTeamMemberKey, status: "pending" },
+    select: (write) =>
+      write.state.variables as
+        | { teamId: string; memberId: string; role: TeamPerson["role"] }
+        | undefined,
+  });
+  const changing = (person: TeamPerson) =>
+    roleChanges.findLast(
+      (change) => change?.teamId === team.id && change.memberId === person.id,
+    );
   const failure = putMember.error ?? removeMember.error;
   const rows = members.data?.pages.flatMap((page) => page.members) ?? [];
+  /*
+   * The role just picked, from the moment it is picked, until the read that carries it lands. A
+   * refusal ends the write and puts the role back, with the refusal said under the list.
+   */
+  const shownRole = (person: TeamPerson) =>
+    changing(person)?.role ?? person.role;
 
   const addPerson = (variant: "ghost" | "outline") => (
     <Button onClick={() => setAdding(true)} size="sm" variant={variant}>
@@ -319,6 +335,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
         <PageRows>
           {rows.map((person, index) => {
             const isSelf = person.isCaller;
+            const busy = changing(person) !== undefined;
             return (
               <div key={person.id}>
                 <Item size="sm">
@@ -357,7 +374,7 @@ function People({ team, canEdit }: { team: TeamSummary; canEdit: boolean }) {
                             role,
                           });
                         }}
-                        value={person.role}
+                        value={shownRole(person)}
                       >
                         <SelectTrigger
                           aria-label={`Role of ${person.name ?? person.email}`}
@@ -527,16 +544,14 @@ function DetailsDialog({
 /** The team this one sits under, chosen from the teams it may be put under, or none. */
 function ParentDialog({
   team,
-  teams,
   onClose,
 }: {
   team: TeamSummary;
-  teams: readonly TeamSummary[];
   onClose: () => void;
 }) {
   const formId = useId();
   const update = useMutation(updateTeamMutationOptions(queryClient));
-  const parents = possibleParents(teams, team.id);
+  const noOther = useNoParentToChoose(team.id) === true;
   const [parentId, setParentId] = useState(team.parentTeamId ?? NO_PARENT);
   return (
     <Dialog onOpenChange={(next) => !next && onClose()} open>
@@ -566,30 +581,20 @@ function ParentDialog({
           >
             <Field>
               <FieldLabel htmlFor={`${formId}-parent`}>Parent team</FieldLabel>
-              {parents.length === 0 ? (
+              {noOther ? (
                 <FieldDescription>
                   There's no other team to put it under yet.
                 </FieldDescription>
               ) : null}
-              <Select
-                items={parentLabels(parents)}
-                onValueChange={(value) => setParentId(String(value))}
-                value={parentId}
-              >
-                <SelectTrigger className="w-full" id={`${formId}-parent`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value={NO_PARENT}>None</SelectItem>
-                    {parents.map((other) => (
-                      <SelectItem key={other.id} value={other.id}>
-                        {other.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <TeamCombobox
+                className="w-full"
+                id={`${formId}-parent`}
+                none="None"
+                notUnder={team.id}
+                onChange={(chosen) => setParentId(chosen?.id ?? NO_PARENT)}
+                parents
+                value={parentId === NO_PARENT ? null : parentId}
+              />
             </Field>
           </form>
           {update.error ? (

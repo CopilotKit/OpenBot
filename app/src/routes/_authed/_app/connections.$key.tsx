@@ -50,6 +50,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { useDropBrokerReturn } from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
+import { disconnectedHere } from "@/lib/connections/disconnected-here";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
@@ -76,6 +77,7 @@ import {
   type PluginServer,
   personalConnections,
 } from "@/lib/plugins/queries";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -109,14 +111,8 @@ export function addedByMe(
   return addedBy.trim().toLowerCase() === email.trim().toLowerCase();
 }
 
-/**
- * What a disconnect says when OpenBot ended its own copy of the sign-in but the app couldn't be
- * asked to end it there: the app offers no way to, or didn't answer. Said plainly, so nobody
- * believes they ended access the app still lists.
- */
-export function disconnectedHere(title: string, where: string): string {
-  return `Disconnected. No Bot can use your ${title} account now. To remove OpenBot from it too, use your ${where} account's third-party access settings.`;
-}
+// The sentence after a disconnect the app couldn't be asked to carry out, shared with the app's page.
+export { disconnectedHere };
 
 /** The longest action name this page will repeat back. Real ones are far shorter. */
 const MAX_LANDED_ACTION = 200;
@@ -288,9 +284,14 @@ function AppConnectionPage({
   // A refusal is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
   const [notice, setNotice] = useState<Failure | null>(null);
 
+  // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const connect = useMutation({
     ...connectAccountMutationOptions(),
-    onError: (thrown: Error) => setNotice(thrown),
+    onError: (thrown: Error) => {
+      consent.drop();
+      setNotice(thrown);
+    },
     /*
      * A full page navigation, not a fetch. The consent screen is the vendor's own and has to be shown
      * to you in your own browser; there is deliberately nothing here that could complete it for you.
@@ -311,13 +312,14 @@ function AppConnectionPage({
           ? start.authorizationUrl
           : null;
       if (authorizationUrl === null) {
+        consent.drop();
         setNotice({
           message:
             "Couldn't start connecting, so nothing was connected. Try again, or ask an admin if it keeps happening.",
         });
         return;
       }
-      window.location.href = authorizationUrl;
+      consent.go(authorizationUrl);
     },
   });
 
@@ -917,6 +919,7 @@ function AppConnectionPage({
                   disabled={connect.isPending}
                   onClick={() => {
                     setNotice(null);
+                    consent.claim();
                     connect.mutate(key);
                   }}
                   size="sm"
@@ -986,8 +989,10 @@ function AppConnectionPage({
                     }
                     onClick={() => {
                       setNotice(null);
-                      if (enabled) connect.mutate(key);
-                      else void connectApp.run(key, "connect");
+                      if (enabled) {
+                        consent.claim();
+                        connect.mutate(key);
+                      } else void connectApp.run(key, "connect");
                     }}
                     size="sm"
                     type="button"

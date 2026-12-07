@@ -1,3 +1,6 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as React from "react";
+import { useState } from "react";
 import {
   IconBolt,
   IconListDetails,
@@ -5,9 +8,6 @@ import {
   IconSearch,
   IconTool,
 } from "@/components/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import * as React from "react";
-import { useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -41,7 +41,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import { whoseSentence } from "@/lib/agents/owners";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { appsQueryOptions, catalogueQueryOptions } from "@/lib/apps/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import {
@@ -116,13 +116,13 @@ export function PluginBotPage({
   const catalogue = useQuery(catalogueQueryOptions());
   // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
   const scope = useBotListScope();
-  const agents = useQuery(agentListQueryOptions(false, scope));
   /*
-   * The ones this person has hidden. A hidden Bot is still a Bot, and still holds whatever it was
+   * This one Bot, by id, with its owner: not every Bot in the organization, which under Admin is
+   * tens of thousands. Hidden ones too: a hidden Bot is still a Bot, and still holds whatever it was
    * granted; the connector page links here for it (see `grantRoster`), and this page must not then
    * say there is no such Bot.
    */
-  const hiddenAgents = useQuery(agentListQueryOptions(true, scope));
+  const found = useQuery(botsByIdQueryOptions([agentId], scope));
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   /** What the list is narrowed to, over action names. Never over what is switched on. */
@@ -172,9 +172,7 @@ export function PluginBotPage({
     catalogue.data?.find((item) => item.key === key)?.title ??
     server?.title ??
     key;
-  const bot =
-    agents.data?.find((one) => one.id === agentId) ??
-    hiddenAgents.data?.find((one) => one.id === agentId);
+  const bot = found.data?.find((one) => one.id === agentId);
 
   const back = {
     label: appTitle,
@@ -208,7 +206,7 @@ export function PluginBotPage({
   };
 
   /* Nothing rather than a placeholder, so no sentence asserts anything while a fetch is open. */
-  if (plugins.isPending || agents.isPending || hiddenAgents.isPending) {
+  if (plugins.isPending || found.isPending) {
     return <PageShell title="Bot">{null}</PageShell>;
   }
 
@@ -268,8 +266,8 @@ export function PluginBotPage({
    * exists for the same mistake on the two screens that shipped it. With no roster the grants
    * below are still the plugins query's own answer and still true; the name falls back to the id.
    */
-  // Both rosters, because a Bot absent from the visible one may simply be hidden.
-  if (agents.data && hiddenAgents.data && !bot) {
+  // Read shown and hidden alike, because a Bot absent from the visible list may simply be hidden.
+  if (found.data && !bot) {
     return (
       <PageShell
         backButton={back}

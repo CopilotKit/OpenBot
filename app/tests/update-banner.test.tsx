@@ -37,6 +37,8 @@ let fetches: string[];
 let refuseOffer: string | null;
 let installFailure: string | null;
 let installRelease: (() => void) | null;
+/** Set while the shell's own dialog asks to move to Applications: the person's Not now. */
+let notNow: ((said: string) => void) | null;
 const originalFetch = globalThis.fetch;
 
 /** The shell's plugin commands, as desktop_page.rs answers them. */
@@ -53,6 +55,13 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
   }
   if (command === "plugin:openbot-desktop|install_update") {
     if (installFailure) throw installFailure;
+    // Open from its disk image, the shell asks to move first in its own dialog, and answers only
+    // once the person has: Not now refuses with its sentence.
+    if (offer.movesFirst) {
+      await new Promise<void>((_, reject) => {
+        notNow = reject;
+      });
+    }
     // On success the app restarts and the call never answers.
     await new Promise<void>((resolve) => {
       installRelease = resolve;
@@ -76,6 +85,7 @@ beforeEach(() => {
   refuseOffer = null;
   installFailure = null;
   installRelease = null;
+  notNow = null;
   offer = { version: "0.3.2", current: "0.3.1", installing: null };
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
@@ -111,7 +121,7 @@ test("inside Desktop, a newer version is offered with Update and restart and a w
   inDesktop();
   const view = show();
   const bar = await view.findByRole("complementary", banner);
-  expect(bar.textContent).toContain("OpenBot 0.3.2 is available.");
+  expect(bar.textContent).toContain("OpenBot Desktop 0.3.2 is available.");
   expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
   expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy();
   // The page asked the shell; it reached nothing on the network.
@@ -132,7 +142,7 @@ test("while the new version downloads in the background it says how far, then th
   const view = show();
   const bar = await view.findByRole("complementary", banner);
   expect(bar.textContent).toContain(
-    "OpenBot 0.3.2 is downloading in the background (45%).",
+    "OpenBot Desktop 0.3.2 is downloading in the background (45%).",
   );
   // It never holds the update back: Update and restart is there all along.
   expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
@@ -140,7 +150,7 @@ test("while the new version downloads in the background it says how far, then th
   await queryClient.invalidateQueries({ queryKey: desktopKeys.appUpdate });
   await waitFor(() =>
     expect(bar.textContent).toContain(
-      "OpenBot 0.3.2 is ready to install. It takes a few minutes.",
+      "OpenBot Desktop 0.3.2 is ready to install. It takes a few minutes.",
     ),
   );
   expect(fetches).toEqual([]);
@@ -180,7 +190,7 @@ test("a reload after closing it asks the shell again and still draws nothing, un
   const later = show();
   expect(
     (await later.findByRole("complementary", banner)).textContent,
-  ).toContain("OpenBot 0.3.3 is available.");
+  ).toContain("OpenBot Desktop 0.3.3 is available.");
 });
 
 test("Update and restart asks the shell, then shows its progress in place of the buttons", async () => {
@@ -212,6 +222,34 @@ test("Update and restart asks the shell, then shows its progress in place of the
   await waitFor(() =>
     expect(view.getByRole("status").textContent).toBe("Restarting…"),
   );
+});
+
+/**
+ * Found on the Mac with OpenBot open from its disk image: Update and restart showed the app's
+ * "Move OpenBot to Applications" dialog, and behind it the banner already said "Downloading…",
+ * though nothing downloads until OpenBot has moved. Not now then said "Couldn't install the update"
+ * of the person's own choice. The banner stays as it was while the app asks, as an app's window
+ * does while LetsMove or Electron's move to Applications asks, and Not now leaves it so.
+ */
+test("open from its disk image, the banner keeps Update and restart while the app asks to move, and Not now leaves it as it was", async () => {
+  inDesktop();
+  offer = { ...offer, movesFirst: true };
+  const view = show();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Update and restart" }),
+  );
+  // The app's dialog is up: the shell has the call and hasn't answered.
+  await waitFor(() => expect(notNow).not.toBeNull());
+  await queryClient.refetchQueries();
+  expect(view.queryByRole("status")).toBeNull();
+  expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+
+  notNow?.("OpenBot has to be in Applications to update.");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByRole("status")).toBeNull();
+  expect(view.getByRole("button", { name: "Update and restart" })).toBeTruthy();
 });
 
 test("an install that fails says why and offers it again", async () => {

@@ -35,6 +35,11 @@ export async function searchDirectory(
   );
 }
 
+export {
+  DIRECTORY_SEARCH_PAGE,
+  directorySearch,
+} from "./directory-search";
+
 /** One page of the directory, for Browse apps, which reads the next as the list nears its end. */
 export async function directoryPage(search: string, cursor?: string) {
   const page = await listAppDirectory(ORGANIZATION_ID, {

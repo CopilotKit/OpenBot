@@ -27,6 +27,7 @@ import {
   onePerPerson,
   ownerLabel,
   ownerName,
+  pagedBotEntries,
   YOURS,
 } from "@/lib/agents/owners";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -64,11 +65,21 @@ export function BotRows<T extends OwnedBot>({
   bots,
   row,
   copies,
+  more,
 }: {
   bots: readonly T[];
   row: (bot: T) => BotRowParts;
-  /** What the gathered row says after how many there are: "On for 3 of 5." */
-  copies?: (bots: readonly T[]) => string | null;
+  /**
+   * What the gathered row says after how many there are: "On for 3 of 5." `partial` when more of
+   * the copies may be on a page not read yet (`more`), so the row counts only the ones here.
+   */
+  copies?: (bots: readonly T[], partial: boolean) => string | null;
+  /**
+   * For a list read a page at a time in name order (`PagedBots`): whether more Bots follow these.
+   * The rows then keep the order the pages came in, and the copies of the last name here may go on
+   * past this page, so their row says how many so far rather than a count it doesn't know.
+   */
+  more?: boolean;
 }) {
   /*
    * Only a list of every Bot in the organization (Admin's) holds other people's Bots. A person's own
@@ -103,7 +114,10 @@ export function BotRows<T extends OwnedBot>({
         })}
       </PageRows>
     );
-  const entries = botEntries(bots);
+  const paged = more !== undefined;
+  const entries = paged ? pagedBotEntries(bots) : botEntries(bots);
+  // The server orders by the name lowercased, so a name's copies run on across that, case and all.
+  const lastName = more ? bots.at(-1)?.name.toLowerCase() : undefined;
   return (
     <PageRows>
       {entries.map((entry, index) => (
@@ -114,7 +128,12 @@ export function BotRows<T extends OwnedBot>({
           {entry.kind === "bot" ? (
             <OneBot bot={entry.bot} parts={row(entry.bot)} />
           ) : (
-            <Copies copies={copies} entry={entry} row={row} />
+            <Copies
+              copies={copies}
+              entry={entry}
+              partial={entry.name.toLowerCase() === lastName}
+              row={row}
+            />
           )}
         </Fragment>
       ))}
@@ -154,13 +173,23 @@ function Copies<T extends OwnedBot>({
   entry,
   row,
   copies,
+  partial = false,
 }: {
   entry: Extract<BotEntry<T>, { kind: "copies" }>;
   row: (bot: T) => BotRowParts;
-  copies?: (bots: readonly T[]) => string | null;
+  copies?: (bots: readonly T[], partial: boolean) => string | null;
+  /** More of these copies may be on a page not read yet: say how many so far, never a total. */
+  partial?: boolean;
 }) {
   const count = entry.bots.length;
-  const state = copies?.(entry.bots);
+  const state = copies?.(entry.bots, partial);
+  const howMany = partial
+    ? onePerPerson(entry.bots)
+      ? `${count} people so far.`
+      : `${count} Bots with this name so far.`
+    : onePerPerson(entry.bots)
+      ? `${count} people each have one.`
+      : `${count} Bots with this name.`;
   return (
     <Collapsible data-copies={entry.name}>
       <Item
@@ -175,9 +204,7 @@ function Copies<T extends OwnedBot>({
         <ItemContent>
           <ItemTitle>{entry.name}</ItemTitle>
           <ItemDescription>
-            {onePerPerson(entry.bots)
-              ? `${count} people each have one.`
-              : `${count} Bots with this name.`}
+            {howMany}
             {state ? ` ${state}` : null}
           </ItemDescription>
         </ItemContent>
@@ -253,13 +280,23 @@ export function useBotCalled(): (bot: OwnedBot) => string {
   return everyBot ? botWithOwner : (bot) => bot.name;
 }
 
-/** "On for all 6.", "Off for all 6." or "On for 4 of 6.": how many of the copies are switched on. */
+/**
+ * "On for all 6.", "Off for all 6." or "On for 4 of 6.": how many of the copies are switched on.
+ * Of copies that may go on past what is read (`partial`), only of these: "On for 4 of these."
+ */
 export function switchedOn<T>(
   bots: readonly T[],
   isOn: (bot: T) => boolean,
+  partial = false,
 ): string {
   const count = bots.length;
   const on = bots.filter(isOn).length;
+  if (partial)
+    return on === count
+      ? "On for all of these."
+      : on === 0
+        ? "Off for all of these."
+        : `On for ${on} of these.`;
   return on === count
     ? `On for all ${count}.`
     : on === 0
@@ -277,7 +314,10 @@ export function BotSwitchRows({
   onChange,
   busy,
   testId,
+  more,
 }: {
+  /** Whether more Bots follow these, for a list read a page at a time (`BotRows`). */
+  more?: boolean;
   bots: readonly AgentProfile[];
   isOn: (bot: AgentProfile) => boolean;
   onChange: (bot: AgentProfile, next: boolean) => void;
@@ -289,7 +329,8 @@ export function BotSwitchRows({
   return (
     <BotRows
       bots={bots}
-      copies={(group) => switchedOn(group, isOn)}
+      copies={(group, partial) => switchedOn(group, isOn, partial)}
+      more={more}
       row={(bot) => ({
         action: (
           <Switch

@@ -189,6 +189,7 @@ tags:
   - { name: Artifact presence, description: "Who has an artifact open right now, shown as their pictures in the viewer. An admin can turn it off." }
   - { name: Artifact pages, description: "What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are." }
   - { name: Bug reports, description: "A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's." }
+  - { name: Token usage, description: "How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -196,6 +197,7 @@ paths:
   /api/v2/organizations/{organizationId}/audit-events: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events' }
   /api/v2/organizations/{organizationId}/audit-events/export: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1export' }
   /api/v2/organizations/{organizationId}/audit-events/vocabulary: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1vocabulary' }
+  /api/v2/organizations/{organizationId}/audit-events/vocabulary/bots: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1vocabulary~1bots' }
   /api/v2/organizations/{organizationId}/audit-events/ask: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1ask' }
   /api/v2/organizations/{organizationId}/deployment/audit-events: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1deployment~1audit-events' }
   /api/v2/organizations/{organizationId}/people: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people' }
@@ -287,6 +289,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/make-default: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}~1make-default' }
   /api/v2/organizations/{organizationId}/apps: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps' }
   /api/v2/organizations/{organizationId}/apps/{appId}: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}' }
+  /api/v2/organizations/{organizationId}/apps/{appId}/tools: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1tools' }
   /api/v2/organizations/{organizationId}/apps/{appId}/refresh: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1refresh' }
   /api/v2/organizations/{organizationId}/apps/{appId}/account-mode: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1account-mode' }
   /api/v2/organizations/{organizationId}/apps/{appId}/oauth-client: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1oauth-client' }
@@ -389,6 +392,7 @@ paths:
   /api/v2/people/me/organizations: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1organizations' }
   /api/v2/organizations/{organizationId}/members: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1members' }
   /api/v2/organizations/{organizationId}/profile: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1profile' }
+  /api/v2/organizations/{organizationId}/members/read: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1members~1read' }
   /api/v2/organizations/{organizationId}/members/{personId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1members~1{personId}' }
   /api/v2/organizations/{organizationId}/invitations: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1invitations' }
   /api/v2/organizations/{organizationId}/invitations/{invitationId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1invitations~1{invitationId}' }
@@ -399,6 +403,8 @@ paths:
   /api/v2/people/me/invitations/{invitationId}/decline: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1invitations~1{invitationId}~1decline' }
   /api/v2/people/me/account-deletion: { $ref: './accounts.yaml#/paths/~1api~1v2~1people~1me~1account-deletion' }
   /api/v2/people/me/account-deletion/cancel: { $ref: './accounts.yaml#/paths/~1api~1v2~1people~1me~1account-deletion~1cancel' }
+  /api/v2/account-deletion-receipts/{receiptId}: { $ref: './accounts.yaml#/paths/~1api~1v2~1account-deletion-receipts~1{receiptId}' }
+  /api/v2/people/me/desktop-installations: { $ref: './conversations.yaml#/paths/~1api~1v2~1people~1me~1desktop-installations' }
   /api/v2/organizations/{organizationId}/teams: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams' }
   /api/v2/organizations/{organizationId}/teams/{teamId}: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}' }
   /api/v2/organizations/{organizationId}/teams/{teamId}/members: { $ref: './teams.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1teams~1{teamId}~1members' }
@@ -429,6 +435,7 @@ paths:
   /api/v2/organizations/{organizationId}/boundaries/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1translate' }
   /api/v2/organizations/{organizationId}/boundaries/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1replay' }
   /api/v2/organizations/{organizationId}/what-if/vocabulary: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary' }
+  /api/v2/organizations/{organizationId}/what-if/vocabulary/bots: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary~1bots' }
   /api/v2/organizations/{organizationId}/what-if/ask: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1ask' }
   /api/v2/organizations/{organizationId}/what-if/check: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1check' }
   /api/v2/organizations/{organizationId}/what-if/explanations/{auditEventId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1explanations~1{auditEventId}' }
@@ -441,6 +448,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/host-access/grants/{hostAccessGrantId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1host-access~1grants~1{hostAccessGrantId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/host-access/stop: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1host-access~1stop' }
   /api/v2/organizations/{organizationId}/bots/test-connection: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1test-connection' }
+  /api/v2/organizations/{organizationId}/bots/read: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1read' }
   /api/v2/organizations/{organizationId}/bots/{botId}/duplicate: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1duplicate' }
   /api/v2/organizations/{organizationId}/bots/{botId}/hide: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1hide' }
   /api/v2/organizations/{organizationId}/bots/{botId}/unhide: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1unhide' }
@@ -456,6 +464,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/resume: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1resume' }
   /api/v2/organizations/{organizationId}/bots/{botId}/reset: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1reset' }
   /api/v2/organizations/{organizationId}/bots/{botId}/activity: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1activity' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/activity/completed: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1activity~1completed' }
   /api/v2/organizations/{organizationId}/bots/{botId}/stop-handoff: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1stop-handoff' }
   /api/v2/organizations/{organizationId}/people/{personId}/bot-attention: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1bot-attention' }
   /api/v2/organizations/{organizationId}/team-bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1team-bots' }
@@ -641,6 +650,12 @@ paths:
   /api/v2/organizations/{organizationId}/bug-reports: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports' }
   /api/v2/organizations/{organizationId}/bug-reports/{reportId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}' }
   /api/v2/organizations/{organizationId}/bug-reports/{reportId}/attachments/{attachmentId}: { $ref: './bug-reports.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bug-reports~1{reportId}~1attachments~1{attachmentId}' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/attachment-uploads: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1attachment-uploads' }
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}' }
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/parts/{partNumber}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1parts~1{partNumber}' }
+  /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1complete' }
+  /api/v2/organizations/{organizationId}/token-usage: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage' }
+  /api/v2/organizations/{organizationId}/token-usage/export: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage~1export' }
 components:
   securitySchemes:
     webSession:
@@ -839,6 +854,7 @@ components:
             artifact-pages:write: Allow or refuse page artifacts a capability, and write page data, ask the model and run app actions for a page, as the signed-in person.
             bug-reports:read: Read the signed-in person's bug reports and download their files, and for an administrator every bug report in the organization.
             bug-reports:write: Report a bug as the signed-in person.
+            token-usage:read: Read how many tokens the signed-in person's model calls used, and for an administrator everybody's in the organization.
     apiKey:
       type: http
       scheme: bearer

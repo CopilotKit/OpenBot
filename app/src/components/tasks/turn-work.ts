@@ -1,4 +1,4 @@
-import { SEND_FILE_TOOL } from "@openbot/shared/send-file";
+import { isSendFileTool } from "@openbot/shared/send-file";
 import { SUBAGENT_TOOL } from "@openbot/shared/subagent";
 import { isPlanStep } from "@/components/channels/plan-turns";
 import {
@@ -64,7 +64,7 @@ export const NO_TURN_WORK: TurnWorkFolds = { at: new Map(), inside: new Set() };
 function isWorkStep(item: Extract<TranscriptItem, { kind: "tool" }>): boolean {
   if (item.result === undefined || asksThePerson(item.result)) return false;
   const { name, arguments: args } = item.toolCall.function;
-  if (name === SEND_FILE_TOOL && sentFileOf(readOutcome(item.result)))
+  if (isSendFileTool(name) && sentFileOf(readOutcome(item.result)))
     return false;
   if (name.startsWith("mcp__") || name === SUBAGENT_TOOL) return true;
   // A Bot's plan is how the work went, folded with it once the answer is in.
@@ -112,7 +112,9 @@ function hasVisibleOutcome(item: TranscriptItem): boolean {
       refusalOf(asText(result)) !== undefined ||
       unofferedTool(result) ||
       toolResultFailed(result) ||
-      (toolCall.function.name.startsWith("computer_") &&
+      // A send that sent nothing reads the same whichever of the two tools tried it.
+      ((toolCall.function.name.startsWith("computer_") ||
+        isSendFileTool(toolCall.function.name)) &&
         readOutcome(result)?.ok === false)
     );
   });
@@ -152,15 +154,17 @@ export function foldTurnWork(
       if (item?.kind === "text" && item.role === "assistant") said.push(index);
     }
     // What it came back with: its last line, once the turn is over; while it runs, the newest line
-    // only when it is the newest row, since that may be the answer arriving.
+    // only when it is the newest row, since that may be the answer arriving. A conversation's turn
+    // still running has no answer yet: what the Bot says is its thinking, drawn on its line.
     const answer = inFlight
-      ? said.at(-1) === end - 1
-        ? end - 1
-        : -1
+      ? scope === "conversation"
+        ? -1
+        : said.at(-1) === end - 1
+          ? end - 1
+          : -1
       : (said.at(-1) ?? -1);
-    // Every piece of a conversation reply stays visible, including text around a chart.
-    // Leave work visible while the turn is live or when the Bot never produced an answer.
-    if (scope === "conversation" && (inFlight || answer === -1)) return;
+    // A finished conversation turn with no last words of its own leaves its work in view.
+    if (scope === "conversation" && !inFlight && answer === -1) return;
     const rows: TurnWork["rows"] = [];
     for (let index = start.from; index < end; index += 1) {
       const item = items[index];
@@ -169,12 +173,62 @@ export function foldTurnWork(
       if (inFlight && isPlanStep(item)) continue;
       // Keep existing refusal and issue notices at their original place in conversation replies.
       if (scope === "conversation" && hasVisibleOutcome(item)) continue;
+      // A conversation's subtasks stay rows of their own while its turn runs: the person follows them.
+      if (
+        scope === "conversation" &&
+        inFlight &&
+        item.kind === "tools" &&
+        item.steps.every(
+          (step) => step.toolCall.function.name === SUBAGENT_TOOL,
+        )
+      )
+        continue;
       if (
         (item.kind === "tools" && !waitsOnThePerson(item, inFlight, waiting)) ||
         (item.kind === "tool" && isWorkStep(item)) ||
         (scope === "task" && item.kind === "text" && item.role === "assistant")
       )
         rows.push({ item, index });
+    }
+    /*
+     * WHAT THE BOT SAYS ON THE WAY IS PART OF ITS WORK, IN ONE GROUP WITH ITS STEPS. Its words between
+     * steps were paragraphs of their own, each splitting the steps into another line: a long job read
+     * as a wall of half-thoughts and lines. Now, once a turn has taken a step, what the Bot says on
+     * the way goes into the turn's one line with its steps, in order: while it works, the line reads
+     * its latest thought (`WorkLine`); once it has answered, the line says what it did and the answer
+     * stands under it. Words before anything left out of the line (a chart, a card, a refusal) stay
+     * beside it, in view.
+     */
+    if (scope === "conversation") {
+      // Nothing done yet but words: they stand as words until the Bot takes a step.
+      if (inFlight && rows.length === 0) return;
+      const folded = new Set(rows.map((row) => row.index));
+      for (const index of said) {
+        if (index === answer) continue;
+        let next = index + 1;
+        while (
+          next < end &&
+          items[next]?.kind === "text" &&
+          (items[next] as { role?: string }).role === "assistant"
+        )
+          next += 1;
+        const item = items[index];
+        const nextItem = items[next];
+        // The newest words of a turn still running are its thinking now, and so are words that
+        // start its subtasks, which run as rows of their own beside its line.
+        const startsSubtasks =
+          inFlight &&
+          nextItem?.kind === "tools" &&
+          nextItem.steps.every(
+            (step) => step.toolCall.function.name === SUBAGENT_TOOL,
+          );
+        if (
+          item &&
+          (folded.has(next) || (inFlight && next >= end) || startsSubtasks)
+        )
+          rows.push({ item, index });
+      }
+      rows.sort((a, b) => a.index - b.index);
     }
     const first = rows[0];
     if (!first) return;

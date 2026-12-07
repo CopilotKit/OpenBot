@@ -723,7 +723,8 @@ async def test_google_gets_its_thinking_level(monkeypatch, effort):
         assert thinking in ({"thinkingLevel": "LOW"}, {"thinking_level": "LOW"})
 
 
-# A run the server retries itself is asked once. Any other run keeps the client's own retries.
+# A run the server retries itself is asked once. Any other run is asked again by this engine, and
+# never by the client's own retries as well (model_retries.py).
 
 
 @contextmanager
@@ -775,14 +776,14 @@ async def test_a_run_the_server_retries_itself_asks_the_model_once(monkeypatch, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("send_once", [None, False, "true"])
-async def test_any_other_run_keeps_the_model_clients_own_retries(monkeypatch, send_once):
+async def test_any_other_run_asks_a_passing_rate_limit_again_three_times(monkeypatch, send_once):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-synthetic")
     monkeypatch.setenv("BOT_PROVIDER", "openai")
     with rate_limited(monkeypatch) as calls:
         events = await run(run_body(model={"model": "gpt-5.5"}, send_once=send_once))
 
-    # The first call and the client's two retries.
-    assert len(calls) == 3
+    # The first call and this engine's three tries for a passing 429; the client makes none.
+    assert len(calls) == 4
     assert [e["type"] for e in events if e["type"].startswith("RUN_")] == ["RUN_STARTED", "RUN_ERROR"]
 
 

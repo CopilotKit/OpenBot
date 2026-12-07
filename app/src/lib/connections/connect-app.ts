@@ -8,6 +8,7 @@ import {
   connectAccountMutationOptions,
   invalidatePlugins,
 } from "@/lib/plugins/mutations";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 
 /**
@@ -31,6 +32,8 @@ export function useConnectApp(
   const navigate = useNavigate();
   const add = useMutation(addCuratedServerMutationOptions(queryClient));
   const connect = useMutation(connectAccountMutationOptions("settings"));
+  // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const [pending, setPending] = useState<string | null>(null);
   // The refusal itself, not its words: a hold is drawn calmly (`failureSaid`).
   const [error, setError] = useState<Failure | null>(null);
@@ -46,6 +49,8 @@ export function useConnectApp(
   async function run(key: string, action: "connect" | "add") {
     setError(null);
     setPending(key);
+    // Claimed on the press: adding the app and asking for its sign-in come first.
+    if (action === "connect") consent.claim();
     try {
       if (!(await freshServer(key))) await add.mutateAsync({ key });
       if (action === "add") {
@@ -59,7 +64,7 @@ export function useConnectApp(
       }
       const start = await connect.mutateAsync(key);
       if (start && "authorizationUrl" in start) {
-        window.location.href = start.authorizationUrl;
+        consent.go(start.authorizationUrl);
         return;
       }
       await queryClient.invalidateQueries({
@@ -68,6 +73,8 @@ export function useConnectApp(
     } catch (thrown) {
       setError(failureOf(thrown, "Couldn't connect that app."));
     } finally {
+      // A tab claimed for a press that opened no sign-in (refused, a form first, connected at once).
+      consent.drop();
       setPending(null);
     }
   }

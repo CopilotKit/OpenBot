@@ -18,7 +18,7 @@ const has = (file: string, name: string) =>
 
 /** Steps the rules don't name, kept where a part needs them, each with its reason. */
 const ALLOWED: Partial<Record<string, Partial<Record<Rule, string[]>>>> = {
-  // A 16px box: the control corner (6.4px) would make it read as a radio.
+  // A 16px box: the control corner (9.6px) would make it read as a radio.
   "checkbox.tsx": { cornerStep: ["rounded-sm"] },
   // The same 16px box, drawn for a questionnaire's choices.
   "questionnaire.tsx": { cornerStep: ["rounded-sm"] },

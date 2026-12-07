@@ -110,7 +110,8 @@ function runLangGraphAguiModelProbe(
     writeFileSync(
       join(dir, "langchain", "chat_models.py"),
       [
-        "def init_chat_model(model, *, model_provider=None):",
+        // As LangChain's own takes them: the rest go to the model class (max_retries among them).
+        "def init_chat_model(model, *, model_provider=None, configurable_fields=None, config_prefix=None, **kwargs):",
         "    return {'model': model, 'model_provider': model_provider}",
         "",
       ].join("\n"),

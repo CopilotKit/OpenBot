@@ -152,8 +152,14 @@ npx expo-updates runtimeversion:resolve --platform ios
 To publish an update to the `preview` channel:
 
 ```sh
-eas update --channel preview --environment preview --message "What changed"
+eas update --channel preview --environment preview --platform ios --message "What changed"
+eas update --channel preview --environment preview --platform android --message "What changed"
 ```
+
+Publish each platform on its own, never with `--platform all`. With `react-dom` installed, Expo
+counts web as one of the app's platforms, and `all` bundles web too, which fails. Listing
+`platforms` in `app.config.ts` would stop that, but it changes the runtime version, and the update
+would then reach none of the apps already installed.
 
 `--environment` names the Expo environment the update is bundled with. On this Expo SDK the
 command needs it. The bundle takes its variables from that environment on Expo, and it does not
@@ -169,3 +175,20 @@ what changed. A `preview` update starts from any branch. A `production` update r
 `mobile-release` environment, so a reviewer approves it, and only `main` and `mobile` may start it.
 
 A `development` build takes no updates. It loads its JavaScript from your machine.
+
+### Critical updates
+
+An update normally runs the next time the app starts. A fresh install's first start runs the
+JavaScript the store build was made with, whatever has been fixed in an update since. For a fix an
+installed app must not run a moment longer (a request loop, a crash at start), raise `index` in
+`mobile/critical-update.json` by one in the same pull request. An app that finds an update with a
+higher number than its own downloads it and restarts into it at once: as it starts, under the
+launch cover, and each time it comes back to the front (`src/critical-update.ts`). Expo has no
+mandatory updates of its own. This is the way its docs give (expo/UpdatesAPIDemo).
+
+The number is in the app config's `extra`, which the runtime version leaves out, so raising it
+reaches every installed app. A store build made after the raise carries the new number and is
+not restarted.
+
+Only an app built with this check can be restarted by it. A store build made before it needs a new
+store build.

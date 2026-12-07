@@ -42,7 +42,7 @@ import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
-import { answerBotsList, sentRequest } from "./bots-api";
+import { answerBotsList, BOTS_PATH, sentRequest } from "./bots-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
@@ -220,8 +220,14 @@ beforeEach(() => {
   global.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = sentRequest(input, init);
-      sent.push(request);
       const path = request.path.split("?")[0];
+      // readBots is a POST that writes nothing: answered, and not counted among the writes.
+      if (request.method === "POST" && path === `${BOTS_PATH}/read`)
+        return answerBotsList(input, init, {
+          visible: ORGANIZATION,
+          hidden: [],
+        });
+      sent.push(request);
       if (request.method !== "GET") return new Response(null, { status: 204 });
       if (path === ME_PATH)
         return meResponse({

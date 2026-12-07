@@ -120,12 +120,20 @@ function Appear({
  * ---------------------------------------------------------------------------------------------- */
 
 /*
- * The orb while it is deployed, in the video's colors: its sky blue under a lavender, read off the
- * video's orb on a 3×3 grid as orb-look.ts reads the designers' eight. Like theirs, its colors are
- * the orb's, not the theme's.
+ * The orb while it is deployed, in the video's colors: its sky blue under a lavender, painted as
+ * the designers' blue Bot Avatar is (their Figma's Expense Review orb, value for value), and read
+ * off the video's orb on a 3×3 grid as orb-palette.ts reads the designers' eight. Like theirs, its
+ * colors are the orb's, not the theme's.
  */
 const DEPLOYED: OrbLook = {
   name: "sky",
+  silk: {
+    from: [49, 181, 255],
+    to: [135, 161, 255],
+    hot: [80, 216, 209],
+    rim: [251, 238, 253],
+    glow: [0, 255, 242],
+  },
   mesh: [
     [118, 242, 255],
     [129, 212, 249],
@@ -147,7 +155,15 @@ const DEPLOYED: OrbLook = {
  * second, big enough to show its folds.
  */
 const HOSTED: OrbLook = {
-  name: "violet",
+  name: "lilac",
+  // The designers' violet Bot Avatar (their Figma's Interview Notes orb), value for value.
+  silk: {
+    from: [49, 181, 255],
+    to: [255, 135, 200],
+    hot: [82, 0, 255],
+    rim: [251, 238, 253],
+    glow: [149, 0, 255],
+  },
   mesh: [
     [160, 120, 250],
     [175, 95, 250],
@@ -480,7 +496,7 @@ function DeployScene({ clock }: { clock: MotionValue<number> }) {
               clock={clock}
               degrees={47}
               look={HOSTED}
-              name="violet"
+              name="lilac"
               size={46}
               start={-47 * 4}
             />

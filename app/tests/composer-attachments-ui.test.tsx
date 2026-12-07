@@ -15,6 +15,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { Composer } from "@/components/channels/composer/composer";
+import { DEFAULT_ATTACHMENT_LIMITS } from "@/lib/channels/attachments";
 import { problem } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -533,5 +534,36 @@ test("does not warn on a small file the server read as text", async () => {
 
   await uploaded(view, "notes.png");
 
+  expect(container.textContent).not.toContain("may be cut");
+});
+
+/**
+ * ON A SERVER WHOSE BOTS READ THE WHOLE FILE, THE SAME LARGE FILE IS NOT WARNED ABOUT. The server
+ * says so in `deployment` (`attachmentsReadWhole`): the Bot is shown the first part with the message
+ * and reads the rest page by page, so nothing is cut and the tile shows the size alone.
+ */
+test("does not warn on a large text file when the server's Bots read the whole file", async () => {
+  serverSniffs("text/plain");
+  const view = render(
+    <Composer
+      attachmentLimits={{
+        limits: DEFAULT_ATTACHMENT_LIMITS,
+        readsWhole: true,
+        refresh: () => {},
+      }}
+      channelId="channel-1"
+      compact
+      onSubmit={() => {}}
+    />,
+  );
+  const { container } = view;
+
+  drop(container.querySelector("form") as HTMLFormElement, [
+    new File(["x".repeat(120_001)], "notes.txt", { type: "text/plain" }),
+  ]);
+
+  await uploaded(view, "notes.txt");
+
+  expect(container.textContent).toContain("notes.txt");
   expect(container.textContent).not.toContain("may be cut");
 });

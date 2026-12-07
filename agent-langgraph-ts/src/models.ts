@@ -26,6 +26,8 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
+import { clearTriggerFor } from "../../shared/context-window.ts";
+import { passFetch, RunPass } from "../../shared/model-pass.ts";
 // The one rule every Bot in the box decides by, imported rather than copied, so a model OpenAI
 // moves to the Responses API moves here in the same change. Node loads it through the JSON hook in
 // json-modules.ts (see there for why and how).
@@ -80,6 +82,11 @@ export type RunModel = {
   organization?: string;
   /** The run's own stop, which cancels a Claude plan's query. */
   signal?: AbortSignal;
+  /**
+   * The context window of the model the server chose, when it says (`openbotContextWindow`): where
+   * the run clears its old tool results (context-room.ts).
+   */
+  contextWindow?: number;
 };
 
 export const ROUTES = new Set([
@@ -92,6 +99,8 @@ export type ModelRoute = {
   via: "openai" | "anthropic" | "chatgpt-plan" | "claude-plan";
   /** The run's gateway token, for `openai` and `anthropic`. */
   token?: string;
+  /** The credential that renews the token when it runs out, when the server sent one. */
+  refresh?: string;
 };
 
 /** `forwardedProps.openbotModelRoute`, as the server sends it. Anything else is no route. */
@@ -100,13 +109,20 @@ export function runRoute(
 ): ModelRoute | undefined {
   const route = props.openbotModelRoute;
   if (!route || typeof route !== "object") return undefined;
-  const { via, token } = route as { via?: unknown; token?: unknown };
+  const { via, token, refresh } = route as {
+    via?: unknown;
+    token?: unknown;
+    refresh?: unknown;
+  };
   if (typeof via !== "string" || !ROUTES.has(via as ModelRoute["via"]))
     return undefined;
   return {
     via: via as ModelRoute["via"],
     ...(typeof token === "string" && token.trim()
       ? { token: token.trim() }
+      : {}),
+    ...(typeof refresh === "string" && refresh.trim()
+      ? { refresh: refresh.trim() }
       : {}),
   };
 }
@@ -227,15 +243,22 @@ export function modelBaseUrl(env: Env): string | undefined {
 }
 
 /**
- * The client's own retries: two, as the Python integrations default to, and none for a run the
- * server retries itself, where one rate limit asked again several times over without the wait is
- * worse than handing it back. LangChain JS would otherwise retry six times.
+ * The client's own retries: none. A failed call is asked again in one place, the run's step
+ * (`retry.ts`), which also asks again an answer that broke part way, which no client does, and says
+ * so to the person while it waits. Left on too, a provider that kept failing was asked thirty times
+ * where it should be asked ten, and LangChain JS would otherwise retry six times on its own. A run
+ * the server retries itself (`openbotSendOnce`) is asked once.
  */
-function retries(run: RunModel): number {
-  return run.sendOnce ? 0 : 2;
+function retries(_run: RunModel): number {
+  return 0;
 }
 
-function openAIModel(model: string, run: RunModel, env: Env): BaseChatModel {
+function openAIModel(
+  model: string,
+  run: RunModel,
+  env: Env,
+  fetch?: typeof globalThis.fetch,
+): BaseChatModel {
   const baseURL = env.OPENAI_BASE_URL?.trim() || undefined;
   // An endpoint that needs no key still needs a string for the SDK (Ollama, vLLM, LM Studio).
   const apiKey =
@@ -245,7 +268,14 @@ function openAIModel(model: string, run: RunModel, env: Env): BaseChatModel {
     model,
     apiKey,
     maxRetries: retries(run),
-    ...(baseURL ? { configuration: { baseURL } } : {}),
+    ...(baseURL || fetch
+      ? {
+          configuration: {
+            ...(baseURL ? { baseURL } : {}),
+            ...(fetch ? { fetch } : {}),
+          },
+        }
+      : {}),
   };
   // THE MODEL DECIDES, NOT THE ADDRESS: a gateway in front of OpenAI cannot say which API a model
   // takes. An operator who set COPILOTKIT_OPENAI_API=chat has decided.
@@ -280,7 +310,12 @@ function thinksByDefault(model: string): boolean {
   return !!generation && Number(generation[1]) >= 5;
 }
 
-function anthropicModel(model: string, run: RunModel, env: Env): BaseChatModel {
+function anthropicModel(
+  model: string,
+  run: RunModel,
+  env: Env,
+  fetch?: typeof globalThis.fetch,
+): BaseChatModel {
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim() || undefined;
   // Anthropic clears old tool results on its side, so a long run stays inside the window
   // (context-room.ts), a model that writes progress updates between tool calls is asked for
@@ -295,6 +330,7 @@ function anthropicModel(model: string, run: RunModel, env: Env): BaseChatModel {
           apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
           maxRetries: retries(run),
           ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+          ...(fetch ? { clientOptions: { fetch } } : {}),
           ...(ANTHROPIC_EFFORTS.has(run.effort)
             ? { outputConfig: { effort: run.effort as never } }
             : {}),
@@ -305,6 +341,8 @@ function anthropicModel(model: string, run: RunModel, env: Env): BaseChatModel {
           ...(thinksByDefault(model) ? { thinking: { type: "adaptive" } } : {}),
         }),
       ),
+      // Late on a large window, as Claude Code compacts (shared/context-window.ts).
+      clearTriggerFor(run.contextWindow),
     ),
   );
 }
@@ -444,15 +482,36 @@ function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
     );
   const model =
     bareModel(run.model) || spec(env).providers[route.via]?.default_model || "";
+  // The run's pass, renewed once and the call sent again inside the client's own fetch when the
+  // gateway says it ran out (shared/model-pass.ts). A renewed-and-resent call is one call to the
+  // client and to retry.ts. One pass for the run: the model is built once a run. The renewal carries
+  // this engine's own secret, and an engine without one does not renew.
+  const fetch = passFetch(
+    new RunPass(
+      route.token,
+      route.refresh ?? "",
+      env.MANAGED_AGENT_TOKEN ?? "",
+    ),
+  );
   if (route.via === "anthropic")
-    return anthropicModel(model, run, {
+    return anthropicModel(
+      model,
+      run,
+      {
+        ...env,
+        ANTHROPIC_BASE_URL: `${gateway}/anthropic`,
+        ANTHROPIC_API_KEY: route.token,
+      },
+      fetch,
+    );
+  return openAIModel(
+    model,
+    run,
+    {
       ...env,
-      ANTHROPIC_BASE_URL: `${gateway}/anthropic`,
-      ANTHROPIC_API_KEY: route.token,
-    });
-  return openAIModel(model, run, {
-    ...env,
-    OPENAI_BASE_URL: `${gateway}/v1`,
-    OPENAI_API_KEY: route.token,
-  });
+      OPENAI_BASE_URL: `${gateway}/v1`,
+      OPENAI_API_KEY: route.token,
+    },
+    fetch,
+  );
 }

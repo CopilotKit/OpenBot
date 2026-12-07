@@ -22,7 +22,9 @@ import {
   UNANSWERED_RETRY_MS,
 } from "@/lib/copilot/quiet-run";
 import {
+  BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   CONNECTION_CUT_OFF,
+  RUN_NOT_STARTED,
   TURN_CUT_OFF,
   TURN_INTERRUPTED,
   UNREADABLE_REPLY,
@@ -856,7 +858,7 @@ test("Carry on after an interrupted turn sends the Bot what the turn already did
   const stopped = await live.findByTestId("transcript-stopped");
   expect(within(stopped).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
   // What it saved stays on screen.
-  await live.findByText("Reading the first meeting.");
+  await live.findAllByText("Reading the first meeting.");
 
   const user = userEvent.setup({ document: live.container.ownerDocument });
   await user.click(within(stopped).getByRole("button", { name: "Carry on" }));
@@ -903,12 +905,14 @@ test.each(["Dismiss", "Escape"])(
       expect(live.queryByTestId("transcript-stopped")).toBeNull(),
     );
     // What it saved stays on screen.
-    await live.findByText("Reading the first meeting.");
+    // Said on the turn's line while it runs, and among its steps inside it.
+    await live.findAllByText("Reading the first meeting.");
 
     live.unmount();
     const back = open();
     await settled(back, "Summarise last week's customer meetings");
-    await back.findByText("Reading the first meeting.");
+    // Said on the turn's line while it runs, and among its steps inside it.
+    await back.findAllByText("Reading the first meeting.");
     // The replay says how the run ended again; the notice stays down.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(back.queryByTestId("transcript-stopped")).toBeNull();
@@ -1055,21 +1059,49 @@ test.each(["intelligence", "sse"] as const)(
   },
 );
 
+/*
+ * FOUND ON OPENBOT CLOUD, 2026-12-03 (Desktop 1.2.0-rc.5 connected to Cloud 1.2.9). A new
+ * conversation with a public Bot the runtime couldn't build: each run was answered 404 "Agent not
+ * found" while the Bot was still listed and read back, and the conversation said OpenBot couldn't
+ * reach its backend and to quit and reopen it. Only a backend that didn't answer is out of reach.
+ */
 test.each([
-  ["the back end cannot be reached at all", "unreachable", "found"],
-  ["the back end answers with a server error", "breaks", "breaks"],
-  ["the run is refused but the Bot is still theirs", "refused", "found"],
-  ["the run is refused and the Bot cannot be read", "refused", "breaks"],
+  [
+    "the back end cannot be reached at all",
+    "unreachable",
+    "found",
+    UNREACHABLE,
+  ],
+  [
+    "the back end answers with a server error",
+    "breaks",
+    "breaks",
+    RUN_NOT_STARTED,
+  ],
+  [
+    "the run is refused but the Bot is still theirs",
+    "refused",
+    "found",
+    BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
+  ],
+  [
+    "the run is refused and the Bot cannot be read",
+    "refused",
+    "breaks",
+    RUN_NOT_STARTED,
+  ],
 ] as const)(
-  "a message that is not sent because %s still says the back end couldn't be reached",
-  async (_why, kind, read) => {
+  "a message that is not sent because %s says what happened",
+  async (_why, kind, read, sentence) => {
     transport = "intelligence";
     plans = [{ kind }];
     botRead = read;
     const live = open();
     await send(live, "Summarise my inbox");
     const shown = await live.findByTestId("transcript-stopped");
-    expect(shown.textContent).toBe(UNREACHABLE);
+    expect(shown.textContent).toBe(sentence);
+    if (kind !== "unreachable")
+      expect(live.queryByText(/couldn't reach|quit and reopen/)).toBeNull();
   },
 );
 

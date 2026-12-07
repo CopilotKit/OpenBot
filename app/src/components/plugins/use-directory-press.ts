@@ -10,7 +10,7 @@ import {
 import { type DirectoryApp, directorySlug } from "@/lib/apps/queries";
 import type { Failure } from "@/lib/load-failure";
 import { directoryConnect } from "@/lib/plugins/directory-state";
-import { invalidatePlugins } from "@/lib/plugins/mutations";
+import { refreshPluginsInBackground } from "@/lib/plugins/mutations";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
 
 /**
@@ -66,11 +66,15 @@ export function useDirectoryPress(mode: DirectoryPressMode) {
       setAdding((set) => held(set, input.directoryEntryId));
     },
     onError: (thrown: Error) => setError(thrown),
-    // Spelled out: a second `onSettled` replaces the spread one, and its refetch is what turns the
-    // added row into its connection state.
+    /*
+     * Spelled out: a second `onSettled` replaces the spread one. The add's answer is already on the
+     * directory entry and the list of apps (the factory puts it there), so the row draws its
+     * connection state the moment the server answers; every plugin read is read again behind it,
+     * and nothing waits for that.
+     */
     onSettled: (_data, _error, input) => {
       setAdding((set) => released(set, input.directoryEntryId));
-      return invalidatePlugins(queryClient);
+      refreshPluginsInBackground(queryClient);
     },
   });
   /*
@@ -89,7 +93,7 @@ export function useDirectoryPress(mode: DirectoryPressMode) {
     onError: (thrown: Error) => setError(thrown),
     onSettled: (_data, _error, input) => {
       setAddingKey((set) => released(set, input.directoryEntryId));
-      return invalidatePlugins(queryClient);
+      refreshPluginsInBackground(queryClient);
     },
   });
   const request = useMutation({
@@ -99,9 +103,11 @@ export function useDirectoryPress(mode: DirectoryPressMode) {
       setRequesting((set) => held(set, slug));
     },
     onError: (thrown: Error) => setError(thrown),
+    // The request as the server filed it is on the person's own list already (the factory's
+    // `onSuccess`), so the row says Requested at once; the rest is read again behind it.
     onSettled: (_data, _error, slug) => {
       setRequesting((set) => released(set, slug));
-      return queryClient.invalidateQueries({ queryKey: ["plugins"] });
+      refreshPluginsInBackground(queryClient);
     },
   });
 

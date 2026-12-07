@@ -1,5 +1,9 @@
 import type { Message } from "@ag-ui/core";
 import { MessageSchema } from "@ag-ui/core/schemas";
+import {
+  readableStoredTurns,
+  withCurrentA2uiVersion,
+} from "@openbot/shared/stored-turns";
 import { retryAfterOf, tryClient } from "@/lib/client";
 import { TOO_MANY_REQUESTS } from "@/lib/load-failure";
 import {
@@ -36,8 +40,21 @@ import { busyWaitMs } from "@/query-client";
  *
  * So it is translated rather than refused. The check stays for turns that really are malformed; a
  * reader is entitled to insist on one shape, but not to throw away the history because the writer
- * spells it another way.
+ * spells it another way. The translation is `shared/stored-turns.ts`, which the server reads a run's
+ * left-out history through too, so a Bot is sent exactly what this reads.
+ *
+ * A LONG CONVERSATION IS READ A PAGE AT A TIME (`pageSize`). It used to be read whole on every
+ * opening: thousands of messages built by the store, sent, parsed and drawn before anybody could
+ * read the last one. Where the server puts a run's older messages back itself
+ * (`runHistoryByReference`), the conversation is read from its newest {@link HISTORY_PAGE} messages,
+ * and older pages as the person scrolls back ({@link readOlderThreadMessages}), as ChatGPT reads a
+ * long conversation. A read that did not reach the start says where the older messages begin
+ * (`olderThan`). A store that does not page answers the whole conversation, which is then read as
+ * the whole of it, as before.
  */
+
+/** How many of a conversation's newest messages a paged read asks for, and each older page. */
+export const HISTORY_PAGE = 100;
 
 /**
  * What a read gives back: the turns that parsed, and how many did not.
@@ -67,6 +84,12 @@ export type StoredThread = {
    * ({@link sharedRead}), and a conversation asks again rather than saying its history is gone.
    */
   tooManyRequests?: { retryAfterMs: number | undefined };
+  /**
+   * Present only on a paged read that did not reach the start of the conversation: the id of the
+   * oldest stored message it covers, which is where the next older page is read from (`before`).
+   * Absent, `messages` is the conversation from its first message.
+   */
+  olderThan?: string;
 };
 
 const UNAVAILABLE_THREAD: StoredThread = {
@@ -145,18 +168,62 @@ type ReadThreadMessagesOptions = {
    * Conversations with an unreadable message are few, so reading them whole costs little.
    */
   knownUnreadable?: number;
+  /** Where `known` begins, when it does not begin at the start of the conversation (`olderThan`). */
+  knownOlderThan?: string;
+  /**
+   * Read only the newest this many messages (the whole conversation without it). Given only where
+   * the server puts a run's left-out history back (`runHistoryByReference`): a page of the
+   * conversation can only be held where a run need not carry the rest.
+   */
+  pageSize?: number;
 };
+
+/** What a read asks the store for besides the thread. */
+type ReadQuery = {
+  anchor: HistoryAnchor | null;
+  limit?: number;
+  before?: string;
+};
+
+/** What a paged answer says of its page, or undefined when it says nothing (the whole history). */
+function pageOf(
+  body: object,
+): { olderThan: string | undefined; truncated: boolean } | undefined {
+  const page = "page" in body ? body.page : undefined;
+  if (typeof page !== "object" || page === null) return undefined;
+  const { hasOlder, olderThan, truncated } = page as Record<string, unknown>;
+  return {
+    olderThan:
+      hasOlder === true && typeof olderThan === "string" && olderThan !== ""
+        ? olderThan
+        : undefined,
+    truncated: truncated === true,
+  };
+}
+
+/** The address of a read of the thread's stored messages. */
+function threadMessagesUrl(
+  threadId: string,
+  agentId: string,
+  query: ReadQuery,
+): string {
+  const params = new URLSearchParams({ agentId });
+  if (query.anchor) params.set("after", query.anchor.messageId);
+  else if (query.before !== undefined) params.set("before", query.before);
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  return `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?${params}`;
+}
 
 /** One request for a thread's stored messages. Never rejects: a failure is unavailable history. */
 async function fetchThread(
   threadId: string,
   agentId: string,
   signal: AbortSignal,
-  anchor: HistoryAnchor | null = null,
-): Promise<StoredThread> {
+  query: ReadQuery = { anchor: null },
+): Promise<StoredThread & { beforeNotFound?: true }> {
   try {
     const response = await tryClient(
-      `/api/copilotkit/threads/${encodeURIComponent(threadId)}/messages?agentId=${encodeURIComponent(agentId)}${anchor ? `&after=${encodeURIComponent(anchor.messageId)}` : ""}`,
+      threadMessagesUrl(threadId, agentId, query),
       {
         signal,
         // Read in the organization this tab works in, as its runs are (copilot/provider.tsx).
@@ -176,14 +243,51 @@ async function fetchThread(
         : null;
     if (!Array.isArray(stored)) return UNAVAILABLE_THREAD;
     const read = readableTurns(stored);
-    // Only what follows the anchor: what was kept up to it goes in front, so every caller still has
-    // the whole history, shared or not.
-    return anchor && readAfter(body as object, anchor.messageId)
-      ? { ...read, messages: [...anchor.before, ...read.messages] }
-      : read;
+    const page = query.limit !== undefined ? pageOf(body as object) : undefined;
+    const older = page?.olderThan ? { olderThan: page.olderThan } : {};
+    const { anchor } = query;
+    if (anchor) {
+      /*
+       * Only what follows the anchor: what was kept up to it goes in front, so every caller still has
+       * the whole history it had, shared or not. Unless more followed it than one page: the store
+       * then answers only the newest page, and what was kept no longer meets it, so the page is read
+       * as the newest page of the conversation.
+       */
+      if (!readAfter(body as object, anchor.messageId))
+        return { ...read, ...older };
+      if (page?.truncated) return { ...read, ...older };
+      return {
+        ...read,
+        messages: [...anchor.before, ...read.messages],
+        ...(anchor.olderThan ? { olderThan: anchor.olderThan } : {}),
+      };
+    }
+    if (query.before !== undefined) {
+      // A store that did not find the message answers its newest page, which is not what was asked.
+      if (!foundBefore(body as object, query.before))
+        return { ...UNAVAILABLE_THREAD, beforeNotFound: true };
+    }
+    return { ...read, ...older };
   } catch {
     return UNAVAILABLE_THREAD;
   }
+}
+
+/**
+ * Whether the store read what comes before `messageId`. It says so as `before: { messageId, found }`.
+ * A store that does not know `before` says nothing and answers the newest messages, so nothing it
+ * says otherwise is taken as an older page.
+ */
+function foundBefore(body: object, messageId: string): boolean {
+  const before = "before" in body ? body.before : undefined;
+  return (
+    typeof before === "object" &&
+    before !== null &&
+    "found" in before &&
+    before.found === true &&
+    "messageId" in before &&
+    before.messageId === messageId
+  );
 }
 
 /**
@@ -195,9 +299,15 @@ function sharedRead(
   share: ReadShare,
   threadId: string,
   agentId: string,
-  options: { ceilingMs: number; fresh: boolean; anchor: HistoryAnchor | null },
+  options: { ceilingMs: number; fresh: boolean; query: ReadQuery },
 ): Promise<StoredThread> {
-  const key = JSON.stringify([currentOrganizationId(), threadId, agentId]);
+  // A paged read and a whole one answer differently, so neither joins the other.
+  const key = JSON.stringify([
+    currentOrganizationId(),
+    threadId,
+    agentId,
+    options.query.limit ?? null,
+  ]);
   const onItsWay = share.get(key);
   if (onItsWay && !options.fresh) return onItsWay;
   const read = (async () => {
@@ -207,12 +317,13 @@ function sharedRead(
     const controller = new AbortController();
     const ceiling = setTimeout(() => controller.abort(), options.ceilingMs);
     try {
-      // Whichever caller started it, a read answers with the whole history, so any caller may join it.
+      // Whichever caller started it, a read answers with the whole history it covers (the newest
+      // page and on, when paged), so any caller asking the same way may join it.
       const stored = await fetchThread(
         threadId,
         agentId,
         controller.signal,
-        options.anchor,
+        options.query,
       );
       if (controller.signal.aborted) return NO_ANSWER_THREAD;
       noteRefusal(share, key, stored);
@@ -228,8 +339,15 @@ function sharedRead(
   return read;
 }
 
-/** The message a read asks after, and the history kept up to and including it. */
-type HistoryAnchor = { messageId: string; before: Message[] };
+/**
+ * The message a read asks after, and the history kept up to and including it, and where that history
+ * begins when it is not the start of the conversation.
+ */
+type HistoryAnchor = {
+  messageId: string;
+  before: Message[];
+  olderThan?: string;
+};
 
 /**
  * Where a read of a conversation the screen already has can start: the message before its newest
@@ -303,99 +421,16 @@ function noteRefusal(share: ReadShare, key: string, stored: StoredThread) {
  * is asked whether the turn is well formed; it is not asked to decide what the turn contains.
  */
 export function readableTurns(stored: readonly unknown[]): StoredThread {
-  const messages: Message[] = [];
-  let unreadable = 0;
-
-  for (const turn of stored) {
-    const candidate = withCurrentA2uiVersion(
-      withNormalisedToolCalls(withoutNullAssistantContent(turn)),
-    );
-    if (MessageSchema.safeParse(candidate).success) {
-      messages.push(candidate as Message);
-    } else {
-      unreadable += 1;
-    }
-  }
-
-  return { messages, unreadable, availability: "ready" };
-}
-
-/**
- * An assistant turn whose content is `null`, read as one that simply has no content.
- *
- * The schema makes an assistant's content optional and does not allow it to be null, so the two say
- * the same thing and only one parses. A turn that called a tool and said nothing alongside it is
- * written exactly that way, so this dropped the browsing and kept nothing in its place: the same
- * loss the tool-call dialect caused, arriving by a different route.
- *
- * ASSISTANT ONLY. A user turn's content is required, and `content: null` there is not a message
- * somebody sent; it used to reach a projection and draw as a blank line, which is why it is refused
- * and counted rather than quietly shown. That decision stands.
- */
-function withoutNullAssistantContent(turn: unknown): unknown {
-  if (typeof turn !== "object" || turn === null) return turn;
-  const record = turn as Record<string, unknown>;
-  if (record.role !== "assistant" || record.content !== null) return turn;
-  const { content: _dropped, ...rest } = record;
-  return rest;
-}
-
-/**
- * The A2UI version CopilotKit reads, and the spelling of the same version that CopilotKit 1.83 wrote.
- *
- * 1.84 spells A2UI 1.0 `"1.0"`, as Google's A2UI SDKs do, and refuses an operation that says
- * `"v1.0"` (CopilotKit #8155, which migrates nothing). Every interface a Bot drew on 1.83 is stored
- * with `"v1.0"`, so a conversation from before the upgrade drew none of them when it was reopened.
- */
-const A2UI_VERSION = "1.0";
-const STORED_A2UI_VERSION = "v1.0";
-
-/**
- * A generated interface written in 1.83's spelling, in the one CopilotKit reads now.
- *
- * Only a surface activity's operations that say `"v1.0"` change, and only their `version`: both
- * spellings name the same version, so nothing else about the interface does. Any other turn, and a
- * surface already in `"1.0"`, is returned as it came.
- */
-function withCurrentA2uiVersion(turn: unknown): unknown {
-  if (typeof turn !== "object" || turn === null) return turn;
-  const record = turn as Record<string, unknown>;
-  if (
-    record.role !== "activity" ||
-    record.activityType !== "generative-ui-surface" ||
-    typeof record.content !== "object" ||
-    record.content === null
-  )
-    return turn;
-  const content = record.content as Record<string, unknown>;
-  const operations = content.operations;
-  if (!Array.isArray(operations) || !operations.some(isStoredA2uiVersion))
-    return turn;
-  return {
-    ...record,
-    content: {
-      ...content,
-      operations: operations.map((operation) =>
-        isStoredA2uiVersion(operation)
-          ? { ...operation, version: A2UI_VERSION }
-          : operation,
-      ),
-    },
-  };
-}
-
-function isStoredA2uiVersion(
-  operation: unknown,
-): operation is Record<string, unknown> {
-  return (
-    typeof operation === "object" &&
-    operation !== null &&
-    (operation as { version?: unknown }).version === STORED_A2UI_VERSION
+  const { messages, unreadable } = readableStoredTurns(
+    stored,
+    (candidate) => MessageSchema.safeParse(candidate).success,
   );
+  return { messages: messages as Message[], unreadable, availability: "ready" };
 }
 
 /**
- * {@link withCurrentA2uiVersion} over a transcript that reached the browser some other way than this
+ * The A2UI 1.83 spelling of a generated interface, in the one CopilotKit reads now
+ * (`shared/stored-turns.ts`), over a transcript that reached the browser some other way than this
  * reader: the gateway's snapshot when a conversation is joined. The same array when nothing changed.
  */
 export function withCurrentA2uiVersions(messages: Message[]): Message[] {
@@ -408,69 +443,6 @@ export function withCurrentA2uiVersions(messages: Message[]): Message[] {
   return changed ? current : messages;
 }
 
-/** A tool call as the history store writes one. */
-type StoredToolCall = { id?: unknown; name?: unknown; args?: unknown };
-
-/**
- * The store's dialect for a tool call, in the shape AG-UI describes.
- *
- * `{id, name, args}` becomes `{id, type: "function", function: {name, arguments}}`. Only the array is
- * rebuilt and only when every entry is in that dialect: a turn already in AG-UI's shape is returned
- * untouched, and a mixed or unrecognised array is left exactly as it came so the parse below still
- * refuses it rather than this quietly inventing something.
- *
- * The rest of the message is spread through unchanged, for the same reason `parsed.data` is not used
- * anywhere here: a reader that rewrites what it does not recognise is worse than one that refuses it.
- */
-function withNormalisedToolCalls(turn: unknown): unknown {
-  if (typeof turn !== "object" || turn === null) return turn;
-  const calls = (turn as { toolCalls?: unknown }).toolCalls;
-  if (!Array.isArray(calls) || calls.length === 0) return turn;
-
-  const isStoredDialect = (call: unknown): call is StoredToolCall =>
-    typeof call === "object" &&
-    call !== null &&
-    "name" in call &&
-    "args" in call &&
-    !("function" in call);
-  if (!calls.every(isStoredDialect)) return turn;
-
-  return {
-    ...(turn as Record<string, unknown>),
-    toolCalls: calls.map((call) => ({
-      id: call.id,
-      type: "function",
-      function: { name: call.name, arguments: argumentsOf(call.args) },
-    })),
-  };
-}
-
-/**
- * The arguments, as a string, because that is what the protocol says they are.
- *
- * AG-UI types `arguments` as a string and the store is under no such obligation: it holds whatever
- * the run put there, which for a tool called with structured input is an object. Passing that through
- * produced a call that looked translated and still failed validation, so the turn was dropped anyway.
- * That is this whole function's bug one layer down, which is a good reason to be explicit here rather
- * than to trust the shapes to line up.
- *
- * A string is already right and is left exactly as it is, down to its whitespace: it may be a
- * fragment of a stream that was never valid JSON, and re-encoding it would change what the model
- * actually said. Anything else is encoded. `undefined` becomes `"{}"`, which is what a call with no
- * arguments means and what every reader of this field expects to parse.
- */
-function argumentsOf(args: unknown): string {
-  if (typeof args === "string") return args;
-  if (args === undefined || args === null) return "{}";
-  try {
-    return JSON.stringify(args);
-  } catch {
-    // Circular, or something else that cannot be encoded. An empty object is a call the reader can
-    // parse; a throw here would lose the whole conversation over one malformed argument list.
-    return "{}";
-  }
-}
-
 export async function readThreadMessages(
   threadId: string,
   agentId: string,
@@ -481,17 +453,25 @@ export async function readThreadMessages(
   const deadlineMs = options.deadlineMs ?? THREAD_MESSAGES_DEADLINE_MS;
   const ceilingMs = options.ceilingMs ?? HISTORY_READ_CEILING_MS;
   // Only what is newer than the history this screen already has, when it has any (`historyAnchor`).
-  const anchor =
+  const found =
     options.known && !(options.knownUnreadable ?? 0)
       ? historyAnchor(options.known)
       : null;
+  const anchor =
+    found && options.knownOlderThan
+      ? { ...found, olderThan: options.knownOlderThan }
+      : found;
+  const query: ReadQuery = {
+    anchor,
+    ...(options.pageSize !== undefined ? { limit: options.pageSize } : {}),
+  };
   const read = options.share
     ? sharedRead(options.share, threadId, agentId, {
         ceilingMs,
         fresh: options.fresh === true,
-        anchor,
+        query,
       })
-    : fetchThread(threadId, agentId, controller.signal, anchor);
+    : fetchThread(threadId, agentId, controller.signal, query);
   // A caller that waits as long as the read may run waits for the read, which ends by the ceiling.
   if (options.share && deadlineMs >= ceilingMs) return read;
 
@@ -508,4 +488,98 @@ export async function readThreadMessages(
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
   }
+}
+
+/** What a read of an older page gives back. */
+export type OlderPage =
+  /** The page, oldest first; `olderThan` set when there are older messages still. */
+  | {
+      outcome: "read";
+      messages: Message[];
+      unreadable: number;
+      olderThan?: string;
+    }
+  /** The store doesn't hold the message the page was read before. */
+  | { outcome: "not-found" }
+  /** The read failed or was refused; asking again later may work. */
+  | {
+      outcome: "failed";
+      tooManyRequests?: { retryAfterMs: number | undefined };
+    };
+
+/**
+ * The page of a conversation's stored messages before the message `before`, as the person scrolls
+ * back to it: at most {@link HISTORY_PAGE}, oldest first. One request, given up at
+ * {@link HISTORY_READ_CEILING_MS}; never rejects.
+ */
+export async function readOlderThreadMessages(
+  threadId: string,
+  agentId: string,
+  before: string,
+  options: { pageSize?: number; ceilingMs?: number } = {},
+): Promise<OlderPage> {
+  const controller = new AbortController();
+  const ceiling = setTimeout(
+    () => controller.abort(),
+    options.ceilingMs ?? HISTORY_READ_CEILING_MS,
+  );
+  try {
+    const read = await fetchThread(threadId, agentId, controller.signal, {
+      anchor: null,
+      before,
+      limit: options.pageSize ?? HISTORY_PAGE,
+    });
+    if (read.beforeNotFound) return { outcome: "not-found" };
+    if (read.availability !== "ready" || controller.signal.aborted)
+      return {
+        outcome: "failed",
+        ...(read.tooManyRequests
+          ? { tooManyRequests: read.tooManyRequests }
+          : {}),
+      };
+    return {
+      outcome: "read",
+      messages: read.messages,
+      unreadable: read.unreadable,
+      ...(read.olderThan ? { olderThan: read.olderThan } : {}),
+    };
+  } finally {
+    clearTimeout(ceiling);
+  }
+}
+
+/**
+ * An older page put in front of the messages held. A message held already is not added again: the
+ * join's replay can have brought some of the page's messages before it was read.
+ */
+export function withOlderPage(
+  held: readonly Message[],
+  older: readonly Message[],
+): Message[] {
+  const ids = new Set(held.map((message) => message.id));
+  const missing = older.filter((message) => !ids.has(message.id));
+  return missing.length === 0 ? [...held] : [...missing, ...held];
+}
+
+/**
+ * The messages held, as one unbroken stretch that ends at the newest: what a paged read is merged
+ * into must not keep anything older that it does not meet.
+ *
+ * A JOIN ENDED AT ITS DEADLINE CAN HOLD THE START OF ITS REPLAY. The gateway replays a recent window
+ * of the conversation from its oldest run on, and a join that ran out of time holds only the
+ * beginning of that window. The newest page then need not meet it, and merged together they read as
+ * one conversation with the messages between them missing, which nothing on screen would say. So
+ * where the newest page's first message was not held, what was held before it is let go: it is
+ * older history, and comes back as the person scrolls back to it.
+ */
+export function meetingNewestPage(
+  merged: Message[],
+  held: readonly Message[],
+  page: readonly Message[],
+): Message[] {
+  const first = page[0];
+  if (first === undefined) return merged;
+  if (held.some((message) => message.id === first.id)) return merged;
+  const at = merged.findIndex((message) => message.id === first.id);
+  return at > 0 ? merged.slice(at) : merged;
 }

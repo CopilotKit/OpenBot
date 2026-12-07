@@ -9,6 +9,16 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  * interface delegated it, drew an HTML iframe, or followed the iframe's grey chart rules on native
  * charts. Builds on #1764, which gave it to the starter Personal Assistant alone.
  *
+ * WHEN IS THE STANDING RULE'S, NOT A LIST. Its first line used to name cases (alternatives, a plan,
+ * adjusting assumptions; a quick answer, a fact, a confirmation). It now says only the principle the
+ * answer-format rule says (`COMPONENT_GUIDANCE` in `shared/bot-prompt.ts`): draw an interface when
+ * it makes the answer clearer or more useful. The rest is how to make one worth using.
+ *
+ * HERE, OR AN ARTIFACT. Whether an answer is given in the conversation at all is the artifact rules'
+ * call (`ARTIFACT_LINES` in `shared/bot-prompt.ts`), and this defers to them in one sentence. Without
+ * it, this said an interactive answer should be drawn while those said "interactive" meant a page,
+ * and a Bot asked for an interactive dinner planner made a page every time.
+ *
  * EVERY BOT, OVER AG-UI. It travels as an ordinary entry of the run's AG-UI `context`, beside the
  * `render_ui` guide it qualifies, so a built-in Bot and any Bot a person connects are told the same
  * thing the same way. Nothing here asks which Bot the run belongs to, and nothing may: a built-in Bot
@@ -19,11 +29,11 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  *
  * This is a prompt, written for a model, not copy a person reads.
  */
-export const NATIVE_UI_GUIDANCE = `Choose the presentation that makes the answer easier to understand or use, without waiting for the person to ask for particular components. Use an interface when exploring alternatives, following a plan or adjusting assumptions benefits from it. Keep a quick answer, a single fact or a confirmation in ordinary prose. Do not ask permission just to choose the format.
+export const NATIVE_UI_GUIDANCE = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Draw a quick answer, one view taken in at a glance, here in this conversation whenever an interface helps. An answer with several views, or an analysis across many figures, goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.
 
-When an interface is useful, draw native A2UI in this conversation with render_ui and target chat. Use only the components, functions and schemas in the supplied catalog. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render the requested interface here; research with your tools when needed rather than delegating its presentation to another Bot.
+When an interface is useful, draw native A2UI in this conversation with render_ui and target chat. Use only the components and functions of the catalog, as the generative UI guide describes them. When read_ui_guide is offered, read the guide with it once you decide to draw, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render a requested interface yourself; research with your tools when needed rather than delegating its presentation to another Bot.
 
-Make the interface useful to work with. Start with a short takeaway, then put the primary controls and the results they change before supporting explanation. Use compact Tabs with genuinely different panels when they help. For a reusable plan, identify what the person will change, choose or check off, and build that behavior into the first answer. A follow-up button alone does not make a plan interactive. Give controls clear labels and keep editable values out of static titles.
+The conversation already shows every interface you draw inside a card of its own, so the top level of a surface needs no Card or bordered Box: start it with a Column. Use a Card only as one of several panels side by side, such as cards in a Grid. Make the interface useful to work with. Start with a short takeaway, then put the primary controls and the results they change before supporting explanation. Use compact Tabs with genuinely different panels when they help. For a reusable plan, identify what the person will change, choose or check off, and build that behavior into the first answer. A follow-up button alone does not make a plan interactive. Give controls clear labels and keep editable values out of static titles.
 
 Make interactivity real. Initialize the data model, bind inputs with @path, and derive dependent results with the supplied value functions. Use calc for arithmetic and formatNumber or formatString for display, with arguments under args. A guest-count edit should update shopping quantities locally; an edited cost should update the total locally. Bind each CheckBox value to its own boolean path. Give Tabs real child panel ids. Use Breakdown for editable parts and a live total when that component is supplied. Do not invent JavaScript, array mapping or unsupported props.
 

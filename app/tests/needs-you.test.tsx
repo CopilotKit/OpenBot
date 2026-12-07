@@ -173,16 +173,26 @@ let stalled: ReturnType<typeof activityOf>["inProgress"] = [];
 /** Whether the server runs task threads (OPENBOT_TASK_THREADS). Off, as a server is by default. */
 let taskThreads = false;
 const sent: { method: string; path: string }[] = [];
+/** Every read waits for this while a test holds it: the reads a write starts behind the screen. */
+let readsHeld: Promise<void> | null = null;
+/** Every write is refused with this sentence while a test sets it. */
+let refusing: string | null = null;
 
 function serving() {
   sent.length = 0;
+  readsHeld = null;
+  refusing = null;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     // A list in the API is asked for with `limit`; the address is what names it.
     const path = String(input).startsWith(ORGANIZATION_PATH)
       ? pathOf(input)
       : String(input);
     const method = init?.method ?? "GET";
-    if (method !== "GET") sent.push({ method, path });
+    // readBots is a read with its ids in a body, not something the person did.
+    const reading = method === "GET" || path.endsWith("/bots/read");
+    if (!reading) sent.push({ method, path });
+    if (reading && readsHeld) await readsHeld;
+    if (!reading && refusing) return problem(409, refusing);
     if (method === "GET" && failing.has(path))
       // The API refuses with a problem document; the routes not yet in it with `{ error }`.
       return path.startsWith(ORGANIZATION_PATH)
@@ -485,6 +495,74 @@ test("Dismiss takes an item off the Bots page, the Bot's page and OpenDuet at on
 });
 
 /*
+ * FOUND IN THE WHOLE-APP SWEEP: the item stayed, its buttons waiting, until the suggestions, the
+ * check-in settings, every task and the badge's counts had all been read again after the server had
+ * already put it down. With every read after the write held, it goes on the server's answer.
+ */
+test("Dismiss takes an item off when the server has put it down, without waiting for the lists to be read again", async () => {
+  items = [
+    item({ id: "s1", title: "Send Dana the Q3 numbers" }),
+    item({ id: "s2", title: "Renew the studio insurance" }),
+  ];
+  serving();
+  const { view, region } = await drawAll();
+  await waitFor(() =>
+    expect(view.getAllByText("Send Dana the Q3 numbers")).toHaveLength(3),
+  );
+  let release = () => {};
+  readsHeld = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const row = region("Bot page")
+    .getByText("Send Dana the Q3 numbers")
+    .closest("[data-slot=item]") as HTMLElement;
+  fireEvent.click(
+    within(row).getByRole("button", {
+      name: "Dismiss Send Dana the Q3 numbers",
+    }),
+  );
+  try {
+    await waitFor(() =>
+      expect(view.queryAllByText("Send Dana the Q3 numbers")).toHaveLength(0),
+    );
+    expect(view.getAllByText("Renew the studio insurance")).toHaveLength(3);
+  } finally {
+    release();
+    readsHeld = null;
+  }
+});
+
+test("an item the server won't put down stays, and says why", async () => {
+  items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
+  serving();
+  const { view, region } = await drawAll();
+  await waitFor(() =>
+    expect(view.getAllByText("Send Dana the Q3 numbers")).toHaveLength(3),
+  );
+  refusing = "This item was already handled on another device.";
+  const row = region("Bot page")
+    .getByText("Send Dana the Q3 numbers")
+    .closest("[data-slot=item]") as HTMLElement;
+  fireEvent.click(
+    within(row).getByRole("button", {
+      name: "Dismiss Send Dana the Q3 numbers",
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      within(row)
+        .getAllByRole("alert")
+        .some((alert) =>
+          alert.textContent?.includes(
+            "This item was already handled on another device.",
+          ),
+        ),
+    ).toBe(true),
+  );
+  expect(view.getAllByText("Send Dana the Q3 numbers")).toHaveLength(3);
+});
+
+/*
  * Task threads are off unless the server turns them on, and Work on it used to open one anyway: the
  * item became a task in a conversation of its own. Now the work happens where every other request
  * does, in the person's own conversation with the Bot, sent there as their message.
@@ -556,13 +634,21 @@ test("tasks list what to read, answer and retry first, and each acts from its ro
   const { region } = await drawAll();
   const bots = region("Bots page");
   await bots.findByText("Reply to the landlord");
-  const titles = [
-    ...(bots
-      .getByRole("heading", { name: "Needs you" })
-      .closest("section")
-      ?.querySelectorAll("[data-slot=item-title]") ?? []),
-  ].map((title) => title.textContent);
-  expect(titles).toEqual([
+  const titles = () =>
+    [
+      ...(bots
+        .getByRole("heading", { name: "Needs you" })
+        .closest("section")
+        ?.querySelectorAll("[data-slot=item-title]") ?? []),
+    ].map((title) => title.textContent);
+  // The Bot's first three rows, what waits on the person first; the task still working opens in place.
+  expect(titles()).toEqual([
+    "Reply to the landlord",
+    "Book the venue",
+    "File the expense report",
+  ]);
+  fireEvent.click(bots.getByRole("button", { name: "Show 1 more" }));
+  expect(titles()).toEqual([
     "Reply to the landlord",
     "Book the venue",
     "File the expense report",
@@ -1221,6 +1307,126 @@ test("OpenDuet's Active lists the tasks under OpenDuet's headings, in its order"
   expect(order.indexOf("Ready for review")).toBeLessThan(
     order.indexOf("Working"),
   );
+});
+
+/*
+ * FOUND ON A TEST STACK: the board drew every waiting item at once, 161 rows, and the Bots themselves
+ * were pages below it. Each Bot's card opens on its first three rows and each half on its first three
+ * Bots; "Show N more" and "Show N more Bots" open the rest in place. The counts are of everything.
+ */
+test("a board with well over a hundred waiting items draws a few rows per Bot, and Show more reaches every one", async () => {
+  const asked = (botId: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `${botId}-q${index}`,
+      botId,
+      threadId: `${botId}-t${index}`,
+      question: `${botId} question ${index + 1}?`,
+      createdAt: now,
+    }));
+  // 120 questions and 10 tasks from the Inbox Bot, 20 from Ops, 5 each from three more: 165 waiting.
+  questions = [
+    ...asked("inbox", 120),
+    ...asked("ops", 20),
+    ...asked("b3", 5),
+    ...asked("b4", 5),
+    ...asked("b5", 5),
+  ];
+  tasks = Array.from({ length: 10 }, (_, index) =>
+    task({
+      id: `n${index}`,
+      title: `Book venue ${index + 1}`,
+      status: "needs_input",
+      updatedAt: now,
+    }),
+  );
+  items = Array.from({ length: 30 }, (_, index) =>
+    item({ id: `s${index}`, title: `Finding ${index + 1}` }),
+  );
+  waitingBots = [
+    attentionOf("inbox", "Inbox Bot", {
+      questions: 120,
+      tasks: { needsInput: 10, ready: 0, failed: 0 },
+    }),
+    attentionOf("ops", "Ops Bot", { questions: 20 }),
+    attentionOf("b3", "Bot three", { questions: 5 }),
+    attentionOf("b4", "Bot four", { questions: 5 }),
+    attentionOf("b5", "Bot five", { questions: 5 }),
+  ];
+  serving();
+  const { region } = await drawAll();
+  const board = (name: string) => {
+    const surface = region(name);
+    const section = () =>
+      surface
+        .getByRole("heading", { name: "Needs you" })
+        .closest("section") as HTMLElement;
+    return {
+      surface,
+      section,
+      rows: () => section().querySelectorAll("[data-slot=item-title]").length,
+      card: (botId: string) =>
+        within(
+          section().querySelectorAll(
+            `[data-needs-you-bot="${botId}"]`,
+          )[0] as HTMLElement,
+        ),
+      cards: () =>
+        [...section().querySelectorAll("[data-needs-you-bot]")].map((card) =>
+          card.getAttribute("data-needs-you-bot"),
+        ),
+    };
+  };
+
+  // The Bots page: three Bots waiting, three rows each, and the Inbox Bot's three newest finds.
+  const bots = board("Bots page");
+  await bots.surface.findByText("inbox question 1?");
+  await waitFor(() =>
+    expect(
+      within(bots.section()).getByText("165 waiting · 30 found"),
+    ).toBeTruthy(),
+  );
+  expect(bots.rows()).toBe(12);
+  expect(bots.cards()).toEqual(["inbox", "ops", "b3", "inbox"]);
+  expect(
+    bots.card("inbox").getByRole("button", { name: "Show 127 more" }),
+  ).toBeTruthy();
+  expect(
+    bots.card("ops").getByRole("button", { name: "Show 17 more" }),
+  ).toBeTruthy();
+  expect(
+    bots.card("b3").getByRole("button", { name: "Show 2 more" }),
+  ).toBeTruthy();
+
+  // Every row is a click away: the Inbox Bot's 130, then the other two Bots.
+  fireEvent.click(
+    bots.card("inbox").getByRole("button", { name: "Show 127 more" }),
+  );
+  expect(bots.card("inbox").getByText("inbox question 120?")).toBeTruthy();
+  expect(bots.card("inbox").getByText("Book venue 10")).toBeTruthy();
+  expect(bots.rows()).toBe(12 + 127);
+  fireEvent.click(
+    within(bots.section()).getByRole("button", { name: "Show 2 more Bots" }),
+  );
+  expect(bots.cards()).toEqual(["inbox", "ops", "b3", "b4", "b5", "inbox"]);
+  expect(bots.card("b5").getByText("b5 question 1?")).toBeTruthy();
+  fireEvent.click(bots.card("b5").getByRole("button", { name: "Show 2 more" }));
+  expect(bots.card("b5").getByText("b5 question 5?")).toBeTruthy();
+  // The count stays the count of everything, folded or open.
+  expect(
+    within(bots.section()).getByText("165 waiting · 30 found"),
+  ).toBeTruthy();
+
+  // The Inbox Bot's own page: its one card, three rows and the rest folded, and its finds.
+  const page = board("Bot page");
+  expect(page.cards()).toEqual(["inbox", "inbox"]);
+  expect(page.rows()).toBe(6);
+  expect(
+    within(page.section()).getByText("130 waiting · 30 found"),
+  ).toBeTruthy();
+  fireEvent.click(
+    page.card("inbox").getByRole("button", { name: "Show 127 more" }),
+  );
+  expect(page.rows()).toBe(3 + 130);
 });
 
 /*

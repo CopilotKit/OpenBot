@@ -14,6 +14,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
+import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
 import { withSecurityFloor } from "../src/floor-gate";
 import { announceGallery } from "../src/gallery/announce";
@@ -83,8 +84,14 @@ function Layout() {
     if (heldFor.current !== undefined) forgetEverything();
     heldFor.current = person;
   }
+  // A critical update is started before anything else runs: the app's own background requests wait for the look.
+  const update = useCriticalUpdate();
+  useLaunchSettled("update", update.settled);
   // Kept up to date as things change, while somebody is signed in (src/live-updates.ts): no screen reads on a timer.
-  useEffect(() => (person ? startLiveUpdates() : undefined), [person]);
+  useEffect(
+    () => (person && update.settled ? startLiveUpdates() : undefined),
+    [person, update.settled],
+  );
   // A signed-in request refused as signed out: the session is read again, and one that is gone shows the sign-in.
   useEffect(() => onSessionRefused(() => void refetch()), [refetch]);
   // Asked before sign-in: whether this app and its OpenBot can work together. When they can't, one sentence covers
@@ -92,7 +99,10 @@ function Layout() {
   const { verdict, check } = useVersionVerdict(Boolean(session), isPending);
   // A phone that gets notifications stays registered: at sign-in and each start, in each organization the person moves
   // to, and with each new push token.
-  useEffect(() => (person ? keepPushRegistered() : undefined), [person]);
+  useEffect(
+    () => (person && update.settled ? keepPushRegistered() : undefined),
+    [person, update.settled],
+  );
   const pending = useRef<unknown>(null);
   const handled = useRef<string | null>(null);
   useEffect(() => {
@@ -284,6 +294,14 @@ function Layout() {
           <Stack.Screen
             name="oauth/callback"
             options={{ headerShown: false, animation: "none" }}
+          />
+          {/*
+           * A deleted account's receipt (app/deletion-receipt.tsx), signed in or not: the account, and the sign-in
+           * with it, is gone by the time it shows.
+           */}
+          <Stack.Screen
+            name="deletion-receipt"
+            options={{ title: "Receipt" }}
           />
           {/* The component gallery, in development builds only (app/gallery.tsx). */}
           <Stack.Screen name="gallery" options={{ title: "Components" }} />

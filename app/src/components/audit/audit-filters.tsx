@@ -42,7 +42,13 @@ import {
   DID_NOT_HAPPEN_EVENT_TYPES,
   REFUSED_EVENT_TYPES,
 } from "@/lib/audit/outcome";
-import type { AuditVocabulary } from "@/lib/audit/queries";
+import {
+  type AuditVocabulary,
+  auditVocabularyBotPagesQueryOptions,
+} from "@/lib/audit/queries";
+import { organizationMemberPagesQueryOptions } from "@/lib/organizations/queries";
+import { botChoice, personChoice } from "@/components/filters/choices";
+import { PagedPicker } from "@/components/filters/paged-picker";
 import { loadFailure } from "@/lib/load-failure";
 import { DELETED_USER, isDeletedUser } from "@/lib/people/deleted-user";
 
@@ -216,6 +222,31 @@ type Names = {
   /** Why the vocabulary isn't here, once its read has answered: a hold, or a failure. */
   vocabularyFailed?: unknown;
   nameFor: (botId: string) => string;
+  /**
+   * How the Bot and Person filters are chosen: "paged", a search over the server's pages (the
+   * vocabulary then carries no Bots or people), or "whole", the vocabulary's lists, on an OpenBot
+   * older than the pickers.
+   */
+  pickers?: AuditPickers;
+};
+
+/** How the Bot and Person chips pick, and where the names of what was picked are kept. */
+export type AuditPickers = {
+  kind: "paged" | "whole";
+  /** The organization the people are searched in. */
+  organizationId: string | undefined;
+  /** Told the name a picked Bot or person is shown by, so its chip names it. */
+  onPicked: (list: "bots" | "people", id: string, label: string) => void;
+};
+
+/** Filters chosen from a paged picker, rather than from the vocabulary. */
+const PICKED = new Set<ChipKey>(["bot", "actorUserId"]);
+
+/** The vocabulary's own lists, as every chip picked before the pickers paged. */
+const WHOLE_LISTS: AuditPickers = {
+  kind: "whole",
+  organizationId: undefined,
+  onPicked: () => {},
 };
 
 /** A name the roster gave, or nothing when it has none: still loading, or the Bot is gone. */
@@ -503,6 +534,83 @@ const FILTER_TITLES: Record<ChipKey, string> = {
   to: "Before",
 };
 
+/**
+ * The Bot and Person filters where this OpenBot pages them: a search over the server's pages, in a
+ * popover the chip opens, since a menu that listed every Bot read every Bot. Bots are ticked, several
+ * at a time; a person is one, and picking them closes it.
+ */
+function PickerFilter({
+  filterKey,
+  filters,
+  onChange,
+  names,
+  open,
+  onOpenChange,
+  trigger,
+  children,
+}: {
+  filterKey: "bot" | "actorUserId";
+  filters: ChipFilters;
+  onChange: (next: ChipFilters) => void;
+  names: Names;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  trigger: ReactElement;
+  children: ReactNode;
+}) {
+  const { onPicked, organizationId } = names.pickers ?? WHOLE_LISTS;
+  return (
+    <Popover onOpenChange={onOpenChange} open={open}>
+      <PopoverTrigger render={trigger}>
+        {children}
+        <IconChevronDown className="text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label={filterKey === "bot" ? "Choose Bots" : "Choose a person"}
+        className="w-72 max-w-[calc(100vw-2rem)] p-2"
+      >
+        {filterKey === "bot" ? (
+          <PagedPicker
+            label="Bots"
+            multiple
+            noMatch={(typed) => `No Bot or owner matches “${typed}”.`}
+            nothingYet="No Bots yet."
+            onChoose={(option, on) => {
+              const chosen = option as ReturnType<typeof botChoice>;
+              onPicked("bots", chosen.value, chosen.chip);
+              onChange(toggled(filters, "bot", chosen.value, on));
+            }}
+            placeholder="Search Bots or owners"
+            queryFor={auditVocabularyBotPagesQueryOptions}
+            selected={botsOf(filters.bot)}
+            toOptions={(page) => page.bots.map(botChoice)}
+          />
+        ) : (
+          <PagedPicker
+            label="People"
+            noMatch={(typed) =>
+              `Nobody in this organization matches “${typed}”.`
+            }
+            nothingYet="Nobody here yet."
+            onChoose={(option) => {
+              onPicked("people", option.value, option.label);
+              onChange({ ...filters, actorUserId: option.value });
+              onOpenChange(false);
+            }}
+            placeholder="Search people"
+            queryFor={(search) =>
+              organizationMemberPagesQueryOptions(organizationId ?? "", search)
+            }
+            selected={filters.actorUserId ? [filters.actorUserId] : []}
+            toOptions={(page) => page.members.map(personChoice)}
+          />
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 /** The menu a chip opens: change what it holds, or take it off. */
 function Chip({
   filterKey,
@@ -510,19 +618,32 @@ function Chip({
   onChange,
   onOpen,
   names,
+  pickerOpen = false,
+  onPickerOpenChange,
 }: {
   filterKey: ChipKey;
   filters: ChipFilters;
   onChange: (next: ChipFilters) => void;
   onOpen: () => void;
   names: Names;
+  /** Whether its picker is open, for a Bot or Person chip that pages. */
+  pickerOpen?: boolean;
+  onPickerOpenChange?: (open: boolean) => void;
 }) {
-  const text = chipText(filterKey, filters, names);
+  const value = filters[filterKey];
+  // A chip whose picker is open before anything is picked says only what it filters.
+  const empty = Array.isArray(value) ? value.length === 0 : !value;
+  const text = empty
+    ? FILTER_TITLES[filterKey]
+    : chipText(filterKey, filters, names);
   const remove = (
     <Button
       aria-label={`Remove ${text}`}
       className="-ml-1 rounded-l-none text-muted-foreground hover:text-foreground"
-      onClick={() => onChange(without(filters, filterKey))}
+      onClick={() => {
+        onPickerOpenChange?.(false);
+        onChange(without(filters, filterKey));
+      }}
       size="icon-sm"
       variant="ghost"
     >
@@ -531,16 +652,20 @@ function Chip({
   );
   const trigger = (
     <Button
-      className="rounded-r-none pr-1 font-normal"
+      className="min-w-0 shrink rounded-r-none pr-1 font-normal"
       onClick={onOpen}
       size="sm"
       variant="ghost"
     />
   );
+  // Cut short on a narrow window rather than running past its edge: several Bots, each with whose
+  // it is, make a long chip.
+  const label = <span className="min-w-0 truncate">{text}</span>;
   return (
     <span
-      className="inline-flex items-center rounded-lg bg-secondary text-secondary-foreground"
+      className="inline-flex min-w-0 max-w-full items-center rounded-lg bg-secondary text-secondary-foreground"
       data-audit-chip={filterKey}
+      title={text}
     >
       {filterKey === "from" || filterKey === "to" ? (
         <DateFilter
@@ -549,12 +674,25 @@ function Chip({
           onChange={onChange}
           trigger={trigger}
         >
-          {text}
+          {label}
         </DateFilter>
+      ) : (filterKey === "bot" || filterKey === "actorUserId") &&
+        names.pickers?.kind === "paged" ? (
+        <PickerFilter
+          filterKey={filterKey}
+          filters={filters}
+          names={names}
+          onChange={onChange}
+          onOpenChange={(open) => onPickerOpenChange?.(open)}
+          open={pickerOpen}
+          trigger={trigger}
+        >
+          {label}
+        </PickerFilter>
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger render={trigger}>
-            {text}
+            {label}
             <IconChevronDown className="text-muted-foreground" />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-auto min-w-56 max-w-80">
@@ -648,6 +786,7 @@ export function AuditFilterChips({
   vocabulary,
   vocabularyFailed,
   nameFor,
+  pickers = WHOLE_LISTS,
 }: {
   filters: ChipFilters;
   onChange: (next: ChipFilters) => void;
@@ -657,11 +796,25 @@ export function AuditFilterChips({
   /** Why `vocabulary` isn't here, once its read has answered; nothing while it is asked. */
   vocabularyFailed?: unknown;
   nameFor: (botId: string) => string;
+  /** How the Bot and Person chips pick. Absent, from the vocabulary's whole lists. */
+  pickers?: AuditPickers;
 }) {
-  const names: Names = { labels, vocabulary, vocabularyFailed, nameFor };
+  const names: Names = {
+    labels,
+    vocabulary,
+    vocabularyFailed,
+    nameFor,
+    pickers,
+  };
+  // The paged picker that is open: its chip stays while it is, picked from or not.
+  const [picking, setPicking] = useState<ChipKey | null>(null);
+  const paged = (key: ChipKey) => pickers.kind === "paged" && PICKED.has(key);
   const present = (Object.keys(FILTER_TITLES) as ChipKey[]).filter((key) => {
     const value = filters[key];
-    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+    return (
+      (Array.isArray(value) ? value.length > 0 : Boolean(value)) ||
+      (key === picking && paged(key))
+    );
   });
   const addable = (Object.keys(FILTER_TITLES) as ChipKey[]).filter(
     (key) => !present.includes(key) && key !== "from" && key !== "to",
@@ -676,6 +829,10 @@ export function AuditFilterChips({
           names={names}
           onChange={onChange}
           onOpen={onOpen}
+          onPickerOpenChange={(open) =>
+            setPicking((now) => (open ? key : now === key ? null : now))
+          }
+          pickerOpen={picking === key}
         />
       ))}
       <DropdownMenu>
@@ -693,34 +850,41 @@ export function AuditFilterChips({
           Add filter
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-auto min-w-52">
-          {addable.map((key) => (
-            <DropdownMenuSub key={key}>
-              <DropdownMenuSubTrigger>
+          {addable.map((key) =>
+            // A paged filter adds its chip, open on its search: a submenu can't hold one.
+            paged(key) ? (
+              <DropdownMenuItem key={key} onClick={() => setPicking(key)}>
                 {FILTER_TITLES[key]}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-auto min-w-56 max-w-80">
-                {key === "eventType" ? (
-                  TYPE_GROUPS.map((group) => (
-                    <DropdownMenuItem
-                      key={group.label}
-                      onClick={() =>
-                        onChange({ ...filters, eventType: [...group.types] })
-                      }
-                    >
-                      {group.label}
-                    </DropdownMenuItem>
-                  ))
-                ) : (
-                  <FilterOptions
-                    filterKey={key}
-                    filters={filters}
-                    names={names}
-                    onChange={onChange}
-                  />
-                )}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          ))}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuSub key={key}>
+                <DropdownMenuSubTrigger>
+                  {FILTER_TITLES[key]}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="w-auto min-w-56 max-w-80">
+                  {key === "eventType" ? (
+                    TYPE_GROUPS.map((group) => (
+                      <DropdownMenuItem
+                        key={group.label}
+                        onClick={() =>
+                          onChange({ ...filters, eventType: [...group.types] })
+                        }
+                      >
+                        {group.label}
+                      </DropdownMenuItem>
+                    ))
+                  ) : (
+                    <FilterOptions
+                      filterKey={key}
+                      filters={filters}
+                      names={names}
+                      onChange={onChange}
+                    />
+                  )}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ),
+          )}
           {!filters.from ? (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>Time</DropdownMenuSubTrigger>
@@ -746,7 +910,8 @@ export function AuditFilterChips({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      {present.length > 0 ? (
+      {/* Not for a chip whose picker is open with nothing picked yet: there is nothing to clear. */}
+      {present.some((key) => key !== picking || filters[key]) ? (
         <Button
           className="text-muted-foreground"
           onClick={() => onChange({})}

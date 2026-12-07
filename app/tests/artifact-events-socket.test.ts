@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import type { Browser } from "playwright-core";
+import { ownBrowsersAsked } from "./browser-engines";
 import { marksPlugin } from "./marks-plugin";
+import { test } from "./renderer-crash";
 
 /**
  * AN OPEN ARTIFACT'S SOCKET STOPS ASKING AN ADDRESS THAT ISN'T THERE.
@@ -18,7 +20,8 @@ import { marksPlugin } from "./marks-plugin";
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/artifact-events-socket.test.ts
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const EVENTS = /\/api\/v2\/organizations\/[^/]+\/artifacts\/[^/]+\/events$/;
 
 type Behaviour = "not-here" | "drops";
