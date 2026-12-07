@@ -18,6 +18,7 @@ import {
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotRoster } from "@/components/bots/bot-roster";
+import { createAgentMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, botPagesQueryOptions } from "@/lib/agents/queries";
 import type { BotAttention } from "@/lib/bot-lifecycle/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -598,4 +599,33 @@ test("hidden Bots past a page say there are more, and show more when asked", asy
   expect(
     await view.findByText("12 Bots you hid. Only your list changes."),
   ).toBeTruthy();
+});
+
+/*
+ * A WRITE WITH THE ROSTER OPEN. The sections are read a page at a time, and a Bot write puts the
+ * server's answer into every list of Bots held. The page-at-a-time lists hold pages, not one array,
+ * and a write that treated them as an array threw, so a new Bot was never said to be ready.
+ */
+test("creating a Bot with the roster open puts it in the section's pages, and nothing breaks", async () => {
+  const made = bot({ id: "made", name: "Made just now" });
+  serving([bot({ id: "mine", name: "Mine" })], []);
+  const writes = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (
+      (init?.method ?? "GET").toUpperCase() === "POST" &&
+      new URL(String(input), "http://x").pathname ===
+        "/api/v2/organizations/default/bots"
+    )
+      return Response.json({ bot: made }, { status: 201 });
+    return writes(input, init);
+  }) as unknown as typeof fetch;
+  const view = draw();
+  expect(await view.findByText("Mine")).toBeTruthy();
+
+  const created = await queryClient
+    .getMutationCache()
+    .build(queryClient, createAgentMutationOptions(queryClient))
+    .execute({ name: "Made just now" } as never);
+  expect(created.id).toBe("made");
+  expect(view.getByText("Mine")).toBeTruthy();
 });
