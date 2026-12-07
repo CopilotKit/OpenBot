@@ -108,13 +108,24 @@ const TEAM_BEHAVIOUR_LABELS = Object.fromEntries(
   ]),
 ) as Record<RuleBehaviour, string>;
 
-/** What kind of action a rule covers, in words. Any other kind is left unsaid. */
+/** What kind of action a rule covers, in words. */
 const EFFECT_WORDS: Record<string, string> = {
   read: "reading",
   write: "changes",
   destructive: "deleting",
   delegate: "handing off work",
 };
+
+/**
+ * A rule's kind of action, in words, or as saved where it has none, never left unsaid: a rule of a
+ * kind no action has matches nothing, and left unsaid it read as broader than it was ("Any action").
+ * The server's cards name it the same way (`ruleName`).
+ */
+function kindWords(effect: string): string | null {
+  const kind = effect.trim();
+  if (kind === "*") return null;
+  return EFFECT_WORDS[kind] ?? `kind "${kind}"`;
+}
 
 /** "for Expenses"; nothing until the names arrive, so a Bot is never named by its id. */
 function forBot(name: string): string | null {
@@ -179,7 +190,7 @@ export function RuleRow({
     enabled: folderRule,
   });
   const match = [
-    EFFECT_WORDS[rule.effect] ?? null,
+    kindWords(rule.effect),
     rule.scope === "*" || place
       ? null
       : folderRule
