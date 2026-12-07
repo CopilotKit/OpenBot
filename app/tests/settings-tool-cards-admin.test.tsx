@@ -134,7 +134,7 @@ test("making somebody an admin asks with the role before and after and who it re
   expect(waiting.getByText("Member")).toBeTruthy();
   expect(waiting.getByText("Admin")).toBeTruthy();
   expect(
-    waiting.getByText("Sam Ortiz can manage everything in Admin"),
+    waiting.getByText("Sam Ortiz can manage everything in Admin."),
   ).toBeTruthy();
   expect(waiting.getByText("Gains access")).toBeTruthy();
   // Asked every time: only once, or no.
@@ -193,7 +193,7 @@ test("a team moved says where it sits now and that its people get what the new p
   expect(moved?.getByText("Top level")).toBeTruthy();
   expect(
     moved?.getByText(
-      "Everyone in Sales EMEA (3 people). They get what Sales is given",
+      "Everyone in Sales EMEA (3 people). They get what Sales is given.",
     ),
   ).toBeTruthy();
   expect(added?.getByText("Maintainer")).toBeTruthy();
