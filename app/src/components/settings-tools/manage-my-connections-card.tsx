@@ -16,7 +16,7 @@ import {
 import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
-import type { SettingsScreenLink } from "./screen-link";
+import { openScreen, type SettingsScreenLink } from "./screen-link";
 import {
   SettingsChangeCard,
   type SettingsChangeState,
@@ -233,7 +233,7 @@ function ConnectionsList({
 }) {
   const accounts = output.accounts;
   const link: SettingsScreenLink | undefined = output.screen
-    ? { to: output.screen.path, label: `Open ${output.screen.label}` }
+    ? { to: output.screen.path, label: openScreen(output.screen.label) }
     : undefined;
   return (
     <SettingsReadCard
@@ -471,7 +471,10 @@ export function ManageMyConnectionsCard({
       {...(reason ? { reason } : {})}
       {...(state === "done" && read.screen
         ? {
-            link: { to: read.screen.path, label: `Open ${read.screen.label}` },
+            link: {
+              to: read.screen.path,
+              label: openScreen(read.screen.label),
+            },
           }
         : {})}
     >

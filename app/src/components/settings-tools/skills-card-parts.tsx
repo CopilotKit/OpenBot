@@ -22,7 +22,7 @@ import { skillTitle } from "@/lib/learning/display";
 import { cn } from "@/lib/utils";
 import { AffectedRows, CardLabel, CardRows } from "./admin-card-parts";
 import type { Affected } from "./admin-tool-results";
-import type { SettingsScreenLink } from "./screen-link";
+import { openScreen, type SettingsScreenLink } from "./screen-link";
 
 /**
  * The pieces the skills, learning and memory cards are drawn from, so a change a Bot made reads as
@@ -57,7 +57,7 @@ export function screensOf(value: unknown): Screen[] {
 /** The link at the foot of a card: "Open Skills ›", to the first screen the result names. */
 export function screenLinkOf(value: unknown): SettingsScreenLink | undefined {
   const [first] = screensOf(value);
-  return first ? { to: first.path, label: `Open ${first.label}` } : undefined;
+  return first ? { to: first.path, label: openScreen(first.label) } : undefined;
 }
 
 export type Whose = "yours" | "everyone" | "someone_else";

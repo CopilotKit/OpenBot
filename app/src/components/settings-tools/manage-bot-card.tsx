@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import {
-  IconAlertTriangle,
   IconArrowsExchange,
   IconCopy,
   IconEyeOff,
@@ -37,6 +36,7 @@ import {
   manageBotResultOf,
 } from "./bot-tool-results";
 import type { SettingsToolCardProps } from "./registry";
+import { openScreen } from "./screen-link";
 import type { SettingsChange } from "./settings-change-card";
 
 /**
@@ -176,16 +176,6 @@ function ResetList({
         </p>
       ) : null}
     </div>
-  );
-}
-
-/** "You can't undo this.", in the destructive colour, as the Bot page's dialogs say it. */
-function CantUndo() {
-  return (
-    <p className="flex items-center gap-1.5 text-destructive text-xs">
-      <IconAlertTriangle aria-hidden className="size-3.5 shrink-0" />
-      You can't undo this.
-    </p>
   );
 }
 
@@ -373,7 +363,7 @@ export function ManageBotCard({
             to: `/bots/${encodeURIComponent(result.copy.id)}`,
             label: `Open ${result.copy.name}`,
           }
-        : { to: result.screen.path, label: `Open ${result.screen.label}` }
+        : { to: result.screen.path, label: openScreen(result.screen.label) }
       : undefined;
   return (
     <BotCardFrame
@@ -394,7 +384,9 @@ export function ManageBotCard({
 
 /**
  * The approval card's body while `manage_bot` waits: the change in a sentence, then, for a reset,
- * exactly what it deletes, and for a deletion, who loses the Bot, each with "You can't undo this."
+ * exactly what it deletes, and for a deletion, who loses the Bot. The server's sentence already ends
+ * "You can't undo this.", the words Slack and the phone show; the card drew the same line again
+ * under it, so it said it twice (found in the end-to-end check, 7 Dec 2026). Said once now.
  * Every other action is its switch's before and after, drawn as the Bot page's switch.
  */
 export function ManageBotApproval({
@@ -425,7 +417,6 @@ export function ManageBotApproval({
         {affected ? (
           <p className="text-muted-foreground text-xs">{affected.summary}</p>
         ) : null}
-        <CantUndo />
       </div>
     );
   return (
@@ -440,7 +431,6 @@ export function ManageBotApproval({
           <AffectedRows affected={affected} />
         </div>
       ) : null}
-      {action === "delete" ? <CantUndo /> : null}
     </div>
   );
 }

@@ -12,13 +12,17 @@ import {
   AdminChangeDetails,
 } from "./admin-card-parts";
 import type { ChangeView, TeamsResult } from "./admin-tool-results";
-import { CantUndo } from "./organization-card-parts";
 
 /**
  * `manage_teams`: a team made, renamed, moved or deleted, a person put in or taken out, or the person
  * asking leaving one, drawn as the Teams screens draw a team, with who the change reaches: the
  * team's people, since what a team is given is theirs. A team deleted names the people who lose
- * what it was given, and says it can't be undone.
+ * what it was given.
+ *
+ * SAID ONCE. That deleting a team can't be undone is the server's "who it reaches" sentence, the
+ * words Slack and the phone show too. The card drew its own line under it as well, so the card said
+ * it twice (found in the end-to-end check, 7 Dec 2026). A confirmation states it once, as GitHub's
+ * Primer and Nielsen Norman Group advise.
  */
 
 /** The mark on each changed row, for what was asked: the tool's own `action`. */
@@ -30,9 +34,6 @@ function rowIconOf(action: unknown) {
   if (action === "delete") return IconTrash;
   return IconUsersGroup;
 }
-
-/** Said under a team deleted, where it's decided and where it was done. */
-const DELETE_CANT_UNDO = "Deleting a team can't be undone.";
 
 function captionOf(result: TeamsResult) {
   // A deleted team has nobody left in it to count.
@@ -57,11 +58,6 @@ export function ManageTeamsCard({
   return (
     <AdminChangeCard
       caption={result ? captionOf(result) : "Teams"}
-      footer={
-        result?.action === "delete" && state === "done" ? (
-          <CantUndo>{DELETE_CANT_UNDO}</CantUndo>
-        ) : null
-      }
       icon={IconUsersGroup}
       message={message}
       result={result}
@@ -81,15 +77,10 @@ export function ManageTeamsApproval({
   asked?: { action?: unknown };
 }) {
   return (
-    <div className="space-y-3">
-      <AdminChangeDetails
-        headline
-        icon={rowIconOf(asked?.action)}
-        result={change}
-      />
-      {asked?.action === "delete" ? (
-        <CantUndo>{DELETE_CANT_UNDO}</CantUndo>
-      ) : null}
-    </div>
+    <AdminChangeDetails
+      headline
+      icon={rowIconOf(asked?.action)}
+      result={change}
+    />
   );
 }

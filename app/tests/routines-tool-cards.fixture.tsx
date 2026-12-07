@@ -53,6 +53,49 @@ const deletion = {
 /** The calls waiting on the person, as the approval gate stored them: ref, arguments and preview. */
 const WAITING = [
   {
+    id: "approval-run-routine",
+    action: {
+      botId: "bot-scout",
+      toolRef: "routines/run_routine",
+      effect: "write",
+      scope: "routines",
+      threadId: "thread-routines",
+      toolCallId: "call-run-routine-waiting",
+      args: { id: "routine-brief" },
+      target: {
+        serverId: "routines",
+        toolName: "run_routine",
+        effect: "write",
+        // As `prepareRoutineOperationCall` works it out: the run, and what it does, nothing before it.
+        change: {
+          subject: { kind: "routine", name: "Morning brief" },
+          before: { routine: "routine-brief" },
+          after: { routine: "routine-brief", run: "now" },
+          summary:
+            'Run "Morning brief" now, for real. Scout does the work and can post and take actions.',
+          changes: [
+            {
+              label: "What it does",
+              before: null,
+              after:
+                "Summarize my unread mail and the meetings on my calendar today, and flag anything that needs an answer before noon.",
+            },
+            {
+              label: "Where it posts",
+              before: null,
+              after: "Morning briefings",
+            },
+          ],
+        },
+      },
+      policy: {
+        behaviour: "ask",
+        source: "default",
+        reason: "You asked to review changes before they happen.",
+      },
+    },
+  },
+  {
     id: "approval-delete-goal",
     action: {
       botId: "bot-scout",

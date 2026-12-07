@@ -65,6 +65,25 @@ const MODELS = [
     connection: null,
     isDefault: false,
   },
+  // Dated snapshots, named as the server's catalogue names them: the model, then its date.
+  {
+    id: "gpt-4.1-2025-04-14",
+    label: "GPT-4.1 (2025-04-14)",
+    vendor: "openai",
+    efforts: [],
+    defaultEffort: null,
+    connection: null,
+    isDefault: false,
+  },
+  {
+    id: "o3-2025-04-16",
+    label: "o3 (2025-04-16)",
+    vendor: "openai",
+    efforts: [],
+    defaultEffort: null,
+    connection: null,
+    isDefault: false,
+  },
 ];
 
 const OFFER = {

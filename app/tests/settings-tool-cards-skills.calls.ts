@@ -82,11 +82,11 @@ const FOR_EVERYONE_PREVIEW = {
     bots: [],
   },
   changes: [{ label: "Refund triage", before: null, after: "For everyone" }],
-  affected: "Everyone in Northwind Freight (14 people)",
+  affected: "Everyone in Northwind Freight (14 people).",
 };
 
 const DELETE_PREVIEW = {
-  summary: "Delete /weekly-report. Scout, Ledger and Atlas stop offering it.",
+  summary: "Delete /weekly-report",
   before: {
     skill: WEEKLY,
     bots: [
@@ -97,7 +97,8 @@ const DELETE_PREVIEW = {
   },
   after: { skill: null },
   changes: [{ label: "Weekly report", before: "3 Bots", after: null }],
-  affected: "Everyone who runs /weekly-report on Scout, Ledger or Atlas",
+  affected:
+    "Scout, Ledger and Atlas lose it, for everyone who talks to them. It can't be undone.",
 };
 
 const TEAMS = {
@@ -105,7 +106,7 @@ const TEAMS = {
   after: { teams: ["Support", "Sales EMEA"] },
   summary: "Sales EMEA can use /refund-triage. Support keeps it.",
   changes: [{ label: "Sales EMEA", before: null, after: "Can use it" }],
-  affected: "Everyone in Sales EMEA (3 people)",
+  affected: "Everyone in Sales EMEA (3 people).",
 };
 
 const SHARE_OPEN = {
@@ -129,7 +130,7 @@ const SHARE_OPEN = {
       after: "Everyone's Bots",
     },
   ],
-  affected: "Every Bot in Northwind Freight (23 Bots)",
+  affected: "Every Bot in Northwind Freight (23 Bots).",
 };
 
 const APPROVE_SHARING = {
@@ -150,7 +151,7 @@ const APPROVE_SHARING = {
   changes: [
     { label: "Invoice follow up", before: "Priya's Bots", after: "Every Bot" },
   ],
-  affected: "Every Bot in Northwind Freight (23 Bots)",
+  affected: "Every Bot in Northwind Freight (23 Bots).",
 };
 
 const MEMORY_EDIT = {
@@ -540,7 +541,7 @@ export const CALLS: Call[] = [
       before: { status: "pending_review" },
       after: { status: "approved" },
       changes: [],
-      affected: "Every Bot in Northwind Freight (23 Bots)",
+      affected: "Every Bot in Northwind Freight (23 Bots).",
     }),
   },
   {

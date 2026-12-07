@@ -11,6 +11,7 @@ import { roleInSentence, roleName } from "@/lib/organizations/words";
 import { relativeTime } from "@/lib/relative-time";
 import { OwnRow, OwnSection } from "./own-rows";
 import type { SettingsToolCardProps } from "./registry";
+import { openScreen } from "./screen-link";
 import { SettingsChangeCard, settingsChangeOf } from "./settings-change-card";
 import { SettingsReadCard } from "./settings-read-card";
 
@@ -121,7 +122,7 @@ function MembershipList({
         ? {
             link: {
               to: output.screen.path,
-              label: `Open ${output.screen.label}`,
+              label: openScreen(output.screen.label),
             },
           }
         : {})}
@@ -204,7 +205,10 @@ export function ManageMyMembershipCard({
       {...(reason ? { reason } : {})}
       {...(state === "done" && read.screen
         ? {
-            link: { to: read.screen.path, label: `Open ${read.screen.label}` },
+            link: {
+              to: read.screen.path,
+              label: openScreen(read.screen.label),
+            },
           }
         : {})}
     >

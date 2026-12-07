@@ -134,6 +134,14 @@ const waitingCard = async (view: ReturnType<typeof draw>) =>
     await view.findByRole("region", { name: "Waiting for your approval" }),
   );
 
+/**
+ * How many times a card says the change can't be taken back. A confirmation says it once (GitHub's
+ * Primer, Nielsen Norman Group); the end-to-end check (7 Dec 2026) found the delete-a-team card
+ * saying it twice, once in the server's words and once in the card's own.
+ */
+const undoSaid = (card: HTMLElement | undefined) =>
+  (card?.textContent ?? "").match(/can't be undone|can't undo/gi)?.length ?? 0;
+
 test("the requests list reads as Apps' Requests, and an approval says who gets what, then that it's approved", async () => {
   const view = draw("app-requests");
   const waiting = await waitingCard(view);
@@ -297,7 +305,7 @@ test("the organization's lists read as AI providers, Keys, Computers and Setup d
   expect(setup?.getByText(/1 optional feature isn't set up yet/)).toBeTruthy();
 });
 
-test("a change to the organization says what can't be undone, and a rename carries the server's note", async () => {
+test("a change to the organization says once what can't be undone, and a rename carries the server's note", async () => {
   const view = draw("org-changes");
   const waiting = await view.findAllByRole("region", {
     name: "Waiting for your approval",
@@ -305,19 +313,30 @@ test("a change to the organization says what can't be undone, and a rename carri
   expect(waiting.length).toBe(2);
   const [defaultAi, revoke] = waiting.map((one) => within(one));
   expect(defaultAi?.getByText("Anthropic · claude-sonnet-4-5")).toBeTruthy();
-  expect(revoke?.getByText("Revoking a key can't be undone.")).toBeTruthy();
+  // Said once, in who it reaches, as Slack and the phone say it.
+  expect(
+    revoke?.getByText(
+      /stop answering until another key is added\. It can't be undone\.$/,
+    ),
+  ).toBeTruthy();
+  expect(undoSaid(waiting[1])).toBe(1);
 
   await view.findByText("Stop Priya Nair's computers");
-  const [renamed, revoked, reset, stopped, running] = cardsOf(
-    view.container,
-  ).map((card) => within(card));
+  const cards = cardsOf(view.container);
+  const [renamed, revoked, reset, stopped, running] = cards.map((card) =>
+    within(card),
+  );
   expect(
     renamed?.getByText(/the sign-in page keeps showing the old name/),
   ).toBeTruthy();
   expect(renamed?.getByText("Open Organization settings")).toBeTruthy();
-  expect(revoked?.getByText("Revoking a key can't be undone.")).toBeTruthy();
+  expect(undoSaid(cards[1])).toBe(1);
   expect(revoked?.getByText("Changed")).toBeTruthy();
-  expect(reset?.getByText(/Resetting can't be undone/)).toBeTruthy();
+  expect(undoSaid(cards[2])).toBe(1);
+  // What a reset takes beyond the server's words is still said, without saying it can't be undone again.
+  expect(
+    reset?.getByText("Every Bot on it is signed out of everything."),
+  ).toBeTruthy();
   expect(reset?.getByText("Reset to a fresh start")).toBeTruthy();
   expect(stopped?.getByText("Open People")).toBeTruthy();
   // Still running: the ask, and that it's under way.
@@ -359,20 +378,27 @@ test("people's lists read as Members and Invitations, with the search and a line
   expect(canceled?.getByText("Northwind Freight · Members")).toBeTruthy();
 });
 
-test("a team deleted names who loses its Bots and says it can't be undone; leaving says what you lose", async () => {
+test("a team deleted names who loses its Bots and says once that it can't be undone; leaving says what you lose", async () => {
   const view = draw("teams-more");
-  const waiting = await waitingCard(view);
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const waiting = within(region);
   expect(waiting.getByText("Delete the team Sales EMEA")).toBeTruthy();
-  expect(waiting.getByText("Deleting a team can't be undone.")).toBeTruthy();
+  expect(
+    waiting.getByText(/They stay in the organization\. It can't be undone\.$/),
+  ).toBeTruthy();
+  expect(undoSaid(region)).toBe(1);
   expect(waiting.getAllByText("Loses access").length).toBe(3);
 
   await view.findByText("Leave Sales");
-  const [deleted, left] = cardsOf(view.container).map((card) => within(card));
-  expect(deleted?.getByText("Deleting a team can't be undone.")).toBeTruthy();
+  const cards = cardsOf(view.container);
+  const [deleted, left] = cards.map((card) => within(card));
+  expect(undoSaid(cards[0])).toBe(1);
   expect(deleted?.getByText("Northwind Freight · Sales EMEA")).toBeTruthy();
   expect(deleted?.getByText("Priya Nair")).toBeTruthy();
   expect(
-    left?.getByText("You lose what Sales was given, such as its Bots"),
+    left?.getByText("You lose what Sales was given, such as its Bots."),
   ).toBeTruthy();
   expect(left?.getByText("Leaves")).toBeTruthy();
   expect(left?.getByText("Northwind Freight · Sales · 4 people")).toBeTruthy();

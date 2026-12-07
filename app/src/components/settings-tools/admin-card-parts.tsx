@@ -1,6 +1,6 @@
-import { IconArrowRight, IconUsers } from "@/components/icons";
 import type { ComponentType, ReactNode } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { IconArrowRight, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import {
   Item,
@@ -21,7 +21,7 @@ import type {
   ChangeLine,
   ChangeView,
 } from "./admin-tool-results";
-import { ScreenLinks as SettingsScreenLinks } from "./screen-link";
+import { openScreen, ScreenLinks as SettingsScreenLinks } from "./screen-link";
 
 /**
  * The pieces every admin settings card is drawn from, so a change a Bot made reads as the Admin
@@ -209,7 +209,8 @@ export function AffectedRows({ affected }: { affected: Affected }) {
         <ItemContent className="min-w-0">
           {/*
            * Never cut: the sentence is who the change reaches, and its end is often the part that
-           * matters ("These people own those Bots", "It can't be undone").
+           * matters ("These people own those Bots.", "It can't be undone."). Drawn as the server
+           * wrote it, which ends the sentence with its full stop; the card adds none.
            */}
           <ItemTitle className="line-clamp-none w-auto break-words">
             {affected.summary}
@@ -263,7 +264,7 @@ export function ScreenLinks({ screens }: { screens: readonly AdminScreen[] }) {
     <SettingsScreenLinks
       links={screens.map((screen) => ({
         to: screen.path,
-        label: `Open ${screen.label}`,
+        label: openScreen(screen.label),
       }))}
     />
   );

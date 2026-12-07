@@ -13,7 +13,7 @@ export const botSettingsToolCards: SettingsToolCards = {
 
 /**
  * Their own bodies for the approval card: a reset lists exactly what it deletes and a deletion who
- * loses the Bot, each saying it can't be undone; a sharing change who gains and loses it.
+ * loses the Bot, each saying once that it can't be undone; a sharing change who gains and loses it.
  */
 export const botSettingsApprovalBodies: SettingsApprovalBodies = {
   manage_bot: ManageBotApproval,

@@ -133,6 +133,32 @@ export function RunRoutineCard({
   );
 }
 
+/**
+ * The ask before Run now: the sentence, then what the run does, as the done card draws the routine.
+ * A run changes nothing about the routine, so its rows are values, never a before and an after: the
+ * shared rows drew "Not set" over each one, as if running the routine made it. The server sends each
+ * as a row with nothing before it (`prepareRoutineOperationCall` in openbot-backend).
+ */
+export const RunRoutineApproval: SettingsApprovalBody = ({ change }) => {
+  const rows = (change.changes ?? []).filter(
+    (row): row is typeof row & { after: string } => Boolean(row.after?.trim()),
+  );
+  return (
+    <div className="flex flex-col gap-3" data-run-routine-approval>
+      <p className="text-sm">{change.summary}</p>
+      {rows.length > 0 ? (
+        <SettingsSection title="Routine">
+          {rows.map((row) => (
+            <SettingsRow key={row.label} label={row.label} stacked>
+              {row.after}
+            </SettingsRow>
+          ))}
+        </SettingsSection>
+      ) : null}
+    </div>
+  );
+};
+
 /* ------------------------------------------------------------------------------------------------
  * delete_goal
  * ---------------------------------------------------------------------------------------------- */
