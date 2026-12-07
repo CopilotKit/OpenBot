@@ -281,15 +281,28 @@ function firstInView(page: Page) {
  */
 async function settled(page: Page, selector: string) {
   let last = Number.NaN;
-  for (let still = 0, tries = 0; still < 3 && tries < 50; tries += 1) {
-    await page.waitForTimeout(100);
+  for (let unmoved = 0, tries = 0; unmoved < 3 && tries < 50; tries += 1) {
+    await frames(page, 6);
     const now = await page.evaluate(
       (s) => (document.querySelector(s) as HTMLElement).scrollTop,
       selector,
     );
-    still = now === last ? still + 1 : 0;
+    unmoved = now === last ? unmoved + 1 : 0;
     last = now;
   }
+}
+
+/** `count` of the page's own frames: the page's clock, not the test's. */
+function frames(page: Page, count: number) {
+  return page.evaluate(
+    (left) =>
+      new Promise<void>((done) => {
+        const next = (n: number) =>
+          n <= 0 ? done() : requestAnimationFrame(() => next(n - 1));
+        next(left);
+      }),
+    count,
+  );
 }
 
 /** Where a row sits below the top of the view now. */
@@ -316,7 +329,7 @@ async function toTheTop(page: Page) {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let tries = 0; tries < 120; tries += 1) {
     await page.mouse.wheel(0, -2_000);
-    await page.waitForTimeout(60);
+    await frames(page, 4);
     const state = await page
       .locator("[data-older-messages]")
       .getAttribute("data-older-messages", { timeout: 100 })
@@ -362,7 +375,7 @@ describe.skipIf(!asked)("a long conversation", () => {
               await page
                 .locator(`[data-message-id="m${total - 101}"]`)
                 .waitFor({ state: "attached", timeout: 10_000 });
-              await page.waitForTimeout(300);
+              await still(page);
               const after = await offsetOf(page, before.id);
               expect(Math.abs(after - before.offset)).toBeLessThanOrEqual(4);
               await shoot(page, `${name}-older`);
@@ -428,7 +441,7 @@ describe.skipIf(!asked)("a long conversation", () => {
             );
             for (let tries = 0; tries < 40; tries += 1) {
               await page.mouse.wheel(0, -3_000);
-              await page.waitForTimeout(40);
+              await frames(page, 3);
               if (
                 (await page
                   .locator('[data-older-messages="reading"]')
@@ -446,7 +459,7 @@ describe.skipIf(!asked)("a long conversation", () => {
             await page
               .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
               .waitFor({ state: "attached", timeout: 10_000 });
-            await page.waitForTimeout(200);
+            await still(page);
             expect(
               Math.abs((await lineTop(held)) - before),
             ).toBeLessThanOrEqual(4);
