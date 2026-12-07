@@ -610,9 +610,9 @@ function createStates(where: Where): States {
           },
           {
             id: "privatemode",
-            name: "Privatemode",
+            name: "Privatemode AI",
             summary:
-              "Use a Privatemode API key for models run in confidential computing.",
+              "Use a Privatemode AI API key for models run in confidential computing.",
             logins: ["endpoint"],
             mark: "privatemode",
             caution: null,
