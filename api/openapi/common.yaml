@@ -459,6 +459,7 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/resume: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1resume' }
   /api/v2/organizations/{organizationId}/bots/{botId}/reset: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1reset' }
   /api/v2/organizations/{organizationId}/bots/{botId}/activity: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1activity' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/activity/completed: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1activity~1completed' }
   /api/v2/organizations/{organizationId}/bots/{botId}/stop-handoff: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1stop-handoff' }
   /api/v2/organizations/{organizationId}/people/{personId}/bot-attention: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1bot-attention' }
   /api/v2/organizations/{organizationId}/team-bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1team-bots' }

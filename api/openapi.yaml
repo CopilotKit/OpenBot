@@ -17870,7 +17870,7 @@ paths:
         - Bots
       operationId: getBotActivity
       summary: Read what a Bot is doing for the caller
-      description: 'Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller''s own work with the Bot is in it.'
+      description: 'Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller''s own work with the Bot is in it.'
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -17892,6 +17892,53 @@ paths:
               examples:
                 working:
                   $ref: '#/components/examples/BotActivityExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/activity/completed:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Bots
+      operationId: listBotCompletedActivity
+      summary: List the work a Bot finished for the caller
+      description: 'Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list''s cursor for the page after it. Only the caller''s own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:read
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Bot's finished work for the caller.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotCompletedActivityPage'
+              examples:
+                lastPage:
+                  $ref: '#/components/examples/BotCompletedActivityPageLast'
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -18371,13 +18418,28 @@ paths:
         - Computers
       operationId: listComputers
       summary: List the organization's computers
-      description: 'Return one page of the computers the organization''s Bots run on: each person''s, and each isolated Bot''s. Where every person''s Bots share one computer, each entry is one person''s seat on one Bot there. A computer another organization''s Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of the computers the organization''s Bots run on: each person''s, and each isolated Bot''s. Where every person''s Bots share one computer, each entry is one person''s seat on one Bot there. A computer another organization''s Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list. With search or botId, only the computers that match, in the same order; a cursor is read only with the search and botId it was given with.'
       security:
         - webSession: []
         - appOAuth:
             - computers:read
         - apiKey: []
       parameters:
+        - name: search
+          in: query
+          description: Part of the name or address of the person a computer is for, of the name of its Bot, or of the computer itself (person:<id> or bot:<id>), matched without regard to case. Leading and trailing spaces are ignored; empty lists every computer.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
+        - name: botId
+          in: query
+          description: 'Only the computers of this Bot: an isolated Bot''s own computer, and on a shared computer each person''s seat on this Bot. A Bot with none answers an empty page.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -24452,13 +24514,20 @@ paths:
         - Memory
       operationId: listMemories
       summary: List a person's memories
-      description: 'Return one page of what a person''s Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot''s own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can''t either. A missing cursor starts at the first page and nextCursor null ends the list.'
+      description: 'Return one page of what a person''s Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot''s own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can''t either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.'
       security:
         - webSession: []
         - appOAuth:
             - memories:read
         - apiKey: []
       parameters:
+        - name: search
+          in: query
+          description: Part of a memory's words or of where it came from, matched without regard to case. Leading and trailing spaces are ignored; empty lists every memory. A cursor from one search is refused with another.
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -24488,6 +24557,8 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/MemoryListUnavailable'
         default:
           $ref: '#/components/responses/UnexpectedError'
     post:
@@ -29552,7 +29623,7 @@ paths:
         - Bug reports
       operationId: listBugReports
       summary: List bug reports
-      description: The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list.
+      description: The caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
       security:
         - webSession: []
         - appOAuth:
@@ -29568,6 +29639,13 @@ paths:
               - mine
               - organization
             default: mine
+        - name: search
+          in: query
+          description: 'Part of what happened, or of the reporter''s name or address, matched without regard to case; or a report''s number, where #12 is that report alone and 12 is that report beside any whose words hold 12. Leading and trailing spaces are ignored; empty lists every report.'
+          schema:
+            type: string
+            maxLength: 200
+            pattern: ^[^\x00]*$
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -45047,6 +45125,27 @@ components:
           description: The most recently finished, newest first.
           items:
             $ref: '#/components/schemas/BotActivityItem'
+        completedNextCursor:
+          type:
+            - string
+            - 'null'
+          description: The cursor for listBotCompletedActivity that reads the finished work after the last item of completed. Null when completed holds all of it. Absent from a server older than it, which offers no more than completed.
+    BotCompletedActivityPage:
+      type: object
+      required:
+        - completed
+        - nextCursor
+      properties:
+        completed:
+          type: array
+          description: Finished work, newest first by when it ended, then by id.
+          items:
+            $ref: '#/components/schemas/BotActivityItem'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          description: The cursor for the next page, or null at the end.
     StopBotHandoffRequest:
       type: object
       additionalProperties: false
@@ -59561,6 +59660,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    MemoryListUnavailable:
+      description: The list had reached the memories only the backend holds, and the backend can't be reached right now, so the page can't go on from the cursor. Asking again with the same cursor may work.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unreachable:
+              value:
+                type: https://open.bot/errors/memory-unavailable
+                title: Memory is unavailable.
+                status: 503
+                detail: The rest of your memories are kept in OpenBot's backend, which can't be reached right now. Try again.
+                code: MEMORY_UNAVAILABLE
+                category: dependency
+                retryable: true
+                requestId: req_example
+                traceId: trace_example
     InvalidMemory:
       description: A field is missing, blank once trimmed or too long, the change is empty, or it pauses or reviews a memory only the backend holds.
       headers:
@@ -65191,6 +65311,22 @@ components:
             cancellable: true
         onDemand: []
         completed: []
+        completedNextCursor: null
+    BotCompletedActivityPageLast:
+      summary: The last page of a Bot's finished work.
+      value:
+        completed:
+          - id: routine-run:run_3f9a
+            kind: routine
+            title: Morning inbox summary
+            detail: null
+            status: succeeded
+            at: '2026-11-13T09:01:12.000Z'
+            channelId: chn_2b7d
+            needsYou: false
+            stoppable: false
+            cancellable: false
+        nextCursor: null
     BotAttentionPageLast:
       summary: One Bot waiting on the person.
       value:
