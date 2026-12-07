@@ -479,7 +479,10 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
         await drawn(page, toggle);
         expect(await toggle.getAttribute("aria-checked")).toBe("false");
         await toggle.click();
-        // Out: disabled at once, and never shown given before the server says so.
+        /*
+         * Out: the switch shows the press at once, dimmed (disabled), and the row never says the Bot
+         * can use the app before the server says so.
+         */
         await page.waitForFunction(
           (selector) =>
             document.querySelector(selector)?.hasAttribute("disabled") ||
@@ -488,7 +491,9 @@ describe.skipIf(!asked)("an app given to a Bot answers its press", () => {
           yourGmail,
           { timeout: AT_ONCE_MS },
         );
-        expect(await toggle.getAttribute("aria-checked")).toBe("false");
+        expect(
+          await page.getByText("Expenses can use your Gmail.").count(),
+        ).toBe(0);
         // Answered: on, from the server's own answer, while the reads behind it are held.
         write.open();
         await page.waitForFunction(
