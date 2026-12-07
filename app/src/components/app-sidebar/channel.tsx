@@ -21,7 +21,7 @@ import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 import { useTypedReveal } from "@/lib/typed-reveal";
 import { cn } from "@/lib/utils";
-import { ChannelItemContent } from "./channel-item-content";
+import { ChannelItemContent, ChannelPin } from "./channel-item-content";
 
 /**
  * Memoized roster row. `use-channel-events` preserves unchanged row identity, and
@@ -102,7 +102,8 @@ export const Channel = memo(function Channel({
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger>
+        {/* Places the pin on the row's corner (`ChannelPin`). */}
+        <ContextMenuTrigger className="relative">
           <Link
             // Two or more Bots is a group conversation, which has its own shared transcript.
             to={
@@ -135,12 +136,12 @@ export const Channel = memo(function Channel({
               status={status}
               unread={unread}
               routine={routine}
-              pinned={pinned}
               revealing={revealed.typing}
               view={view}
               avatar={avatar}
             />
           </Link>
+          {pinned ? <ChannelPin /> : null}
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem

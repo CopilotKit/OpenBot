@@ -334,6 +334,12 @@ function BotRow({
       <AnimatePresence initial={false}>
         {expanded ? (
           <motion.div
+            /*
+             * 6px wider on the right, into the panel's 12px gutter, with its rows where they were: a
+             * pinned row's pin hangs 5.5px past the row's edge (`ChannelPin`), and the block clips
+             * what it holds, so without the room the pin was cut in half.
+             */
+            className="-mr-1.5 pr-1.5"
             animate={{
               height: "auto",
               opacity: 1,

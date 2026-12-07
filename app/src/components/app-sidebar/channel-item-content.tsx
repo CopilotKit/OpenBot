@@ -15,9 +15,8 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * bolded too (`BotOrb`'s state `waiting`), as a Bot waiting on the person is in the Bots panel. Where
  * there is no lone orb to bold (a group's avatar, a face, a row under its Bot with no avatar),
  * the row ends in the unread dot instead. The dot has a place of its own at the row's end, kept
- * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
- * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
- * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
+ * empty on such a row with nothing unread, so every row's dot is in one column, and the age lines up
+ * before it. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
  * panel, which has no orb, says it with two short arcs in the dot's color instead, coming out of its
  * title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css), and keeps no
  * place for a dot either.
@@ -32,6 +31,9 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  *
  * The age (the time since the conversation was last used) is always shown, at the row's right, as
  * short as it can be said ("16h", "1d"), so the list reads as a timeline at a glance.
+ *
+ * A pinned conversation's pin is not in this line: it hangs on the row's corner (`ChannelPin`), so a
+ * pinned row's age ends where every other row's does.
  */
 export function ChannelItemContent({
   participantIds,
@@ -44,7 +46,6 @@ export function ChannelItemContent({
   status,
   unread = false,
   routine = false,
-  pinned = false,
   revealing = false,
   view = "detailed",
   avatar = true,
@@ -61,7 +62,6 @@ export function ChannelItemContent({
   unread?: boolean;
   /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
   routine?: boolean;
-  pinned?: boolean;
   revealing?: boolean;
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
@@ -81,12 +81,6 @@ export function ChannelItemContent({
     ) : (
       <span aria-hidden="true" className="size-2 shrink-0" />
     );
-  const pin = pinned ? (
-    <IconPinFilled
-      className="size-3 shrink-0 text-muted-foreground"
-      data-slot="pinned"
-    />
-  ) : null;
   /*
    * While the Bot works, its status takes the age's place, muted like the age. The age is then only
    * said, not drawn.
@@ -162,7 +156,6 @@ export function ChannelItemContent({
           {caret}
         </span>
         {time}
-        {pin}
         {unreadDot}
       </div>
     );
@@ -191,7 +184,6 @@ export function ChannelItemContent({
             {name}
           </span>
           {time}
-          {pin}
           {unreadDot}
         </div>
         <div
@@ -203,5 +195,25 @@ export function ChannelItemContent({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A pinned conversation's pin, on its row's top-right corner and half outside it, as the design
+ * draws it (Figma's Conversations sidebar item): a 12px pin in a 16px place, 6px above the row and
+ * 5.5px past its right edge, in the muted text's color. Out of the row's line, so a pinned row's age
+ * ends where every other row's does; drawn beside the row's link rather than in it, since the link
+ * clips what it paints to its own box (`content-visibility`). The row's parent places it
+ * (`relative`). It takes no pointer, so a press on it is the row's.
+ */
+export function ChannelPin() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-1.5 -right-[5.5px] flex size-4 items-center justify-center"
+      data-slot="pinned"
+    >
+      <IconPinFilled className="size-3 text-muted-foreground" />
+    </span>
   );
 }

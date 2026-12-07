@@ -637,6 +637,103 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
       }
     }, 240_000);
 
+  /*
+   * A PINNED ROW'S AGE ENDS WHERE EVERY OTHER ROW'S DOES. Reported with a screenshot: the pin sat in
+   * the row's line after the age, so a pinned row's age stood a pin's width left of the others' and
+   * the column of ages had a step in it. The design hangs the pin on the row's top-right corner, half
+   * outside it: a 16px place 6px above the row and 5.5px past its right edge. Measured in the real
+   * panel: every row's age ends at the same distance from its row's right edge, and a pinned row's pin
+   * is on its corner, whole: nothing that clips what it paints cuts it (the row's link clips to its
+   * own box, `content-visibility`, so a pin inside the link would be cut).
+   */
+  for (const view of ["compact", "detailed"] as const)
+    test(`a pinned row's pin hangs on its corner, and every row's age ends in one column (${view})`, async () => {
+      for (const [engine, browser] of engines) {
+        const { page, server } = await open(browser, { total: 50, view });
+        try {
+          await still(page);
+          await shot(page, `${engine}-${view}-pins`);
+          const rows = await scroller(page).evaluate((root) => {
+            const half = (n: number) => Math.round(n * 2) / 2;
+            /** Whether an ancestor that clips what it paints cuts this box. */
+            const cut = (element: HTMLElement) => {
+              const at = element.getBoundingClientRect();
+              for (
+                let up = element.parentElement;
+                up && up !== document.body;
+                up = up.parentElement
+              ) {
+                const style = getComputedStyle(up);
+                const clips =
+                  style.overflowX !== "visible" ||
+                  style.overflowY !== "visible" ||
+                  style.contentVisibility === "auto" ||
+                  /paint|strict|content/.test(style.contain);
+                if (!clips) continue;
+                const box = up.getBoundingClientRect();
+                if (
+                  at.left < box.left ||
+                  at.right > box.right ||
+                  at.top < box.top ||
+                  at.bottom > box.bottom
+                )
+                  return true;
+              }
+              return false;
+            };
+            return [
+              ...root.querySelectorAll<HTMLElement>('a[href^="/channel/"]'),
+            ]
+              .slice(0, 8)
+              .map((row) => {
+                const box = row.getBoundingClientRect();
+                const age = row
+                  .querySelector('[data-slot="last-used"]')
+                  ?.getBoundingClientRect();
+                const pin = row.parentElement?.querySelector<HTMLElement>(
+                  ':scope > [data-slot="pinned"]',
+                );
+                const at = pin?.getBoundingClientRect();
+                return {
+                  row: row.getAttribute("href") ?? "",
+                  ageFromEdge: age ? half(box.right - age.right) : null,
+                  pin:
+                    pin && at
+                      ? {
+                          above: half(box.top - at.top),
+                          past: half(at.right - box.right),
+                          size: half(at.width),
+                          cut: cut(pin),
+                        }
+                      : null,
+                };
+              });
+          });
+          expect(rows.map((one) => one.row).slice(0, 4)).toEqual([
+            "/channel/p0",
+            "/channel/p1",
+            "/channel/p2",
+            "/channel/c0",
+          ]);
+          const edge = rows[0]?.ageFromEdge;
+          expect(edge).not.toBeNull();
+          expect({ engine, rows }).toEqual({
+            engine,
+            rows: rows.map((one) => ({
+              row: one.row,
+              ageFromEdge: edge ?? null,
+              pin: one.row.startsWith("/channel/p")
+                ? { above: 6, past: 5.5, size: 16, cut: false }
+                : null,
+            })),
+          });
+          noPageErrors(server);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 240_000);
+
   // The screens a person sees, for the eye: short and long, deep, pinned, search, light and dark,
   // two lines a row, and the phone's sheet. Saved only with OPENBOT_APP_SHOTS.
   test.skipIf(!shots)(

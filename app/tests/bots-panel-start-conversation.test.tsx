@@ -71,12 +71,27 @@ const CONVERSATION = {
   lastReadAt: "2026-11-20T10:00:00.000Z",
 };
 
+/** A second conversation with Chief of Staff, pinned, for the test that asks for one. */
+const PINNED = {
+  ...CONVERSATION,
+  id: "c-2",
+  threadId: "t-c-2",
+  summary: "Board pack",
+  lastMessage: "Board pack",
+  pinned: true,
+};
+let withPinned = false;
+
 /** What the server answers: a person of a company's own OpenBot with the three Bots. */
 function answer(path: string, search: URLSearchParams): unknown {
   switch (path) {
     case `${ORGANIZATION}/conversations`:
       return conversationPage(
-        search.get("botId") === "chief-of-staff" ? [CONVERSATION] : [],
+        search.get("botId") === "chief-of-staff"
+          ? withPinned
+            ? [PINNED, CONVERSATION]
+            : [CONVERSATION]
+          : [],
       );
     case `${ORGANIZATION}/bots`:
       return { bots: BOTS, nextCursor: null };
@@ -669,6 +684,71 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
       } finally {
         await page.close();
       }
+    }
+  }, 120_000);
+
+  /*
+   * A pinned conversation's pin hangs on its row's top-right corner, half outside it, as the design
+   * draws it (`ChannelPin`). Under an open Bot the block its conversations grow in clips what it
+   * holds, and cut the pin in half.
+   */
+  test("under an open Bot, a pinned conversation's pin is on its row's corner, whole", async () => {
+    withPinned = true;
+    try {
+      for (const [engine, browser] of engines) {
+        const page = await open(browser);
+        try {
+          await botLink(page, "Chief of Staff").click();
+          const chief = botItem(page, "Chief of Staff");
+          await chief.getByText("Board pack").waitFor();
+          await still(page);
+          const pin = await chief
+            .locator('[data-slot="pinned"]')
+            .evaluate((pin) => {
+              const half = (n: number) => Math.round(n * 2) / 2;
+              const at = pin.getBoundingClientRect();
+              const row = pin.parentElement
+                ?.querySelector(":scope > a")
+                ?.getBoundingClientRect();
+              // Whether an ancestor that clips what it paints cuts the pin.
+              let cut = false;
+              for (
+                let up = pin.parentElement;
+                up && up !== document.body;
+                up = up.parentElement
+              ) {
+                const style = getComputedStyle(up);
+                const clips =
+                  style.overflowX !== "visible" ||
+                  style.overflowY !== "visible" ||
+                  style.contentVisibility === "auto" ||
+                  /paint|strict|content/.test(style.contain);
+                if (!clips) continue;
+                const box = up.getBoundingClientRect();
+                if (
+                  at.left < box.left ||
+                  at.right > box.right ||
+                  at.top < box.top ||
+                  at.bottom > box.bottom
+                )
+                  cut = true;
+              }
+              return {
+                above: row ? half(row.top - at.top) : null,
+                past: row ? half(at.right - row.right) : null,
+                cut,
+              };
+            });
+          expect({ engine, pin }).toEqual({
+            engine,
+            pin: { above: 6, past: 5.5, cut: false },
+          });
+        } finally {
+          await page.close();
+        }
+      }
+    } finally {
+      withPinned = false;
     }
   }, 120_000);
 
