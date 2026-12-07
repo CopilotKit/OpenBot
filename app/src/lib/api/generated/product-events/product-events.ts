@@ -236,7 +236,6 @@ export const getRecordAppOpenMutationOptions = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | IdempotencyConflictResponse
-    | PayloadTooLargeResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,
@@ -285,7 +284,6 @@ export type RecordAppOpenMutationError =
   | UnauthenticatedResponse
   | ForbiddenResponse
   | IdempotencyConflictResponse
-  | PayloadTooLargeResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
   | UnexpectedErrorResponse;
@@ -300,7 +298,6 @@ export const useRecordAppOpen = <
     | UnauthenticatedResponse
     | ForbiddenResponse
     | IdempotencyConflictResponse
-    | PayloadTooLargeResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
     | UnexpectedErrorResponse,

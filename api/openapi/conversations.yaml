@@ -2588,8 +2588,6 @@ paths:
           $ref: './common.yaml#/components/responses/Forbidden'
         '409':
           $ref: './common.yaml#/components/responses/IdempotencyConflict'
-        '413':
-          $ref: './common.yaml#/components/responses/PayloadTooLarge'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
