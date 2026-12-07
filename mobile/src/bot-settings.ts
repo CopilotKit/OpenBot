@@ -567,7 +567,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   google: "Google Gemini",
   xai: "xAI",
   trustedrouter: "TrustedRouter",
-  privatemode: "Privatemode",
+  privatemode: "Privatemode AI",
   "openai-compatible": "OpenAI-compatible",
 };
 

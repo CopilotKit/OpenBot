@@ -460,7 +460,7 @@ describe.skipIf(!asked)("changing the AI connection in Settings", () => {
             "Google Gemini",
             "xAI",
             "TrustedRouter",
-            "Privatemode",
+            "Privatemode AI",
             "Any OpenAI-compatible endpoint",
           ]);
           expect(await measured(page)).toEqual(FINE);

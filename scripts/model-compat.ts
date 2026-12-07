@@ -332,7 +332,7 @@ export const NOT_CHECKED: readonly { baseUrl: string; why: string }[] = [
   },
   {
     baseUrl: "https://proxyless-api.privatemode.ai/v1",
-    why: "Privatemode's model list needs a key",
+    why: "Privatemode AI's model list needs a key",
   },
 ];
 

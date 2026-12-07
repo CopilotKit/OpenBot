@@ -597,7 +597,7 @@ export function ChooseConnection({
   ).trim();
   /*
    * A named provider's key asks for no model either (Google Gemini, xAI, TrustedRouter,
-   * Privatemode): the server reads the provider's listing at its address, and the picker offers
+   * Privatemode AI): the server reads the provider's listing at its address, and the picker offers
    * every model in it. The connection names the model a run uses when nobody picked: the one this
    * provider's key already names where it is being replaced, so an upgrade changes nothing, and
    * otherwise the preset's. Only an address of the person's own asks for a model by name.

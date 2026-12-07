@@ -105,13 +105,13 @@ const endpointPresets: Record<
     keyUrl: "https://trustedrouter.com/console/api-keys",
     keyLink: "Get a TrustedRouter API key",
   },
-  // Privatemode's hosted, OpenAI-compatible address and recommended default model.
+  // Privatemode AI's hosted, OpenAI-compatible address and recommended default model.
   // https://docs.privatemode.ai/api/proxyless-api/
   privatemode: {
     baseUrl: "https://proxyless-api.privatemode.ai/v1",
     model: "glm-latest",
     keyUrl: "https://portal.privatemode.ai",
-    keyLink: "Get a Privatemode API key",
+    keyLink: "Get a Privatemode AI API key",
   },
 };
 
@@ -553,7 +553,7 @@ export function ProviderPicker({
   const containerBaseUrlIsValid =
     containerBaseUrl.trim().length === 0 || isHttpEndpointUrl(containerBaseUrl);
   /*
-   * A named provider's key asks for no model (Google Gemini, xAI, TrustedRouter, Privatemode):
+   * A named provider's key asks for no model (Google Gemini, xAI, TrustedRouter, Privatemode AI):
    * the server reads the provider's listing at its address, and the conversation's picker offers
    * every model in it. The model saved is the one this machine already runs on for that provider,
    * so a new key changes nothing else, or otherwise the preset's. Only an endpoint of the person's
