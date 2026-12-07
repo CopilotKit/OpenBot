@@ -1526,6 +1526,16 @@ components:
             document, page by page, past the first 120000 characters it is
             shown with the message. Absent or false, as from an older OpenBot,
             a Bot reads only those first 120000 characters.
+        attachmentsSentWithMessage:
+          type: boolean
+          description: >-
+            Whether the files a person holds for their next message in a
+            conversation (uploaded with uploadConversationAttachment, or in
+            parts, with no uploadGroup) go to the Bots with the message
+            sendConversationMessage sends there. Absent or false, as from an
+            older OpenBot, sendConversationMessage sends the text alone and
+            the files stay where they are, so an app that sends messages with
+            it doesn't offer attaching files.
         api:
           type: array
           description: >-
@@ -2843,6 +2853,7 @@ components:
           fileBytes: 104857600
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
+        attachmentsSentWithMessage: true
         api: [v2]
         minimumClients:
           desktop: 1.2.0
