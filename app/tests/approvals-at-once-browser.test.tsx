@@ -68,6 +68,9 @@ const ORGANIZATION = "/api/v2/organizations/default";
  */
 const AT_ONCE_MS = 1_000;
 
+const THEMES = ["light", "dark"] as const;
+type Theme = (typeof THEMES)[number];
+
 const BOT = {
   ...getGetBotResponseMock().bot,
   id: "inbox",
@@ -307,6 +310,7 @@ async function style(page: Page) {
 /** One of the screens, in `engine`, answered by `server`, once its first `ready` text is drawn. */
 async function open(
   engine: string,
+  theme: Theme,
   server: Server,
   path: string,
   ready: string,
@@ -315,6 +319,7 @@ async function open(
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: { width: 1280, height: 860 },
+    colorScheme: theme,
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
@@ -349,7 +354,7 @@ async function open(
     }
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="light"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/screens.js"></script></body></html>`,
     });
   });
   await page.goto(`${ORIGIN}${path}`);
@@ -473,11 +478,13 @@ const alerts = (page: Page) =>
     ),
   );
 
-async function shoot(page: Page, name: string, engine: string) {
+async function shoot(page: Page, name: string, engine: string, theme: Theme) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await style(page);
-  await page.screenshot({ path: join(shots, `${name}-${engine}.png`) });
+  await page.screenshot({
+    path: join(shots, `${name}-${engine}-${theme}.png`),
+  });
 }
 
 const AUTO_REVIEW = "auto-review-title";
@@ -489,245 +496,253 @@ describe.skipIf(!asked)("a press on an approval answers at once", () => {
   const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
     .split(",")
     .map((name) => name.trim());
-  for (const engine of engines) {
-    test(`a switch moves when pressed and holds while the server answers, in ${engine}`, async () => {
-      const server = new Server();
-      const page = await open(
-        engine,
-        server,
-        "/settings/approvals",
-        "Auto-review",
-      );
-      try {
-        await shoot(page, "auto-review-before", engine);
-        server.writes = deferred();
-        server.reads = deferred();
-        const ms = await pressUntil(
-          page,
-          { switchOf: AUTO_REVIEW },
-          { switchOf: AUTO_REVIEW, checked: true },
+  for (const engine of engines)
+    for (const theme of THEMES) {
+      test(`a switch moves when pressed and holds while the server answers, in ${engine}, ${theme}`, async () => {
+        const server = new Server();
+        const page = await open(
+          engine,
+          theme,
+          server,
+          "/settings/approvals",
+          "Auto-review",
         );
-        console.log(
-          `[${engine}] Auto-review switch shown on: ${ms.toFixed(1)} ms`,
-        );
-        expect(ms).toBeLessThan(AT_ONCE_MS);
-        // Not saved yet, and it says so: dimmed while the server has not answered.
-        expect(server.written).toEqual([
-          "PATCH /api/v2/organizations/default/people/me/approval-preferences",
-        ]);
-        expect(
-          await shows(
+        try {
+          await shoot(page, "auto-review-before", engine, theme);
+          server.writes = deferred();
+          server.reads = deferred();
+          const ms = await pressUntil(
             page,
-            { switchOf: AUTO_REVIEW, checked: true, disabled: true },
-            0,
-          ),
-        ).toBe(true);
-        await shoot(page, "auto-review-pending", engine);
-        // The server answers; the read after it is still out, and the switch stays on, not dimmed.
-        server.writes.release();
-        expect(
-          await shows(page, {
-            switchOf: AUTO_REVIEW,
-            checked: true,
-            disabled: false,
-          }),
-        ).toBe(true);
-        server.reads.release();
-        server.reads = null;
-        await still(page);
-        expect(
-          await shows(
-            page,
-            { switchOf: AUTO_REVIEW, checked: true, disabled: false },
-            0,
-          ),
-        ).toBe(true);
-        expect(await alerts(page)).toEqual([]);
-        await shoot(page, "auto-review-after", engine);
-      } finally {
-        server.writes?.release();
-        server.reads?.release();
-        await page.close();
-      }
-    }, 30_000);
-
-    test(`a switch the server refuses goes back and says why, in ${engine}`, async () => {
-      const server = new Server();
-      const page = await open(
-        engine,
-        server,
-        "/settings/approvals",
-        "Auto-review",
-      );
-      try {
-        server.writes = deferred();
-        server.refuse = REFUSED;
-        const ms = await pressUntil(
-          page,
-          { switchOf: AUTO_REVIEW },
-          { switchOf: AUTO_REVIEW, checked: true },
-        );
-        expect(ms).toBeLessThan(AT_ONCE_MS);
-        server.writes.release();
-        expect(
-          await shows(page, {
-            switchOf: AUTO_REVIEW,
-            checked: false,
-            disabled: false,
-          }),
-        ).toBe(true);
-        expect(await alerts(page)).toContain(REFUSED);
-        await shoot(page, "auto-review-refused", engine);
-      } finally {
-        server.writes?.release();
-        await page.close();
-      }
-    }, 30_000);
-
-    test(`removing one rule waits on that rule alone, in ${engine}`, async () => {
-      const server = new Server();
-      const page = await open(
-        engine,
-        server,
-        "/settings/approvals",
-        "Rules for every Bot",
-      );
-      try {
-        server.writes = deferred();
-        server.reads = deferred();
-        const ms = await pressUntil(
-          page,
-          { button: "Remove", nth: 0 },
-          { button: "Remove", disabled: true },
-        );
-        console.log(`[${engine}] Remove shown as waiting: ${ms.toFixed(1)} ms`);
-        expect(ms).toBeLessThan(AT_ONCE_MS);
-        // Still listed while the server has not removed it: it still applies.
-        expect(await shows(page, { removes: 2 }, 0)).toBe(true);
-        // The other rule can still be changed or removed while the first one goes.
-        expect(
-          await shows(page, { button: "Remove", disabled: false }, 0),
-        ).toBe(true);
-        await shoot(page, "rule-removing", engine);
-        // Gone once the server removed it, with the read after it still out.
-        server.writes.release();
-        expect(await shows(page, { removes: 1 })).toBe(true);
-        expect(
-          await shows(page, { button: "Remove", disabled: false }, 0),
-        ).toBe(true);
-      } finally {
-        server.writes?.release();
-        server.reads?.release();
-        await page.close();
-      }
-    }, 30_000);
-
-    test(`Allow waits for the server, and the row leaves when it has decided, in ${engine}`, async () => {
-      const server = new Server();
-      const page = await open(engine, server, "/bots/inbox", ORDER);
-      try {
-        await shoot(page, "allow-before", engine);
-        server.writes = deferred();
-        const ms = await pressUntil(
-          page,
-          { button: "Allow" },
-          { button: "Allow", disabled: true },
-        );
-        console.log(`[${engine}] Allow shown as waiting: ${ms.toFixed(1)} ms`);
-        expect(ms).toBeLessThan(AT_ONCE_MS);
-        // Never shown as allowed before the server says so: the row is still there, waiting.
-        expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
-        await shoot(page, "allow-pending", engine);
-        // The server decides; every read after it is held, and the row goes all the same.
-        server.reads = deferred();
-        server.writes.release();
-        expect(await shows(page, { gone: ORDER })).toBe(true);
-        await shoot(page, "allow-after", engine);
-      } finally {
-        server.writes?.release();
-        server.reads?.release();
-        await page.close();
-      }
-    }, 30_000);
-
-    test(`a decision the server refuses leaves the row and says why, in ${engine}`, async () => {
-      const server = new Server();
-      const page = await open(engine, server, "/bots/inbox", ORDER);
-      try {
-        server.writes = deferred();
-        server.refuse = REFUSED;
-        expect(
-          await pressUntil(
-            page,
-            { button: "Allow" },
-            { button: "Allow", disabled: true },
-          ),
-        ).toBeLessThan(AT_ONCE_MS);
-        server.writes.release();
-        expect(await shows(page, { button: "Allow", disabled: false })).toBe(
-          true,
-        );
-        expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
-        expect(await alerts(page)).toContain(REFUSED);
-        await shoot(page, "allow-refused", engine);
-      } finally {
-        server.writes?.release();
-        await page.close();
-      }
-    }, 30_000);
-
-    test.skipIf(!timings)(
-      `timed against a slow server, in ${engine}`,
-      async () => {
-        for (const [name, path, ready, press, shown] of [
-          [
-            "Auto-review switch on",
-            "/settings/approvals",
-            "Auto-review",
             { switchOf: AUTO_REVIEW },
             { switchOf: AUTO_REVIEW, checked: true },
-          ],
-          [
-            "Auto-review switch saved (solid)",
-            "/settings/approvals",
-            "Auto-review",
+          );
+          console.log(
+            `[${engine}] Auto-review switch shown on: ${ms.toFixed(1)} ms`,
+          );
+          expect(ms).toBeLessThan(AT_ONCE_MS);
+          // Not saved yet, and it says so: dimmed while the server has not answered.
+          expect(server.written).toEqual([
+            "PATCH /api/v2/organizations/default/people/me/approval-preferences",
+          ]);
+          expect(
+            await shows(
+              page,
+              { switchOf: AUTO_REVIEW, checked: true, disabled: true },
+              0,
+            ),
+          ).toBe(true);
+          await shoot(page, "auto-review-pending", engine, theme);
+          // The server answers; the read after it is still out, and the switch stays on, not dimmed.
+          server.writes.release();
+          expect(
+            await shows(page, {
+              switchOf: AUTO_REVIEW,
+              checked: true,
+              disabled: false,
+            }),
+          ).toBe(true);
+          server.reads.release();
+          server.reads = null;
+          await still(page);
+          expect(
+            await shows(
+              page,
+              { switchOf: AUTO_REVIEW, checked: true, disabled: false },
+              0,
+            ),
+          ).toBe(true);
+          expect(await alerts(page)).toEqual([]);
+          await shoot(page, "auto-review-after", engine, theme);
+        } finally {
+          server.writes?.release();
+          server.reads?.release();
+          await page.close();
+        }
+      }, 30_000);
+
+      test(`a switch the server refuses goes back and says why, in ${engine}, ${theme}`, async () => {
+        const server = new Server();
+        const page = await open(
+          engine,
+          theme,
+          server,
+          "/settings/approvals",
+          "Auto-review",
+        );
+        try {
+          server.writes = deferred();
+          server.refuse = REFUSED;
+          const ms = await pressUntil(
+            page,
             { switchOf: AUTO_REVIEW },
-            { switchOf: AUTO_REVIEW, checked: true, disabled: false },
-          ],
-          [
-            "Remove: rule gone",
-            "/settings/approvals",
-            "Rules for every Bot",
-            { button: "Remove" },
-            { removes: 1 },
-          ],
-          [
-            "Allow: buttons waiting",
-            "/bots/inbox",
-            ORDER,
+            { switchOf: AUTO_REVIEW, checked: true },
+          );
+          expect(ms).toBeLessThan(AT_ONCE_MS);
+          server.writes.release();
+          expect(
+            await shows(page, {
+              switchOf: AUTO_REVIEW,
+              checked: false,
+              disabled: false,
+            }),
+          ).toBe(true);
+          expect(await alerts(page)).toContain(REFUSED);
+          await shoot(page, "auto-review-refused", engine, theme);
+        } finally {
+          server.writes?.release();
+          await page.close();
+        }
+      }, 30_000);
+
+      test(`removing one rule waits on that rule alone, in ${engine}, ${theme}`, async () => {
+        const server = new Server();
+        const page = await open(
+          engine,
+          theme,
+          server,
+          "/settings/approvals",
+          "Rules for every Bot",
+        );
+        try {
+          server.writes = deferred();
+          server.reads = deferred();
+          const ms = await pressUntil(
+            page,
+            { button: "Remove", nth: 0 },
+            { button: "Remove", disabled: true },
+          );
+          console.log(
+            `[${engine}] Remove shown as waiting: ${ms.toFixed(1)} ms`,
+          );
+          expect(ms).toBeLessThan(AT_ONCE_MS);
+          // Still listed while the server has not removed it: it still applies.
+          expect(await shows(page, { removes: 2 }, 0)).toBe(true);
+          // The other rule can still be changed or removed while the first one goes.
+          expect(
+            await shows(page, { button: "Remove", disabled: false }, 0),
+          ).toBe(true);
+          await shoot(page, "rule-removing", engine, theme);
+          // Gone once the server removed it, with the read after it still out.
+          server.writes.release();
+          expect(await shows(page, { removes: 1 })).toBe(true);
+          expect(
+            await shows(page, { button: "Remove", disabled: false }, 0),
+          ).toBe(true);
+        } finally {
+          server.writes?.release();
+          server.reads?.release();
+          await page.close();
+        }
+      }, 30_000);
+
+      test(`Allow waits for the server, and the row leaves when it has decided, in ${engine}, ${theme}`, async () => {
+        const server = new Server();
+        const page = await open(engine, theme, server, "/bots/inbox", ORDER);
+        try {
+          await shoot(page, "allow-before", engine, theme);
+          server.writes = deferred();
+          const ms = await pressUntil(
+            page,
             { button: "Allow" },
             { button: "Allow", disabled: true },
-          ],
-          [
-            "Allow: row gone",
-            "/bots/inbox",
-            ORDER,
-            { button: "Allow" },
-            { gone: ORDER },
-          ],
-        ] as const) {
-          const server = new Server();
-          const page = await open(engine, server, path, ready);
-          try {
-            server.latency = 1_500;
-            const ms = await pressUntil(page, press, shown, 10_000);
-            console.log(`[timing ${engine}] ${name}: ${ms.toFixed(0)} ms`);
-          } finally {
-            await page.close();
-          }
+          );
+          console.log(
+            `[${engine}] Allow shown as waiting: ${ms.toFixed(1)} ms`,
+          );
+          expect(ms).toBeLessThan(AT_ONCE_MS);
+          // Never shown as allowed before the server says so: the row is still there, waiting.
+          expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
+          await shoot(page, "allow-pending", engine, theme);
+          // The server decides; every read after it is held, and the row goes all the same.
+          server.reads = deferred();
+          server.writes.release();
+          expect(await shows(page, { gone: ORDER })).toBe(true);
+          await shoot(page, "allow-after", engine, theme);
+        } finally {
+          server.writes?.release();
+          server.reads?.release();
+          await page.close();
         }
-      },
-      120_000,
-    );
-  }
+      }, 30_000);
+
+      test(`a decision the server refuses leaves the row and says why, in ${engine}, ${theme}`, async () => {
+        const server = new Server();
+        const page = await open(engine, theme, server, "/bots/inbox", ORDER);
+        try {
+          server.writes = deferred();
+          server.refuse = REFUSED;
+          expect(
+            await pressUntil(
+              page,
+              { button: "Allow" },
+              { button: "Allow", disabled: true },
+            ),
+          ).toBeLessThan(AT_ONCE_MS);
+          server.writes.release();
+          expect(await shows(page, { button: "Allow", disabled: false })).toBe(
+            true,
+          );
+          expect(await page.getByText(ORDER).count()).toBeGreaterThan(0);
+          expect(await alerts(page)).toContain(REFUSED);
+          await shoot(page, "allow-refused", engine, theme);
+        } finally {
+          server.writes?.release();
+          await page.close();
+        }
+      }, 30_000);
+
+      test.skipIf(!timings)(
+        `timed against a slow server, in ${engine}`,
+        async () => {
+          for (const [name, path, ready, press, shown] of [
+            [
+              "Auto-review switch on",
+              "/settings/approvals",
+              "Auto-review",
+              { switchOf: AUTO_REVIEW },
+              { switchOf: AUTO_REVIEW, checked: true },
+            ],
+            [
+              "Auto-review switch saved (solid)",
+              "/settings/approvals",
+              "Auto-review",
+              { switchOf: AUTO_REVIEW },
+              { switchOf: AUTO_REVIEW, checked: true, disabled: false },
+            ],
+            [
+              "Remove: rule gone",
+              "/settings/approvals",
+              "Rules for every Bot",
+              { button: "Remove" },
+              { removes: 1 },
+            ],
+            [
+              "Allow: buttons waiting",
+              "/bots/inbox",
+              ORDER,
+              { button: "Allow" },
+              { button: "Allow", disabled: true },
+            ],
+            [
+              "Allow: row gone",
+              "/bots/inbox",
+              ORDER,
+              { button: "Allow" },
+              { gone: ORDER },
+            ],
+          ] as const) {
+            const server = new Server();
+            const page = await open(engine, theme, server, path, ready);
+            try {
+              server.latency = 1_500;
+              const ms = await pressUntil(page, press, shown, 10_000);
+              console.log(`[timing ${engine}] ${name}: ${ms.toFixed(0)} ms`);
+            } finally {
+              await page.close();
+            }
+          }
+        },
+        120_000,
+      );
+    }
 });
