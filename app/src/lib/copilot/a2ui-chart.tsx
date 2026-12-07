@@ -220,10 +220,19 @@ export function categoryColumnWidth(labels: readonly string[]): number {
     (most, label) => Math.max(most, labelWidth(label)),
     0,
   );
+  // A tenth to spare: a measure taken before Figtree loaded is of a face that may be narrower.
   return Math.round(
-    Math.min(Math.max(widest + 12, MIN_LABEL_COLUMN), MAX_LABEL_COLUMN),
+    Math.min(Math.max(widest * 1.1 + 12, MIN_LABEL_COLUMN), MAX_LABEL_COLUMN),
   );
 }
+
+/**
+ * The most a category label may take before it is cut: the widest column, less its gap. A label is
+ * cut only for being longer than any column, never against the column of the moment. When it was
+ * cut against that, a column measured in the fallback face before Figtree loaded cut "North America"
+ * to "North Ameri…" once the ticks were drawn again in Figtree (WebKit on Linux, CI, 2026-12-07).
+ */
+const LABEL_ROOM = MAX_LABEL_COLUMN - 8;
 
 /** A label cut to fit `room`, with an ellipsis, when it does not. */
 function fitted(text: string, room: number): string {
@@ -326,10 +335,8 @@ function cartesianChartOf(R: Recharts, chartType: string) {
 }
 
 /**
- * Draws again once the page's fonts have loaded. Labels are measured in the axis type, and until
- * Figtree has loaded a measure is of the fallback face, narrower than the one the labels end up
- * drawn in. Without this the category column kept the fallback's width while Recharts drew its
- * ticks again in Figtree, and cut "North America" to "North Ameri…" (WebKit, CI, 2026-12-07).
+ * Draws again once the axis type has loaded. Labels are measured in it, and until Figtree has
+ * loaded a measure is of the fallback face, so the category column is measured again in Figtree.
  */
 function useFontsLoaded(): number {
   const [loaded, setLoaded] = useState(0);
@@ -341,7 +348,8 @@ function useFontsLoaded(): number {
       if (live) setLoaded((count) => count + 1);
     };
     fonts.addEventListener("loadingdone", again);
-    void fonts.ready.then(again);
+    // Asks for the face itself: a canvas measure does not load it.
+    fonts.load(TICK_FONT).then(again, again);
     return () => {
       live = false;
       fonts.removeEventListener("loadingdone", again);
@@ -574,7 +582,7 @@ function createRechartsChart(R: Recharts) {
                   dataKey={xKey}
                   interval={0}
                   tick={(tick: TickProps) => (
-                    <CategoryTick {...tick} room={categoryWidth - 8} />
+                    <CategoryTick {...tick} room={LABEL_ROOM} />
                   )}
                   tickLine={false}
                   type={isNumericScatter ? "number" : "category"}
