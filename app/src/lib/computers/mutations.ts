@@ -1,4 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { replaceBoundaries } from "@/lib/api/generated/boundaries/boundaries";
 import {
@@ -15,6 +19,7 @@ import { clearActivity } from "./activity";
 import {
   type ActionPolicy,
   type ComputerFleet,
+  type ComputerFleetPage,
   type ComputerProfile,
   type ComputerRestoreRun,
   type ComputerSnapshots,
@@ -56,22 +61,30 @@ const named =
 /** Every stop, reset and update, so each row of the list can tell its own from another's. */
 export const computerStateMutationKey = [...computerKeys.all, "state"] as const;
 
-/** The computers list with what the server said it did to the rows it named. */
+/**
+ * Every computers list held, with what the server said it did to the rows it named: each search and
+ * each Bot's list is read a page at a time under `fleet`, so the answer goes into every page of every
+ * one of them, not into a single list the screen no longer reads.
+ */
 function onTheList(
   queryClient: QueryClient,
   target: { computer: string; botId?: string },
   change: (row: ComputerProfile) => ComputerProfile,
 ) {
-  queryClient.setQueryData<ComputerFleet>(
-    computerKeys.fleet(),
-    (fleet) =>
-      fleet && {
-        ...fleet,
-        computers: fleet.computers.map((row) =>
-          named(target)(row) ? change(row) : row,
-        ),
-      },
-  );
+  const rows = (fleet: ComputerFleet) => ({
+    ...fleet,
+    computers: fleet.computers.map((row) =>
+      named(target)(row) ? change(row) : row,
+    ),
+  });
+  queryClient.setQueriesData<
+    ComputerFleet | InfiniteData<ComputerFleetPage, unknown>
+  >({ queryKey: computerKeys.fleet() }, (held) => {
+    if (!held) return held;
+    if ("pages" in held)
+      return { ...held, pages: held.pages.map((page) => rows(page)) };
+    return rows(held);
+  });
 }
 
 /** What a reset names: whose computer, as `person:<id>` or `bot:<id>`, and on a shared one the Bot's seat. */
