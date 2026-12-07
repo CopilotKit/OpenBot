@@ -59,8 +59,8 @@ export abstract class HeldServer {
     url: URL,
     body: unknown,
   ): Response | undefined | Promise<Response | undefined>;
-  /** What a read answers. */
-  abstract read(url: URL): Response | undefined;
+  /** What a read answers. `body` is a read by POST's (`…/read`, such as readBots), else undefined. */
+  abstract read(url: URL, body?: unknown): Response | undefined;
 
   async answer(
     method: string,
@@ -68,14 +68,22 @@ export abstract class HeldServer {
     body: string | null,
   ): Promise<Response | undefined> {
     if (this.latency) await Bun.sleep(this.latency);
-    if (method !== "GET") {
+    const parsed = body ? JSON.parse(body) : undefined;
+    /*
+     * A POST to a path ending in /read writes nothing: it names what it wants in its body because a
+     * list of ids is too long for a query string (readBots, readOrganizationMembers). It is a read,
+     * held with the reads, never counted, held or refused as a write.
+     */
+    const reading =
+      method === "GET" || (method === "POST" && url.pathname.endsWith("/read"));
+    if (!reading) {
       this.written.push(`${method} ${url.pathname}`);
       if (this.writes) await this.writes.promise;
       if (this.refuse) return problemResponse(403, this.refuse);
-      return this.write(method, url, body ? JSON.parse(body) : undefined);
+      return this.write(method, url, parsed);
     }
     if (this.reads) await this.reads.promise;
-    return this.read(url);
+    return this.read(url, parsed);
   }
 
   /** Lets everything held go, so a page can close. */
