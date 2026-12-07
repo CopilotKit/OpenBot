@@ -129,6 +129,12 @@ export type DeploymentCapabilities = {
    * operations answer 404: a screen shows nothing about them and doesn't ask.
    */
   managedWindowsComputers?: boolean;
+  /**
+   * Whether this OpenBot keeps how many tokens its model calls used: Admin's Usage and a person's
+   * own in Settings are drawn only then. False from a server that doesn't say, which answers no
+   * report, so a newer app never asks an older server for one.
+   */
+  tokenUsage?: boolean;
 };
 
 /**
@@ -419,6 +425,7 @@ export function deploymentCapabilitiesQueryOptions() {
           body.runHistoryByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowConnections: body.windowConnections === true,
+        tokenUsage: body.tokenUsage === true,
       };
     },
   });
