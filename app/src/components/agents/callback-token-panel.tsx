@@ -100,7 +100,8 @@ export function CallbackTokenPanel({
         <div className="flex flex-wrap gap-2">
           <Button
             disabled={issue.isPending}
-            onClick={async () => setToken(await issue.mutateAsync(agentId))}
+            // A refusal is said below, from the write's own error, so nothing is left unhandled.
+            onClick={() => issue.mutate(agentId, { onSuccess: setToken })}
             size="sm"
             variant="outline"
           >

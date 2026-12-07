@@ -15,6 +15,7 @@ import {
   removePersonWindowsComputer,
 } from "@/lib/api/generated/windows-computer/windows-computer";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 
 /** The Windows computers OpenBot made for people, and whether it can make another (`api/openapi/windows-computer.yaml`). */
 export type { WindowsComputerMachine };
@@ -60,6 +61,33 @@ export function windowsMachinesQueryOptions() {
 const invalidateWindowsMachines = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: windowsMachinesKey });
 
+/**
+ * Refused or not, the list is read again, behind the screen: a refusal can mean the page had the
+ * settings wrong. Never waited for: the write is done when the server answers.
+ */
+const refreshWindowsMachines = (queryClient: QueryClient) =>
+  inBackground(invalidateWindowsMachines(queryClient));
+
+/** The machines with one as the server just answered it: in its place, or first when it is new. */
+async function putMachine(
+  queryClient: QueryClient,
+  machine: WindowsComputerMachine,
+) {
+  await queryClient.cancelQueries({ queryKey: windowsMachinesKey });
+  queryClient.setQueryData<WindowsMachines>(
+    windowsMachinesKey,
+    (list) =>
+      list && {
+        ...list,
+        machines: list.machines.some((one) => one.personId === machine.personId)
+          ? list.machines.map((one) =>
+              one.personId === machine.personId ? machine : one,
+            )
+          : [machine, ...list.machines],
+      },
+  );
+}
+
 /** Make the person a Windows computer. */
 export function createWindowsMachineMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -70,8 +98,9 @@ export function createWindowsMachineMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't make the Windows computer. Try again." },
       ),
-    // Refused or not, the list is read again: a refusal can mean the page had the settings wrong.
-    onSettled: () => invalidateWindowsMachines(queryClient),
+    // The machine as made (or being made) is the answer, in the list at once.
+    onSuccess: (machine) => putMachine(queryClient, machine),
+    onSettled: () => refreshWindowsMachines(queryClient),
   });
 }
 
@@ -85,8 +114,9 @@ export function removeWindowsMachineMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't remove the Windows computer. Try again." },
       ),
-    // Refused or not, the list is read again: a refusal can mean the page had the settings wrong.
-    onSettled: () => invalidateWindowsMachines(queryClient),
+    // The machine as it now stands (being removed) is the answer, in its row at once.
+    onSuccess: (machine) => putMachine(queryClient, machine),
+    onSettled: () => refreshWindowsMachines(queryClient),
   });
 }
 
@@ -103,7 +133,19 @@ export function forgetWindowsMachineMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't forget the Windows computer. Try again." },
       ),
+    // Forgotten is gone from the list, once the server has forgotten it.
+    onSuccess: async (_done, personId) => {
+      await queryClient.cancelQueries({ queryKey: windowsMachinesKey });
+      queryClient.setQueryData<WindowsMachines>(
+        windowsMachinesKey,
+        (list) =>
+          list && {
+            ...list,
+            machines: list.machines.filter((one) => one.personId !== personId),
+          },
+      );
+    },
     // Refused or not, the list is read again: a refusal means the page had the settings wrong.
-    onSettled: () => invalidateWindowsMachines(queryClient),
+    onSettled: () => refreshWindowsMachines(queryClient),
   });
 }

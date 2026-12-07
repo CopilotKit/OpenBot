@@ -709,6 +709,78 @@ mod stop_ipc {
             .expect("told once the Stop ended");
     }
 
+    /**
+    Stop in the Status window answers at once and stops on a thread of its own. Its row went back
+    to Running, with Stop pressable, and the menu said Running, until the stop was over. From the
+    moment it is asked, the status says it is stopping and the menu says Stopping…, until it is
+    over, whichever way it ends.
+    */
+    #[test]
+    fn a_stop_from_the_status_window_says_stopping_from_the_press_until_it_is_over() {
+        if crate::test_support::isolated_process(
+            "tests::stop_ipc::a_stop_from_the_status_window_says_stopping_from_the_press_until_it_is_over",
+        ) {
+            return;
+        }
+        stopping_is_said_until_the_stop_ends(false);
+    }
+
+    /// The same for a stop Compose refused: Stopping… ends with it, and is never left on.
+    #[test]
+    fn a_refused_stop_from_the_status_window_stops_saying_stopping_when_it_ends() {
+        if crate::test_support::isolated_process(
+            "tests::stop_ipc::a_refused_stop_from_the_status_window_stops_saying_stopping_when_it_ends",
+        ) {
+            return;
+        }
+        stopping_is_said_until_the_stop_ends(true);
+    }
+
+    fn stopping_is_said_until_the_stop_ends(refused: bool) {
+        let fixture = Fixture::new();
+        let setup = "tauri://localhost/status-stopping";
+        *fixture.app.state::<Shell>().setup_url.lock().unwrap() = Some(setup.into());
+        let shell = fixture.app.state::<Shell>();
+        // What the Status window reads, and the menu's first line.
+        let stopping = || {
+            serde_json::to_value(read_desktop_status_as(fixture.app.handle(), false, true))
+                .unwrap()["stopping"]
+                .clone()
+        };
+        let menu = || {
+            state_menu_item(
+                shell.root.lock().unwrap().is_some(),
+                stop_under_way(&shell),
+            )
+            .0
+        };
+        assert_eq!(stopping(), false);
+        assert_eq!(menu(), "Running");
+        // The Status window reads what the stop says of itself, while it says it.
+        let under_way = StopUnderWay::begin(fixture.app.handle());
+        assert_eq!(stopping(), true);
+        drop(under_way);
+        assert_eq!(stopping(), false);
+        let compose = fixture.compose_barrier();
+
+        stop_openbot_from_status(fixture.app.handle().clone());
+        // Answered, and the stop still at work: said from here, before Compose is even asked.
+        assert!(stop_under_way(&shell));
+        assert_eq!(menu(), "Stopping…");
+        let mut held = await_compose(&compose);
+        assert!(stop_under_way(&shell));
+        assert_eq!(menu(), "Stopping…");
+        held.write_all(&[if refused { 71 } else { 0 }]).unwrap();
+        wait_until(|| fixture.window.url().unwrap().as_str() == setup);
+        // Over, refused or not: the menu says what it left, as it did before.
+        wait_until(|| !stop_under_way(&shell));
+        assert_eq!(stopping(), false);
+        assert_ne!(menu(), "Stopping…");
+        // Compose was answered, not timed out, and said what it was told.
+        let refusal = last_failure_now(fixture.app.handle());
+        assert_eq!(refusal.is_some(), refused, "{refusal:?}");
+    }
+
     #[test]
     fn change_ai_connection_after_a_failed_stop_opens_setup_as_usual() {
         if crate::test_support::isolated_process(
