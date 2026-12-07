@@ -93,7 +93,11 @@ function RouteComponent() {
   )?.withheldFrom;
   const withheldBots = useQuery({
     ...botsByIdQueryOptions(withheldFrom ?? [], scope),
-    enabled: roster.whole === null && (withheldFrom?.length ?? 0) > 0,
+    // Only once the first page says it isn't every Bot: in most organizations it is.
+    enabled:
+      !roster.pending &&
+      roster.whole === null &&
+      (withheldFrom?.length ?? 0) > 0,
   });
   const dataFunctions = useQuery(componentFunctionsQueryOptions(name));
 
