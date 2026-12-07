@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/tooltip";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { desktopShell } from "@/lib/desktop/shell";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { cn } from "@/lib/utils";
 import { OpenBotVersion } from "../layout/openbot-version";
@@ -175,9 +176,11 @@ export function AccountMenu({ children }: { children: ReactNode }) {
 }
 
 /**
- * On OpenBot Cloud (`hostedSignIn`, OpenBot Desktop signed in to it too), the release the server
- * runs, under the strip's avatar: on screen on every page, so a screenshot sent with a bug report
- * says which release it was taken on. Elsewhere only the account menu says it.
+ * On OpenBot Cloud in a browser (`hostedSignIn`), the release the server runs, under the strip's
+ * avatar: on screen on every page, so a screenshot sent with a bug report says which release it
+ * was taken on. Inside OpenBot Desktop, on this computer or connected anywhere, the app's own
+ * version there instead (`useShownVersion`), the version its update banner moves on from. Elsewhere
+ * only the account menu says it.
  *
  * The strip is narrow, so a build's `main-20261113-9` or `internal-<commit>` wraps, centred, at its
  * hyphens and then wherever it must, and reads whole on two or three lines. A release's `v1.0.2`
@@ -193,7 +196,7 @@ export function AccountMenu({ children }: { children: ReactNode }) {
 export function StripVersion() {
   const cloud =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.hostedSignIn === true;
-  if (!cloud) return null;
+  if (!cloud && desktopShell() === null) return null;
   return (
     <OpenBotVersion
       className={cn(

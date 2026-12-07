@@ -25,6 +25,8 @@ import {
 } from "@/components/layout/page-shell";
 import { LearnedSkillDialog } from "@/components/learning/learned-skill-dialog";
 import { ProposalDialog } from "@/components/learning/proposal-dialog";
+import { BotPicker } from "@/components/manage/bot-picker";
+import { PagedBots } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -44,8 +46,8 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { botLabels, inRowOrder } from "@/lib/agents/owners";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botLabels, labelWithOwner } from "@/lib/agents/owners";
+import { type AgentProfile, botsByIdQueryOptions } from "@/lib/agents/queries";
 import {
   containerIdFor,
   containerName,
@@ -210,6 +212,85 @@ function TargetFields({
 }
 
 /**
+ * How one Bot takes part in Learning: the default container, none, or one of its own. A change goes
+ * into the page's draft, which Save sends whole.
+ */
+function BotParticipation({
+  id,
+  name,
+  settings,
+  change,
+  formId,
+  own,
+  organization,
+}: {
+  id: string;
+  /** What the Bot is called here, its id where it couldn't be read. */
+  name: string;
+  settings: LearningParticipation;
+  change: (next: LearningParticipation) => void;
+  formId: string;
+  own: string | null;
+  organization: string | undefined;
+}) {
+  const override = settings.bots[id];
+  const mode = !Object.hasOwn(settings.bots, id)
+    ? "inherit"
+    : override === null
+      ? "exclude"
+      : "container";
+  return (
+    <div className="grid gap-3 rounded-lg border p-4">
+      <label className="grid gap-2 text-sm" htmlFor={`${formId}-bot-${id}`}>
+        <span className="font-medium">{name}</span>
+        <Select
+          items={participation(own, organization)}
+          value={mode}
+          onValueChange={(value) => {
+            const mappings = { ...settings.bots };
+            if (value === "inherit") delete mappings[id];
+            else
+              mappings[id] =
+                value === "exclude"
+                  ? null
+                  : { containerId: settings.defaultTarget?.containerId ?? "" };
+            change({ ...settings, bots: mappings });
+          }}
+        >
+          <SelectTrigger
+            aria-label={`${name} participation`}
+            className="w-full"
+            id={`${formId}-bot-${id}`}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {participation(own, organization).map((choice) => (
+              <SelectItem key={choice.value} value={choice.value}>
+                {choice.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </label>
+      {mode === "container" && (
+        <TargetFields
+          label={name}
+          own={own}
+          target={override ?? null}
+          onChange={(target) =>
+            change({
+              ...settings,
+              bots: { ...settings.bots, [id]: target ?? { containerId: "" } },
+            })
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+/**
  * The missing container, and how it gets made: a button when this deployment holds a credential that
  * can create it, and always the exact steps for an operator, since the runtime key cannot.
  */
@@ -269,9 +350,6 @@ export function LearningPage() {
   const settingsQuery = useQuery(learningSettingsQueryOptions());
   const automatic = useQuery(learningAutomaticQueryOptions());
   const scope = useBotListScope();
-  const agents = useQuery(agentListQueryOptions(false, scope));
-  const hiddenAgents = useQuery(agentListQueryOptions(true, scope));
-  const roster = [...(agents.data ?? []), ...(hiddenAgents.data ?? [])];
   const [draft, setDraft] = useState<LearningParticipation | null>(null);
   const [selected, setSelected] = useState("");
   const [saved, setSaved] = useState(false);
@@ -312,18 +390,34 @@ export function LearningPage() {
     save.reset();
   }
   /*
-   * By name, each name's copies together, yours first. A name more than one Bot has says whose each
-   * is (`botLabels`): every person has their own copy of the Bots OpenBot starts with, and their
-   * name alone drew "General Assistant" once per person.
+   * The Bots with a setting of their own, as saved, come first, read by id: they are the ones an
+   * admin comes back to change. Every other Bot follows a page at a time, by name, with a search
+   * (`PagedBots`): under Admin that is every Bot in the organization, tens of thousands, and this
+   * page read them all before it drew. Taken from what is saved, not the draft, so a Bot given a
+   * setting here stays where it is until it is saved.
    */
-  const botIds = [
-    ...new Set([
-      ...inRowOrder(roster).map((agent) => agent.id),
-      ...Object.keys(settings?.bots ?? {}),
-    ]),
-  ];
-  const labels = botLabels(roster);
-  const nameFor = (id: string) => labels.get(id) ?? id;
+  const savedIds = Object.keys(settingsQuery.data?.bots ?? {});
+  const savedBots = useQuery({
+    ...botsByIdQueryOptions(savedIds, scope),
+    enabled: savedIds.length > 0,
+  });
+  const withSetting = new Set(savedIds);
+  /*
+   * What each Bot is called. Under Admin any person's copy of a Bot could be the one shown, so each
+   * says whose it is (`labelWithOwner`); a person's own list says whose only where a name repeats.
+   */
+  const namesFor = (bots: readonly AgentProfile[]) => {
+    const labels = botLabels([...(savedBots.data ?? []), ...bots]);
+    return (id: string) => {
+      const bot =
+        bots.find((one) => one.id === id) ??
+        savedBots.data?.find((one) => one.id === id);
+      if (!bot) return id;
+      return scope === "organization"
+        ? labelWithOwner(bot)
+        : (labels.get(id) ?? bot.name);
+    };
+  };
   const snapshot = overview.data;
 
   return (
@@ -398,80 +492,53 @@ export function LearningPage() {
               <legend className="mb-3 font-medium">
                 Per-Bot participation
               </legend>
-              {(agents.error || hiddenAgents.error) && (
+              {savedBots.error && (
                 <p role="alert" className="text-destructive text-sm">
                   {loadFailure(
-                    [agents.error, hiddenAgents.error],
+                    savedBots.error,
                     "Couldn't load the Bot list. Saved settings for each Bot are below.",
                   )}
                 </p>
               )}
-              {botIds.map((id) => {
-                const override = settings.bots[id];
-                const mode = !Object.hasOwn(settings.bots, id)
-                  ? "inherit"
-                  : override === null
-                    ? "exclude"
-                    : "container";
-                return (
-                  <div key={id} className="grid gap-3 rounded-lg border p-4">
-                    <label
-                      className="grid gap-2 text-sm"
-                      htmlFor={`${formId}-bot-${id}`}
-                    >
-                      <span className="font-medium">{nameFor(id)}</span>
-                      <Select
-                        items={participation(own, organization)}
-                        value={mode}
-                        onValueChange={(value) => {
-                          const mappings = { ...settings.bots };
-                          if (value === "inherit") delete mappings[id];
-                          else
-                            mappings[id] =
-                              value === "exclude"
-                                ? null
-                                : {
-                                    containerId:
-                                      settings.defaultTarget?.containerId ?? "",
-                                  };
-                          change({ ...settings, bots: mappings });
-                        }}
-                      >
-                        <SelectTrigger
-                          aria-label={`${nameFor(id)} participation`}
-                          className="w-full"
-                          id={`${formId}-bot-${id}`}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {participation(own, organization).map((choice) => (
-                            <SelectItem key={choice.value} value={choice.value}>
-                              {choice.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </label>
-                    {mode === "container" && (
-                      <TargetFields
-                        label={nameFor(id)}
+              {/* The Bots with a setting of their own first, by the order they were saved in. */}
+              {savedIds.map((id) => (
+                <BotParticipation
+                  change={change}
+                  formId={formId}
+                  id={id}
+                  key={id}
+                  name={namesFor([])(id)}
+                  organization={organization}
+                  own={own}
+                  settings={settings}
+                />
+              ))}
+              {/* Then every other Bot, hidden ones too, a page at a time. */}
+              <div className="grid gap-4">
+                <PagedBots
+                  className="mt-0"
+                  empty={null}
+                  exclude={withSetting}
+                  holders="every"
+                  scope={scope}
+                >
+                  {({ bots }) => {
+                    const nameFor = namesFor(bots);
+                    return bots.map((bot) => (
+                      <BotParticipation
+                        change={change}
+                        formId={formId}
+                        id={bot.id}
+                        key={bot.id}
+                        name={nameFor(bot.id)}
+                        organization={organization}
                         own={own}
-                        target={override ?? null}
-                        onChange={(target) =>
-                          change({
-                            ...settings,
-                            bots: {
-                              ...settings.bots,
-                              [id]: target ?? { containerId: "" },
-                            },
-                          })
-                        }
+                        settings={settings}
                       />
-                    )}
-                  </div>
-                );
-              })}
+                    ));
+                  }}
+                </PagedBots>
+              </div>
             </fieldset>
             <div className="flex items-center justify-end gap-3">
               {saved && (
@@ -498,34 +565,20 @@ export function LearningPage() {
         <div className="mt-4 grid gap-4">
           <label className="grid gap-2 text-sm" htmlFor={`${formId}-shown`}>
             Show the container for
-            <Select
-              items={[
-                { value: THE_DEFAULT, label: words.shown },
-                ...botIds.map((id) => ({ value: id, label: nameFor(id) })),
-              ]}
-              value={selected || THE_DEFAULT}
-              onValueChange={(value) =>
-                setSelected(
-                  value === THE_DEFAULT || value === null ? "" : value,
-                )
+            {/*
+             * The default, or any one Bot, found by typing its name: the server searches, and the
+             * list opens on the first page (`BotPicker`). It was every Bot in the organization.
+             */}
+            <BotPicker
+              extras={[{ value: THE_DEFAULT, label: words.shown }]}
+              id={`${formId}-shown`}
+              label="Show the container for"
+              onChange={(value) =>
+                setSelected(value === THE_DEFAULT ? "" : value)
               }
-            >
-              <SelectTrigger
-                aria-label="Show the container for"
-                className="w-full"
-                id={`${formId}-shown`}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={THE_DEFAULT}>{words.shown}</SelectItem>
-                {botIds.map((id) => (
-                  <SelectItem key={id} value={id}>
-                    {nameFor(id)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              scope={scope}
+              value={selected || THE_DEFAULT}
+            />
           </label>
           {overview.isPending && <p role="status">Checking the backend…</p>}
           {overview.error && (

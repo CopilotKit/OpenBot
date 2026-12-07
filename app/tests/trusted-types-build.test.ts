@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +14,8 @@ import {
   getGetArtifactResponseMock,
   getGetArtifactVersionResponseMock,
 } from "@/lib/api/generated/artifacts/artifacts.msw";
+import { ownBrowsersAsked } from "./browser-engines";
+import { test } from "./renderer-crash";
 
 /**
  * THE BUILT APP LOADS WITH NO TRUSTED TYPES VIOLATION, AND DRAWS MERMAID UNDER THEM.
@@ -37,7 +39,8 @@ import {
  * It runs `vite build` first (about a minute); OPENBOT_APP_DIST=<dir> uses a build already made.
  * With OPENBOT_APP_SHOTS=<dir> each diagram is saved as tt-build-<diagram>-<theme>.png.
  */
-const asked = process.env.OPENBOT_APP_BROWSER === "1";
+// Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
+const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
 const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";

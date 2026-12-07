@@ -27,11 +27,22 @@ export type Answer<T> =
    * The question failed. `status` is the server's refusal, when it answered one; with none, it never reached the
    * server (no network) or the phone couldn't ask yet (no organization to ask in).
    */
-  | { kind: "failed"; message: string; status?: number };
+  | {
+      kind: "failed";
+      message: string;
+      status?: number;
+      /** How long the server asked the phone to wait before asking again, in milliseconds, when it was refused as too many. */
+      retryAfterMs?: number;
+    };
 
 function statusOf(error: unknown): number | undefined {
   const status = (error as { status?: unknown } | null)?.status;
   return typeof status === "number" ? status : undefined;
+}
+
+function retryAfterOf(error: unknown): number | undefined {
+  const wait = (error as { retryAfterMs?: unknown } | null)?.retryAfterMs;
+  return typeof wait === "number" ? wait : undefined;
 }
 
 function codeOf(error: unknown): string | undefined {
@@ -59,12 +70,33 @@ export async function ask<T>(question: () => Promise<T>): Promise<Answer<T>> {
   } catch (error) {
     if (missingOperation(error)) return { kind: "missing" };
     const status = statusOf(error);
+    const retryAfterMs = retryAfterOf(error);
     return {
       kind: "failed",
       message: error instanceof Error ? error.message : String(error),
       ...(status === undefined ? {} : { status }),
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     };
   }
+}
+
+/** Asked again after a refusal as too many with no Retry-After, and at the longest. */
+const ASK_AGAIN_FIRST_MS = 5_000;
+const ASK_AGAIN_LONGEST_MS = 60_000;
+
+/**
+ * When to ask the server again by itself, in milliseconds, or null to wait for the person: a question refused as too
+ * many is asked again once the wait the server asked for is over, so the terms come up on their own and Try again
+ * isn't pressed into another refusal.
+ */
+export function askAgainAfter(facts: SetupFacts): number | null {
+  const waits = [facts.terms, facts.person, facts.ai].flatMap((answer) =>
+    answer.kind === "failed" && answer.status === 429
+      ? [answer.retryAfterMs ?? ASK_AGAIN_FIRST_MS]
+      : [],
+  );
+  if (waits.length === 0) return null;
+  return Math.min(Math.max(...waits, 1_000), ASK_AGAIN_LONGEST_MS);
 }
 
 /** The three answers the gate decides from. */
@@ -318,6 +350,14 @@ export function isEndpointAddress(address: string): boolean {
 
 /** What the person typed on the form. */
 export type KeyForm = { apiKey: string; baseUrl: string; model: string };
+
+/**
+ * Whether the form asks for a model by name: only for an endpoint of the person's own. A named provider's key asks for
+ * none, since the picker offers every model the provider lists once it's connected; it sends the preset's.
+ */
+export function asksForModel(provider: PhoneProvider): boolean {
+  return provider.login === "endpoint" && !provider.preset;
+}
 
 /**
  * The request a filled form sends, or null while it is missing something. A key for every provider with a key page,

@@ -35,6 +35,8 @@ import {
 } from "./ask-person-replay.fixture";
 import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
+import { botComponentsPath, botComponentsResponse } from "./components-api";
+import { openWorkedFor } from "./open-folds";
 import {
   ANSWER_TEXT,
   ANSWERED_EARLY,
@@ -42,7 +44,6 @@ import {
   lookupsReplayStart,
   lookupsStored,
 } from "./parallel-lookups.fixture";
-import { botComponentsPath, botComponentsResponse } from "./components-api";
 
 /*
  * Opening a conversation shows what it already holds without waiting for the join's replay.
@@ -433,6 +434,9 @@ for (const turn of turns) {
     await sleep(500);
 
     expect(shown(view.container, turn.user)).toBe(1);
+    // What the Bot said on the way folds with its steps once the turn is over; opened, each line is
+    // there once, as the answer is.
+    await act(async () => openWorkedFor(view.container));
     for (const reply of turn.replies)
       expect(shown(view.container, reply)).toBe(1);
     expect(historyReads).toBeGreaterThan(0);
@@ -576,6 +580,8 @@ test("a turn that ended just before opening is kept", async () => {
   await sleep(500);
 
   expect(shown(view.container, ASKED_TEXT)).toBe(1);
+  // Said on the way to the question, it folds with the turn's steps; opened, it is there once.
+  await act(async () => openWorkedFor(view.container));
   expect(shown(view.container, ASKING_TEXT)).toBe(1);
   expect(historyReads).toBeGreaterThan(0);
 }, 10_000);
@@ -749,10 +755,12 @@ test("the stored copy can't be acted on at all while the replay runs", async () 
 }, 10_000);
 
 /*
- * Only the stored copy waits for the replay. What is typed meanwhile is queued, and the person can
- * take it back during the replay: the queued line is not part of the stored copy.
+ * Only the stored copy waits for the replay. A message sent meanwhile is not queued behind it: a
+ * replay is no turn, and "Queued" under a message with nothing ahead of it, and no "Thinking", read
+ * as OpenBot doing nothing for as long as the replay took. It is sent, drawn at once with "Thinking"
+ * under it, and its run waits for the join as every turn's does.
  */
-test("a message queued while the replay runs can be taken back during it", async () => {
+test("a message sent while the replay runs is drawn at once, with Thinking, and not queued", async () => {
   const turn = turns[0];
   if (!turn) throw new Error("No turn");
   script = replaying(turn.replay());
@@ -768,18 +776,15 @@ test("a message queued while the replay runs can be taken back during it", async
     view.getByRole("textbox", { name: "Message" }),
     "One more thing.",
   );
-  await user.click(view.getByRole("button", { name: "Queue message" }));
-  const remove = await waitFor(() => {
-    const found = view.container.querySelector<HTMLButtonElement>(
-      "[aria-label^='Remove queued message']",
-    );
-    if (!found) throw new Error("Not queued");
-    return found;
+  await user.click(view.getByRole("button", { name: "Send message" }));
+  await waitFor(() => {
+    expect(shown(view.container, "One more thing.")).toBe(1);
+    expect(
+      view
+        .getAllByRole("status")
+        .some((status) => status.textContent?.trim() === "Thinking"),
+    ).toBe(true);
   });
-  expect(replayEnded).toBe(false);
-  expect(remove.closest("[inert]")).toBeNull();
-
-  await user.click(remove);
   expect(replayEnded).toBe(false);
   expect(
     view.container.querySelector("[aria-label^='Remove queued message']"),

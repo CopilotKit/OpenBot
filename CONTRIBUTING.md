@@ -47,8 +47,9 @@ request merges, by editing its description before the release is prepared.
 - **A new push starts a new run.** If you push again while a run is waiting, the newer commit is
   the one that gets checked.
 - **It merges through a merge queue.** Once it is approved and CI passes, a maintainer adds it to
-  `main`'s merge queue, which runs CI once more on top of `main` and the pull requests queued ahead
-  of it, and merges it when that passes. You never need to update your branch from `main` for it
+  `main`'s merge queue, which checks it once more on top of `main` and the pull requests queued
+  ahead of it, and merges it when that passes. A check that already passed on the tree it would
+  test is not run again; the rest run on only what changed since. You never need to update your branch from `main` for it
   to merge.
 
 Locally, `bun install` and then `bun test` runs the suite, `bun run lint` and `bun run format:check`

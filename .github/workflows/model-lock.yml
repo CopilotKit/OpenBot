@@ -12,6 +12,7 @@ name: Model lock
 on:
   pull_request:
     paths:
+      - "agent-*/requirements.in"
       - "agent-*/requirements.txt"
       - "agent-*/Dockerfile"
       - "agent-*/package.json"
@@ -75,7 +76,7 @@ jobs:
     needs: changed
     if: needs.changed.outputs.harnesses != '[]'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
-    timeout-minutes: 60
+    timeout-minutes: 30 # usually 1 to 7 minutes (.github/ci-budgets.json holds every job to 30)
     permissions:
       contents: read
     strategy:

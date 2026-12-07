@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -19,6 +19,7 @@ import {
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH, botResponse } from "./bots-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Every list of approval rules in a real browser: Admin → Approvals' organization rules, Settings →

@@ -1,8 +1,9 @@
-import { IconArrowLeft } from "@/components/icons";
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
 import { useAdminSections } from "@/components/admin/admin-sections";
+import { IconArrowLeft } from "@/components/icons";
 import { usePendingRequestCounts } from "@/components/plugins/access-requests";
+import { OtherSettingsRow } from "@/components/settings/other-settings-row";
 import {
   Sidebar,
   SidebarContent,
@@ -62,6 +63,7 @@ export function AdminSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
+        <OtherSettingsRow to="settings" />
         <SidebarGroup>
           <SidebarMenu>
             <SidebarMenuItem>

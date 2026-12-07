@@ -1,6 +1,7 @@
 //! The parts of the shell that are worth testing without a window around them.
 pub mod acquire;
 pub mod ai_connection;
+pub mod app_location;
 pub mod app_update;
 pub mod backoff;
 pub mod chatgpt_sign_in;

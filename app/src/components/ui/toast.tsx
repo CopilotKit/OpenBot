@@ -42,7 +42,14 @@ function lasting<T extends { type?: string; timeout?: number }>(options: T): T {
 const toast: ToastManager = {
   ...manager,
   add: (options) => manager.add(lasting(options)),
-  update: (id, updates) => manager.update(id, lasting(updates)),
+  // Base UI 1.9 also takes the changes as a function of the toast as it stands.
+  update: (id, updates) =>
+    manager.update(
+      id,
+      typeof updates === "function"
+        ? (previous) => lasting(updates(previous))
+        : lasting(updates),
+    ),
   promise: (promiseValue, options) =>
     manager.promise(promiseValue, {
       ...options,

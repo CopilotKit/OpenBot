@@ -276,7 +276,8 @@ Update to keep using it.", and nothing else until it is updated.
 - **Who signs it.** The Security floor workflow, run by hand on `main` after the fixed release is
   Latest. A required reviewer of the `security-floor` environment approves the signing job, the
   only place the key can be read.
-- **How apps enforce it.** At launch and every six hours. Each app keeps the floor with the highest
+- **How apps enforce it.** At launch, then every 12 to 18 minutes in OpenBot Desktop and every six
+  hours in the phone app and the Recorder. Each app keeps the floor with the highest
   serial it has verified and ignores a lower one. Offline, the kept floor
   holds; a first launch that never reached it runs. OpenBot Desktop also stops the OpenBot it runs
   on the computer (no Bot runs, routines pause, nothing is deleted), and the Recorder stops

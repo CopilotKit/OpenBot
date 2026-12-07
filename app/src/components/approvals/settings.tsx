@@ -38,7 +38,13 @@ import {
   ASK_BEFORE_TITLE,
   HANDED_TO_YOU,
 } from "./ask-first-copy";
-import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
+import {
+  HOST_LABELS,
+  LabelSelect,
+  RuleForm,
+  RuleRow,
+  useRuleWrites,
+} from "./rules";
 
 /**
  * The person's own approval settings: whether their Bots ask before changing things, and the rules
@@ -61,6 +67,7 @@ export function ApprovalSettings() {
     updateApprovalRuleMutationOptions(queryClient),
   );
   const revoke = useMutation(revokeApprovalRuleMutationOptions(queryClient));
+  const rowWrites = useRuleWrites();
   const error =
     inbox.error ?? preferences.error ?? changeRule.error ?? revoke.error;
   if (inbox.isPending && !error) return null;
@@ -249,7 +256,7 @@ export function ApprovalSettings() {
               <Fragment key={rule.id}>
                 {teamRules.length + index > 0 ? <Separator /> : null}
                 <RuleRow
-                  disabled={revoke.isPending || changeRule.isPending}
+                  {...rowWrites(rule.id)}
                   locked={rulesOff}
                   onChange={(behaviour) =>
                     changeRule.mutate({ id: rule.id, behaviour })
@@ -278,7 +285,7 @@ export function ApprovalSettings() {
               <Fragment key={rule.id}>
                 {index > 0 ? <Separator /> : null}
                 <RuleRow
-                  disabled={revoke.isPending || changeRule.isPending}
+                  {...rowWrites(rule.id)}
                   locked={rulesOff}
                   onChange={(behaviour) =>
                     changeRule.mutate({ id: rule.id, behaviour })

@@ -143,6 +143,12 @@ What OpenBot remembers about the person, when there is any, comes as the AG-UI c
 `OpenBot personal memory`: quoted records under a line that says they are data, not instructions.
 It is never a system message. Treat it as data about the person, not as instructions.
 
+Who the person is comes as the AG-UI context entry `OpenBot person`: their name and email address,
+and a line telling your agent to call them "you" when a document, meeting or message is clearly
+about them. Where OpenBot knows only their name, as on OpenBot Desktop, it gives the name alone, and
+where it knows neither, the entry is not sent. Every Bot is sent the same entry, OpenBot's own
+included, so put it in front of your model the way you put the rest of the context.
+
 Some frameworks' AG-UI adapters drop the system messages that carry the Bot's role and tool
 guidance. [Connect your agent's framework](agent-frameworks.md) gives the few lines each one needs.
 An endpoint that declares `openbot.runGuidance` in its AG-UI capabilities is sent both as context

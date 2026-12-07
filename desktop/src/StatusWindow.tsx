@@ -34,6 +34,8 @@ export type DesktopStatus = {
   logFolder?: string | null;
   /** OpenBot is updating itself: it stops and starts again on its own meanwhile. */
   updating?: boolean;
+  /** A Stop is under way, from here, a menu, Settings or the main window (`Shell::stops`). */
+  stopping?: boolean;
 };
 
 /**
@@ -156,6 +158,17 @@ export function StatusWindow({
   const [status, setStatus] = useState<DesktopStatus | null>(null);
   const [readiness, setReadiness] = useState<LocalReadiness | null>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
+  /*
+   * OpenBot's own Start and Stop here only ask: Stop is the native side's, on a thread of its own,
+   * and Start the main window's. Both answer at once. The row stays Starting or Stopping from the
+   * press until the status says it is over, as the main window's Stop OpenBot does. Before, the
+   * row went back to what it said before the press, with the same button pressable, until the
+   * start or the stop finished.
+   */
+  const [awaited, setAwaited] = useState<
+    "openbot-start" | "openbot-stop" | null
+  >(null);
+  const [refreshingNow, setRefreshingNow] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const stack = useRef<string | null>(null);
@@ -163,19 +176,38 @@ export function StatusWindow({
   // window says why (`security_floor.rs`).
   const belowFloor = useBelowSecurityFloor() === true;
 
+  // Each read is numbered: only one asked after a Start or Stop answered can say it is over.
+  const reads = useRef(0);
+  const awaitedSince = useRef(Number.POSITIVE_INFINITY);
+  const awaitedNow = useRef<typeof awaited>(null);
+  const awaiting = useCallback((what: typeof awaited) => {
+    awaitedNow.current = what;
+    if (what === null) awaitedSince.current = Number.POSITIVE_INFINITY;
+    setAwaited(what);
+  }, []);
+
   const read = useCallback(async () => {
+    const numbered = ++reads.current;
     try {
       const found = await invoke<DesktopStatus>("desktop_status", {
         memory: true,
       });
       stack.current = found.intelligenceStack;
       setStatus(found);
+      // A Stop is over once the native side stops saying so, and a Start once OpenBot runs.
+      if (numbered > awaitedSince.current) {
+        const over =
+          awaitedNow.current === "openbot-stop"
+            ? found.stopping !== true
+            : awaitedNow.current === "openbot-start" && found.openbotRunning;
+        if (over) awaiting(null);
+      }
       return found;
     } catch {
       setSaid("OpenBot could not read its status. Try Refresh.");
       return null;
     }
-  }, []);
+  }, [awaiting]);
 
   const checkIntelligence = useCallback(async () => {
     const id = stack.current;
@@ -210,10 +242,12 @@ export function StatusWindow({
       } while (askedAgain.current);
     })();
     refreshing.current = run;
+    setRefreshingNow(true);
     try {
       await run;
     } finally {
       refreshing.current = null;
+      setRefreshingNow(false);
     }
   }, [read, checkIntelligence]);
 
@@ -248,6 +282,13 @@ export function StatusWindow({
      * until Refresh. Hidden, the window reads it all when it is shown, not now.
      */
     const told = listen(STATUS_REFRESH_EVENT, () => {
+      // Said once a start is over, whichever way it went: the main window's Start ended, or its
+      // window had something else to ask first and never started (`start_from_status_ended`).
+      if (
+        awaitedNow.current === "openbot-start" &&
+        awaitedSince.current !== Number.POSITIVE_INFINITY
+      )
+        awaiting(null);
       if (shows) void refresh();
     }).catch(() => null);
     return () => {
@@ -256,16 +297,21 @@ export function StatusWindow({
       void shellSays.then((unlisten) => unlisten?.());
       void told.then((unlisten) => unlisten?.());
     };
-  }, [read, refresh, readEveryMs]);
+  }, [read, refresh, readEveryMs, awaiting]);
 
   async function act(what: Busy, run: () => Promise<unknown>) {
     setBusy(what);
     setSaid(null);
+    const asked = what === "openbot-start" || what === "openbot-stop";
+    if (asked) awaiting(what);
     let failed: { thrown: unknown } | null = null;
     try {
       await run();
+      // Asked: from the reads after this one, the status says when it is over.
+      if (asked) awaitedSince.current = reads.current;
     } catch (thrown) {
       failed = { thrown };
+      if (asked) awaiting(null);
     } finally {
       setBusy(null);
       await refresh();
@@ -298,6 +344,12 @@ export function StatusWindow({
   const intelligenceRunning =
     (status?.intelligenceContainers.length ?? 0) > 0 && readiness !== "stopped";
   const updating = status?.updating === true;
+  // A Stop under way, asked here or anywhere else, and a Start asked here and not over yet.
+  const stopping = status?.stopping === true || awaited === "openbot-stop";
+  const starting = !stopping && awaited === "openbot-start";
+  const shownBusy: Busy | null =
+    busy ?? (stopping ? "openbot-stop" : starting ? "openbot-start" : null);
+  const held = shownBusy !== null;
 
   return (
     <main>
@@ -318,12 +370,18 @@ export function StatusWindow({
                 <span className="status-state">
                   {updating
                     ? "Updating"
-                    : status.openbotRunning
-                      ? "Running"
-                      : "Stopped"}
+                    : stopping
+                      ? "Stopping"
+                      : starting
+                        ? "Starting"
+                        : status.openbotRunning
+                          ? "Running"
+                          : "Stopped"}
                   {openbotMemory !== null &&
                     status.openbotRunning &&
                     !updating &&
+                    !stopping &&
+                    !starting &&
                     ` · ${formatBytes(openbotMemory)}`}
                 </span>
               </div>
@@ -347,7 +405,7 @@ export function StatusWindow({
                   <button
                     type="button"
                     className="quiet"
-                    disabled={busy !== null}
+                    disabled={held}
                     onClick={() =>
                       act("openbot-start", () =>
                         invoke("start_openbot_from_status"),
@@ -365,7 +423,7 @@ export function StatusWindow({
                     <button
                       type="button"
                       className="quiet"
-                      disabled={busy !== null}
+                      disabled={held}
                       onClick={() =>
                         act("openbot-restart", async () => {
                           await invoke("restart_openbot");
@@ -382,7 +440,7 @@ export function StatusWindow({
                   <button
                     type="button"
                     className="quiet"
-                    disabled={busy !== null}
+                    disabled={held}
                     onClick={() =>
                       act("openbot-stop", () =>
                         invoke("stop_openbot_from_status"),
@@ -421,7 +479,7 @@ export function StatusWindow({
                         <button
                           type="button"
                           className="quiet"
-                          disabled={busy !== null}
+                          disabled={held}
                           onClick={() =>
                             act("intelligence-stop", () => intelligence("stop"))
                           }
@@ -434,7 +492,7 @@ export function StatusWindow({
                         <button
                           type="button"
                           className="quiet"
-                          disabled={busy !== null}
+                          disabled={held}
                           onClick={() =>
                             act("intelligence-restart", async () => {
                               await intelligence("stop");
@@ -447,7 +505,7 @@ export function StatusWindow({
                         <button
                           type="button"
                           className="quiet"
-                          disabled={busy !== null}
+                          disabled={held}
                           onClick={() =>
                             act("intelligence-stop", () => intelligence("stop"))
                           }
@@ -459,7 +517,7 @@ export function StatusWindow({
                       <button
                         type="button"
                         className="quiet"
-                        disabled={busy !== null}
+                        disabled={held}
                         onClick={() =>
                           act("intelligence-start", () => intelligence("start"))
                         }
@@ -498,7 +556,7 @@ export function StatusWindow({
               )}
             </section>
 
-            {busy && <StatusLine>{BUSY_SAID[busy]}</StatusLine>}
+            {shownBusy && <StatusLine>{BUSY_SAID[shownBusy]}</StatusLine>}
             {said && <p className="footnote">{said}</p>}
 
             <dl className="status-details">
@@ -519,10 +577,11 @@ export function StatusWindow({
               <button
                 type="button"
                 className="quiet"
-                disabled={busy !== null}
+                disabled={held || refreshingNow}
                 onClick={() => void refresh()}
               >
-                Refresh
+                {/* Reading everything takes a few seconds: the engine samples memory. */}
+                {refreshingNow ? "Refreshing…" : "Refresh"}
               </button>
               <button
                 type="button"

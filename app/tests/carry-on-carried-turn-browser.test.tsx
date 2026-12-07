@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Server } from "bun";
@@ -11,6 +11,7 @@ import { personBody } from "./accounts-api";
 import { approvalBody, approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Carry on while the server carries a turn on, in a real browser.
@@ -561,7 +562,8 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
               },
             ];
             scene.going = "carried-on";
-            await page.getByText(DONE).waitFor({ timeout: 15_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page.getByText(DONE).first().waitFor({ timeout: 15_000 });
             // Once the server is done, the page asks how its last run here ended before it says
             // anything about the cut-off turn: that answer is what this step waits for.
             const ended = page.waitForResponse(
@@ -642,7 +644,7 @@ describe.skipIf(!asked)("Carry on while the server carries a turn on", () => {
             // Allowed: the server carries the conversation on, and the Bot has the turn.
             await page.getByRole("button", { name: "Allow once" }).click();
             await page
-              .locator('.tool-line-running, [data-slot="live-connector-step"]')
+              .locator(".tool-line-running")
               .first()
               .waitFor({ timeout: 15_000 });
 

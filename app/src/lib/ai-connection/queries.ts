@@ -190,17 +190,29 @@ export function needsAiConnection(
  * "not required" it sent somebody on Connect your AI out of onboarding and into the app. It is thrown
  * on, so the page says the hold calmly ("Back in a moment") and goes on by itself once OpenBot
  * answers.
+ *
+ * The cached answer, as long as nothing has said it is out of date. A write that changed the
+ * person's AI without answering with this (connecting or removing one of several, the
+ * organization's) reads it again behind the screen and goes on at once (mutations.ts): until that
+ * read is in, the gate waits for it, never deciding from the answer before the write. A read again
+ * that fails decides from what was cached, as the gate always did.
  */
 export async function aiConnectionRequired(
   queryClient: QueryClient,
 ): Promise<boolean> {
+  const options = personalAiConnectionQueryOptions();
   try {
     return needsAiConnection(
-      await queryClient.ensureQueryData(personalAiConnectionQueryOptions()),
+      await queryClient.fetchQuery({
+        ...options,
+        // Never out of date by age, only when a write said so (invalidated).
+        staleTime: Number.POSITIVE_INFINITY,
+      }),
     );
   } catch (error) {
     if (unavailableSaid(error) !== undefined) throw error;
-    return false;
+    const cached = queryClient.getQueryData(options.queryKey);
+    return cached === undefined ? false : needsAiConnection(cached);
   }
 }
 

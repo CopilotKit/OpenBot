@@ -41,15 +41,36 @@ pub fn runs(chosen: &choice::Choice, installed_here: bool) -> Runs {
     }
 }
 
-/// The lines About adds above the build: where OpenBot runs, and as whom when the app is signed in
-/// to an OpenBot elsewhere and it has said.
-pub fn lines(runs: &Runs, signed_in_as: Option<&str>) -> Vec<String> {
+/// A version as OpenBot's pages show it: `v1.2.10` for a release, a build's own name as it is.
+pub fn shown_version(version: &str) -> String {
+    let version = version.trim();
+    if version.starts_with(|first: char| first.is_ascii_digit()) {
+        format!("v{version}")
+    } else {
+        version.to_owned()
+    }
+}
+
+/// The lines About adds above the build: where OpenBot runs, with the release it runs there once
+/// it has said, and as whom when the app is signed in to an OpenBot elsewhere and it has said.
+pub fn lines(runs: &Runs, signed_in_as: Option<&str>, version: Option<&str>) -> Vec<String> {
+    let version = version
+        .map(str::trim)
+        .filter(|version| !version.is_empty())
+        .map(shown_version);
+    let named = |name: &str| match &version {
+        Some(version) => format!("{name} {version}"),
+        None => name.to_owned(),
+    };
     let mode = match runs {
         Runs::NotSetUp => return Vec::new(),
         Runs::SelfContained => return vec!["OpenBot (Self-Contained)".to_owned()],
-        Runs::Cloud => "OpenBot Cloud".to_owned(),
-        Runs::CloudStaging => "OpenBot Cloud (staging)".to_owned(),
-        Runs::Elsewhere(host) => format!("Connected to the OpenBot at {host}"),
+        Runs::Cloud => named("OpenBot Cloud"),
+        Runs::CloudStaging => named("OpenBot Cloud (staging)"),
+        Runs::Elsewhere(host) => match &version {
+            Some(version) => format!("Connected to OpenBot {version} at {host}"),
+            None => format!("Connected to the OpenBot at {host}"),
+        },
     };
     let mut lines = vec![mode];
     if let Some(email) = signed_in_as
@@ -61,8 +82,25 @@ pub fn lines(runs: &Runs, signed_in_as: Option<&str>) -> Vec<String> {
     lines
 }
 
-/// About's lines for this app now.
-pub fn lines_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<String> {
+/**
+The line About says this app's own version on, above the build, when the app shows an OpenBot that
+runs elsewhere: "OpenBot Desktop v1.2.8". There the OpenBot's release and the app's differ, and
+each is named for what it is. On this computer the two are one, and About's version says it.
+*/
+pub fn this_app(runs: &Runs, version: &str) -> Option<String> {
+    match runs {
+        Runs::Cloud | Runs::CloudStaging | Runs::Elsewhere(_) => {
+            Some(format!("OpenBot Desktop {}", shown_version(version)))
+        }
+        Runs::NotSetUp | Runs::SelfContained => None,
+    }
+}
+
+/// About's lines for this app now, and its own version's line (`this_app`).
+pub fn lines_now<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    version: &str,
+) -> (Vec<String>, Option<String>) {
     let chosen = crate::desktop_connected::chosen(app);
     let installed_here = chosen.connected_to().is_none() && {
         use tauri::Manager;
@@ -72,9 +110,14 @@ pub fn lines_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<String> {
         );
         openbot_desktop_lib::deployment::installed(&root).is_some()
     };
-    lines(
-        &runs(&chosen, installed_here),
-        crate::desktop_connected::signed_in_as(app).as_deref(),
+    let runs = runs(&chosen, installed_here);
+    (
+        lines(
+            &runs,
+            crate::desktop_connected::signed_in_as(app).as_deref(),
+            crate::desktop_connected::connected_version(app).as_deref(),
+        ),
+        this_app(&runs, version),
     )
 }
 
@@ -127,30 +170,74 @@ mod tests {
             Runs::CloudStaging
         );
         assert_eq!(
-            lines(&Runs::CloudStaging, Some("sam@copilotkit.ai")),
+            lines(&Runs::CloudStaging, Some("sam@copilotkit.ai"), None),
             ["OpenBot Cloud (staging)", "Signed in as sam@copilotkit.ai"]
         );
 
         assert_eq!(
-            lines(&Runs::SelfContained, None),
+            lines(&Runs::SelfContained, None, None),
             ["OpenBot (Self-Contained)"]
         );
-        assert_eq!(lines(&Runs::Cloud, None), ["OpenBot Cloud"]);
+        assert_eq!(lines(&Runs::Cloud, None, None), ["OpenBot Cloud"]);
         assert_eq!(
-            lines(&Runs::Cloud, Some(" sam@example.com ")),
+            lines(&Runs::Cloud, Some(" sam@example.com "), None),
             ["OpenBot Cloud", "Signed in as sam@example.com"]
         );
         assert_eq!(
             lines(
                 &Runs::Elsewhere("openbot.example.com".into()),
-                Some("sam@example.com")
+                Some("sam@example.com"),
+                None
             ),
             [
                 "Connected to the OpenBot at openbot.example.com",
                 "Signed in as sam@example.com"
             ]
         );
-        assert!(lines(&Runs::NotSetUp, Some("sam@example.com")).is_empty());
-        assert_eq!(lines(&Runs::Cloud, Some("  ")), ["OpenBot Cloud"]);
+        assert!(lines(&Runs::NotSetUp, Some("sam@example.com"), None).is_empty());
+        assert_eq!(lines(&Runs::Cloud, Some("  "), None), ["OpenBot Cloud"]);
+    }
+
+    /*
+    Reported from OpenBot Desktop connected to OpenBot Cloud: the page showed Cloud's v1.2.10 and the
+    app offered its own update to 1.2.9, and nothing said which version was which. About now names
+    both: the release the OpenBot it is connected to runs, and the app's own.
+    */
+    #[test]
+    fn about_names_the_connected_openbots_release_and_the_apps_own() {
+        assert_eq!(
+            lines(&Runs::Cloud, Some("sam@example.com"), Some("1.2.10")),
+            ["OpenBot Cloud v1.2.10", "Signed in as sam@example.com"]
+        );
+        assert_eq!(
+            lines(&Runs::CloudStaging, None, Some("v1.2.10")),
+            ["OpenBot Cloud (staging) v1.2.10"]
+        );
+        assert_eq!(
+            lines(
+                &Runs::Elsewhere("openbot.example.com".into()),
+                None,
+                Some("main-20261113-9")
+            ),
+            ["Connected to OpenBot main-20261113-9 at openbot.example.com"]
+        );
+        // A server built without a version says nothing about one.
+        assert_eq!(lines(&Runs::Cloud, None, Some(" ")), ["OpenBot Cloud"]);
+        // On this computer the two are one release: About's own version says it.
+        assert_eq!(
+            lines(&Runs::SelfContained, None, Some("1.2.10")),
+            ["OpenBot (Self-Contained)"]
+        );
+
+        assert_eq!(
+            this_app(&Runs::Cloud, "1.2.8").as_deref(),
+            Some("OpenBot Desktop v1.2.8")
+        );
+        assert_eq!(
+            this_app(&Runs::Elsewhere("openbot.example.com".into()), "1.2.8").as_deref(),
+            Some("OpenBot Desktop v1.2.8")
+        );
+        assert_eq!(this_app(&Runs::SelfContained, "1.2.8"), None);
+        assert_eq!(this_app(&Runs::NotSetUp, "1.2.8"), None);
     }
 }

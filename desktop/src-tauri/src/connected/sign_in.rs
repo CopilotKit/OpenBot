@@ -466,6 +466,11 @@ impl Session {
         &self.address
     }
 
+    /// Whether this sign-in has ended: signed out, or refused for good when refreshed.
+    pub fn has_ended(&self) -> bool {
+        self.live.lock().unwrap().ended
+    }
+
     /// The address's host, as the sentences name it.
     pub fn host(&self) -> &str {
         &self.host
@@ -1832,10 +1837,13 @@ mod tests {
         let store = in_memory();
         let session = openbot.sign_in(store.clone());
         assert!(store.get(&openbot.address()).unwrap().is_some());
+        assert!(!session.has_ended());
         session.sign_out(no_browser).unwrap();
         assert_eq!(openbot.revoke_requests().len(), 2);
         assert_eq!(store.get(&openbot.address()).unwrap(), None);
         assert!(session.access().is_err());
+        // Ended, so nothing more is sent with it.
+        assert!(session.has_ended());
     }
 
     /// The fake checks S256 as the real one does: a code presented with another verifier is
@@ -2099,8 +2107,10 @@ mod tests {
         let session = openbot.sign_in(store.clone());
         let access = session.access().unwrap();
         openbot.end_sessions();
+        assert!(!session.has_ended());
         let problem = session.after_refused(&access).expect_err("ended");
         assert_eq!(kind_of(&problem), Some(Kind::SessionEnded));
+        assert!(session.has_ended(), "refused for good when refreshed");
         assert_eq!(
             problem.said,
             format!(

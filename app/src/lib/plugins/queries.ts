@@ -137,8 +137,9 @@ export const pluginKeys = {
 export type PluginConnection = {
   serverId: string;
   /**
-   * Whether the credential behind this row has been withdrawn or deleted, present only on a HELD
-   * row — a brokered one keeps no secret here, so it has no equivalent question.
+   * Whether the credential behind this row has been withdrawn or deleted. On a brokered row, whether
+   * the app's account behind it is expired or gone at the vendor, as a Bot's call or the vendor's own
+   * listing found: the row stands, and the app reads Reconnect rather than Connected.
    *
    * A ROW IS NOT ACCESS. Revoking a credential leaves this row pointing at it, and reconnecting
    * moves `credential_id` and `updated_at` without touching `connected_at`, so the presence of a
@@ -146,8 +147,7 @@ export type PluginConnection = {
    * again. Anything drawing the word "connected" has to read this; anything listing the apps
    * somebody has ever connected does not.
    *
-   * Undefined on a brokered row and on any shape written before this existed, and the absence
-   * reads as not revoked.
+   * Undefined on any shape written before this existed, and the absence reads as not revoked.
    */
   revoked?: boolean;
   /** What the vendor actually granted, which is not always what was asked for. Empty for brokered. */
@@ -259,16 +259,21 @@ export type PluginConnections = {
 
 /**
  * One of the person's own connections as listConnections answers it, in the shape the screens
- * read: a held row carries `revoked`, a row the app keeps carries what its last check found.
+ * read: every row carries `revoked`, and a row the app keeps carries what its last check found.
+ *
+ * `revoked` ON A BROKERED ROW TOO. It is how the server says the app's account is expired or gone
+ * at the vendor. Dropped here for a brokered row, Apps read Connected over an account the vendor
+ * called EXPIRED (reported in dogfooding), with the Reconnect card in the conversation beside it.
  */
-function personalRow(connection: Connection): PluginConnection {
+export function personalRow(connection: Connection): PluginConnection {
   return {
     serverId: connection.appId,
     scope: connection.scope ?? "",
     connectedAt: connection.connectedAt,
     holder: "person",
+    revoked: connection.revoked,
     ...(connection.check === null
-      ? { revoked: connection.revoked }
+      ? {}
       : {
           verified: connection.check.verified,
           verifiedAt: connection.check.verifiedAt,

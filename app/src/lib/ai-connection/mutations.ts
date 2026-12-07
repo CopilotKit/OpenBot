@@ -1,4 +1,9 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  mutationOptions,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import type {
   AiConnection,
   AiConnectionEntry,
@@ -30,10 +35,16 @@ import {
 } from "@/lib/api/generated/models/models";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { desktopKeys } from "@/lib/desktop/queries";
+import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
+import { optimistically } from "@/lib/optimistic";
 import type { DescribedConnection } from "./describe";
 import { prepareAiConnection, settleAiConnection } from "./desktop";
-import { aiConnectionKeys, type ConnectionScope } from "./queries";
+import {
+  type AiConnections,
+  aiConnectionKeys,
+  type ConnectionScope,
+} from "./queries";
 
 const FALLBACK = "Couldn't change the AI connection. Try again.";
 
@@ -57,6 +68,14 @@ export type Connected = {
    * (connectAiConnection). Absent from a switch, which always makes it the one in use.
    */
   isDefault?: boolean;
+  /**
+   * The server's answer whole, which the write puts in the cache: the connection in use, the
+   * person's own with the server's verdicts, or the entry as listed. Screens read the fields above.
+   */
+  answer?:
+    | { current: AiConnection }
+    | { personal: PersonalAiConnection }
+    | { entry: AiConnectionEntry };
 };
 
 /**
@@ -101,7 +120,7 @@ export async function connectAi({
             : "OpenBot Desktop couldn't finish the switch.";
       }
     }
-    return { connection, desktopProblem };
+    return { connection, desktopProblem, answer: { current: connection } };
   } catch (error) {
     if (desktop) await settleBack();
     throw error;
@@ -125,32 +144,91 @@ async function settleBack() {
 }
 
 /**
- * The switch, for a dialog. On success the connection, the model catalogue (which provider's models
- * a person may pick) and every conversation's model choice are read again, since a pick the new
- * provider doesn't offer is now set aside.
+ * The switch, for a dialog. The server answers the connection now in use, which goes in the cache
+ * at once, so the dialog's Connected step and the row under it draw it in the frame the answer
+ * lands in. Behind them the model catalogue (which provider's models a person may pick), every
+ * conversation's model choice and the lists are read again, since a pick the new provider doesn't
+ * offer is now set aside.
  */
 export function connectAiMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (variables: ConnectVariables) => connectAi(variables),
-    onSuccess: () => invalidateAiConnection(queryClient),
+    onSuccess: ({ answer }) => {
+      const list = aiConnectionKeys.list("organization");
+      const first =
+        queryClient.getQueryData<AiConnections | null>(list)?.connections
+          .length === 0;
+      if (answer && "current" in answer)
+        queryClient.setQueryData(aiConnectionKeys.current, answer.current);
+      readAgain(queryClient, aiConnectionKeys.current);
+      /*
+       * Still waited for in one case: the first connection, made from the one row Settings draws
+       * while the list is empty. With one in it Settings draws the list instead, and the row and
+       * this dialog go with it; the answer names no entry to draw it from now. Waiting keeps the
+       * dialog from showing Connected and then vanishing.
+       */
+      if (first)
+        // The read readAgain started, not a second one.
+        return queryClient.refetchQueries(
+          { queryKey: list },
+          { cancelRefetch: false },
+        );
+    },
   });
 }
 
 /**
- * Every AI connection this page has read, and what follows from it. The person's own with
- * `refetchType: "all"`: the `_authed` gate reads it through `ensureQueryData`, which takes the
- * cache as it finds it, and nothing may be observing it while a person connects in onboarding.
+ * Every AI connection this page has read, and what follows from it, read again behind the screen
+ * (lib/in-background.ts): a write puts what its own answer says in the cache first, and the press
+ * never waits for a second round trip. `answered` is the read that answer filled in whole, left as
+ * it is.
+ *
+ * The person's own is read again even while nothing observes it (`refetchType: "all"`): a person
+ * connecting in onboarding has no screen on it. The `_authed` gate never takes it while it is out of
+ * date: `aiConnectionRequired` waits for this read (queries.ts).
  */
-function invalidateAiConnection(queryClient: QueryClient) {
-  return Promise.all([
+function readAgain(queryClient: QueryClient, answered?: QueryKey) {
+  const kept = answered ? hashKey(answered) : null;
+  const personal = hashKey(aiConnectionKeys.personal);
+  inBackground(
+    kept === personal
+      ? Promise.resolve()
+      : queryClient.invalidateQueries({
+          queryKey: aiConnectionKeys.personal,
+          exact: true,
+          refetchType: "all",
+        }),
     queryClient.invalidateQueries({
-      queryKey: aiConnectionKeys.personal,
-      refetchType: "all",
+      queryKey: aiConnectionKeys.all,
+      predicate: (query) => {
+        const at = hashKey(query.queryKey);
+        return at !== kept && at !== personal;
+      },
     }),
-    queryClient.invalidateQueries({ queryKey: aiConnectionKeys.all }),
     queryClient.invalidateQueries({ queryKey: modelKeys.all }),
     queryClient.invalidateQueries({ queryKey: desktopKeys.aiConnection }),
-  ]);
+  );
+}
+
+/** A list with `entry` as the server answered it: in its place when listed, else at the end. */
+function withEntry(
+  list: AiConnections | null | undefined,
+  entry: AiConnectionEntry,
+): AiConnections | null | undefined {
+  if (!list) return list;
+  const listed = list.connections.some((one) => one.id === entry.id);
+  const connections = listed
+    ? list.connections.map((one) => (one.id === entry.id ? entry : one))
+    : [...list.connections, entry];
+  return {
+    ...list,
+    // One default: the server's answer says this one is it, so no other is.
+    connections: entry.isDefault
+      ? connections.map((one) =>
+          one.id === entry.id ? one : { ...one, isDefault: false },
+        )
+      : connections,
+  };
 }
 
 /**
@@ -166,7 +244,11 @@ export function disconnectAiMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't disconnect the AI. Try again." },
       ),
-    onSuccess: () => invalidateAiConnection(queryClient),
+    // The answer is the connection as it now is: the row under the dialog says it at once.
+    onSuccess: (connection) => {
+      queryClient.setQueryData(aiConnectionKeys.current, connection);
+      readAgain(queryClient, aiConnectionKeys.current);
+    },
   });
 }
 
@@ -188,9 +270,21 @@ export function connectPersonalAiMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: PERSONAL_FALLBACK },
       );
-      return { connection: personal.connection, desktopProblem: null };
+      return {
+        connection: personal.connection,
+        desktopProblem: null,
+        answer: { personal },
+      };
     },
-    onSuccess: () => invalidateAiConnection(queryClient),
+    /*
+     * The answer is the person's whole AI connection with the server's verdicts (`uses`), which the
+     * `_authed` gate and onboarding's button read: in the cache before the press is done.
+     */
+    onSuccess: ({ answer }) => {
+      if (answer && "personal" in answer)
+        queryClient.setQueryData(aiConnectionKeys.personal, answer.personal);
+      readAgain(queryClient, aiConnectionKeys.personal);
+    },
   });
 }
 
@@ -207,7 +301,11 @@ export function removePersonalAiMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't remove your AI. Try again." },
       ),
-    onSuccess: () => invalidateAiConnection(queryClient),
+    // As connecting it: the answer, with the server's verdicts, is what the gate reads next.
+    onSuccess: (personal) => {
+      queryClient.setQueryData(aiConnectionKeys.personal, personal);
+      readAgain(queryClient, aiConnectionKeys.personal);
+    },
   });
 }
 
@@ -324,12 +422,18 @@ export function signInStepsFor(scope: ConnectionScope): SignInSteps {
 }
 
 /*
- * Several AI connections at once: connect one more, make one the default, remove one. Each reads
- * every AI connection again afterwards, with the models and every conversation's choice, since
- * which models a person may pick follows from them.
+ * Several AI connections at once: connect one more, make one the default, remove one. Each puts
+ * what the server answered in the list at once, then reads every AI connection again behind the
+ * screen, with the models and every conversation's choice, since which models a person may pick
+ * follows from them.
  */
 
-/** Connect one more AI connection beside the others (connectAiConnection). */
+/**
+ * Connect one more AI connection beside the others (connectAiConnection). The server's answer is
+ * the connection as saved (its id kept when it replaced one): in the list at once, so the chooser
+ * goes back to it with the check drawn. Whether the person's runs now have an AI (`uses`, which
+ * onboarding's button and the gate read) is the server's verdict, not in this answer: read again.
+ */
 export function addAiConnectionMutationOptions(
   queryClient: QueryClient,
   scope: ConnectionScope,
@@ -355,9 +459,17 @@ export function addAiConnectionMutationOptions(
         connection,
         desktopProblem: null,
         isDefault: connection.isDefault,
+        answer: { entry: connection },
       };
     },
-    onSuccess: () => invalidateAiConnection(queryClient),
+    onSuccess: ({ answer }) => {
+      if (answer && "entry" in answer)
+        queryClient.setQueryData<AiConnections | null>(
+          aiConnectionKeys.list(scope),
+          (list) => withEntry(list, answer.entry),
+        );
+      readAgain(queryClient);
+    },
   });
 }
 
@@ -412,15 +524,41 @@ async function makeDefault(
   }
 }
 
+/**
+ * Make default is a choice in place: the connection shows as the default from the press, dimmed
+ * while the server hasn't answered, and goes back with the server's sentence when it refuses
+ * (lib/optimistic.ts). Either way every AI connection is read again behind the screen once the last
+ * of these is settled: a refusal (409: the connection can't run now) also means the list read here
+ * is out of date.
+ */
 export function makeDefaultAiConnectionMutationOptions(
   queryClient: QueryClient,
   scope: ConnectionScope,
 ) {
+  const list = aiConnectionKeys.list(scope);
   return mutationOptions({
     mutationFn: (variables: MakeDefaultVariables) =>
       makeDefault(scope, variables),
-    // A refusal (409: the connection can't run now) also means the list read here is out of date.
-    onSettled: () => invalidateAiConnection(queryClient),
+    ...optimistically<MakeDefaultVariables, AiConnections | null>(queryClient, {
+      mutationKey: ["ai-connection", "make-default", scope],
+      queryKey: list,
+      apply: (shown, { entry }) =>
+        shown
+          ? {
+              ...shown,
+              connections: shown.connections.map((one) => ({
+                ...one,
+                isDefault: one.id === entry.id,
+              })),
+            }
+          : shown,
+      refresh: [aiConnectionKeys.all, modelKeys.all, desktopKeys.aiConnection],
+    }),
+    // The server's answer, the new default as it now is, over the guess.
+    onSuccess: (made) =>
+      queryClient.setQueryData<AiConnections | null>(list, (shown) =>
+        withEntry(shown, made),
+      ),
   });
 }
 
@@ -435,6 +573,11 @@ export type RemoveVariables = {
  * Remove one connection. The server makes the default move by itself only when a removal leaves
  * exactly one connection; with more left, the one the person chose to take over is made the default
  * first, and only then is this one removed.
+ *
+ * The row leaves the list when the server has removed it, never before: the answer says nothing
+ * more (204), so the list is that list without it, with the one made the default marked so, and
+ * everything else is read again behind the screen. A refusal reads it all again too, since the
+ * connection may be gone already.
  */
 export function removeAiConnectionMutationOptions(
   queryClient: QueryClient,
@@ -445,9 +588,10 @@ export function removeAiConnectionMutationOptions(
       id,
       nextDefault,
       desktop = false,
-    }: RemoveVariables): Promise<void> => {
-      if (nextDefault)
-        await makeDefault(scope, { entry: nextDefault, desktop });
+    }: RemoveVariables): Promise<AiConnectionEntry | null> => {
+      const made = nextDefault
+        ? await makeDefault(scope, { entry: nextDefault, desktop })
+        : null;
       const fallback = "Couldn't disconnect it. Try again.";
       if (scope === "organization")
         await removeAiConnection(
@@ -464,7 +608,21 @@ export function removeAiConnectionMutationOptions(
           { "Idempotency-Key": idempotencyKey() },
           { fallback },
         );
+      return made;
     },
-    onSettled: () => invalidateAiConnection(queryClient),
+    onSuccess: (made, { id }) =>
+      queryClient.setQueryData<AiConnections | null>(
+        aiConnectionKeys.list(scope),
+        (shown) => {
+          const left = shown
+            ? {
+                ...shown,
+                connections: shown.connections.filter((one) => one.id !== id),
+              }
+            : shown;
+          return made ? withEntry(left, made) : left;
+        },
+      ),
+    onSettled: () => readAgain(queryClient),
   });
 }

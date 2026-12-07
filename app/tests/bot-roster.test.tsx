@@ -16,8 +16,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { BotRoster } from "@/components/bots/bot-roster";
-import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
+import { createAgentMutationOptions } from "@/lib/agents/mutations";
+import { type AgentProfile, botPagesQueryOptions } from "@/lib/agents/queries";
 import type { BotAttention } from "@/lib/bot-lifecycle/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { approvalInboxResponse } from "./approvals-api";
@@ -93,6 +95,8 @@ function serving(
   hidden: AgentProfile[],
   attention: BotAttention[] = [],
   pageSize?: number,
+  /** Bots to a page of the Bots list; every Bot on one page when left out. */
+  listPageSize?: number,
 ) {
   requests.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -110,7 +114,11 @@ function serving(
     if (url.split("?")[0] === CONVERSATIONS_PATH)
       return Response.json({ conversations: [], nextCursor: null });
     return (
-      answerBotsList(input, init, { visible, hidden }) ??
+      answerBotsList(input, init, {
+        visible,
+        hidden,
+        ...(listPageSize === undefined ? {} : { pageSize: listPageSize }),
+      }) ??
       // Nothing waits on the person: the inbox is read, and is empty.
       approvalInboxResponse(input) ??
       Response.json({})
@@ -253,9 +261,10 @@ test("with nothing hidden there is no Hidden section", async () => {
   const view = draw();
   expect(await view.findByText("Mine")).toBeTruthy();
   await waitFor(() =>
-    expect(queryClient.getQueryState(agentKeys.list(true))?.status).toBe(
-      "success",
-    ),
+    expect(
+      queryClient.getQueryState(botPagesQueryOptions({ hidden: true }).queryKey)
+        ?.status,
+    ).toBe("success"),
   );
   expect(view.queryByText("Hidden")).toBeNull();
 });
@@ -271,19 +280,30 @@ test("a roster that never loaded says so, not that you have no Bots", async () =
 });
 
 test("a failed refetch keeps the roster it already had, not the error", async () => {
-  // A roster read long enough ago that the page reads it again as it opens.
-  queryClient.setQueryData(
-    agentKeys.list(false),
-    [bot({ id: "mine", name: "Mine" })],
-    { updatedAt: 0 },
+  // A roster read long enough ago that the page reads each section again as it opens.
+  const sections = (["pinned", "mine", "shared", "included"] as const).map(
+    (group) => botPagesQueryOptions({ group }).queryKey,
   );
+  for (const key of sections)
+    queryClient.setQueryData(
+      key,
+      {
+        pages: [
+          {
+            bots:
+              key === sections[1] ? [bot({ id: "mine", name: "Mine" })] : [],
+            nextCursor: null,
+          },
+        ],
+        pageParams: [""],
+      },
+      { updatedAt: 0 },
+    );
   global.fetch = (async () =>
     new Response(null, { status: 500 })) as unknown as typeof fetch;
   const view = draw();
   await waitFor(() =>
-    expect(queryClient.getQueryState(agentKeys.list(false))?.status).toBe(
-      "error",
-    ),
+    expect(queryClient.getQueryState(sections[1] ?? [])?.status).toBe("error"),
   );
   expect(view.getByText("Mine")).toBeTruthy();
   expect(
@@ -466,4 +486,146 @@ test("with every Bot hidden it doesn't claim there are none", async () => {
   expect(await view.findByText("No Bots on your list")).toBeTruthy();
   expect(view.queryByText("No Bots yet")).toBeNull();
   expect(view.getByText("Hidden")).toBeTruthy();
+});
+
+/*
+ * A PAGE AT A TIME. An organization that shares hundreds of Bots used to be read whole before the
+ * roster drew: every page of the list, a hundred at a time. Each section is read on its own now, its
+ * first page first, and says when it has more; a search asks the server.
+ */
+const sharedBots = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    bot({
+      id: `shared-${String(index).padStart(3, "0")}`,
+      name: `Shared ${String(index).padStart(3, "0")}`,
+      mine: false,
+      visibility: "public",
+    }),
+  );
+
+/** The Bots list requests the roster sent, by their query. */
+const listQueries = () =>
+  requests
+    .map((request) => new URL(request.split(" ")[1] ?? "", "http://x"))
+    .filter((url) => url.pathname === "/api/v2/organizations/default/bots")
+    .map((url) => url.searchParams);
+
+test("a long section draws its first page and reads the next only when asked", async () => {
+  serving(
+    [bot({ id: "mine", name: "Mine" }), ...sharedBots(30)],
+    [],
+    [],
+    undefined,
+    10,
+  );
+  const view = draw();
+  expect(await view.findByText("Shared 009")).toBeTruthy();
+  expect(view.queryByText("Shared 010")).toBeNull();
+  // Each section on its own, and never the whole list.
+  expect(
+    listQueries().every(
+      (query) => query.has("group") || query.get("hidden") === "true",
+    ),
+  ).toBe(true);
+  expect(listQueries().some((query) => query.has("cursor"))).toBe(false);
+
+  fireEvent.click(
+    view.getByRole("button", { name: "Show more Bots shared with you" }),
+  );
+  expect(await view.findByText("Shared 019")).toBeTruthy();
+  expect(view.queryByText("Shared 020")).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", { name: "Show more Bots shared with you" }),
+  );
+  expect(await view.findByText("Shared 029")).toBeTruthy();
+  // The last page is in: nothing more to offer.
+  await waitFor(() =>
+    expect(
+      view.queryByRole("button", { name: "Show more Bots shared with you" }),
+    ).toBeNull(),
+  );
+  // Yours, one Bot, never offered more.
+  expect(
+    view.queryByRole("button", { name: "Show more your Bots" }),
+  ).toBeNull();
+});
+
+test("a search asks the server and finds a Bot past the first page", async () => {
+  serving(
+    [...sharedBots(30), bot({ id: "needle", name: "Needle", mine: false })],
+    [bot({ id: "tucked", name: "Needle tucked away", hidden: true })],
+    [],
+    undefined,
+    10,
+  );
+  const view = draw();
+  const person = userEvent.setup({ document });
+  await view.findByText("Shared 000");
+  expect(view.queryByText("Needle")).toBeNull();
+  const box = () => view.getByRole("textbox", { name: "Search Bots" });
+  await person.type(box(), "needle");
+  expect(await view.findByText("Needle")).toBeTruthy();
+  // The hidden Bot it found, under Hidden, where a person who hid it looks.
+  expect(view.getByText("Needle tucked away")).toBeTruthy();
+  expect(headings(view)).toEqual(["Hidden"]);
+  expect(view.queryByText("Shared 000")).toBeNull();
+  expect(listQueries().some((query) => query.get("search") === "needle")).toBe(
+    true,
+  );
+
+  await person.clear(box());
+  await person.type(box(), "nobody by this name");
+  expect(await view.findByText("No matches")).toBeTruthy();
+
+  await person.tripleClick(box());
+  await person.keyboard("{Backspace}");
+  expect(await view.findByText("Shared 000")).toBeTruthy();
+});
+
+test("hidden Bots past a page say there are more, and show more when asked", async () => {
+  const tucked = Array.from({ length: 12 }, (_, index) =>
+    bot({ id: `tucked-${index}`, name: `Tucked ${index}`, hidden: true }),
+  );
+  serving([bot({ id: "mine", name: "Mine" })], tucked, [], undefined, 10);
+  const view = draw();
+  expect(
+    await view.findByText("More than 10 Bots you hid. Only your list changes."),
+  ).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Show hidden Bots" }));
+  expect(await view.findByText("Tucked 9")).toBeTruthy();
+  expect(view.queryByText("Tucked 10")).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Show more hidden Bots" }));
+  expect(await view.findByText("Tucked 11")).toBeTruthy();
+  expect(
+    await view.findByText("12 Bots you hid. Only your list changes."),
+  ).toBeTruthy();
+});
+
+/*
+ * A WRITE WITH THE ROSTER OPEN. The sections are read a page at a time, and a Bot write puts the
+ * server's answer into every list of Bots held. The page-at-a-time lists hold pages, not one array,
+ * and a write that treated them as an array threw, so a new Bot was never said to be ready.
+ */
+test("creating a Bot with the roster open puts it in the section's pages, and nothing breaks", async () => {
+  const made = bot({ id: "made", name: "Made just now" });
+  serving([bot({ id: "mine", name: "Mine" })], []);
+  const writes = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (
+      (init?.method ?? "GET").toUpperCase() === "POST" &&
+      new URL(String(input), "http://x").pathname ===
+        "/api/v2/organizations/default/bots"
+    )
+      return Response.json({ bot: made }, { status: 201 });
+    return writes(input, init);
+  }) as unknown as typeof fetch;
+  const view = draw();
+  expect(await view.findByText("Mine")).toBeTruthy();
+
+  const created = await queryClient
+    .getMutationCache()
+    .build(queryClient, createAgentMutationOptions(queryClient))
+    .execute({ name: "Made just now" } as never);
+  expect(created.id).toBe("made");
+  expect(view.getByText("Mine")).toBeTruthy();
 });

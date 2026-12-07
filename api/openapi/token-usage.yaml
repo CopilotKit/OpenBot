@@ -1,0 +1,476 @@
+# Token usage: how many tokens the organization's model calls used, by person, team, Bot or model,
+# over days, weeks or months, and the same as a CSV file. Counts only: nothing anybody wrote or any
+# model answered is kept with them, so none is ever answered here.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/token-usage:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Token usage]
+      operationId: getTokenUsage
+      summary: Read how many tokens were used
+      description: >-
+        Return how many tokens the organization's model calls used between
+        two days, both included: the totals, the totals for each day, week or
+        month (interval), and one page of groups (groupBy), largest first.
+        Every model call OpenBot made for a Bot is counted, and every run a
+        Bot reported its own usage for on AG-UI's RUN_FINISHED, the
+        organization's own Bots and the Bots people connected alike. A run is
+        never counted twice.
+
+
+        Days, weeks and months are UTC. A week starts on Monday. A period
+        that begins before from or ends after to holds only the days the
+        range includes.
+
+
+        Tokens are counted apart: inputTokens is the input that was neither
+        read from nor written to a prompt cache, cacheReadTokens and
+        cacheWriteTokens are the cached part, and outputTokens includes
+        reasoningTokens. totalTokens is input, cache read, cache write and
+        output added together. A count a provider did not report counts as
+        0, and unreportedRequests says how many requests reported nothing.
+
+
+        groupBy team counts a request in each team the person was in when it
+        was made, so a person in two teams counts in both, and the teams'
+        totals can add up to more than the organization's. A request whose
+        person was in no team is in the group whose key is null, and so is
+        a request with no person (OpenBot's own work), no Bot, or no model
+        named, under its grouping.
+
+
+        Each period holds the totals of the five largest groups over the
+        whole range (the first five of the first page) and otherTokens, the
+        rest of the period's groups added together. A missing cursor starts
+        at the largest group, and nextCursor null ends the list. A cursor
+        belongs to the filters that made it.
+
+
+        An administrator may read everybody's. Anybody else may read only
+        their own, by sending person=me; without it, they are refused.
+      security:
+        - webSession: []
+        - appOAuth: [token-usage:read]
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TokenUsageFrom'
+        - $ref: '#/components/parameters/TokenUsageTo'
+        - $ref: '#/components/parameters/TokenUsageInterval'
+        - $ref: '#/components/parameters/TokenUsageGroupBy'
+        - $ref: '#/components/parameters/TokenUsagePerson'
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: How many tokens were used.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenUsageReport'
+              examples:
+                byPerson:
+                  $ref: '#/components/examples/TokenUsageReportExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/token-usage/export:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Token usage]
+      operationId: exportTokenUsage
+      summary: Export token usage as CSV
+      description: >-
+        Return the same usage as getTokenUsage, for the same days, interval
+        and person, as one CSV file (RFC 4180): one row for each period,
+        person, Bot, provider, model and the teams the person was in, oldest
+        period first and the largest row first within a period. The file
+        holds at most 50,000 rows; when more match,
+        OpenBot-Export-Truncated says how many it holds, and narrowing the
+        days exports the rest. A cell a spreadsheet would run as a formula
+        starts with an apostrophe. An administrator may export everybody's.
+        Anybody else may export only their own, with person=me.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [token-usage:read]
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/TokenUsageFrom'
+        - $ref: '#/components/parameters/TokenUsageTo'
+        - $ref: '#/components/parameters/TokenUsageInterval'
+        - $ref: '#/components/parameters/TokenUsagePerson'
+      responses:
+        '200':
+          description: >-
+            The usage as CSV, one header row and one row per period, person,
+            Bot, provider, model and teams. The columns are periodStart,
+            personId, personName, personEmail, teams (the team names,
+            separated by semicolons), botId, botName, provider, model,
+            requests, inputTokens, cacheReadTokens, cacheWriteTokens,
+            outputTokens, reasoningTokens and totalTokens. A person, Bot,
+            provider or model that is not known is an empty cell.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Content-Disposition:
+              description: An attachment named after the days it holds.
+              schema:
+                type: string
+              example: attachment; filename="token-usage-2026-11-07-to-2026-12-06.csv"
+            OpenBot-Export-Truncated:
+              description: >-
+                Present only when more rows matched than the file holds: the
+                number of rows it holds.
+              schema:
+                type: integer
+                minimum: 1
+              example: 50000
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                periodStart,personId,personName,personEmail,teams,botId,botName,provider,model,requests,inputTokens,cacheReadTokens,cacheWriteTokens,outputTokens,reasoningTokens,totalTokens
+                2026-12-01,user_8f2c,Ada Lovelace,ada@example.com,Research; Platform,research-assistant,Research Assistant,anthropic,claude-sonnet-4-5,42,18200,96000,4100,12650,0,130950
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    TokenUsageFrom:
+      name: from
+      in: query
+      description: >-
+        The first day counted, UTC, as YYYY-MM-DD. Leaving it out counts the
+        30 days that end on to.
+      schema:
+        type: string
+        format: date
+      example: '2026-11-07'
+    TokenUsageTo:
+      name: to
+      in: query
+      description: >-
+        The last day counted, UTC, as YYYY-MM-DD: the whole day is included.
+        Leaving it out counts up to today. From and to may be at most 366
+        days apart, and to may not be before from.
+      schema:
+        type: string
+        format: date
+      example: '2026-12-06'
+    TokenUsageInterval:
+      name: interval
+      in: query
+      description: >-
+        How long each period is: a day, a week starting on Monday, or a
+        calendar month, all UTC.
+      schema:
+        type: string
+        enum: [day, week, month]
+        default: day
+    TokenUsageGroupBy:
+      name: groupBy
+      in: query
+      description: >-
+        What the groups are: each person, each team, each Bot or each model.
+      schema:
+        type: string
+        enum: [person, team, bot, model]
+        default: person
+    TokenUsagePerson:
+      name: person
+      in: query
+      description: >-
+        Count one person's usage only: me for the caller, or a person's id
+        (an administrator only). Leaving it out counts everybody's, which
+        only an administrator may read.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: me
+  schemas:
+    TokenCounts:
+      type: object
+      description: >-
+        How many tokens a set of requests used. A request is one model call,
+        or one Bot run that reported its own usage, for each model it used.
+      required:
+        - requests
+        - unreportedRequests
+        - inputTokens
+        - cacheReadTokens
+        - cacheWriteTokens
+        - outputTokens
+        - reasoningTokens
+        - totalTokens
+      properties:
+        requests:
+          type: integer
+          format: int64
+          minimum: 0
+          description: How many requests there were.
+        unreportedRequests:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            How many of them reported no token counts at all, such as a Bot
+            run whose Bot reported none.
+        inputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input tokens not read from or written to a prompt cache.
+        cacheReadTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input tokens read from a prompt cache.
+        cacheWriteTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input tokens written to a prompt cache.
+        outputTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Output tokens, reasoning included.
+        reasoningTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The part of the output tokens a model spent reasoning.
+        totalTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Input, cache read, cache write and output tokens added together.
+    TokenUsageGroupTotal:
+      type: object
+      description: One group's tokens in one period.
+      required:
+        - key
+        - totalTokens
+      properties:
+        key:
+          type: [string, 'null']
+          description: The group's key, as in groups.
+        totalTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Its total tokens in the period.
+    TokenUsagePeriod:
+      type: object
+      description: One day, week or month.
+      required:
+        - start
+        - totals
+        - groups
+        - otherTokens
+      properties:
+        start:
+          type: string
+          format: date
+          description: >-
+            The period's first day, UTC: the day, the Monday of the week, or
+            the first of the month, even where from is later.
+        totals:
+          $ref: '#/components/schemas/TokenCounts'
+        groups:
+          type: array
+          description: >-
+            The five largest groups over the whole range, in the order of
+            groups, each with its total tokens in this period, 0 included.
+          items:
+            $ref: '#/components/schemas/TokenUsageGroupTotal'
+        otherTokens:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            The total tokens of every other group in this period, added
+            together.
+    TokenUsageGroup:
+      type: object
+      description: One person, team, Bot or model, and the tokens it used.
+      required:
+        - key
+        - name
+        - people
+        - totals
+      properties:
+        key:
+          type: [string, 'null']
+          description: >-
+            The person's id, the team's id, the Bot's id or the model, as the
+            provider named it. Null: no person (OpenBot's own work), no team,
+            no Bot, or no model named.
+        name:
+          type: string
+          description: >-
+            What to call it: the person's name, the team's or Bot's name as
+            it is now, or the model. A person, team or Bot that is gone is
+            named by its key.
+        email:
+          type: [string, 'null']
+          description: The person's email, for a person who is still here. Null for anything else.
+        provider:
+          type: [string, 'null']
+          description: The model's provider, for a model a provider named. Null for anything else.
+        people:
+          type: integer
+          minimum: 0
+          description: How many people the group's requests were for.
+        totals:
+          $ref: '#/components/schemas/TokenCounts'
+    TokenUsageReport:
+      type: object
+      description: How many tokens were used between two days.
+      required:
+        - from
+        - to
+        - people
+        - totals
+        - periods
+        - groups
+        - nextCursor
+      properties:
+        from:
+          type: string
+          format: date
+          description: The first day counted.
+        to:
+          type: string
+          format: date
+          description: The last day counted.
+        people:
+          type: integer
+          minimum: 0
+          description: How many people used tokens in the range.
+        totals:
+          $ref: '#/components/schemas/TokenCounts'
+        periods:
+          type: array
+          description: Every day, week or month in the range, oldest first, empty ones included.
+          items:
+            $ref: '#/components/schemas/TokenUsagePeriod'
+        groups:
+          type: array
+          description: One page of groups, largest total first.
+          items:
+            $ref: '#/components/schemas/TokenUsageGroup'
+        nextCursor:
+          type: [string, 'null']
+          description: The next page of groups, or null after the last.
+  examples:
+    TokenUsageReportExample:
+      value:
+        from: '2026-12-01'
+        to: '2026-12-02'
+        people: 2
+        totals:
+          requests: 60
+          unreportedRequests: 1
+          inputTokens: 24000
+          cacheReadTokens: 120000
+          cacheWriteTokens: 6000
+          outputTokens: 18000
+          reasoningTokens: 2000
+          totalTokens: 168000
+        periods:
+          - start: '2026-12-01'
+            totals:
+              requests: 40
+              unreportedRequests: 1
+              inputTokens: 16000
+              cacheReadTokens: 80000
+              cacheWriteTokens: 4000
+              outputTokens: 12000
+              reasoningTokens: 1500
+              totalTokens: 112000
+            groups:
+              - { key: user_8f2c, totalTokens: 90000 }
+              - { key: user_19ab, totalTokens: 22000 }
+            otherTokens: 0
+          - start: '2026-12-02'
+            totals:
+              requests: 20
+              unreportedRequests: 0
+              inputTokens: 8000
+              cacheReadTokens: 40000
+              cacheWriteTokens: 2000
+              outputTokens: 6000
+              reasoningTokens: 500
+              totalTokens: 56000
+            groups:
+              - { key: user_8f2c, totalTokens: 40000 }
+              - { key: user_19ab, totalTokens: 16000 }
+            otherTokens: 0
+        groups:
+          - key: user_8f2c
+            name: Ada Lovelace
+            email: ada@example.com
+            provider: null
+            people: 1
+            totals:
+              requests: 45
+              unreportedRequests: 1
+              inputTokens: 18000
+              cacheReadTokens: 90000
+              cacheWriteTokens: 4500
+              outputTokens: 17500
+              reasoningTokens: 1500
+              totalTokens: 130000
+          - key: user_19ab
+            name: Grace Hopper
+            email: grace@example.com
+            provider: null
+            people: 1
+            totals:
+              requests: 15
+              unreportedRequests: 0
+              inputTokens: 6000
+              cacheReadTokens: 30000
+              cacheWriteTokens: 1500
+              outputTokens: 500
+              reasoningTokens: 500
+              totalTokens: 38000
+        nextCursor: null

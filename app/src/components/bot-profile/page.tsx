@@ -13,7 +13,6 @@ export function BotProfileRoutePage({ agentId }: { agentId: string }) {
   const toRoster = () => void navigate({ to: "/bots" });
   return (
     <PageShell
-      backButton={{ label: "Bots", linkProps: { to: "/bots" } }}
       // No description: the Bot's own role, under its orb just below, says what this page is about.
       title={agent.data?.name ?? "Bot"}
     >

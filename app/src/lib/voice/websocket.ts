@@ -1,5 +1,6 @@
 import { startVoiceCall } from "@/lib/api/generated/voice/voice";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { deferred } from "@/lib/older-browsers";
 import { decodePcm, encodePcm } from "./pcm";
 import type { ConnectVoice, VoiceEvent } from "./types";
 
@@ -36,7 +37,7 @@ export const connectWebSocket: ConnectVoice = async ({
   let interruptedResponse: string | undefined;
   const playing: Playing[] = [];
   const offsets = new Map<string, number>();
-  const ready = Promise.withResolvers<void>();
+  const ready = deferred<void>();
   void ready.promise.catch(() => undefined);
 
   const stopPlayback = () => {

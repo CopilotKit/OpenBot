@@ -241,7 +241,9 @@ def test_only_the_servers_own_system_messages_reach_the_system_prompt(sdk):
 
 def test_a_thread_over_the_budget_replays_its_newest_messages(sdk):
     """On main a warm worker's CLI compacted on its own. Replayed whole, a long thread would outgrow
-    the context window and fail every turn, which is worse than forgetting its oldest messages."""
+    the context window and fail every turn. Its oldest messages are condensed instead of dropped, as
+    Claude Code's compaction keeps the start of the work and its key decisions: each cut to its
+    start, the oldest and the newest of them kept when even that is too long."""
     turns = []
     for index in range(400):
         turns.append(("user", f"QUESTION_{index:03d} " + "q" * 2000))
@@ -256,17 +258,20 @@ def test_a_thread_over_the_budget_replays_its_newest_messages(sdk):
             prompt = sdk[-1].prompts[-1]
             assert "LATEST_QUESTION" in prompt
             assert "ANSWER_399" in prompt
-            # The person's first message stays; what follows it is what is left out.
-            assert "QUESTION_000" in prompt
-            assert "QUESTION_001" not in prompt
-            assert "ANSWER_000" not in prompt
+            # The person's first message stays whole; what follows it is condensed.
+            assert "QUESTION_000 " + "q" * 2000 in prompt
+            assert "QUESTION_001" in prompt and "ANSWER_000" in prompt
+            assert "QUESTION_001 " + "q" * 2000 not in prompt, "cut to its start"
+            assert "the rest of this message was cut to make room" in prompt
+            # Too many to keep even condensed: the oldest and newest are, the middle is counted.
+            assert "more lines like these were left out here" in prompt
             # Well inside the smallest window Claude Code runs at, 200K tokens, at the documented
             # 2.5 characters per token of the current tokenizer.
             assert len(prompt) < 200_000 * 2.5
             # And the Bot is told, before the history starts, that it is not the whole thread.
-            assert "not shown" in prompt
-            assert prompt.index("QUESTION_000") < prompt.index("not shown")
-            assert prompt.index("not shown") < prompt.index("QUESTION_399")
+            assert "condensed below" in prompt
+            assert prompt.index("QUESTION_000") < prompt.index("condensed below")
+            assert prompt.index("condensed below") < prompt.index("QUESTION_399")
         finally:
             await adapter.shutdown()
 
@@ -302,7 +307,9 @@ def test_the_bound_never_separates_a_tool_call_from_its_result(sdk):
             assert "AFTER_TOOL" in prompt
             assert "RESULT_BIG" not in prompt
             assert "call-big" not in prompt
-            assert "TOOL_QUESTION" not in prompt
+            # Left out of the replay, condensed: the words stay, the call is only named.
+            assert "TOOL_QUESTION" in prompt
+            assert '"called": "lookup"' in prompt
             assert "OLD_QUESTION" in prompt, "the person's first message is always replayed"
             assert "not shown" in prompt
         finally:
@@ -339,8 +346,9 @@ def test_the_bound_keeps_everything_from_the_latest_user_message_on(sdk):
             for kept in ("LATEST_QUESTION", "call-tail", "TAIL_RESULT", "TAIL_ANSWER"):
                 assert kept in prompt
             assert "OLD_QUESTION" in prompt, "the person's first message is always replayed"
-            assert "OLD_ANSWER" not in prompt
-            assert "not shown" in prompt
+            # Left out of the replay whole, but what the Bot said is kept, condensed.
+            assert '{"role": "assistant", "content": "OLD_ANSWER"}' in prompt
+            assert "condensed below" in prompt
         finally:
             await adapter.shutdown()
 

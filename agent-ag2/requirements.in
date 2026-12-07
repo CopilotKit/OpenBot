@@ -1,0 +1,9 @@
+# The packages this Bot asks for. requirements.txt is this file compiled, every package at one
+# version with its hashes, and is all the image and CI install, so nothing PyPI releases reaches
+# either until the lock is compiled again: scripts/python-locks.sh agent-ag2
+# 1.3.2 is the first release this harness is checked on with both OpenAICompletionsConfig and
+# OpenAIResponsesConfig, which src/main.py names explicitly.
+ag2[ag-ui,anthropic,openai]>=1.3.2
+fastapi
+python-multipart
+uvicorn[standard]

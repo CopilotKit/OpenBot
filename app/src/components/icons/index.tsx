@@ -116,6 +116,7 @@ import {
   HierarchySquare02Icon,
   HistoryIcon,
   Home01Icon,
+  HtmlFile01Icon,
   IdIcon,
   Image01Icon,
   ImageOffIcon,
@@ -475,6 +476,7 @@ export const IconFiles = defineIcon("files", Files01Icon);
 export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconFileTypeCsv = defineIcon("file-type-csv", Csv01Icon);
 export const IconFileTypeDocx = defineIcon("file-type-docx", Doc01Icon);
+export const IconFileTypeHtml = defineIcon("file-type-html", HtmlFile01Icon);
 export const IconFileTypePdf = defineIcon("file-type-pdf", Pdf01Icon);
 export const IconFileTypePpt = defineIcon("file-type-ppt", Ppt01Icon);
 export const IconFileTypeXls = defineIcon("file-type-xls", Xls01Icon);

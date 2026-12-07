@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { everyPage } from "@/lib/api/every-page";
-import { listSkills } from "@/lib/api/generated/skills/skills";
 import type { Skill as ApiSkill } from "@/lib/api/generated/model";
+import { listSkills } from "@/lib/api/generated/skills/skills";
 import { organizationId } from "@/lib/api/request";
 
 /**
@@ -46,7 +46,7 @@ export const skillKeys = {
 };
 
 /** One skill in the shape the screens read. */
-function skillRecord(skill: ApiSkill): Skill {
+export function skillRecord(skill: ApiSkill): Skill {
   return {
     id: skill.slug,
     slug: skill.slug,

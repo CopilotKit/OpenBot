@@ -252,7 +252,17 @@ async function drawn(tab: Page) {
       });
     return {
       outlines,
-      ground: rgb(getComputedStyle(ground).fill),
+      // The ground is the sweep's gradient: its first color, where the orb begins.
+      ground: rgb(
+        (() => {
+          const fill = getComputedStyle(ground).fill;
+          const id = /url\("?#([^")]+)"?\)/.exec(fill)?.[1];
+          const stop = id
+            ? document.getElementById(id)?.querySelector("stop")
+            : null;
+          return stop ? getComputedStyle(stop).stopColor : fill;
+        })(),
+      ),
       halo:
         Number(shown.opacity) *
         Math.abs(lightness(shown.backgroundColor) - lightness(page)),

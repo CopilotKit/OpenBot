@@ -12,6 +12,7 @@ import { AppState, View } from "react-native";
 import { OnboardingFlow } from "./onboarding/flow";
 import { TermsStep } from "./onboarding/terms";
 import {
+  askAgainAfter,
   needsOnboarding,
   nextSetupStep,
   type SetupFacts,
@@ -68,6 +69,13 @@ export function useSetupGate(
       subscription.remove();
     };
   }, [signedIn, person, check]);
+  // Refused as too many: asked again once the server's wait is over, without the person pressing anything.
+  useEffect(() => {
+    const after = facts ? askAgainAfter(facts) : null;
+    if (after === null) return;
+    const timer = setTimeout(() => void check(), after);
+    return () => clearTimeout(timer);
+  }, [facts, check]);
   return {
     signedIn,
     facts,

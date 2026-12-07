@@ -23,7 +23,7 @@ import type * as React from "react";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { PluginToolPage } from "@/components/manage/plugin-tool-page";
-import { agentKeys } from "@/lib/agents/queries";
+import type { Bot } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
 import {
@@ -36,7 +36,7 @@ import {
   type TodayCatalogueItem,
   type TodayServer,
 } from "./apps-api";
-import { settleReactWork } from "./settle-react-work";
+import { answerBotsPage, listedBot } from "./bots-list-server";
 import {
   connectionPage,
   disconnectionResponse,
@@ -45,6 +45,7 @@ import {
   startResponse,
   type TodayConnection,
 } from "./connections-api";
+import { settleReactWork } from "./settle-react-work";
 
 beforeAll(() => GlobalRegistrator.register());
 afterEach(cleanup);
@@ -118,6 +119,8 @@ const exaServer: TodayServer = {
  */
 const writes: string[] = [];
 let servers: TodayServer[] = [];
+/** The Bots listBots answers with, a page at a time. */
+let bots: Bot[] = [];
 /** Your accounts, as listConnections answers them. A disconnect empties it. */
 let connections: TodayConnection[] = [];
 const originalFetch = global.fetch;
@@ -127,6 +130,9 @@ beforeEach(() => {
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0];
+      // listBots and readBots (a POST that writes nothing) are reads.
+      const listed = answerBotsPage(input, init, bots);
+      if (listed) return listed;
       if (init?.method && init.method !== "GET") {
         writes.push(`${init.method} ${path}`);
         if (init.method === "POST" && path === APPS_PATH) {
@@ -162,9 +168,10 @@ function draw(
   drawn: TodayServer[],
   pluginKey = "notion",
   page: () => React.ReactNode = () => <PluginPage pluginKey={pluginKey} />,
-  bots: unknown[] = [],
+  listed: Bot[] = [],
 ) {
   servers = drawn;
+  bots = listed;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -176,8 +183,6 @@ function draw(
   });
   seedAppReads(client, pageWith(drawn));
   client.setQueryData(pluginKeys.connections(), { connections: [] });
-  client.setQueryData(agentKeys.list(false), bots);
-  client.setQueryData(agentKeys.list(true), bots);
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
@@ -460,8 +465,7 @@ function drawAtConnections(drawn: TodayServer[], pluginKey: string) {
   });
   seedAppReads(client, pageWith(drawn));
   client.setQueryData(pluginKeys.connections(), { connections });
-  client.setQueryData(agentKeys.list(false), []);
-  client.setQueryData(agentKeys.list(true), []);
+  bots = [];
   const root = createRootRoute({ component: Outlet });
   const list = createRoute({
     getParentRoute: () => root,
@@ -571,12 +575,14 @@ test("Routines' tool and per-Bot pages say always on, rather than offer a switch
       },
     ],
   } as TodayServer;
-  const bots = [{ id: "bot-1", name: "Expenses", hidden: false }];
+  const expenses = [
+    listedBot("bot-1", { name: "Expenses", mine: true, withheld: false }),
+  ];
   for (const page of [
     () => <PluginToolPage pluginKey="routines" toolName="schedule" />,
     () => <PluginBotPage agentId="bot-1" pluginKey="routines" />,
   ]) {
-    const view = draw("team", [routines], "routines", page, bots);
+    const view = draw("team", [routines], "routines", page, expenses);
     expect(await view.findByText("Always on")).toBeTruthy();
     expect(view.queryByRole("switch")).toBeNull();
     cleanup();

@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # Adding full-ci must start the full replacement run on the same commit.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
   # The merge queue: main's merge queue builds each pull request on top of main and the pull
@@ -18,11 +20,11 @@ on:
 permissions:
   contents: read
 
-# The newest push on a pull request wins. Every commit on main keeps its own run, for the badge and
-# for the release: publishing a release relies on main's CI having passed on the commit the release
-# PR merged onto (scripts/release-ci-gate.ts). In one group, a push landing while another commit's
-# run was in progress replaced the pending run of the commit before it, and that commit never got a
-# result.
+# The newest run on a pull request wins. Every commit on main keeps its own run, for the badge and
+# for the release: publishing a release relies on main's CI having passed on a commit whose tree
+# differs from the release's only in what it runs again (scripts/release-ci-gate.ts). In one group,
+# a push landing while another commit's run was in progress replaced the pending run of the commit
+# before it, and that commit never got a result.
 #
 # `github.workflow` keeps the release's own call of these checks out of main's group. A called
 # workflow sees its caller's context, so without it Publish release's checks shared
@@ -34,12 +36,15 @@ permissions:
 # GitHub drops from the group's one pending slot is re-run later by Contributor CI
 # (scripts/contributor-ci.ts), which also pauses fork runs while CopilotKit's are waiting.
 #
-# Only a pull request's own push cancels. The release's call of these checks runs with the release
-# push's context, a push to main or to a release branch, and is never cancelled by the next one
-# (scripts/workflow-concurrency.test.ts).
+# A pull request's newer push, or the `full-ci` label, starts a replacement run. Any other label waits
+# for the run in progress instead of cancelling it: once that run is done, the waiting run finds every
+# check it passed on the same commit, skips them, and takes a minute. A label run cannot simply skip
+# everything up front: a skipped `verify` counts as passing, and could turn a failing pull request
+# green. The release's call runs with the release push's context, a push to main or to a release
+# branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') }}
 
 # Runners. The checks run on the 16-core larger runners (org runner group openbot-larger, billed per
 # minute) for main, releases and pull requests from this repository: the standard runners are shared
@@ -51,11 +56,13 @@ concurrency:
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
-  # files alone run just those tests, docs alone run only the tests that name them, and a release PR
+  # files alone run just those tests (removing one reruns the suite's count floor), docs alone run
+  # only the tests that name them, and a release PR
   # of only the release files runs the checks publishing re-runs on it. main's run of a commit the
   # merge queue merged skips the checks the queue's run already passed on that same commit, and runs
-  # only `component dockerfile` and any job whose cache key the push changed, which write the caches
-  # pull requests read. A merge group is decided like a pull request, from main's history and the
+  # only `component dockerfile`, any job whose cache key the push changed, and startup when the queue
+  # ran Windows but omitted macOS. The first two write caches pull requests read. A merge group is
+  # decided like a pull request, from main's history and the
   # queued pull request's: a job runs unless nothing it reads changed since it passed on one of them.
   # A push to main the queue did not pass, the release's own call of these checks and a pull request
   # labelled `full-ci` (in its own runs and in the queue) run everything. CHANGELOG.md is never a
@@ -72,7 +79,11 @@ jobs:
       # To read which jobs passed on the commits this one sits on, and to cancel this run at its
       # first failure (.github/actions/stop-on-failure).
       actions: write
+      # To read the tests set aside (the open flaky-test issues), once for the whole run.
+      issues: read
     outputs:
+      # The tests set aside, as JSON, for every test job's flaky-tests-quarantine step.
+      flaky_tests: ${{ steps.flaky.outputs.list }}
       static: ${{ steps.decide.outputs.static }}
       api: ${{ steps.decide.outputs.api }}
       mobile: ${{ steps.decide.outputs.mobile }}
@@ -100,6 +111,19 @@ jobs:
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
           filter: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'blob:none' || '' }}
+      # The run API names the PR head, while these jobs test its merge with main. Keep the actual
+      # checkout commit so a later merge group compares against the tree the jobs really tested.
+      - name: Record the tested checkout
+        if: github.event_name == 'pull_request'
+        run: git rev-parse HEAD > "$RUNNER_TEMP/ci-tested-tree.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          # Re-running only a failed check retains changes' original proof artifact.
+          name: ci-tested-tree-${{ github.run_id }}
+          path: ${{ runner.temp }}/ci-tested-tree.txt
+          retention-days: 14
+          overwrite: true
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.3
@@ -111,6 +135,17 @@ jobs:
           # main's own run of the same push.
           WORKFLOW_NAME: ${{ github.workflow }}
         run: bun scripts/ci-changes.ts ci
+      # The tests set aside, read here once for the run with one request, and handed to each test
+      # job, whose steps hold no token (scripts/flaky-tests.ts). A read that fails, a rate limit
+      # included, sets nothing aside with a warning and never fails this job.
+      - id: flaky
+        name: The tests set aside
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          list="$RUNNER_TEMP/flaky-tests-quarantine.json"
+          bun scripts/flaky-tests.ts quarantine "$list" || echo '{"tests":{},"error":"the read did not finish"}' > "$list"
+          echo "list=$(cat "$list")" >> "$GITHUB_OUTPUT"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -141,6 +176,11 @@ jobs:
       - run: bun run format:check
       - run: bun run lint
       - run: bun run typecheck
+      # Desktop is not a root workspace; its test files still belong to its TypeScript project.
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - run: bun run typecheck
+        working-directory: desktop
       - name: Desktop version tracks the release version
         run: bun desktop/scripts/desktop-version.ts check
       # What each recorded OpenBot Desktop launch hands Compose, read with this tree's
@@ -432,6 +472,11 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
+      # The tests set aside, as `changes` read them for the run, written where the test steps read
+      # them; they hold no token (.github/actions/flaky-tests-quarantine). As in every test job.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       # The app's real-browser tests: a running step's words
       # under reduced motion, where onboarding's Back lands beside the Mac window's buttons, the name
       # step's orb drawn whole under the step dashes, onboarding's reels playing each scene on their
@@ -475,6 +520,9 @@ jobs:
       # onboarding frame reads the generated app config, which `bun test` alone doesn't write (the
       # test script's pretest does).
       - run: bun run generate:app-config
+      # Under scripts/flaky-tests.ts, like every real-browser list and the suite's shards: a test
+      # that fails runs once more, one that then passes is flaky and named in the run's notes, and a
+      # test set aside (an open flaky-test issue) still runs but does not fail the job.
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
@@ -483,9 +531,13 @@ jobs:
             app/tests/admin-people-remove-layout.test.tsx
             app/tests/admin-providers-connection.test.tsx
             app/tests/ai-connection-dialog.test.tsx
+            app/tests/audit-approval-trace-layout.test.tsx
+            app/tests/audit-bot-work-layout.test.tsx
+            app/tests/audit-change-outcome-layout.test.tsx
             app/tests/audit-computer-limit-layout.test.tsx
             app/tests/bot-orb-one-color.test.tsx
             app/tests/bot-screen-record-layout.test.tsx
+            app/tests/boundaries-screens-layout.test.tsx
             app/tests/checkbox-contrast.test.tsx
             app/tests/compact-avatar-layout.test.tsx
             app/tests/composer-dictation-notice-layout.test.tsx
@@ -498,6 +550,7 @@ jobs:
             app/tests/generated-image-browser.test.tsx
             app/tests/large-picture-tile.test.tsx
             app/tests/maths-rendering.test.tsx
+            app/tests/memory-card-layout.test.tsx
             app/tests/model-picker-phone-layout.test.tsx
             app/tests/needs-you-board-layout.test.tsx
             app/tests/onboarding-orb-room.test.tsx
@@ -519,12 +572,13 @@ jobs:
             extension/tests/idle-worker.browser.test.ts
             extension/tests/recording-mark.browser.test.ts
           )
+          bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel "${files[@]}"
+            bun test --parallel --retry=1 "${files[@]}"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -559,12 +613,16 @@ jobs:
   # signed-in gate says the hold, never terms to agree to. And a Bot's screen on a display of two
   # device pixels to one, told to the computer at that size and drawn as sharp, with a click on it
   # still landing where it is seen. And a conversation with a Bot started from under it in the
-  # Bots panel. And a Bot's table of links, downloaded as Markdown and as CSV with its links, and
+  # Bots panel, and a Bot waiting on the person shown there by two arcs of its own color at its
+  # orb's upper right, clear of the orb and standing out on an orb of every color in light and
+  # dark. And a Bot's table of links, downloaded as Markdown and as CSV with its links, and
   # looking exactly as Streamdown's own table. And a conversation's row in the Conversations and
   # Bots panels saying Working for as long as its Bot works, through a read of every query and
   # while a task it handed out works on. And Return in the message box starting a new line on a
   # phone's touch keyboard while a computer's Enter still sends, never on the Enter that confirms
-  # a composed character. And a Bot's instructions at 5000 characters, held whole by its Setup
+  # a composed character. And every key typed in the message box landing where it was typed, the
+  # caret after it, on Home, in a conversation and in a group, idle, while a Bot's answer streams
+  # in, straight after Send, and with a kept draft put back. And a Bot's instructions at 5000 characters, held whole by its Setup
   # page and the New Bot sheet, and a 5001st refused in view. And push notifications in this
   # browser, turned on and off in Settings and saved through the API, a push shown by the service
   # worker and a click on it opening its conversation, and on an iPhone in Safari the Home Screen
@@ -594,6 +652,10 @@ jobs:
   # to be unavailable.
   # And an artifact a sign-in may not see said as the sign-in's on its card and on the Artifacts
   # page, never as deleted, which only an artifact not found is.
+  # And going back to a conversation sent only what is new of its thread, against a gateway that
+  # resumes, one that replays it all and one that cannot find the place; and back in one whose Bot
+  # is still running a command, the command reading as running from the first frame, never
+  # interrupted.
   # And that what is already drawn does not move: Home's heading and box when the page finishes
   # loading, and the app's frame drawn while the sign-in checks run when the page behind it
   # arrives.
@@ -617,11 +679,21 @@ jobs:
   # And Report a bug, Your bug reports and Admin's Bug reports, wide and on a phone, light and dark,
   # held against Add credential and the Vault: a file taken, one refused, the report saved.
   # And the account menu with OpenBot on this computer saying so in place of the stand-in email,
-  # and its Connect to an OpenBot opening Settings → Computer at Connection. In the image, as above:
+  # and its Connect to an OpenBot opening Settings → Computer at Connection.
+  # And an error made in a same-origin frame reported as itself, never "A object was thrown", and
+  # on a page Cloudflare wrote its script into, Cloudflare's own errors left out while OpenBot's
+  # own Trusted Types refusals are still reported.
+  # And the booking calendar and a Mermaid diagram when WebKit can't read a canvas's pixel back
+  # (`getImageData` throwing `InvalidStateError`): the calendar in Calendly's own colours rather
+  # than the error screen, the diagram drawn in its default colours. In the image, as above:
   # WebKit's system packages are about 94 MB, which took nine minutes from the mirror on a slow day.
   #
+  # Each shard runs twice, once per engine: OPENBOT_APP_ENGINES names one, and every file opens only
+  # the engines it names (app/tests/browser-engines.ts). A file that only ever runs in Chromium skips
+  # itself in the WebKit leg, so no file runs the same browser twice (scripts/ci-changes.test.ts).
+  #
   # The files run side by side, like the Chromium list's, but eight at a time rather than a worker
-  # per core: each file opens Chromium and WebKit, and sixteen workers' 32 browsers on 16 cores
+  # per core: each file used to open Chromium and WebKit, and sixteen workers' 32 browsers on 16 cores
   # starved the tests that wait on a clock (a hold's Retry-After, a menu's load). This job began
   # with one file and ran its list one file after another; by 24 November it held 30 files in two
   # engines each, took 35 minutes and was the whole length of a run. Add a new file to this one
@@ -638,15 +710,21 @@ jobs:
   #
   # In shards, one runner each, as the suite is: one job took 16 to 17 minutes before the browser tests
   # no job had ever named were added, and every file is still named here once. `bun test --shard`
-  # deals the sorted list out in turn. A run is as long as its slowest shard, and a shard as long as
-  # its slowest file: artifacts-screens, about 11 minutes.
+  # cuts the list by each file's recorded duration in that engine (scripts/browser-timings/), so the
+  # shards take about as long as each other, and each worker starts its slowest file first. Each
+  # shard writes what its files took over the record, kept as an artifact for refreshing it
+  # (scripts/browser-timings.ts). A shard is still as long as its slowest file, so no file should
+  # take more than a few minutes in one engine: artifacts-screens took 11 and set every run's length
+  # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
-    name: app (real browser, WebKit) (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+    name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 3)
     needs: changes
     strategy:
-      # Every shard runs to the end, so one red run names every failing test, as the suite's do.
+      # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
+      # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
       fail-fast: false
       matrix:
+        engine: [Chromium, WebKit]
         shard: [1, 2, 3]
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit). A merge group and main run it every time.
@@ -662,7 +740,9 @@ jobs:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
       TEST_WORKERS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '2' || '8' }}
       TEST_TIMEOUT_MS: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '15000' || '5000' }}
-      TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      # Three shards per engine; strategy.job-total counts all six engine/shard jobs.
+      TEST_SHARD: ${{ matrix.shard }}/3
+      BROWSER_ENGINE: ${{ matrix.engine == 'WebKit' && 'webkit' || 'chromium' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -672,73 +752,113 @@ jobs:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
             app/tests/admin-notion-one-press-layout.test.tsx
             app/tests/admin-path-layout.test.tsx
             app/tests/admin-request-notify-layout.test.tsx
+            app/tests/admin-switches-at-once-browser.test.tsx
+            app/tests/agent-orb-zoom.test.tsx
+            app/tests/ai-connection-at-once-browser.test.tsx
             app/tests/another-account-layout.test.tsx
+            app/tests/app-access-press.test.tsx
+            app/tests/app-account-presses-browser.test.tsx
+            app/tests/app-error-reporting-browser.test.ts
             app/tests/app-frame-skeleton-still.test.tsx
+            app/tests/app-grant-switch-browser.test.tsx
+            app/tests/approval-answer-carries-on-browser.test.tsx
             app/tests/approval-answered-layout.test.tsx
+            app/tests/approval-card-reads-edits.test.tsx
+            app/tests/approval-card-says-what-and-where.test.tsx
             app/tests/approval-left-carry-on-browser.test.tsx
             app/tests/approval-rules-layout.test.tsx
+            app/tests/approvals-at-once-browser.test.tsx
             app/tests/artifact-bridge-browser.test.ts
             app/tests/artifact-collab-browser.test.tsx
             app/tests/artifact-error-notice-layout.test.tsx
             app/tests/artifact-events-socket.test.ts
             app/tests/artifact-kinds-browser.test.tsx
+            app/tests/artifact-page-storage-browser.test.ts
             app/tests/artifact-sharing-screens-layout.test.tsx
             app/tests/artifact-sign-in-refusal-browser.test.tsx
             app/tests/artifact-tool-cards-browser.test.tsx
             app/tests/artifacts-kit.test.ts
+            app/tests/artifacts-screens-layout-1.test.tsx
+            app/tests/artifacts-screens-layout-2.test.tsx
+            app/tests/artifacts-screens-layout-3.test.tsx
+            app/tests/artifacts-screens-layout-4.test.tsx
             app/tests/artifacts-screens.test.tsx
             app/tests/board-row-layout.test.tsx
+            app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
+            app/tests/bot-sharing-teams-layout.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
+            app/tests/bots-panel-waiting-arcs.test.tsx
             app/tests/browse-apps-pages.test.tsx
             app/tests/browse-steps-layout.test.tsx
             app/tests/bug-reports-layout.test.tsx
+            app/tests/canvas-colour-read.test.tsx
             app/tests/carry-on-carried-turn-browser.test.tsx
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
+            app/tests/composer-dictate-again.test.tsx
+            app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
+            app/tests/composer-keeps-every-key-browser.test.tsx
             app/tests/composer-send-while-dictating.test.tsx
             app/tests/composer-touch-return.test.tsx
             app/tests/computer-panel-phone-layout.test.tsx
             app/tests/computer-starting-browser.test.tsx
+            app/tests/computers-press-at-once-browser.test.tsx
             app/tests/connected-bot-mistakes-layout.test.tsx
             app/tests/conversation-access-ended.test.tsx
             app/tests/conversation-allowances-layout.test.tsx
             app/tests/conversation-kept-browser.test.tsx
             app/tests/conversation-reopen-end.test.tsx
             app/tests/conversation-reply-toolbar-layout.test.tsx
+            app/tests/conversation-resume.test.tsx
+            app/tests/conversation-return-running.test.tsx
             app/tests/conversation-switch.test.tsx
             app/tests/delete-account-layout.test.tsx
+            app/tests/desktop-versions.test.tsx
             app/tests/desktop-window-sign-in.test.tsx
+            app/tests/failed-send-alone-browser.test.tsx
+            app/tests/failed-send-browser.test.tsx
             app/tests/finished-run-no-stopped-notice-browser.test.tsx
             app/tests/first-message-thinking.test.tsx
             app/tests/free-runs-heads-up-layout.test.tsx
             app/tests/group-conversation-gutter.test.tsx
+            app/tests/group-people-at-once-browser.test.tsx
             app/tests/hand-back-row-layout.test.tsx
             app/tests/home-holds-still.test.tsx
             app/tests/home-no-answer.test.tsx
+            app/tests/home-screen-connect-browser.test.tsx
+            app/tests/long-conversation-browser.test.tsx
             app/tests/long-names-layout.test.tsx
             app/tests/long-turn-reopen.test.tsx
+            app/tests/make-artifact-browser.test.tsx
             app/tests/member-rows-long-names.test.tsx
+            app/tests/model-picker-touch.test.tsx
             app/tests/move-to-cloud-settings.test.tsx
             app/tests/moved-apps-reconnect.test.tsx
             app/tests/moved-elsewhere.test.tsx
             app/tests/name-the-admins-layout.test.tsx
             app/tests/new-conversation-picked-model.test.tsx
+            app/tests/offer-model-choice-card-layout.test.tsx
             app/tests/offline-conversation-layout.test.tsx
+            app/tests/older-safari-build.test.ts
             app/tests/one-press-connect-layout.test.tsx
             app/tests/organization-held-actions.test.tsx
             app/tests/organization-held-recovery.test.tsx
@@ -749,72 +869,105 @@ jobs:
             app/tests/organization-unavailable-admin-pages.test.tsx
             app/tests/organization-unavailable-chat.test.tsx
             app/tests/organization-unavailable-pages.test.tsx
+            app/tests/own-row-presses-browser.test.tsx
+            app/tests/people-at-once-browser.test.tsx
             app/tests/people-lists.test.tsx
             app/tests/plan-notices-layout.test.tsx
+            app/tests/presses-at-once-browser.test.tsx
             app/tests/question-answer-prompt-browser.test.tsx
             app/tests/queue-send-now-layout.test.tsx
+            app/tests/queued-send-busy-browser.test.tsx
+            app/tests/queued-send-locked-browser.test.tsx
             app/tests/reached-as-the-person-browser.test.tsx
+            app/tests/reconnecting-line-layout.test.tsx
+            app/tests/recovered-step-issues-browser.test.tsx
+            app/tests/refusals-said-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
+            app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
+            app/tests/run-refused-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
             app/tests/select-long-names-layout.test.tsx
             app/tests/select-scrolls-layout.test.tsx
             app/tests/self-contained-account-menu.test.tsx
+            app/tests/send-paints-at-once-browser.test.tsx
             app/tests/service-terms.test.tsx
+            app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
             app/tests/sidebar-current-row.test.tsx
+            app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx
             app/tests/sidebar-zoom-drag.test.tsx
+            app/tests/sign-in-app-disconnect-layout.test.tsx
             app/tests/sign-in-reconnect-layout.test.tsx
             app/tests/sign-in-returns-there.test.tsx
             app/tests/sign-in-with-apple-layout.test.tsx
             app/tests/slider-look.test.tsx
+            app/tests/staging-icon-browser.test.ts
             app/tests/stay-signed-in-browser.test.tsx
             app/tests/step-rows-layout.test.tsx
             app/tests/stopped-command-layout.test.tsx
             app/tests/stopped-turn-dismiss-browser.test.tsx
+            app/tests/stopped-turn-return-browser.test.tsx
             app/tests/strip-version-layout.test.tsx
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
+            app/tests/teams-presses-at-once-browser.test.tsx
+            app/tests/token-usage-screens-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts
             app/tests/trusted-types.test.ts
+            app/tests/upload-in-parts-browser.test.tsx
+            app/tests/vault-delete-at-once-browser.test.tsx
             app/tests/web-push-browser.test.tsx
             app/tests/what-if-handle-browser.test.tsx
             app/tests/work-folded-layout.test.tsx
             app/tests/workspace-snapshots-layout.test.tsx
+            app/tests/writes-answer-at-once-browser.test.tsx
           )
+          bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
-            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=chromium,webkit \
+            --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES="$BROWSER_ENGINE" \
             "$PLAYWRIGHT_IMAGE" \
-            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" --shard="$TEST_SHARD" "${files[@]}"
+            bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" --retry=1 --shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings "${files[@]}"
+      # This shard's own durations, which the run wrote over the engine's record: download every
+      # shard's and merge them to refresh it (scripts/browser-timings.ts).
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-timings-${{ env.BROWSER_ENGINE }}-${{ matrix.shard }}
+          path: scripts/browser-timings/${{ env.BROWSER_ENGINE }}.json
+          retention-days: 14
+          if-no-files-found: ignore
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
-      - if: matrix.shard == 1
+      - if: matrix.engine == 'WebKit' && matrix.shard == 1
         run: |
+          bun scripts/flaky-tests.ts run -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINES=webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test app/tests/connect-your-ai.test.tsx -t "copies with one press"
+            bun test --retry=1 app/tests/connect-your-ai.test.tsx -t "copies with one press"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
 
   # The desktop setup window's, for the same reason as the list above: the AI step's form holding
   # still while the install behind it comes and goes. It bundles the window from the desktop's own
-  # dependencies. One file, so it is its own job rather than one of the list's workers. In the
-  # image, as above.
+  # dependencies, so it is its own job rather than one of the list's workers. In the image, as
+  # above. Its describes were one file of ten minutes, the longest job of a run; they are three
+  # files now (setupLayout.browser.harness.ts holds what they share), run side by side.
   app-browser-desktop:
     name: app (real browser, desktop setup window)
     needs: changes
@@ -837,22 +990,35 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
+      # A list, as in the jobs above, so scripts/ci-changes.ts can tell this job covers the file and a
+      # change to it does not run it a second time in `tests (changed files)`. Paths from desktop/.
+      # Under scripts/flaky-tests.ts, as the lists above.
       - run: |
+          files=(
+            src/setupLayout.approved.browser.test.ts
+            src/setupLayout.browser.test.ts
+            src/setupLayout.moveToCloud.browser.test.ts
+          )
+          bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 \
             "$PLAYWRIGHT_IMAGE" \
-            bun test src/setupLayout.browser.test.ts
+            bun test --parallel --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
       - run: |
+          bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --ipc=host \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" --workdir "$GITHUB_WORKSPACE/desktop" \
             --volume "$(command -v bun):/usr/local/bin/bun:ro" \
             --env OPENBOT_APP_BROWSER=1 --env OPENBOT_APP_ENGINE=webkit \
             "$PLAYWRIGHT_IMAGE" \
-            bun test src/setupLayout.browser.test.ts -t "the key field and the tab row"
+            bun test --retry=1 src/setupLayout.browser.test.ts -t "the key field and the tab row"
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -903,8 +1069,15 @@ jobs:
       # pinned by the desktop lockfile rather than the root one.
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      # The tests set aside, as `changes` read them for the run (.github/actions/flaky-tests-quarantine).
+      # A `uses` step: the upstream upgrade runs this job's `run` steps without it, and the suite
+      # below, which they run, holds no token.
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       # This shard's tests, failing on a failed test or on a count it cannot read. The floor under the
-      # count is the suite's, so the `tests` job checks it on the sum of the shards.
+      # count is the suite's, so the `tests` job checks it on the sum of the shards. A failed test
+      # runs once more, and a test set aside does not fail the shard (scripts/flaky-tests.ts).
       - run: bun run test:ci
       # The shard's count, and how long each of its files took.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -992,12 +1165,19 @@ jobs:
         working-directory: agent-mastra
       - run: bun install --frozen-lockfile
         working-directory: desktop
+      - uses: $/.github/actions/flaky-tests-quarantine
+        with:
+          list: ${{ needs.changes.outputs.flaky_tests }}
       - name: Install Chromium
         if: needs.changes.outputs.browser_tests != '[]' || needs.changes.outputs.desktop_browser_tests != '[]'
         run: bunx playwright-core install --with-deps --no-shell chromium
       - name: Install WebKit
-        if: needs.changes.outputs.webkit_tests != '[]'
+        if: needs.changes.outputs.webkit_tests != '[]' || contains(fromJSON(needs.changes.outputs.desktop_browser_tests), 'desktop/src/setupLayout.browser.test.ts')
         run: bunx playwright-core install --with-deps webkit
+      # The print-page test serves the shipped HTML, styles and assets from app/dist.
+      - name: Build the print page and app assets
+        if: contains(fromJSON(needs.changes.outputs.browser_tests), 'app/tests/artifact-print-browser.test.ts')
+        run: bun run --cwd app build
       - name: Run the changed tests
         env:
           TESTS: ${{ needs.changes.outputs.tests }}
@@ -1129,7 +1309,9 @@ jobs:
           set -euo pipefail
           python -m venv .venv
           . .venv/bin/activate
-          python -m pip install --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
+          # The Bot's lock and its tests' lock, and nothing else: the tests run on exactly what the
+          # image ships (scripts/python-locks.sh).
+          python -m pip install --require-hashes --no-deps --requirement "$HARNESS/requirements.txt" --requirement "$HARNESS/requirements-test.txt"
           python -m pytest "$HARNESS/tests" -q
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()

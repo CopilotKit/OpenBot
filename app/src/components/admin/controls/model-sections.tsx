@@ -517,8 +517,9 @@ export function ModelAllowlistSection() {
       }
       title="Allowed models"
     >
-      {({ data, setSetting, saving }) => {
+      {({ data, setSetting, savingSetting }) => {
         const { modelAllowlist } = data.settings;
+        const saving = savingSetting("modelAllowlist");
         return (
           <>
             <PageRows>
