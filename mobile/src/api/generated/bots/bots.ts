@@ -5,6 +5,7 @@ import type {
   BotActivity,
   BotAttentionPage,
   BotCallbackToken,
+  BotCompletedActivityPage,
   BotConnectionTest,
   BotConnectionTestRequest,
   BotDeclineReport,
@@ -19,6 +20,7 @@ import type {
   BotsReadResult,
   CreateBotRequest,
   ListBotAttentionParams,
+  ListBotCompletedActivityParams,
   ListBotsParams,
   StopBotHandoffRequest,
   UpdateBotRequest,
@@ -629,7 +631,7 @@ export const getGetBotActivityUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller's own work with the Bot is in it.
+ * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller's own work with the Bot is in it.
  * @summary Read what a Bot is doing for the caller
  */
 export const getBotActivity = async (
@@ -641,6 +643,45 @@ export const getBotActivity = async (
     ...options,
     method: "GET",
   });
+};
+
+export const getListBotCompletedActivityUrl = (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/activity/completed`;
+};
+
+/**
+ * Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list's cursor for the page after it. Only the caller's own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the work a Bot finished for the caller
+ */
+export const listBotCompletedActivity = async (
+  organizationId: string,
+  botId: string,
+  params?: ListBotCompletedActivityParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotCompletedActivityPage> => {
+  return apiRequest<BotCompletedActivityPage>(
+    getListBotCompletedActivityUrl(organizationId, botId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
 export const getStopBotHandoffUrl = (organizationId: string, botId: string) => {

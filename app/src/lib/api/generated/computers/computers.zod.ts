@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the computers the organization's Bots run on: each person's, and each isolated Bot's. Where every person's Bots share one computer, each entry is one person's seat on one Bot there. A computer another organization's Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the computers the organization's Bots run on: each person's, and each isolated Bot's. Where every person's Bots share one computer, each entry is one person's seat on one Bot there. A computer another organization's Bots run on is never listed. Ordered by whose computer it is, then by Bot. Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list. With search or botId, only the computers that match, in the same order; a cursor is read only with the search and botId it was given with.
  * @summary List the organization's computers
  */
 
@@ -17,6 +17,12 @@ export const ListComputersParams = zod.object({
     ),
 });
 
+export const listComputersQuerySearchMax = 200;
+
+export const listComputersQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listComputersQueryBotIdMax = 200;
+
+export const listComputersQueryBotIdRegExp = new RegExp("^[^\\x00]*$");
 export const listComputersQueryLimitDefault = 50;
 export const listComputersQueryLimitMax = 100;
 
@@ -25,6 +31,23 @@ export const listComputersQueryCursorMax = 4096;
 export const listComputersQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 
 export const ListComputersQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listComputersQuerySearchMax)
+    .regex(listComputersQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of the name or address of the person a computer is for, of the name of its Bot, or of the computer itself (person:<id> or bot:<id>), matched without regard to case. Leading and trailing spaces are ignored; empty lists every computer.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .max(listComputersQueryBotIdMax)
+    .regex(listComputersQueryBotIdRegExp)
+    .optional()
+    .describe(
+      "Only the computers of this Bot: an isolated Bot's own computer, and on a shared computer each person's seat on this Bot. A Bot with none answers an empty page.",
+    ),
   limit: zod
     .int()
     .min(1)
