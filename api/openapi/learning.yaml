@@ -1440,7 +1440,9 @@ paths:
         over one Bot's own, newest first, each with why it stopped if it
         failed. The list is empty where no space is assigned. Only an
         administrator may list them. A missing cursor starts at the first page
-        and nextCursor null ends the list.
+        and nextCursor null ends the list. Where the backend's Learning
+        collects conversations but runs no analysis on request, the list is
+        empty and runsOffered is false.
       security:
         - webSession: []
         - appOAuth: [learning:read]
@@ -2532,6 +2534,8 @@ components:
       type: object
       required: [runs, nextCursor]
       properties:
+        runsOffered:
+          $ref: '#/components/schemas/LearningRunsOffered'
         runs:
           type: array
           description: Newest first.
@@ -2568,10 +2572,21 @@ components:
           type: string
           enum: [learning-off]
           description: Learning is switched off in the backend, so there is nothing to read.
+    LearningRunsOffered:
+      type: boolean
+      description: >-
+        Whether the backend's Learning runs an analysis on request, so Learn
+        now and a space's runs mean something. False where Learning is on and
+        collects conversations, but this backend runs no analysis on request:
+        no run is listed, Learn now is refused with
+        LEARNING_RUNS_NOT_OFFERED, and an app shows neither. Absent, as from
+        a server before it, read it as true.
     PersonLearningReview:
       type: object
       required: [canReview, autoApprove, approved, spaces]
       properties:
+        runsOffered:
+          $ref: '#/components/schemas/LearningRunsOffered'
         canReview:
           type: boolean
           description: Whether the person decides on proposals themselves.
@@ -3134,8 +3149,9 @@ components:
                 traceId: trace_example
     LearningCannotRun:
       description: >-
-        Learning can't start: it is switched off in the backend, or it has no
-        model to learn with.
+        Learning can't start: it is switched off in the backend, it has no
+        model to learn with, or the backend's Learning runs no analysis on
+        request (LEARNING_RUNS_NOT_OFFERED).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3162,6 +3178,17 @@ components:
                 status: 409
                 detail: The backend has no Learning model yet. Give its Learning agent a model and key, then try again.
                 code: LEARNING_MODEL_NOT_CONFIGURED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notOffered:
+              value:
+                type: https://open.bot/errors/learning-runs-not-offered
+                title: Learning runs aren't offered.
+                status: 409
+                detail: Learning collects your conversations; new Insights arrive with the next Learning engine.
+                code: LEARNING_RUNS_NOT_OFFERED
                 category: conflict
                 retryable: false
                 requestId: req_example

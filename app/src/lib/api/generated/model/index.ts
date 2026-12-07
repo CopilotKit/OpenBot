@@ -1200,6 +1200,7 @@ export * from "./learningReviewOperation";
 export * from "./learningReviewStatus";
 export * from "./learningRun";
 export * from "./learningRunPage";
+export * from "./learningRunsOffered";
 export * from "./learningRunTriggerSource";
 export * from "./learningSettings";
 export * from "./learningSettingsBots";
