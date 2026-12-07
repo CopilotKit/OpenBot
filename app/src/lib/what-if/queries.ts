@@ -39,6 +39,27 @@ export function whatIfVocabularyQueryOptions() {
   });
 }
 
+/**
+ * One Bot an action names, by its id, with whose it is (listWhatIfVocabularyBots with id): how the
+ * page names a Bot it hasn't met, handed over in a link without its name. Undefined when this
+ * OpenBot has no such Bot.
+ */
+export function whatIfVocabularyBotQueryOptions(botId: string) {
+  return queryOptions({
+    queryKey: [...whatIfKeys.vocabulary, "bot", botId] as const,
+    queryFn: async ({ signal }): Promise<WhatIfVocabularyBot | null> => {
+      const page = await listWhatIfVocabularyBots(
+        organizationId(),
+        { id: botId, limit: 1 },
+        { signal, fallback: "Couldn't load the Bot. Try again in a moment." },
+      );
+      return page.bots[0] ?? null;
+    },
+    staleTime: 30_000,
+    retry: (count, error) => !olderOpenBot(error) && count < 2,
+  });
+}
+
 /** One page of the Bots an action can name, each with the owner it runs as. */
 export type WhatIfVocabularyBotPage = {
   bots: WhatIfVocabularyBot[];

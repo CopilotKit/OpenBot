@@ -256,6 +256,7 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/AuditVocabularyBotSearch'
+        - $ref: '#/components/parameters/AuditVocabularyBotId'
         - $ref: './common.yaml#/components/parameters/Limit'
         - $ref: './common.yaml#/components/parameters/Cursor'
       responses:
@@ -581,6 +582,18 @@ components:
         type: string
         maxLength: 256
         pattern: ^[^\x00]*$
+    AuditVocabularyBotId:
+      name: id
+      in: query
+      description: >-
+        Only the Bot with this id: how a page names a Bot it hasn't met, that
+        an action, a filter or a link already holds. With search, both must
+        hold. A Bot the list doesn't have answers an empty page.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
     AuditVocabularyBotSearch:
       name: search
       in: query

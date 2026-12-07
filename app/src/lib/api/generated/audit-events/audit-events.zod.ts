@@ -606,6 +606,9 @@ export const listAuditVocabularyBotsQuerySearchMax = 200;
 export const listAuditVocabularyBotsQuerySearchRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const listAuditVocabularyBotsQueryIdMax = 200;
+
+export const listAuditVocabularyBotsQueryIdRegExp = new RegExp("\\S");
 export const listAuditVocabularyBotsQueryLimitDefault = 50;
 export const listAuditVocabularyBotsQueryLimitMax = 100;
 
@@ -623,6 +626,15 @@ export const ListAuditVocabularyBotsQueryParams = zod.object({
     .optional()
     .describe(
       "Part of a Bot's name, or of its owner's name or address, matched without regard to case. Leading and trailing spaces are ignored; empty lists every Bot.",
+    ),
+  id: zod
+    .string()
+    .min(1)
+    .max(listAuditVocabularyBotsQueryIdMax)
+    .regex(listAuditVocabularyBotsQueryIdRegExp)
+    .optional()
+    .describe(
+      "Only the Bot with this id: how a page names a Bot it hasn't met, that an action, a filter or a link already holds. With search, both must hold. A Bot the list doesn't have answers an empty page.",
     ),
   limit: zod
     .int()

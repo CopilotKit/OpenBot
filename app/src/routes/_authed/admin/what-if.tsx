@@ -28,6 +28,7 @@ import {
 } from "@/components/what-if/action-chips";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
+import { organizationMembersNamedQueryOptions } from "@/lib/organizations/queries";
 import { type Known, knownFrom, merged, withKnown } from "@/lib/what-if/known";
 import { WhatIfResultView } from "@/components/what-if/what-if-result";
 import { isComposing } from "@/lib/composing";
@@ -46,6 +47,7 @@ import {
 import { handedOver, handedOverLabels } from "@/lib/what-if/handover";
 import {
   whatIfVocabularyBotPagesQueryOptions,
+  whatIfVocabularyBotQueryOptions,
   whatIfVocabularyQueryOptions,
 } from "@/lib/what-if/queries";
 
@@ -169,7 +171,60 @@ function WhatIfPage() {
     }
   };
 
-  const names = withKnown(vocabulary.data, action, known, pickerKind, nameFor);
+  /*
+   * The person an action names that the page hasn't met (handed over in a link without their name,
+   * say), read by their id (readOrganizationMembers), so Runs as names them rather than "Someone".
+   */
+  const unmet =
+    pickerKind === "paged" &&
+    action.person &&
+    !known.people[action.person]?.email
+      ? action.person
+      : undefined;
+  const unmetRead = useQuery({
+    ...organizationMembersNamedQueryOptions(
+      organization ?? "",
+      unmet ? [unmet] : [],
+    ),
+    enabled: unmet !== undefined && organization !== undefined,
+  });
+  // And the Bot, by its id, with whose it is.
+  const unmetBot =
+    pickerKind === "paged" && action.bot && !known.bots[action.bot]
+      ? action.bot
+      : undefined;
+  const unmetBotRead = useQuery({
+    ...whatIfVocabularyBotQueryOptions(unmetBot ?? ""),
+    enabled: unmetBot !== undefined,
+  });
+  const metBot = unmetBotRead.data;
+  const knownNow: Known = merged(known, {
+    bots: metBot
+      ? {
+          [metBot.id]: {
+            id: metBot.id,
+            name: metBot.name,
+            owner: metBot.owner?.id ?? null,
+          },
+        }
+      : {},
+    people: Object.fromEntries(
+      [
+        ...(unmetRead.data ?? []),
+        ...(metBot?.owner ? [metBot.owner] : []),
+      ].map((person) => [
+        person.id,
+        { id: person.id, name: person.name, email: person.email },
+      ]),
+    ),
+  });
+  const names = withKnown(
+    vocabulary.data,
+    action,
+    knownNow,
+    pickerKind,
+    nameFor,
+  );
   const missing = names
     ? missingFrom(action, names)
     : "Loading this OpenBot's Bots and apps.";

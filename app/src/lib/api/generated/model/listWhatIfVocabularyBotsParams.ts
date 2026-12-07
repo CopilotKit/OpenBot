@@ -3,6 +3,7 @@
  */
 import type { CursorParameter } from "./cursorParameter";
 import type { LimitParameter } from "./limitParameter";
+import type { WhatIfVocabularyBotIdParameter } from "./whatIfVocabularyBotIdParameter";
 import type { WhatIfVocabularyBotSearchParameter } from "./whatIfVocabularyBotSearchParameter";
 
 export type ListWhatIfVocabularyBotsParams = {
@@ -12,6 +13,13 @@ export type ListWhatIfVocabularyBotsParams = {
    * @pattern ^[^\x00]*$
    */
   search?: WhatIfVocabularyBotSearchParameter;
+  /**
+   * Only the Bot with this id: how a page names a Bot it hasn't met, that an action, a filter or a link already holds. With search, both must hold. A Bot the list doesn't have answers an empty page.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern \S
+   */
+  id?: WhatIfVocabularyBotIdParameter;
   /**
    * Most items in one page.
    * @minimum 1
