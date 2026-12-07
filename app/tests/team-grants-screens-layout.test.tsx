@@ -405,6 +405,22 @@ function answer(
       );
     if (path === TRANSLATE_CAPABILITIES_PATH) return json(TRANSLATION);
     if (path === PREVIEW_CAPABILITIES_PATH) return json(PREVIEW);
+    // The members among the ids in the body (readOrganizationMembers): how Runs as names a person.
+    if (path === `${ORGANIZATION}/members/read`) {
+      const ids = new Set(JSON.parse(body ?? "{}").ids as string[] | undefined);
+      return json({
+        members: VOCABULARY.people
+          .filter((person) => ids.has(person.id))
+          .map((person) => ({
+            ...person,
+            image: null,
+            role: "member",
+            joinedAt: "2026-11-01T09:00:00.000Z",
+            removable: true,
+            assignableRoles: [],
+          })),
+      });
+    }
     if (path === REPLAY_NETWORK_POLICY_PATH)
       return json({
         scanned: 0,
@@ -463,7 +479,59 @@ function answer(
     });
   if (path === `${ORGANIZATION}/teams`)
     return json({ teams: TEAMS, canCreate: true, nextCursor: null });
-  if (path === `${ORGANIZATION}/what-if/vocabulary`) return json(VOCABULARY);
+  if (path === `${ORGANIZATION}/what-if/vocabulary`) {
+    // Bots and people left out when asked, as the server answers `omit`: the pickers page them.
+    const omit = (url.searchParams.get("omit") ?? "").split(",");
+    return json({
+      ...VOCABULARY,
+      ...(omit.includes("bots") ? { bots: [] } : {}),
+      ...(omit.includes("people") ? { people: [] } : {}),
+    });
+  }
+  // The members, a page at a time, narrowed by what is typed (listOrganizationMembers with search).
+  if (path === `${ORGANIZATION}/members`) {
+    const typed = (url.searchParams.get("search") ?? "").toLowerCase();
+    return json({
+      members: VOCABULARY.people
+        .filter(
+          (person) =>
+            person.name.toLowerCase().includes(typed) ||
+            person.email.includes(typed),
+        )
+        .map((person) => ({
+          ...person,
+          image: null,
+          role: "member",
+          joinedAt: "2026-11-01T09:00:00.000Z",
+          removable: true,
+          assignableRoles: [],
+        })),
+      nextCursor: null,
+    });
+  }
+  // The Bots an action can name, a page at a time, each with whose it is (listWhatIfVocabularyBots).
+  if (path === `${ORGANIZATION}/what-if/vocabulary/bots`) {
+    const typed = (url.searchParams.get("search") ?? "").toLowerCase();
+    return json({
+      bots: VOCABULARY.bots
+        .map((bot) => {
+          const owner = VOCABULARY.people.find((one) => one.id === bot.owner);
+          return {
+            id: bot.id,
+            name: bot.name,
+            owner: owner
+              ? { id: owner.id, name: owner.name, email: owner.email }
+              : null,
+          };
+        })
+        .filter((bot) => bot.name.toLowerCase().includes(typed))
+        .filter((bot) => {
+          const id = url.searchParams.get("id");
+          return !id || bot.id === id;
+        }),
+      nextCursor: null,
+    });
+  }
   if (path === `${ORGANIZATION}/computers`)
     return json({
       computers: [
@@ -780,15 +848,16 @@ const SCREENS: Screen[] = [
     steps: [
       ...RUNS_AS_MENU,
       async (page) => {
+        // Runs as is a search over the people, with the teams and directory groups under them; a
+        // choice closes it, and the chips are what is looked at.
         await page
-          .getByRole("menuitemradio", { name: before ? GROUP : SUCCESS.name })
+          .getByRole("listbox")
+          .getByRole("option", { name: before ? GROUP : SUCCESS.name })
           .click();
         await runsAs(page)
           .getByText(`Anyone in ${before ? GROUP : SUCCESS.name}`)
           .waitFor();
-        // The menu stays open after a choice. Closed, the chips are what is looked at.
-        await page.keyboard.press("Escape");
-        await page.getByRole("menu").waitFor({ state: "detached" });
+        await page.getByRole("listbox").waitFor({ state: "detached" });
       },
     ],
   },
