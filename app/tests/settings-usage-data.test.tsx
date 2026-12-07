@@ -29,6 +29,10 @@ import { settleReactWork } from "./settle-react-work";
 
 let usageData: DesktopUsageData;
 let calls: { command: string; args?: unknown }[];
+/** The desktop app's answer to a change waits for this, when a test sets it. */
+let held: Promise<void> | null = null;
+/** The desktop app refuses a change with this, when a test sets it. */
+let refusal: string | null = null;
 
 async function shellInvoke(command: string, args?: Record<string, unknown>) {
   calls.push({ command, args });
@@ -36,6 +40,8 @@ async function shellInvoke(command: string, args?: Record<string, unknown>) {
     case "plugin:openbot-desktop|usage_data":
       return usageData;
     case "plugin:openbot-desktop|set_usage_data":
+      if (held) await held;
+      if (refusal) throw refusal;
       usageData = { ...usageData, shared: args?.share === true };
       return usageData;
   }
@@ -47,6 +53,8 @@ const originalFetch = global.fetch;
 beforeAll(() => GlobalRegistrator.register({ url: "http://127.0.0.1:3010/" }));
 beforeEach(() => {
   calls = [];
+  held = null;
+  refusal = null;
   usageData = { shared: true, offByEnvironment: false };
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
     invoke: shellInvoke,
@@ -121,6 +129,58 @@ test("turning it off asks the desktop app to write the opt-out, and the switch s
       command: "plugin:openbot-desktop|set_usage_data",
       args: { share: true },
     }),
+  );
+});
+
+/*
+ * FOUND LIVE ("anything you do takes 4 or 5 seconds for anything to show up"): the switch stayed
+ * where it was until the desktop app had written the choice. It moves when pressed now, dimmed until
+ * the app answers, and goes back with the app's reason when the app refuses.
+ */
+const switchState = (view: ReturnType<typeof renderGeneral>) => {
+  const toggle = view.getByRole("switch", { name: "Share usage data" });
+  return {
+    checked: toggle.getAttribute("aria-checked"),
+    disabled: toggle.hasAttribute("data-disabled"),
+  };
+};
+
+test("the switch moves when pressed, before the desktop app has answered", async () => {
+  let answer = () => {};
+  held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  const view = renderGeneral();
+  await userEvent.click(
+    await view.findByRole("switch", { name: "Share usage data" }),
+  );
+  await waitFor(() =>
+    expect(switchState(view)).toEqual({ checked: "false", disabled: true }),
+  );
+  answer();
+  await waitFor(() =>
+    expect(switchState(view)).toEqual({ checked: "false", disabled: false }),
+  );
+});
+
+test("a change the desktop app refuses goes back and says so", async () => {
+  let answer = () => {};
+  held = new Promise((resolve) => {
+    answer = resolve;
+  });
+  refusal = "Couldn't write the opt-out on this computer.";
+  const view = renderGeneral();
+  await userEvent.click(
+    await view.findByRole("switch", { name: "Share usage data" }),
+  );
+  await waitFor(() => expect(switchState(view).checked).toBe("false"));
+  answer();
+  await waitFor(() =>
+    expect(switchState(view)).toEqual({ checked: "true", disabled: false }),
+  );
+  // The row's own sentence: the app's refusal is a plain string, not one the page shows as it is.
+  expect(view.getByRole("alert").textContent).toBe(
+    "Couldn't change this setting. Try again.",
   );
 });
 

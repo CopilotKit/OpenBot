@@ -173,9 +173,15 @@ let stalled: ReturnType<typeof activityOf>["inProgress"] = [];
 /** Whether the server runs task threads (OPENBOT_TASK_THREADS). Off, as a server is by default. */
 let taskThreads = false;
 const sent: { method: string; path: string }[] = [];
+/** Every read waits for this while a test holds it: the reads a write starts behind the screen. */
+let readsHeld: Promise<void> | null = null;
+/** Every write is refused with this sentence while a test sets it. */
+let refusing: string | null = null;
 
 function serving() {
   sent.length = 0;
+  readsHeld = null;
+  refusing = null;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     // A list in the API is asked for with `limit`; the address is what names it.
     const path = String(input).startsWith(ORGANIZATION_PATH)
@@ -183,8 +189,10 @@ function serving() {
       : String(input);
     const method = init?.method ?? "GET";
     // readBots is a read with its ids in a body, not something the person did.
-    if (method !== "GET" && !path.endsWith("/bots/read"))
-      sent.push({ method, path });
+    const reading = method === "GET" || path.endsWith("/bots/read");
+    if (!reading) sent.push({ method, path });
+    if (reading && readsHeld) await readsHeld;
+    if (!reading && refusing) return problem(409, refusing);
     if (method === "GET" && failing.has(path))
       // The API refuses with a problem document; the routes not yet in it with `{ error }`.
       return path.startsWith(ORGANIZATION_PATH)
@@ -484,6 +492,74 @@ test("Dismiss takes an item off the Bots page, the Bot's page and OpenDuet at on
   });
   // The other item stays on all three.
   expect(view.getAllByText("Renew the studio insurance")).toHaveLength(3);
+});
+
+/*
+ * FOUND IN THE WHOLE-APP SWEEP: the item stayed, its buttons waiting, until the suggestions, the
+ * check-in settings, every task and the badge's counts had all been read again after the server had
+ * already put it down. With every read after the write held, it goes on the server's answer.
+ */
+test("Dismiss takes an item off when the server has put it down, without waiting for the lists to be read again", async () => {
+  items = [
+    item({ id: "s1", title: "Send Dana the Q3 numbers" }),
+    item({ id: "s2", title: "Renew the studio insurance" }),
+  ];
+  serving();
+  const { view, region } = await drawAll();
+  await waitFor(() =>
+    expect(view.getAllByText("Send Dana the Q3 numbers")).toHaveLength(3),
+  );
+  let release = () => {};
+  readsHeld = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const row = region("Bot page")
+    .getByText("Send Dana the Q3 numbers")
+    .closest("[data-slot=item]") as HTMLElement;
+  fireEvent.click(
+    within(row).getByRole("button", {
+      name: "Dismiss Send Dana the Q3 numbers",
+    }),
+  );
+  try {
+    await waitFor(() =>
+      expect(view.queryAllByText("Send Dana the Q3 numbers")).toHaveLength(0),
+    );
+    expect(view.getAllByText("Renew the studio insurance")).toHaveLength(3);
+  } finally {
+    release();
+    readsHeld = null;
+  }
+});
+
+test("an item the server won't put down stays, and says why", async () => {
+  items = [item({ id: "s1", title: "Send Dana the Q3 numbers" })];
+  serving();
+  const { view, region } = await drawAll();
+  await waitFor(() =>
+    expect(view.getAllByText("Send Dana the Q3 numbers")).toHaveLength(3),
+  );
+  refusing = "This item was already handled on another device.";
+  const row = region("Bot page")
+    .getByText("Send Dana the Q3 numbers")
+    .closest("[data-slot=item]") as HTMLElement;
+  fireEvent.click(
+    within(row).getByRole("button", {
+      name: "Dismiss Send Dana the Q3 numbers",
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      within(row)
+        .getAllByRole("alert")
+        .some((alert) =>
+          alert.textContent?.includes(
+            "This item was already handled on another device.",
+          ),
+        ),
+    ).toBe(true),
+  );
+  expect(view.getAllByText("Send Dana the Q3 numbers")).toHaveLength(3);
 });
 
 /*

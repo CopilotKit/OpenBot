@@ -1986,6 +1986,7 @@ components:
             type: string
             minLength: 1
             maxLength: 200
+            pattern: ^[^\x00]*$
         scope:
           type: string
           enum: [caller, organization]
