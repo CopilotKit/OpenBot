@@ -65,22 +65,22 @@ pub struct Palette {
 /// Light: the scheme's sidebar, card, border, foreground and muted-foreground, in sRGB.
 pub const LIGHT: Palette = Palette {
     // tokens/src/scheme.ts, light: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0xe9, 0xee, 0xf4),
+    ground: (0xe7, 0xea, 0xf0),
     card: (0xff, 0xff, 0xff),
-    border: (0xe6, 0xe6, 0xe7),
-    ink: (0x01, 0x03, 0x13),
-    soft: (0x55, 0x66, 0x7f),
+    border: (0xe7, 0xe7, 0xe8),
+    ink: (0x0b, 0x12, 0x1a),
+    soft: (0x52, 0x59, 0x60),
     // end of tokens/src/scheme.ts
 };
 
 /// Dark: the same five, in sRGB.
 pub const DARK: Palette = Palette {
     // tokens/src/scheme.ts, dark: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)
-    ground: (0x07, 0x0d, 0x14),
-    card: (0x13, 0x19, 0x20),
-    border: (0x2d, 0x33, 0x39),
-    ink: (0xee, 0xf1, 0xf3),
-    soft: (0x94, 0x9c, 0xa5),
+    ground: (0x03, 0x05, 0x08),
+    card: (0x11, 0x18, 0x20),
+    border: (0x2b, 0x32, 0x3a),
+    ink: (0xed, 0xf3, 0xfa),
+    soft: (0x9f, 0xa5, 0xac),
     // end of tokens/src/scheme.ts
 };
 
@@ -840,23 +840,55 @@ mod native {
 mod tests {
     use super::*;
 
+    /// `name`'s value in `mode` (`light` or `dark`) in `tokens/src/scheme.ts`.
+    fn scheme_value(mode: &str, name: &str) -> String {
+        let scheme = include_str!("../../../tokens/src/scheme.ts");
+        let start = scheme
+            .find(&format!("const {mode}: Palette = {{"))
+            .unwrap_or_else(|| panic!("scheme.ts has no {mode} palette"));
+        let block = &scheme[start..];
+        let block = &block[..block.find("\n};").unwrap()];
+        let key = if name.contains('-') {
+            format!("\n  \"{name}\": \"")
+        } else {
+            format!("\n  {name}: \"")
+        };
+        let at = block
+            .find(&key)
+            .unwrap_or_else(|| panic!("scheme.ts has no {mode} {name}"))
+            + key.len();
+        block[at..][..block[at..].find('"').unwrap()].to_string()
+    }
+
     /// The cover is drawn as the setup page draws its first card: its colours, its words, and its
     /// card where the page puts it, as `desktop/src/styles.css` has them.
     #[test]
     fn the_cover_is_the_setup_pages_own_card_in_its_own_colours_and_words() {
         let styles = include_str!("../../src/styles.css");
+        // The five colours the palette mirrors are the scheme's, light and dark, as styles.css
+        // declares them. The palette's sRGB values are held to the scheme by tokens' own test.
+        for mode in ["light", "dark"] {
+            for name in [
+                "sidebar",
+                "card",
+                "border",
+                "foreground",
+                "muted-foreground",
+            ] {
+                let token = format!("--{name}: {};", scheme_value(mode, name));
+                assert!(
+                    styles.contains(&token),
+                    "styles.css no longer has {mode} {token}"
+                );
+            }
+        }
+        let own = include_str!("first_paint.rs");
+        for mode in ["light", "dark"] {
+            assert!(own.contains(&format!(
+                "// tokens/src/scheme.ts, {mode}: ground=sidebar card=card border=border ink=foreground soft=muted-foreground (bun run tokens:generate)"
+            )));
+        }
         for token in [
-            // Light, then dark.
-            "--sidebar: oklch(0.948 0.01 251.8);",
-            "--card: oklch(1 0 0);",
-            "--border: oklch(0.108 0.042 264.7 / 10%);",
-            "--foreground: oklch(0.108 0.042 264.7);",
-            "--muted-foreground: oklch(0.506 0.045 257.4);",
-            "--sidebar: oklch(0.156 0.017 252);",
-            "--card: oklch(0.212 0.017 252);",
-            "--border: oklch(0.956 0.004 252 / 12%);",
-            "--foreground: oklch(0.956 0.004 252);",
-            "--muted-foreground: oklch(0.69 0.016 252);",
             "--surface-main: var(--sidebar);",
             // The sidebar, the inset page and its lines.
             "--rail-width: 320px;",
@@ -882,12 +914,17 @@ mod tests {
         ] {
             assert!(styles.contains(token), "styles.css no longer has {token}");
         }
-        // The ground the window is built on is the one the title bar already takes.
-        assert_eq!(palette(false).ground, (0xe9, 0xee, 0xf4));
-        assert_eq!(palette(true).ground, (0x07, 0x0d, 0x14));
+        // The ground the window is built on is the one the title bar already takes: main.rs reads
+        // it from this palette rather than keeping a copy of its own.
+        assert_eq!(palette(false), LIGHT);
+        assert_eq!(palette(true), DARK);
         let main = include_str!("main.rs");
-        assert!(main.contains("Color(0xe9, 0xee, 0xf4, 0xff)"));
-        assert!(main.contains("Color(0x07, 0x0d, 0x14, 0xff)"));
+        assert!(main.contains(
+            "const SETUP_BACKGROUND: tauri::window::Color = ground_color(first_paint::LIGHT);"
+        ));
+        assert!(main.contains(
+            "const SETUP_BACKGROUND_DARK: tauri::window::Color = ground_color(first_paint::DARK);"
+        ));
         // The words the setup page uses while OpenBot gets ready.
         assert!(include_str!("../../src/App.tsx")
             .contains(&format!("<h1 className=\"rail-title\">{HEADING}</h1>")));

@@ -217,6 +217,7 @@ function answer(path: string, banners = false): unknown {
           narration: null,
           skin: "openbot",
           proactive: "on",
+          modelPicker: null,
         });
     }
   }
@@ -429,6 +430,7 @@ async function open(
             narration: null,
             skin: "openbot",
             proactive: "on",
+            modelPicker: null,
           }),
         });
       }

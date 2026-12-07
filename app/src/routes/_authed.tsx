@@ -54,6 +54,7 @@ import {
   invitationIn,
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
+import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { organizationKeys } from "../lib/organizations/queries";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
@@ -352,6 +353,8 @@ function AuthedApp() {
           <AccessRequestWatch />
           {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
           <SkinAccountSync />
+          {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
+          <PickerModeAccountSync />
           {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
           <TeamFeaturesDialog />
           {/*

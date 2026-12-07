@@ -98,7 +98,7 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
     <ToastPrimitive.Root
       data-slot="toast"
       className={cn(
-        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-xl border border-border bg-popover text-popover-foreground shadow-lg will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-xl border border-border bg-popover text-popover-foreground shadow-lg will-change-transform outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring",
         "[--gap:0.75rem] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]",
         "h-(--height) [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_400ms_cubic-bezier(0.22,1,0.36,1),opacity_400ms_cubic-bezier(0.22,1,0.36,1),height_150ms]",
         "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
@@ -156,9 +156,10 @@ function ToastDescription({
   );
 }
 
+/** The toast's one action, the main button as the design draws it; an error's is `destructive`. */
 function ToastAction({
   className,
-  render = <Button variant="outline" size="sm" />,
+  render = <Button size="sm" />,
   ...props
 }: ToastPrimitive.Action.Props) {
   return (
@@ -197,8 +198,20 @@ const TOAST_ICONS: Record<string, React.ReactNode> = {
   success: <IconCircleCheck aria-hidden="true" />,
   info: <IconInfoCircle aria-hidden="true" />,
   warning: <IconAlertTriangle aria-hidden="true" />,
-  error: <IconAlertOctagon aria-hidden="true" className="text-destructive" />,
+  error: <IconAlertOctagon aria-hidden="true" />,
   loading: <IconLoader aria-hidden="true" className="animate-spin" />,
+};
+
+/*
+ * A toast is the design's notification: the card it always was, its status on the icon's 32px tile,
+ * as an alert carries it, and its words in `foreground`. A status tile is its color at 10% with the
+ * glyph in the color; information and loading sit on `muted`. tokens/tests/contrast.test.ts holds
+ * each glyph at 3:1 on its tile over a popover (the badge's pairs).
+ */
+const TOAST_TONES: Record<string, string> = {
+  success: "bg-success/10 text-success",
+  warning: "bg-warning/10 text-warning",
+  error: "bg-destructive/10 text-destructive",
 };
 
 function ToastIcon({ type }: { type: string | undefined }) {
@@ -207,7 +220,10 @@ function ToastIcon({ type }: { type: string | undefined }) {
   return (
     <span
       data-slot="toast-icon"
-      className="shrink-0 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center self-start rounded-md bg-muted text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+        type ? TOAST_TONES[type] : undefined,
+      )}
     >
       {icon}
     </span>
@@ -224,7 +240,14 @@ function ToastList() {
           <ToastTitle />
           <ToastDescription />
         </div>
-        <ToastAction />
+        <ToastAction
+          render={
+            <Button
+              size="sm"
+              variant={toastItem.type === "error" ? "destructive" : "default"}
+            />
+          }
+        />
         <ToastClose />
       </ToastContent>
     </Toast>

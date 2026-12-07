@@ -14,6 +14,11 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  * answer-format rule says (`COMPONENT_GUIDANCE` in `shared/bot-prompt.ts`): draw an interface when
  * it makes the answer clearer or more useful. The rest is how to make one worth using.
  *
+ * THE CANVAS, WHERE THE SCREEN HAS ONE. The conversation screen offers a `"canvas"` target
+ * (`components/channels/canvas.tsx`), which the generative UI guide lists with its own description.
+ * One sentence points an analysis with several views there, so this and the target's description
+ * never disagree; where no canvas is offered, the sentence before it stands.
+ *
  * HERE, OR AN ARTIFACT. Whether an answer is given in the conversation at all is the artifact rules'
  * call (`ARTIFACT_LINES` in `shared/bot-prompt.ts`), and this defers to them in one sentence. Without
  * it, this said an interactive answer should be drawn while those said "interactive" meant a page,
@@ -29,7 +34,7 @@ import { GENERATIVE_UI_DESIGN_SKILL } from "./generative-ui";
  *
  * This is a prompt, written for a model, not copy a person reads.
  */
-export const NATIVE_UI_GUIDANCE = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Draw a quick answer, one view taken in at a glance, here in this conversation whenever an interface helps. An answer with several views, or an analysis across many figures, goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here.
+export const NATIVE_UI_GUIDANCE = `Choose the presentation that makes the answer clearer or more useful, without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Draw a quick answer, one view taken in at a glance, here in this conversation whenever an interface helps. An answer with several views, or an analysis across many figures, goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, an analysis or dashboard with several views is drawn there instead, with render_ui and target canvas, as that target's description says; a document, page or anything to keep or share is still an artifact.
 
 When an interface is useful, draw native A2UI in this conversation with render_ui and target chat. Use only the components and functions of the catalog, as the generative UI guide describes them. When read_ui_guide is offered, read the guide with it once you decide to draw, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render a requested interface yourself; research with your tools when needed rather than delegating its presentation to another Bot.
 

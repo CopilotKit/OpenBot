@@ -758,6 +758,7 @@ jobs:
       - run: |
           # One file per line, sorted: pull requests that each add a file then merge cleanly.
           files=(
+            app/tests/a2ui-canvas.test.tsx
             app/tests/a2ui-table-links.test.tsx
             app/tests/access-requests-layout.test.tsx
             app/tests/add-custom-mcp-card-layout.test.tsx
@@ -812,6 +813,7 @@ jobs:
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
+            app/tests/composer-dictate-again.test.tsx
             app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
@@ -887,6 +889,7 @@ jobs:
             app/tests/renewal-keeps-typing-browser.test.tsx
             app/tests/roster-working.test.tsx
             app/tests/routine-run-now-layout.test.tsx
+            app/tests/routines-tool-cards.test.tsx
             app/tests/run-ended-unheard-layout.test.tsx
             app/tests/run-refused-browser.test.tsx
             app/tests/section-strip-routines.test.tsx
@@ -897,8 +900,14 @@ jobs:
             app/tests/service-terms.test.tsx
             app/tests/settings-switches-at-once-browser.test.tsx
             app/tests/settings-tool-cards-admin-layout.test.tsx
+            app/tests/settings-tool-cards-bots-layout.test.tsx
             app/tests/settings-tool-cards-core.test.tsx
+            app/tests/settings-tool-cards-docs.test.tsx
+            app/tests/settings-tool-cards-governance-layout.test.tsx
+            app/tests/settings-tool-cards-mine-layout.test.tsx
+            app/tests/settings-tool-cards-organization-layout.test.tsx
             app/tests/settings-tool-cards-personal.test.tsx
+            app/tests/settings-tool-cards-skills-layout.test.tsx
             app/tests/sidebar-current-row.test.tsx
             app/tests/sidebar-long-roster.test.tsx
             app/tests/sidebar-window-buttons.test.tsx

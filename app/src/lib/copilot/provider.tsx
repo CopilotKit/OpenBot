@@ -33,6 +33,7 @@ import { SandboxedTools } from "./sandboxed-tools";
 import { SendFileTool } from "./send-file-tool";
 import { SignInTool } from "./sign-in-tool";
 import { SkillTools } from "./skill-tools";
+import { SurfaceLifecycle } from "./surface-lifecycle";
 
 /**
  * The CopilotKit client, wrapped once for the whole authenticated app.
@@ -90,6 +91,11 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         ? { openGenerativeUI: { designSkill: GENERATIVE_UI_DESIGN_SKILL } }
         : {})}
     >
+      {/*
+        First, before anything can read a surface: one part of a drawn answer that the browser can't
+        show leaves the rest drawn and the surface open to a fix. See surface-lifecycle.ts.
+      */}
+      <SurfaceLifecycle />
       {/* Computer tools act on the Bot that made the call, which is usually the one on screen. */}
       <ActiveBotProvider>
         {/* Each run is offered its own Bot's tools, never the screen's; see bot-offer.ts. */}

@@ -93,14 +93,15 @@ describe("default look tokens", () => {
     },
   );
 
-  // A stock shadcn theme drops in: no token beyond shadcn's own, the success and warning colors, the
-  // empty-state pattern's and the window's.
+  // A stock shadcn theme drops in: no token beyond shadcn's own, the success, warning and
+  // in-progress colors, the empty-state pattern's and the window's.
   test.each(THEMES)("%s: declares only shadcn's tokens", (_, tokens) => {
     const extra = [...tokens.keys()].filter(
       (token) =>
         !SHADCN_TOKEN.test(token) &&
         token !== "--success" &&
         token !== "--warning" &&
+        token !== "--in-progress" &&
         !token.startsWith("--empty-pattern") &&
         !token.startsWith("--window"),
     );

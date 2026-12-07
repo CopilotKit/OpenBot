@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, type LinkOptions } from "@tanstack/react-router";
+import type * as React from "react";
 import {
   IconBell,
   IconBrain,
@@ -9,9 +12,6 @@ import {
   IconSettings,
   IconUsersGroup,
 } from "@/components/icons";
-import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
 import {
   MenuSidebarBack,
   MenuSidebarNotch,
@@ -22,6 +22,7 @@ import {
   menuSidebarLabelClassName,
 } from "@/components/layout/menu-sidebar";
 import { SIDEBAR_SLAB } from "@/components/layout/sidebar-shell";
+import { OtherSettingsRow } from "@/components/settings/other-settings-row";
 import {
   Sidebar,
   SidebarContent,
@@ -259,6 +260,7 @@ export function SettingsSidebar({
       </SidebarHeader>
       <MenuSidebarPanel title="Settings">
         <SidebarContent>
+          <OtherSettingsRow to="admin" />
           {/*
            * Group outside menu, as Admin has it. The other way round nests a list item inside a div
            * inside the `ul`, which is not markup a list is allowed to be made of.

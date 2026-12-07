@@ -8,6 +8,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -25,6 +26,7 @@ import {
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
 import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notice";
+import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
@@ -3794,6 +3796,8 @@ export function ChannelChat({
     (!workingRef.current && stoppedOnLeft(shown.messages, leftCalls)
       ? LEFT_STOPPED
       : null);
+  // The screen's canvas, when it has one: the Bot's analysis drawn beside the conversation.
+  const canvas = useContext(CanvasContext);
 
   return (
     // Activity renderers resolve their agent through this SDK context. It must match useAgent's
@@ -3816,6 +3820,16 @@ export function ChannelChat({
             }
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
+          {canvas ? (
+            <CanvasHost
+              agentId={localAgentId}
+              // Opened by a drawing only while a turn goes: a replayed history opens nothing.
+              live={(agent.isRunning && !replaying) || carriedByServer}
+              messages={transcript}
+              onOpen={canvas.open}
+              threadId={channel.threadId}
+            />
+          ) : null}
           <ConversationView
             // Remounted per conversation, so opening one puts the caret in its composer once.
             autoFocus

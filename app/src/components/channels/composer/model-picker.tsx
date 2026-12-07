@@ -105,7 +105,7 @@ function DefaultTag() {
 /**
  * The model a conversation's Bot answers on, and how hard it thinks, picked in the composer.
  *
- * AUTO, OR TWO WAYS TO CHOOSE, remembered by this browser (lib/models/picker-mode.ts). An Auto
+ * AUTO, OR TWO WAYS TO CHOOSE, remembered on the person's account (lib/models/picker-mode.ts). An Auto
  * switch tops either popup. On, OpenBot picks: the conversation follows the default model, the popup
  * is the switch alone, and the trigger says "Auto". Off, the choice of All models or Simplified
  * unfolds under it. Simplified is a slider of five sizes on one provider (model-picker-simple.tsx,

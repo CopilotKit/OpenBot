@@ -1706,7 +1706,7 @@ const PROVIDERS = [
   "Google Gemini",
   "xAI",
   "TrustedRouter",
-  "Privatemode",
+  "Privatemode AI",
   "Any OpenAI-compatible endpoint",
 ];
 

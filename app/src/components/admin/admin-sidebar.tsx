@@ -1,7 +1,6 @@
 import { Link, type LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
 import { useAdminSections } from "@/components/admin/admin-sections";
-import { usePendingRequestCounts } from "@/components/plugins/access-requests";
 import {
   MenuSidebarBack,
   MenuSidebarNotch,
@@ -12,6 +11,8 @@ import {
   menuSidebarLabelClassName,
 } from "@/components/layout/menu-sidebar";
 import { SIDEBAR_SLAB } from "@/components/layout/sidebar-shell";
+import { usePendingRequestCounts } from "@/components/plugins/access-requests";
+import { OtherSettingsRow } from "@/components/settings/other-settings-row";
 import {
   Sidebar,
   SidebarContent,
@@ -69,6 +70,7 @@ export function AdminSidebar({
       </SidebarHeader>
       <MenuSidebarPanel title="Admin">
         <SidebarContent>
+          <OtherSettingsRow to="settings" />
           <SidebarGroup className={menuSidebarGroupClassName}>
             <SidebarMenu>
               <SidebarMenuItem>
