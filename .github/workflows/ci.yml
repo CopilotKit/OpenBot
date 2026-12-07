@@ -797,6 +797,7 @@ jobs:
             app/tests/artifacts-screens-layout-3.test.tsx
             app/tests/artifacts-screens-layout-4.test.tsx
             app/tests/artifacts-screens.test.tsx
+            app/tests/audit-try-a-change-browser.test.tsx
             app/tests/board-row-layout.test.tsx
             app/tests/boot-screen.test.ts
             app/tests/bot-file-links-browser.test.tsx
