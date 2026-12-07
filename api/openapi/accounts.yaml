@@ -2049,6 +2049,51 @@ components:
       type: string
       enum: [openbot, openduet, opendots, openfuse]
       description: How OpenBot looks. openbot is OpenBot as it is without a skin.
+    ModelPickerMode:
+      type: string
+      enum: [auto, all, simplified]
+      description: >-
+        How the model picker offers models. auto: OpenBot picks, following the
+        default model. all: every model and its thinking efforts. simplified: a
+        slider of sizes on one provider.
+    ModelPickerManualMode:
+      type: string
+      enum: [all, simplified]
+      description: A way to choose with Auto off, all or simplified.
+    ModelPickerModeAnswer:
+      type: string
+      x-extensible-enum: [auto, all, simplified]
+      description: >-
+        ModelPickerMode as the server answers it. The list can grow: a client
+        keeps the mode it has for one it doesn't know.
+    ModelPickerManualModeAnswer:
+      type: string
+      x-extensible-enum: [all, simplified]
+      description: >-
+        ModelPickerManualMode as the server answers it. The list can grow: a
+        client keeps the mode it has for one it doesn't know.
+    ModelPicker:
+      type: object
+      description: How the model picker offers models, as the person chose it.
+      required: [mode, manualMode]
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerModeAnswer'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualModeAnswer'
+          description: >-
+            The way last used with Auto off, which turning Auto off goes back
+            to.
+    UpdateModelPicker:
+      type: object
+      description: How the model picker offers models, both halves at once.
+      additionalProperties: false
+      required: [mode, manualMode]
+      properties:
+        mode:
+          $ref: '#/components/schemas/ModelPickerMode'
+        manualMode:
+          $ref: '#/components/schemas/ModelPickerManualMode'
     Preferences:
       type: object
       description: How a person set OpenBot up for themselves, on every device they sign in from.
@@ -2059,6 +2104,7 @@ components:
         - narration
         - skin
         - proactive
+        - modelPicker
       properties:
         messageListEmphasis:
           $ref: '#/components/schemas/MessageListEmphasis'
@@ -2102,6 +2148,15 @@ components:
           description: >-
             Whether their Bots check in on their behalf at all. off stops
             every Bot's check-ins, whatever each Bot's own setting says.
+        modelPicker:
+          description: >-
+            How the model picker offers models for them, on every device they
+            sign in from. Null until they choose, when it offers Simplified. A
+            client keeps the choice in the browser alone where a server answers
+            without this.
+          oneOf:
+            - $ref: '#/components/schemas/ModelPicker'
+            - type: 'null'
         starterTourChannelId:
           type: string
           readOnly: true
@@ -2133,6 +2188,8 @@ components:
           $ref: '#/components/schemas/SkinId'
         proactive:
           $ref: '#/components/schemas/OnOff'
+        modelPicker:
+          $ref: '#/components/schemas/UpdateModelPicker'
     ApiKey:
       type: object
       description: An API key a person made. Never the key itself.
@@ -3846,6 +3903,7 @@ components:
         narration: null
         skin: openbot
         proactive: 'on'
+        modelPicker: null
     ApiKeyPageLast:
       summary: Every key the person made, on one page.
       value:
