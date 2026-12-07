@@ -256,6 +256,12 @@ export const ALLOWED: Allowed[] = [
     why: "OAuth's discovery document, which names the sign-in's addresses and scopes",
   },
   {
+    file: "mobile/src/oauth.ts",
+    what: "/api/auth/signed-out",
+    rule: "sign-in-protocol",
+    why: "the page OpenBot's backend serves to a browser coming back from ending its session, which the phone's sign-out on Android names as where to come back to (?app=1 sends it on to the app)",
+  },
+  {
     file: "mobile/src/auth.ts",
     what: "/api/me",
     rule: "sign-in-protocol",
