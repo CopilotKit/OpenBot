@@ -192,6 +192,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.",
       ),
+    attachmentsSentWithMessage: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.",
+      ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
       .min(1)
