@@ -274,6 +274,42 @@ function CategoryTick({
   );
 }
 
+type BarLabelProps = {
+  viewBox?: { x?: number; y?: number; width?: number; height?: number };
+  value?: unknown;
+  text: (value: unknown) => string;
+};
+
+/**
+ * The figure of a bar lying down, just past the end of the bar that points right: the bar's own end
+ * when it is above zero, the zero line when it is below. Recharts' "right" puts a figure past a bar
+ * below zero at its left end, into the category column, where "-$12.3M" sat over "Outbound SDR"
+ * (staging, 2026-12-07). ECharts' bar-negative example and LibreOffice's "near axis, other side"
+ * place it the same way.
+ */
+function HorizontalBarLabel({
+  viewBox,
+  value,
+  text,
+}: BarLabelProps): ReactElement | null {
+  const shown = text(value);
+  if (!shown || !viewBox) return null;
+  const { x = 0, y = 0, width = 0, height = 0 } = viewBox;
+  return (
+    <text
+      className="recharts-label"
+      dominantBaseline="central"
+      fill="var(--muted-foreground)"
+      fontSize={11}
+      textAnchor="start"
+      x={Math.max(x, x + width) + 6}
+      y={y + height / 2}
+    >
+      {shown}
+    </text>
+  );
+}
+
 /**
  * The key of the chart, drawn as the gallery draws its own: a small swatch and the name, in muted
  * text, in the order the Bot gave the series. Recharts' own legend sorts its entries by name, so a
@@ -467,14 +503,20 @@ function createRechartsChart(R: Recharts) {
           fill: "var(--muted-foreground)",
         }
       : undefined;
-    const valueLabel = props.showValueLabels
-      ? {
-          position: isHorizontal ? "right" : "top",
-          fontSize: 11,
-          fill: "var(--muted-foreground)",
-          formatter: (value: unknown) => short(value),
-        }
-      : undefined;
+    const valueLabel = !props.showValueLabels
+      ? undefined
+      : isHorizontal
+        ? {
+            content: (label: Omit<BarLabelProps, "text">) => (
+              <HorizontalBarLabel {...label} text={short} />
+            ),
+          }
+        : {
+            position: "top",
+            fontSize: 11,
+            fill: "var(--muted-foreground)",
+            formatter: (value: unknown) => short(value),
+          };
     const dot = props.showDots ? { r: 3, strokeWidth: 0 } : false;
     const marks = series.map((item) => {
       const common = {
