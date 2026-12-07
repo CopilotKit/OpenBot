@@ -1,4 +1,4 @@
-import { Link, type LinkProps, useRouterState } from "@tanstack/react-router";
+import { Link, type LinkProps, useRouter } from "@tanstack/react-router";
 import type * as React from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { cn } from "@/lib/utils";
@@ -76,8 +76,13 @@ export function PageShell({
    */
   const showToggle = useSidebarToggleVisible();
   const bar = showToggle || !!backButton;
-  // The address, without its search: another page opens at its top (`PageColumn`'s `page`).
-  const page = useRouterState({ select: (state) => state.location.pathname });
+  /*
+   * The address, without its search: another page opens at its top (`PageColumn`'s `page`). Read
+   * as the shell renders, which a new address always makes it do, and from no router at all where a
+   * page is drawn outside one (Desktop's setup window draws Settings pages that way): `useRouter`
+   * answers nothing there, where `useRouterState` would throw.
+   */
+  const page = useRouter({ warn: false })?.state.location.pathname;
 
   const header = (
     <PageHeader
