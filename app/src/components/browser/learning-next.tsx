@@ -19,8 +19,10 @@ import { startPersonalLearningRunMutationOptions } from "@/lib/learning/mutation
 import {
   type LearningRunSummary,
   personalReviewQueryOptions,
+  RUNS_NOT_OFFERED,
   type RecordingSkill,
   recordingSkillsQueryOptions,
+  runsOffered,
 } from "@/lib/learning/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -40,6 +42,8 @@ export type LearningNext =
   | { kind: "model"; reason: string }
   /** Learning is off in the back end. */
   | { kind: "off" }
+  /** Learning collects the recording, and runs no analysis on request: there is no Learn now. */
+  | { kind: "collected" }
   /** Couldn't ask. */
   | { kind: "unreadable"; reason: string }
   /** Learning made a skill from it, and it is published to the person's Bots. */
@@ -108,6 +112,8 @@ export function useLearningNext(stopped: Stopped) {
     );
   const off =
     sources.length > 0 && sources.every((source) => source.unavailable);
+  // The backend's Learning runs no analysis on request: no Learn now, and nothing to wait on but the next engine.
+  const runsGone = review.data !== undefined && !runsOffered(review.data);
   const waitingCount = sources.reduce(
     (count, source) => count + (source.proposals?.length ?? 0),
     0,
@@ -148,6 +154,7 @@ export function useLearningNext(stopped: Stopped) {
   else if (review.data?.modelProblem)
     next = { kind: "model", reason: review.data.modelProblem };
   else if (off) next = { kind: "off" };
+  else if (runsGone) next = { kind: "collected" };
   else if (running) next = { kind: "learning" };
   else if (skills.error && !skills.data)
     next = { kind: "unreadable", reason: skills.error.message };
@@ -169,7 +176,10 @@ export function useLearningNext(stopped: Stopped) {
   const kind = next.kind;
   useEffect(() => {
     pace.current =
-      kind === "learned" || kind === "model" || kind === "off"
+      kind === "learned" ||
+      kind === "model" ||
+      kind === "off" ||
+      kind === "collected"
         ? false
         : kind === "learning"
           ? 30_000
@@ -376,6 +386,10 @@ export function LearningNextRow({
       heading = "Learning is off";
       sentence =
         "Learning isn't available in the backend, so no skill is learned from it.";
+      break;
+    case "collected":
+      heading = "Saved for Learning";
+      sentence = RUNS_NOT_OFFERED;
       break;
     case "unreadable":
       tone = "warn";
