@@ -196,6 +196,7 @@ paths:
   /api/v2/organizations/{organizationId}/audit-events: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events' }
   /api/v2/organizations/{organizationId}/audit-events/export: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1export' }
   /api/v2/organizations/{organizationId}/audit-events/vocabulary: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1vocabulary' }
+  /api/v2/organizations/{organizationId}/audit-events/vocabulary/bots: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1vocabulary~1bots' }
   /api/v2/organizations/{organizationId}/audit-events/ask: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1audit-events~1ask' }
   /api/v2/organizations/{organizationId}/deployment/audit-events: { $ref: './audit-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1deployment~1audit-events' }
   /api/v2/organizations/{organizationId}/people: { $ref: './accounts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people' }
@@ -287,6 +288,7 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/ai-connections/{connectionId}/make-default: { $ref: './model-connections.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1ai-connections~1{connectionId}~1make-default' }
   /api/v2/organizations/{organizationId}/apps: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps' }
   /api/v2/organizations/{organizationId}/apps/{appId}: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}' }
+  /api/v2/organizations/{organizationId}/apps/{appId}/tools: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1tools' }
   /api/v2/organizations/{organizationId}/apps/{appId}/refresh: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1refresh' }
   /api/v2/organizations/{organizationId}/apps/{appId}/account-mode: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1account-mode' }
   /api/v2/organizations/{organizationId}/apps/{appId}/oauth-client: { $ref: './apps.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1oauth-client' }
@@ -389,6 +391,7 @@ paths:
   /api/v2/people/me/organizations: { $ref: './organizations.yaml#/paths/~1api~1v2~1people~1me~1organizations' }
   /api/v2/organizations/{organizationId}/members: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1members' }
   /api/v2/organizations/{organizationId}/profile: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1profile' }
+  /api/v2/organizations/{organizationId}/members/read: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1members~1read' }
   /api/v2/organizations/{organizationId}/members/{personId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1members~1{personId}' }
   /api/v2/organizations/{organizationId}/invitations: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1invitations' }
   /api/v2/organizations/{organizationId}/invitations/{invitationId}: { $ref: './organizations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1invitations~1{invitationId}' }
@@ -431,6 +434,7 @@ paths:
   /api/v2/organizations/{organizationId}/boundaries/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1translate' }
   /api/v2/organizations/{organizationId}/boundaries/replay: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1boundaries~1replay' }
   /api/v2/organizations/{organizationId}/what-if/vocabulary: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary' }
+  /api/v2/organizations/{organizationId}/what-if/vocabulary/bots: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1vocabulary~1bots' }
   /api/v2/organizations/{organizationId}/what-if/ask: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1ask' }
   /api/v2/organizations/{organizationId}/what-if/check: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1check' }
   /api/v2/organizations/{organizationId}/what-if/explanations/{auditEventId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1what-if~1explanations~1{auditEventId}' }

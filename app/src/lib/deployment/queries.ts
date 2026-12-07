@@ -117,6 +117,13 @@ export type DeploymentCapabilities = {
    */
   runStateByReference?: boolean;
   /**
+   * Whether, besides those, a run may leave out the older part of its conversation, which the
+   * server puts back from the stored history (`lib/copilot/run-parts.ts`). Only then is a long
+   * conversation read and held a page at a time (`lib/copilot/thread-messages.ts`). False from a
+   * server that doesn't say, which takes every message, so the whole conversation is read.
+   */
+  runHistoryByReference?: boolean;
+  /**
    * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
    * even while it can't make one right now. False from a server that doesn't say, where those
    * operations answer 404: a screen shows nothing about them and doesn't ask.
@@ -407,6 +414,9 @@ export function deploymentCapabilitiesQueryOptions() {
         computerStepsByReference: body.computerStepsByReference === true,
         runPartsByReference: body.runPartsByReference === true,
         runStateByReference: body.runStateByReference === true,
+        runHistoryByReference:
+          body.runPartsByReference === true &&
+          body.runHistoryByReference === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowConnections: body.windowConnections === true,
       };
