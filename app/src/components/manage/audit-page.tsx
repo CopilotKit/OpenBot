@@ -1,16 +1,5 @@
 import { isOpenBotActor } from "@openbot/shared/openbot-actor";
 import {
-  IconAlertTriangle,
-  IconBan,
-  IconDeviceDesktop,
-  IconDownload,
-  IconEyeOff,
-  IconList,
-  IconRefresh,
-  IconSearch,
-  IconX,
-} from "@/components/icons";
-import {
   keepPreviousData,
   useInfiniteQuery,
   useQueries,
@@ -27,6 +16,17 @@ import {
 } from "@/components/audit/audit-filters";
 import { AuditTable } from "@/components/audit/audit-table";
 import { useBotPickerKind } from "@/components/filters/choices";
+import {
+  IconAlertTriangle,
+  IconBan,
+  IconDeviceDesktop,
+  IconDownload,
+  IconEyeOff,
+  IconList,
+  IconRefresh,
+  IconSearch,
+  IconX,
+} from "@/components/icons";
 import { PageEmpty, PageShell } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

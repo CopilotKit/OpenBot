@@ -165,7 +165,7 @@ async function open(
   return page;
 }
 
-/** The app's stylesheet for every class drawn now, such as a dialog opened since, and still. */
+/** The app's stylesheet for every class drawn now, such as a screen opened since, and still. */
 async function restyle(page: Page): Promise<void> {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
@@ -290,7 +290,7 @@ describe.skipIf(!asked)(
 
 /*
  * A server added by its address and reached on a shared key, where the deployment can reach it as
- * the person asking instead: the row offering it, and its dialog, whole inside the window.
+ * the person asking instead: the row offering it, and the screen it opens, whole inside the window.
  */
 describe.skipIf(!asked)(
   "reaching a server on a shared key as the person asking instead, on Admin's page",
@@ -301,7 +301,7 @@ describe.skipIf(!asked)(
           { width: 1440, height: 900 },
           { width: 390, height: 844 },
         ])
-          test(`the offer and its dialog, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          test(`the offer and its screen, in ${engine}, ${theme}, ${window.width}px`, async () => {
             const page = await open(
               engine,
               theme,
@@ -328,14 +328,15 @@ describe.skipIf(!asked)(
                 );
               expect(await sideways()).toBe(false);
               await page
-                .getByRole("button", { name: /Reach as the person asking/ })
+                .getByRole("link", { name: /Reach as the person asking/ })
                 .click();
-              const dialog = page.getByRole("dialog");
-              await dialog.waitFor();
+              await page.waitForURL("**/admin/plugins/wiki/host-token");
+              const endpoint = page.getByLabel("Token endpoint");
+              await endpoint.waitFor();
               await restyle(page);
-              await shot("dialog");
+              await shot("screen");
               expect(await sideways()).toBe(false);
-              const box = await dialog.boundingBox();
+              const box = await endpoint.boundingBox();
               expect(box).not.toBeNull();
               if (box) {
                 expect(box.x).toBeGreaterThanOrEqual(0);
@@ -343,9 +344,6 @@ describe.skipIf(!asked)(
                   window.width + 0.5,
                 );
               }
-              expect(
-                await dialog.getByLabel("Token endpoint").isVisible(),
-              ).toBe(true);
             } finally {
               await page.close();
             }

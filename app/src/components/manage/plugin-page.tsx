@@ -31,7 +31,6 @@ import {
   NotConnected,
   useBrokeredAccount,
 } from "@/components/plugins/brokered-account-row";
-import { HostTokenDialog } from "@/components/plugins/host-token-dialog";
 import { KeyVersionOffer } from "@/components/plugins/key-version";
 import { SkippedToolsNotice } from "@/components/plugins/skipped-tools-notice";
 import { AppTeamGrantsRow } from "@/components/team-grants/team-grants-row";
@@ -399,8 +398,6 @@ export function PluginPage({
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const [dialog, setDialog] = useState<OpenDialog>(startAdd ?? null);
-  /** The token endpoint dialog (`HostTokenDialog`), opened from How this is reached. */
-  const [hostTokenOpen, setHostTokenOpen] = useState(false);
   /** Which way the mode-switch confirmation is asking, or null while it is closed. */
   const [modeTarget, setModeTarget] = useState<"personal" | "shared" | null>(
     null,
@@ -582,20 +579,31 @@ export function PluginPage({
     !server.hasCredential;
   const title = entry?.title ?? server?.title ?? key;
   /*
-   * WHO MAY MARK IT REACHED AS THE PERSON, through the app OpenBot is part of: an admin, on a server
-   * added by its address, where the deployment can (`hostTokenApps`). Not on one marked with an
-   * Entra scope, which replaceApp refuses beside it. One already marked can always be stopped, even
-   * where the deployment no longer has the key, since replaceApp still takes the mark away there.
+   * WHO MAY MARK IT REACHED AS THE PERSON, through the app OpenBot is part of: an organization's
+   * admin, on a server added by its address, where the deployment can (`hostTokenApps`), on its own
+   * screen (`HostTokenPage`). Not on one marked with an Entra scope, which replaceApp refuses beside
+   * it. One already marked can always be changed or stopped, even where the deployment no longer has
+   * the key, since replaceApp still takes the mark away there.
+   *
+   * A SERVER WITH A KEY IS TOLD, NOT OFFERED. replaceApp keeps a key the server has when none is
+   * sent and refuses hostToken beside it, so the way there is removing the server, which retires its
+   * key, and adding it again with a token endpoint.
    */
   const mayMark =
+    !personal &&
+    isOrganizationAdmin(role) &&
     server?.source === "address" &&
-    !server.entraScope &&
-    (personal || isOrganizationAdmin(role));
-  const offerHostToken =
+    !server.entraScope;
+  const hostTokenHere =
     mayMark &&
     capabilities?.hostTokenApps === true &&
     auth === "deployment-bearer";
+  const offerHostToken = hostTokenHere && !server?.hasCredential;
+  const keyBlocksHostToken = hostTokenHere && server?.hasCredential === true;
   const changeHostToken = mayMark && auth === "person-host";
+  const hostTokenScreen = (
+    <Link params={{ key }} to="/admin/plugins/$key/host-token" />
+  );
 
   /* Bound once because the brokered row below is told it twice — once inside the whole
      disconnected sentence and once on its own — and two copies of it would drift. */
@@ -1247,19 +1255,10 @@ export function PluginPage({
             {auth === "person-host" ? (
               /*
                * Each call swaps a signed statement about the asking person for a token at the token
-               * endpoint. An admin changes the endpoint or stops it here (`HostTokenDialog`).
+               * endpoint. An admin changes the endpoint or stops it on its screen (`HostTokenPage`).
                */
               <Item
-                {...(changeHostToken
-                  ? {
-                      render: (
-                        <button
-                          onClick={() => setHostTokenOpen(true)}
-                          type="button"
-                        />
-                      ),
-                    }
-                  : {})}
+                {...(changeHostToken ? { render: hostTokenScreen } : {})}
                 size="sm"
               >
                 <ItemContent>
@@ -1316,15 +1315,7 @@ export function PluginPage({
                * The other way to reach a server added by its address, where OpenBot is part of
                * another app that signs people in: as each person, on a token that app issues.
                */
-              <Item
-                render={
-                  <button
-                    onClick={() => setHostTokenOpen(true)}
-                    type="button"
-                  />
-                }
-                size="sm"
-              >
+              <Item render={hostTokenScreen} size="sm">
                 <ItemContent>
                   <ItemTitle>Reach as the person asking</ItemTitle>
                   <ItemDescription>
@@ -1335,6 +1326,22 @@ export function PluginPage({
                 <ItemActions>
                   <span className="text-muted-foreground text-xs">Off</span>
                   <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                </ItemActions>
+              </Item>
+            ) : null}
+
+            {keyBlocksHostToken ? (
+              /* Read-only: the server refuses it beside a key, and says how to get there. */
+              <Item size="sm">
+                <ItemContent>
+                  <ItemTitle>Reach as the person asking</ItemTitle>
+                  <ItemDescription className="line-clamp-none">
+                    Not while it has an access token. Remove it, which retires
+                    the token, and add it again with a token endpoint.
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <span className="text-muted-foreground text-xs">Off</span>
                 </ItemActions>
               </Item>
             ) : null}
@@ -1897,14 +1904,6 @@ export function PluginPage({
             ))}
           </PageRows>
         </PageSection>
-      ) : null}
-
-      {server && (offerHostToken || changeHostToken) ? (
-        <HostTokenDialog
-          onOpenChange={setHostTokenOpen}
-          open={hostTokenOpen}
-          server={server}
-        />
       ) : null}
 
       <Dialog
