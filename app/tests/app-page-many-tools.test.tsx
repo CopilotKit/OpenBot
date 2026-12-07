@@ -292,7 +292,10 @@ describe("granting every tool to several Bots", () => {
     const view = draw();
     const dialog = await chooseAll(view);
     expect(
-      within(dialog).getByText(/^Grant 130 tools to Ada, Ben, Cy\./),
+      // Under Admin, any person's copy of a Bot could be the one ticked, so each says whose it is.
+      within(dialog).getByText(
+        /^Grant 130 tools to Ada \(yours\), Ben \(yours\), Cy \(yours\)\./,
+      ),
     ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Grant" }));
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
@@ -323,7 +326,7 @@ describe("granting every tool to several Bots", () => {
       "Couldn't grant to 1 of the Bots you chose. The others have the tools.",
     );
     expect(alert.textContent).toContain(
-      "Ben: You can only give apps to Bots you own.",
+      "Ben (yours): You can only give apps to Bots you own.",
     );
     // Every Bot was asked: the refused one stopped nobody.
     expect(sent.filter((request) => request.method === "POST")).toHaveLength(3);
