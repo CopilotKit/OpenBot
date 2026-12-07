@@ -103,6 +103,10 @@ struct Inner {
     effect_lock: Mutex<()>,
     /// Held while a dialog is on screen, so the person is shown one at a time. See `prompt_turn`.
     prompt_lock: Mutex<()>,
+    /// How many dialogs are waiting their turn, for a test to know they are, however busy the
+    /// computer is.
+    #[cfg(test)]
+    waiting_for_turn: std::sync::atomic::AtomicUsize,
     /// The deadline the server set for an operation once its dialog was on screen, by operation.
     /// See `report_prompt_shown`.
     shown_deadlines: Mutex<HashMap<String, u128>>,
@@ -546,6 +550,8 @@ impl HostAccess {
             instance_label: fresh_id("host-instance"),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            #[cfg(test)]
+            waiting_for_turn: Default::default(),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -1625,9 +1631,17 @@ impl Inner {
     }
 
     fn prompt_turn(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.prompt_lock
+        #[cfg(test)]
+        self.waiting_for_turn
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let turn = self
+            .prompt_lock
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        #[cfg(test)]
+        self.waiting_for_turn
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        turn
     }
 
     /// After the person allowed an action: whether it may still run. When the server stopped
@@ -2935,12 +2949,18 @@ mod tests {
                             }
                             let mut body = vec![0_u8; content_length];
                             reader.read_exact(&mut body).unwrap();
+                            // Every answer says `Connection: close`, as HTTP/1.1 requires of a
+                            // server that closes after each answer (RFC 9112, section 9.3).
+                            // Without it the test's one `Client` kept the connection for its next
+                            // result, sent that result into the closed socket, and the result was
+                            // lost: on a busy runner, "5 host results were never posted".
+                            //
                             // Answered as a server without the route: these tests are about
                             // results, and `ShownServer` is about this one.
                             if request_line.contains("/desktop/shown") {
                                 stream
                                     .write_all(
-                                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\n{}",
+                                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
                                     )
                                     .unwrap();
                                 continue;
@@ -2950,7 +2970,9 @@ mod tests {
                                 .unwrap()
                                 .push(String::from_utf8(body).unwrap());
                             stream
-                                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                                .write_all(
+                                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                                )
                                 .unwrap();
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -3017,8 +3039,9 @@ mod tests {
             .unwrap();
         thread::sleep(Duration::from_millis(50));
         stream.write_all(b"true}").unwrap();
-        // Content-Length frames the response; a subsequent socket close is not part of it.
-        let expected = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+        // Content-Length frames the response; a subsequent socket close is not part of it. The
+        // close is announced, so a client never sends its next result into a closed socket.
+        let expected = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
         let mut response = vec![0_u8; expected.len()];
         stream.read_exact(&mut response).unwrap();
         assert_eq!(response, expected);
@@ -3405,6 +3428,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3520,6 +3544,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3643,6 +3668,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3689,18 +3715,31 @@ mod tests {
                 .find(|body| body["operationId"] == id)
         };
         let client = Client::new();
+        // Each step is waited for, never timed: a minute is only there so that a step that never
+        // comes fails the test instead of holding it. A busy runner took over three minutes for
+        // this suite.
+        let patience = Duration::from_secs(60);
+        let wait_until = |what: &str, done: &dyn Fn() -> bool| {
+            let give_up = Instant::now() + patience;
+            while !done() {
+                assert!(Instant::now() < give_up, "{what}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
 
         inner.spawn_operation(client.clone(), command("op-stale", "bot-a"));
-        asked_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        asked_rx.recv_timeout(patience).unwrap();
         inner.spawn_operation(client.clone(), cancel("op-c1", "op-stale", "bot-a"));
 
         // The person is away. The Bot asks again, and another Bot asks for something that is then
         // given up on too, while the stale dialog is still open.
         inner.spawn_operation(client.clone(), command("op-next", "bot-a"));
         inner.spawn_operation(client.clone(), command("op-gone", "bot-b"));
-        thread::sleep(Duration::from_millis(150));
+        wait_until(
+            "both new dialogs wait their turn behind the stale one",
+            &|| inner.waiting_for_turn.load(Ordering::SeqCst) == 2,
+        );
         inner.spawn_operation(client.clone(), cancel("op-c2", "op-gone", "bot-b"));
-        thread::sleep(Duration::from_millis(150));
         assert!(
             posted("op-next").is_none(),
             "the Bot's next action was turned away: {:?}",
@@ -3716,7 +3755,7 @@ mod tests {
         // so, and only then is the next dialog shown. The one given up on meanwhile never is.
         release_tx.send(()).unwrap();
         asked_rx
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(patience)
             .expect("the waiting dialog was not shown after the stale one was answered");
         collector.wait_for_posts(5);
         assert_eq!(approval.lapsed.lock().unwrap().len(), 1);
@@ -3730,10 +3769,11 @@ mod tests {
             "Declined in OpenBot Desktop."
         );
         assert_eq!(posted("op-gone").unwrap()["ok"], false);
-        thread::sleep(Duration::from_millis(50));
-        let state = inner.state.lock().unwrap();
-        assert!(state.active_by_bot.is_empty());
-        assert!(!state.grants["grant-bot-a"].revoked);
+        // A worker frees its Bot just after posting its result.
+        wait_until("every Bot is free again", &|| {
+            inner.state.lock().unwrap().active_by_bot.is_empty()
+        });
+        assert!(!inner.state.lock().unwrap().grants["grant-bot-a"].revoked);
     }
 
     struct SameFolderApprovalUi {
@@ -3792,6 +3832,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -3946,6 +3987,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -4127,6 +4169,7 @@ mod tests {
             instance_label: "test-instance".into(),
             effect_lock: Mutex::new(()),
             prompt_lock: Mutex::new(()),
+            waiting_for_turn: AtomicUsize::new(0),
             shown_deadlines: Mutex::new(HashMap::new()),
             state: Mutex::new(State {
                 stopped: false,
@@ -5083,6 +5126,7 @@ mod live {
                 instance_label: fresh_id("host-live"),
                 effect_lock: Mutex::new(()),
                 prompt_lock: Mutex::new(()),
+                waiting_for_turn: Default::default(),
                 shown_deadlines: Mutex::new(HashMap::new()),
                 state: Mutex::new(State {
                     stopped: false,

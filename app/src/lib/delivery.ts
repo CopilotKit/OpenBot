@@ -18,6 +18,7 @@ import { listNotificationTransports } from "@/lib/api/generated/notification-set
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import type { UpdateTransport } from "@/lib/bot-lifecycle/queries";
 import { ClientError } from "@/lib/client";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 
 /**
@@ -260,19 +261,40 @@ export function removePushDevice(id: string) {
   );
 }
 
+/** The removals of a phone that are out, read by each phone's row (`variables` is its id). */
+export const removePushDeviceKey = [...deliveryKeys.devices, "remove"] as const;
+
+/**
+ * A row that leaves its list once the server has removed it, not before: until then it still gets
+ * what is sent. The rest of the list is read again behind the screen, after a refusal too.
+ */
+function removedFrom<Row extends { id: string }>(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+) {
+  return {
+    onSuccess: (_answer: unknown, id: string) => {
+      queryClient.setQueryData<Row[]>(queryKey, (rows) =>
+        rows?.filter((row) => row.id !== id),
+      );
+      inBackground(queryClient.invalidateQueries({ queryKey }));
+    },
+    onError: () => inBackground(queryClient.invalidateQueries({ queryKey })),
+  };
+}
+
 export function removePushDeviceMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: removePushDeviceKey,
     mutationFn: removePushDevice,
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: deliveryKeys.devices }),
+    ...removedFrom<Device>(queryClient, deliveryKeys.devices),
   });
 }
 
 export function removeDeliveryBindingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: removeDeliveryBinding,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: deliveryKeys.destinations }),
+    ...removedFrom<Destination>(queryClient, deliveryKeys.destinations),
   });
 }
 
@@ -301,7 +323,19 @@ export function confirmSmsMutationOptions(queryClient: QueryClient) {
       challengeId: string;
       code: string;
     }) => confirmSms(challengeId, code),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: deliveryKeys.destinations }),
+    // The phone the server connected is listed on its answer; the list is read again behind it.
+    onSuccess: ({ destination }) => {
+      queryClient.setQueryData<Destination[]>(
+        deliveryKeys.destinations,
+        (destinations) =>
+          destinations && [
+            ...destinations.filter((each) => each.id !== destination.id),
+            destination,
+          ],
+      );
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: deliveryKeys.destinations }),
+      );
+    },
   });
 }

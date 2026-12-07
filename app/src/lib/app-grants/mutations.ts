@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { batchUpdateBotGrants } from "@/lib/api/generated/bot-grants/bot-grants";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
 import {
   type SharedUseApproval,
@@ -42,12 +43,17 @@ export const saveAppGrantsMutationOptions = (queryClient: QueryClient) =>
         { "Idempotency-Key": idempotencyKey() },
         { fallback: FALLBACK },
       ),
+    /*
+     * Saved when the server answers: the card says so and closes then, and what the change moved
+     * (the Bot's switches, its grants, its shared accounts) is read again behind the screen, not
+     * before "Saving…" can stop.
+     */
     onSuccess: (_response, variables) =>
-      Promise.all([
+      inBackground(
         invalidatePlugins(queryClient),
         queryClient.invalidateQueries({ queryKey: appGrantKeys.all }),
         queryClient.invalidateQueries({
           queryKey: sharedUseKeys.bot(variables.agentId),
         }),
-      ]),
+      ),
   });

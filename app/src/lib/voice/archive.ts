@@ -5,13 +5,14 @@ import type {
   VoiceSessionRecord,
 } from "@openbot/shared/voice-session";
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { channelKeys } from "@/lib/channels/queries";
 import type { VoiceSession } from "@/lib/api/generated/model";
 import {
   listVoiceSessions,
   saveVoiceSession as saveVoiceSessionAtApi,
 } from "@/lib/api/generated/voice/voice";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { channelKeys } from "@/lib/channels/queries";
+import { inBackground } from "@/lib/in-background";
 import { queryClient } from "@/query-client";
 import { closingOf } from "./cut";
 import {
@@ -137,7 +138,10 @@ export function saveVoiceSession(
         ...session,
         ...(saved.notice === undefined ? {} : { saveError: saved.notice }),
       });
-      await queryClient.invalidateQueries({ queryKey: channelKeys.all });
+      // The conversation list behind the screen: the card already says saved, and stays so.
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+      );
     } catch (error) {
       update({
         ...pending,

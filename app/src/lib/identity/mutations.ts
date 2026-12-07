@@ -5,7 +5,8 @@ import {
 } from "@/lib/api/generated/linked-accounts/linked-accounts";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
-import { identityKeys } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import { identityKeys, type LinkedAccount } from "./queries";
 
 const UNLINK_FALLBACK = "The account could not be disconnected";
 
@@ -42,8 +43,15 @@ export function unlinkMutationOptions(queryClient: QueryClient) {
         throw error;
       }
     },
+    // Out of the list once the server has disconnected it: until then the credential is still live.
+    onSuccess: (_answer, id) =>
+      queryClient.setQueryData<LinkedAccount[]>(identityKeys.links(), (links) =>
+        links?.filter((link) => link.id !== id),
+      ),
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: identityKeys.links() }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: identityKeys.links() }),
+      ),
   });
 }
 
