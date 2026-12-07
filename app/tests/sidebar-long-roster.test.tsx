@@ -166,7 +166,20 @@ type Server = {
   reads: string[];
   /** Errors the page raised. */
   errors: string[];
+  /** Told of the next read of the roster (`nextRead`). */
+  waiting: (() => void)[];
 };
+
+/** The next read of the roster, or false after `ms` with none. */
+function nextRead(server: Server, ms: number): Promise<boolean> {
+  return new Promise((done) => {
+    const timer = setTimeout(() => done(false), ms);
+    server.waiting.push(() => {
+      clearTimeout(timer);
+      done(true);
+    });
+  });
+}
 
 /**
  * Nothing on the page raised an error. Found in CI: WebKit raised "ResizeObserver loop completed
@@ -206,6 +219,7 @@ async function open(
     rows: roster(total, pinned, now),
     reads: [],
     errors: [],
+    waiting: [],
   };
   // Every error the page raises: none is allowed (`noPageErrors`).
   page.on("pageerror", (error) => server.errors.push(error.message));
@@ -228,7 +242,10 @@ async function open(
       const q = url.searchParams.get("q");
       const cursor = url.searchParams.get("cursor") ?? "";
       const limit = Number(url.searchParams.get("limit") ?? PAGE);
-      if (!q) server.reads.push(cursor);
+      if (!q) {
+        server.reads.push(cursor);
+        for (const heard of server.waiting.splice(0)) heard();
+      }
       const rows = q
         ? server.rows.filter((row) =>
             row.summary.toLowerCase().includes(q.toLowerCase()),
@@ -335,13 +352,18 @@ async function scrollDown(page: Page, server: Server, depth: number) {
         `scrolled for 90s and loaded ${held.firstOffset + held.rows} of ${depth}: ${JSON.stringify({ held, seen, reads: server.reads.length })}`,
       );
     }
-    const before = server.reads.length;
+    const read = nextRead(server, 5_000);
     await scroller(page).evaluate((root) => {
       root.scrollTop = root.scrollHeight;
     });
-    const until = Date.now() + 5_000;
-    while (server.reads.length === before && Date.now() < until)
-      await page.waitForTimeout(20);
+    // The page the scroll asked for, read; then its rows drawn, before scrolling on.
+    await read;
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
   }
 }
 
@@ -376,7 +398,7 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
 
           // Past the thousand held, so the top is let go of.
           await scrollDown(page, server, 1_200);
-          await page.waitForTimeout(300);
+          await still(page);
           // What is in sight is the end of what was loaded, in order, with nothing missing.
           const deep = await inSight(page);
           expect(deep.length).toBeGreaterThan(5);
@@ -533,10 +555,10 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
           await search.page
             .getByRole("textbox", { name: "Search conversations" })
             .fill("board meeting");
-          await search.page.getByText("No conversation has").waitFor({
-            state: "detached",
-          });
-          await search.page.waitForTimeout(600);
+          // The server's answer drawn: a match, not the roster's first row or "Searching…".
+          await search.page
+            .getByRole("link", { name: /Conversation 1: Prepare notes/ })
+            .waitFor();
           await shot(search.page, `${name}-10000-search`);
           await search.page.close();
 
