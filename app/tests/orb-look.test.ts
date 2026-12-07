@@ -22,11 +22,11 @@ const SEEDS = [
 ];
 
 describe("orbLook", () => {
-  test("each of the eight has its nine colors and a deeper shade, under its own name", () => {
+  test("each of the eight has its nine colors, a deeper shade and its silk, under its own name", () => {
     expect(ORB_PALETTES.map((palette) => palette.name)).toEqual([
       "mint",
-      "violet",
-      "periwinkle",
+      "yellow",
+      "pink",
       "sky",
       "orange",
       "red",
@@ -36,6 +36,14 @@ describe("orbLook", () => {
     for (const palette of ORB_PALETTES) {
       expect(palette.mesh).toHaveLength(9);
       expect(palette.deep).toHaveLength(3);
+      // And the five colors the orb is painted with, in the designers' layers.
+      expect(Object.keys(palette.silk).sort()).toEqual([
+        "from",
+        "glow",
+        "hot",
+        "rim",
+        "to",
+      ]);
     }
   });
 

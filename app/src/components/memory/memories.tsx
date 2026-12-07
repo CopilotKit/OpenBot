@@ -1,7 +1,19 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useId, useState } from "react";
-import { IconBrain, IconPlus } from "@/components/icons";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { IconBrain, IconPlus, IconSearch } from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
@@ -20,6 +32,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -32,13 +45,14 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { failureSaid } from "@/lib/load-failure";
+import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   createMemoryMutationOptions,
   deleteMemoryMutationOptions,
+  MEMORY_SEARCH_MAX,
   type MemoryRecord,
   type MemorySource,
-  memoriesQueryOptions,
+  memoryPagesQueryOptions,
   memorySourcesQueryOptions,
   updateMemoryMutationOptions,
 } from "@/lib/memory";
@@ -139,6 +153,14 @@ export function RememberFact({
 /**
  * Everything the person's Bots remember about them, with who formed each memory. `action` and
  * `description` belong to the section, since the page heading above it is the whole Plugins screen.
+ *
+ * A PAGE AT A TIME, HOWEVER MANY THERE ARE. The first page shows as soon as it is read, and the next
+ * is read as the person nears the end of the list (an observer on the row after the last), with a
+ * button for the same where there is no observer. Once the list is long, only the rows near the
+ * screen are drawn (`MemoryRows`), so thousands of memories scroll as easily as fifty.
+ *
+ * The search asks the server, so it finds a memory that isn't read yet, as ChatGPT's memory search
+ * does: filtering what already arrived would search only the first page.
  */
 export function MemoryList({
   action,
@@ -147,41 +169,329 @@ export function MemoryList({
   action?: ReactNode;
   description?: ReactNode;
 } = {}) {
-  const memories = useQuery(memoriesQueryOptions());
+  const [typed, setTyped] = useState("");
+  // Debounced, so typing a word is one request, not one per keystroke.
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(typed.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [typed]);
+  const list = useInfiniteQuery(memoryPagesQueryOptions(search));
   const agents = useQuery(agentListQueryOptions());
   // Which Bot's source read in each imported memory, and so where that source is turned off.
   const sources = useQuery(memorySourcesQueryOptions());
   const botName = (id: string | null) =>
     agents.data?.find((agent) => agent.id === id)?.name ?? "your Bot";
+  // Once each: a memory changed between two pages can be on both, and is drawn where it was first.
+  const memories = useMemo(() => {
+    const seen = new Set<string>();
+    return (list.data?.pages ?? [])
+      .flatMap((page) => page.memories)
+      .filter((memory) => !seen.has(memory.id) && seen.add(memory.id));
+  }, [list.data]);
+  const {
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  } = list;
+  /*
+   * A page can come back with nothing on it and more after it: the server stopped looking for this
+   * time (most of what it read was already listed, or a search matched little). Read on by itself
+   * until something shows or the list ends, so "No matches" is only said at the end.
+   */
+  const lastEmpty = list.data?.pages.at(-1)?.memories.length === 0;
+  useEffect(() => {
+    if (
+      lastEmpty &&
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isFetchNextPageError
+    )
+      void fetchNextPage({ cancelRefetch: false });
+  }, [
+    lastEmpty,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  ]);
+  const stillLooking = hasNextPage && !isFetchNextPageError;
+  const readMore = useCallback(
+    () => void fetchNextPage({ cancelRefetch: false }),
+    [fetchNextPage],
+  );
   return (
     // One section, so no title: the page title already names it.
     <PageSection action={action} description={description}>
-      {memories.isPending ? null : memories.error ? (
+      {/*
+        Shown once there is a memory to search, or something typed. The server searches every
+        memory, so a memory not read yet is found.
+      */}
+      {typed || search || memories.length > 0 ? (
+        <Input
+          aria-label="Search memories"
+          className="mt-2"
+          maxLength={MEMORY_SEARCH_MAX}
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder="Search memories"
+          // A search box to a screen reader, without the browser's own clear button, which is
+          // drawn in the browser's colors, not ours, and is not on the app's other searches.
+          role="searchbox"
+          value={typed}
+        />
+      ) : null}
+      {list.isPending ? null : list.error && !list.data ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
-          {failureSaid(memories.error)}
+          {failureSaid(list.error)}
         </p>
-      ) : memories.data.length ? (
-        <PageRows>
-          {memories.data.map((memory, index) => {
-            const source = memory.sourceId
-              ? sources.data?.find((entry) => entry.id === memory.sourceId)
-              : undefined;
-            return (
-              <Fragment key={memory.id}>
-                {index > 0 ? <Separator /> : null}
-                <MemoryRow
-                  botName={botName(source?.botId ?? memory.formedByBotId)}
-                  memory={memory}
-                  source={source}
-                />
-              </Fragment>
-            );
-          })}
-        </PageRows>
+      ) : memories.length ? (
+        <MemoryRows
+          botName={botName}
+          memories={memories}
+          sources={sources.data}
+        />
+      ) : stillLooking ? (
+        <p className="mt-4 text-muted-foreground text-sm" role="status">
+          {search ? "Searching your memories…" : "Loading your memories…"}
+        </p>
+      ) : search ? (
+        <PageEmpty icon={IconSearch} title="No matches">
+          {`No memory matches "${search}". Clear the search to see them all.`}
+        </PageEmpty>
       ) : (
-        <PageEmpty icon={IconBrain} title="No memories yet" />
+        <PageEmpty icon={IconBrain} title="No memories yet">
+          Memories will appear here as your Bots learn, or you can add them
+          manually.
+        </PageEmpty>
       )}
+      {memories.length > 0 ? (
+        <MoreMemories
+          error={list.error}
+          failed={isFetchNextPageError}
+          fetching={isFetchingNextPage}
+          more={!!hasNextPage}
+          onMore={readMore}
+        />
+      ) : null}
     </PageSection>
+  );
+}
+
+/** From this many rows the list draws only the ones near the screen. */
+export const DRAW_NEAR_SCREEN_FROM = 100;
+
+/**
+ * The rows. A short list is drawn whole. A long one draws only the rows in and near the screen, in a
+ * box as tall as the whole list (TanStack Virtual, each row measured as it draws, since a memory can
+ * be a line or a paragraph), inside whatever scrolls the page: the app's page column, or a skin's
+ * own. Where nothing scrolls the page, the list is drawn whole.
+ */
+function MemoryRows({
+  memories,
+  sources,
+  botName,
+}: {
+  memories: MemoryRecord[];
+  sources: MemorySource[] | undefined;
+  botName: (id: string | null) => string;
+}) {
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const scroller = useScrollParent(rowsRef);
+  const long = memories.length >= DRAW_NEAR_SCREEN_FROM && scroller !== null;
+  const row = (memory: MemoryRecord, index: number) => {
+    const source = memory.sourceId
+      ? sources?.find((entry) => entry.id === memory.sourceId)
+      : undefined;
+    return (
+      <>
+        {index > 0 ? <Separator /> : null}
+        <MemoryRow
+          botName={botName(source?.botId ?? memory.formedByBotId)}
+          memory={memory}
+          source={source}
+        />
+      </>
+    );
+  };
+  return (
+    <PageRows>
+      <div ref={rowsRef}>
+        {long ? (
+          <NearScreenRows
+            memories={memories}
+            row={row}
+            rows={rowsRef}
+            scroller={scroller}
+          />
+        ) : (
+          memories.map((memory, index) => (
+            <Fragment key={memory.id}>{row(memory, index)}</Fragment>
+          ))
+        )}
+      </div>
+    </PageRows>
+  );
+}
+
+function NearScreenRows({
+  memories,
+  row,
+  rows,
+  scroller,
+}: {
+  memories: MemoryRecord[];
+  row: (memory: MemoryRecord, index: number) => ReactNode;
+  rows: RefObject<HTMLDivElement | null>;
+  scroller: HTMLElement;
+}) {
+  // Where the list starts in what scrolls: the title, the description and the search are above it.
+  const scrollMargin = useOffsetIn(rows, scroller);
+  const virtualizer = useVirtualizer({
+    count: memories.length,
+    getScrollElement: () => scroller,
+    estimateSize: () => 120,
+    overscan: 8,
+    scrollMargin,
+    getItemKey: (index) => memories[index]?.id ?? index,
+  });
+  return (
+    <div
+      className="relative w-full"
+      data-memory-rows="near-screen"
+      style={{ height: virtualizer.getTotalSize() }}
+    >
+      {virtualizer.getVirtualItems().map((item) => {
+        const memory = memories[item.index];
+        if (!memory) return null;
+        return (
+          <div
+            className="absolute top-0 left-0 w-full"
+            data-index={item.index}
+            key={item.key}
+            ref={virtualizer.measureElement}
+            style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
+          >
+            {row(memory, item.index)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The nearest element above `ref` that scrolls up and down, or null when nothing does. */
+function useScrollParent(
+  ref: RefObject<HTMLElement | null>,
+): HTMLElement | null {
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    let node = ref.current?.parentElement ?? null;
+    while (node) {
+      const { overflowY } = getComputedStyle(node);
+      if (overflowY === "auto" || overflowY === "scroll") break;
+      node = node.parentElement;
+    }
+    setScroller(node);
+  }, [ref]);
+  return scroller;
+}
+
+/**
+ * How far below the top of what `scroller` scrolls `ref` starts, kept as the content above it
+ * changes height (Learn more opened, a notice, the window narrowed).
+ */
+function useOffsetIn(
+  ref: RefObject<HTMLElement | null>,
+  scroller: HTMLElement,
+): number {
+  const [offset, setOffset] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const element = ref.current;
+      if (!element) return;
+      setOffset(
+        Math.round(
+          element.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top +
+            scroller.scrollTop,
+        ),
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    const content = scroller.firstElementChild;
+    if (content) observer.observe(content);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [ref, scroller]);
+  return offset;
+}
+
+/**
+ * Under the list: the next page, read as the person nears the end (an observer on this, within the
+ * page's own scroller), or with the button where there is no observer. What failed and a way to try
+ * again when a page couldn't be read; nothing at the end of the list.
+ */
+function MoreMemories({
+  more,
+  fetching,
+  failed,
+  error,
+  onMore,
+}: {
+  more: boolean;
+  fetching: boolean;
+  failed: boolean;
+  error: unknown;
+  onMore: () => void;
+}) {
+  // Always drawn, so the scroller it sits in is known before there is more to read.
+  const sentinel = useRef<HTMLDivElement>(null);
+  const scroller = useScrollParent(sentinel);
+  useEffect(() => {
+    const element = sentinel.current;
+    if (
+      !more ||
+      fetching ||
+      failed ||
+      !element ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onMore();
+      },
+      // A screen ahead, so the next page is there before the person reaches the end.
+      { root: scroller, rootMargin: "800px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [more, fetching, failed, onMore, scroller]);
+  return (
+    <div
+      className={more ? "mt-4 flex flex-col items-start gap-2" : undefined}
+      data-memory-more={more ? "" : undefined}
+      ref={sentinel}
+    >
+      {!more ? null : failed ? (
+        <p className="text-destructive text-sm" role="alert">
+          {loadFailure(error, "Couldn't load more memories. Try again.")}
+        </p>
+      ) : null}
+      {more ? (
+        <Button
+          disabled={fetching}
+          onClick={onMore}
+          size="sm"
+          variant="outline"
+        >
+          {fetching ? "Loading…" : failed ? "Try again" : "Show more"}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 

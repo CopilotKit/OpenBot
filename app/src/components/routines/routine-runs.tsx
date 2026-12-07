@@ -131,7 +131,7 @@ const RUN_STATUS: Record<
     dot: "bg-warning",
     className: "text-warning",
   },
-  waiting: { text: "Waiting for you", dot: "bg-sky-500", className: "" },
+  waiting: { text: "Waiting for you", dot: "bg-warning", className: "" },
 };
 
 /** How a run's status reads on its row. Nothing for one a newer server sends that this app doesn't know. */

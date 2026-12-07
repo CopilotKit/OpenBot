@@ -30,7 +30,60 @@ export const accountDeletionDeps = {
       openSignedOutPage(navigate),
     );
   },
+  /**
+   * Opens a deletion's receipt page (routes/account-deletion-receipts.$receiptId.tsx), in this
+   * window, without loading the page again: the person stays where they are, signed in as far as the
+   * page knows, until they press Done there, which signs out (`signOutAfterReceipt`).
+   */
+  openReceipt: (
+    navigate: UseNavigateResult<string>,
+    receiptId: string,
+  ): void => {
+    void navigate({
+      to: "/account-deletion-receipts/$receiptId",
+      params: { receiptId },
+    });
+  },
 };
+
+/*
+ * The receipt of the deletion this page made or found, kept here for the pages that show it: the
+ * being-deleted page reads the id a refusal carried, and the receipt page knows it was opened right
+ * after deleting, so its Done signs out. In memory only: a page opened afresh asks the server
+ * (getAccountDeletion's receiptId), and a receipt opened from its address is anybody's to read and
+ * signs nobody out.
+ */
+let receiptId: string | undefined;
+let signOutPending = false;
+
+/** Keep the receipt id a refusal or an answer carried. Nothing to keep is kept as nothing. */
+export function rememberReceipt(id: string | undefined): void {
+  if (id) receiptId = id;
+}
+
+/** The receipt id this page was told, if it was told one. */
+export function rememberedReceipt(): string | undefined {
+  return receiptId;
+}
+
+/**
+ * The account was deleted from this page, and the receipt opens next, with the page still signed in
+ * as far as it knows. Its Done signs out then: OpenBot Desktop and a hosted OpenBot leave the page
+ * when they sign out, which would take the receipt with them before it was read.
+ */
+export function signOutAfterReceipt(): void {
+  signOutPending = true;
+}
+
+/** Whether the receipt page signs out when the person is done with it. */
+export function signsOutAfterReceipt(): boolean {
+  return signOutPending;
+}
+
+/** The person is done with the receipt and signed out. */
+export function receiptDone(): void {
+  signOutPending = false;
+}
 
 /**
  * The API's code for every request from somebody whose account is still being deleted. Its name is
@@ -98,6 +151,8 @@ export function forgetBeingDeleted(): void {
   told = false;
   shown = false;
   confirming = false;
+  receiptId = undefined;
+  signOutPending = false;
   if (was) changed();
 }
 

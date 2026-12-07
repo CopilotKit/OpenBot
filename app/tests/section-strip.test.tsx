@@ -237,7 +237,7 @@ test("a page no section owns keeps a panel opened from the strip", async () => {
 
 /*
  * Found in review: switching panels unmounted the one left, so going back lost where it was
- * scrolled, and the Bots panel took its top three again on every visit.
+ * scrolled.
  */
 test("going to the Bots panel and back finds the Conversations panel as it was left", async () => {
   const { view, user } = renderApp("/");

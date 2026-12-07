@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { legs, readBudgets, watchedBudgets } from "./ci-budget";
 import { type Budgets, EXPRESSION, jobKey, wildcard } from "./ci-watch";
 
 /**
@@ -44,9 +45,7 @@ function limitOf(timeout: Job["timeout-minutes"]): number {
 }
 
 const files = readdirSync(WORKFLOWS).filter((file) => /\.ya?ml$/.test(file));
-const budgets = JSON.parse(
-  readFileSync(join(ROOT, ".github/ci-budgets.json"), "utf8"),
-) as Budgets;
+const budgets: Budgets = watchedBudgets(readBudgets(ROOT));
 const watch = Bun.YAML.parse(
   readFileSync(join(WORKFLOWS, "ci-watch.yml"), "utf8"),
 ) as { on: { workflow_run: { workflows: string[] } } };
@@ -58,23 +57,38 @@ const watch = Bun.YAML.parse(
 function names(id: string, job: Job): string[] {
   const name = job.name ?? id;
   if (!name.includes(EXPRESSION)) return [name];
-  const [key, values] = Object.entries(job.strategy?.matrix ?? {})[0] ?? [];
-  const expanded = Array.isArray(values)
-    ? values.map((value) =>
-        name
-          .replaceAll(`${EXPRESSION} matrix.${key} }}`, String(value))
-          .replaceAll(
-            `${EXPRESSION} strategy.job-total }}`,
-            String(values.length),
-          ),
+  const all = legs(job.strategy?.matrix as Record<string, unknown>);
+  const expanded = all.map((leg) =>
+    Object.entries(leg)
+      .reduce(
+        (value, [key, choice]) =>
+          value.replaceAll(`${EXPRESSION} matrix.${key} }}`, String(choice)),
+        name,
       )
-    : [name];
+      .replaceAll(`${EXPRESSION} strategy.job-total }}`, String(all.length)),
+  );
   return [
     ...new Set(
       expanded.map((n) => (n.includes(EXPRESSION) ? wildcard(n) : jobKey(n))),
     ),
   ];
 }
+
+describe("a job's matrix legs", () => {
+  test("include and exclude are lists of legs, not axes", () => {
+    expect(legs({ shard: [1, 2] })).toEqual([{ shard: 1 }, { shard: 2 }]);
+    expect(
+      legs({ os: ["a", "b"], shard: [1, 2], exclude: [{ os: "b", shard: 2 }] }),
+    ).toHaveLength(3);
+    // An entry keeping a leg's values extends it; one keeping none is a leg of its own.
+    expect(
+      legs({
+        shard: [1, 2],
+        include: [{ shard: 1, big: true }, { shard: 3 }],
+      }),
+    ).toEqual([{ shard: 1, big: true }, { shard: 2 }, { shard: 3 }]);
+  });
+});
 
 describe("every job has a time limit", () => {
   for (const file of files) {

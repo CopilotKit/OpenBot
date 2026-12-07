@@ -3,6 +3,7 @@ import { agentKeys } from "@/lib/agents/queries";
 import { batchUpdateCapabilities } from "@/lib/api/generated/capabilities/capabilities";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { enterpriseKeys } from "@/lib/enterprise/queries";
+import { inBackground } from "@/lib/in-background";
 import { capabilityChangeKeys } from "./queries";
 import type { CapabilityChange } from "./translate";
 
@@ -32,11 +33,22 @@ export const saveCapabilityChangesMutationOptions = (
     /*
      * The switches are the Permissions page's, and a Bot's profile says whether its computer of its
      * own is in effect, decided from its owner's "Isolated Bots" switch, as the one-switch save does.
+     *
+     * The save leads back to the Permissions page, whose switches are drawn from the overview, and
+     * the answer doesn't say what they now are (the server works that out from every change). So the
+     * overview alone is read before the save lets go, and everything else behind the screen.
      */
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: enterpriseKeys.all }),
+    onSuccess: async () => {
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: enterpriseKeys.all,
+          predicate: (query) => query.queryKey[1] !== "overview",
+        }),
         queryClient.invalidateQueries({ queryKey: agentKeys.all }),
         queryClient.invalidateQueries({ queryKey: capabilityChangeKeys.all }),
-      ]),
+      );
+      await queryClient.invalidateQueries({
+        queryKey: enterpriseKeys.overview(),
+      });
+    },
   });

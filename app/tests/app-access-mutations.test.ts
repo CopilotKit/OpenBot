@@ -8,8 +8,11 @@ import {
   requestAppAccessMutationOptions,
 } from "../src/lib/app-access/mutations";
 import { appAccessKeys } from "../src/lib/app-access/queries";
+import { appGrantKeys } from "../src/lib/app-grants/queries";
 import { enterpriseKeys } from "../src/lib/enterprise/queries";
 import { pluginKeys } from "../src/lib/plugins/queries";
+import { sharedUseKeys } from "../src/lib/plugins/shared-use";
+import { teamGrantKeys } from "../src/lib/team-grants/queries";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequest,
@@ -144,7 +147,18 @@ test("an admin's one press names the Bot and the app in the path, and sends no r
     },
   ]);
   expect(sent[0]).not.toHaveProperty("body");
-  expect(asked).toEqual(EVERY_PLUGIN_QUERY);
+  /*
+   * This Bot's own reads first, which the press waits for: the app's state there is the server's
+   * and the answer does not carry it. Then, behind the screen, everything an app being turned on
+   * and given moves (`invalidateAppConnection`).
+   */
+  expect(asked).toEqual([
+    { queryKey: appAccessKeys.bot("bot 1") },
+    ...EVERY_PLUGIN_QUERY,
+    { queryKey: appGrantKeys.all },
+    { queryKey: teamGrantKeys.all },
+    { queryKey: sharedUseKeys.requests() },
+  ]);
 });
 
 test("a refused write still refreshes every plugin screen", async () => {

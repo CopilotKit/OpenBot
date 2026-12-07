@@ -76,9 +76,11 @@ describe.skipIf(!asked)("reloading while the organization is held", () => {
             await page
               .getByRole("heading", { name: "Back in a moment" })
               .waitFor();
-            expect(await page.getByText("Something went wrong").count()).toBe(
-              0,
-            );
+            expect(
+              await page
+                .getByText(/Something went wrong|This page couldn't be shown/)
+                .count(),
+            ).toBe(0);
             expect(
               await page.getByRole("button", { name: "Copy details" }).count(),
             ).toBe(0);

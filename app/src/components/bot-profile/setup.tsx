@@ -229,7 +229,7 @@ function VisibilityRow({
             }}
             value={agent.visibility}
           >
-            <SelectTrigger className="w-28">
+            <SelectTrigger aria-label="Visibility" className="w-28">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

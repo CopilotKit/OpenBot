@@ -110,7 +110,8 @@ function runLangGraphAguiModelProbe(
     writeFileSync(
       join(dir, "langchain", "chat_models.py"),
       [
-        "def init_chat_model(model, *, model_provider=None):",
+        // As LangChain's own takes them: the rest go to the model class (max_retries among them).
+        "def init_chat_model(model, *, model_provider=None, configurable_fields=None, config_prefix=None, **kwargs):",
         "    return {'model': model, 'model_provider': model_provider}",
         "",
       ].join("\n"),
@@ -1682,7 +1683,7 @@ test("addresses the server's Bots and endpoints from inside the network", () => 
 });
 
 /**
- * An xAI sign-in is a file the server renews itself, so it reaches the container as the
+ * An xAI or Cloudflare sign-in is a file the server renews itself, so it reaches the container as the
  * folder it sits in: the renewal writes a sibling and renames it over the original.
  */
 test("mounts the model sign-in folder into the server, and only there", () => {

@@ -305,7 +305,7 @@ const LISTS: PagedList[] = [
     total: 55,
     search: "Search members",
     found: SARS,
-    nothing: 'Nobody matches "zzz".',
+    nothing: 'Nobody matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
   {
@@ -320,7 +320,7 @@ const LISTS: PagedList[] = [
       "sara.berg@northwind.example",
       "sarita.mendes@northwind.example",
     ],
-    nothing: 'No invitation matches "zzz".',
+    nothing: 'No invitation matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText("aaron.blake@northwind.example").waitFor(),
   },
   {
@@ -331,7 +331,7 @@ const LISTS: PagedList[] = [
     total: 58,
     search: "Search teams",
     found: ["Sarasota office", "Sarajevo desk", "Sarah's launch crew"],
-    nothing: 'No team matches "zzz".',
+    nothing: 'No team matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText("Sales EMEA").first().waitFor(),
   },
   {
@@ -342,7 +342,8 @@ const LISTS: PagedList[] = [
     total: 55,
     search: "Search people in this team",
     found: SARS,
-    nothing: 'Nobody in this team matches "zzz".',
+    nothing:
+      'Nobody in this team matches "zzz". Clear the search to see them all.',
     ready: (page) => page.getByText(SARAH.name).first().waitFor(),
   },
 ];

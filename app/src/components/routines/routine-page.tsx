@@ -346,7 +346,7 @@ export function RoutinePage({
         <PageRows>
           <Item size="sm">
             <ItemContent>
-              <ItemDescription className="line-clamp-none whitespace-pre-wrap">
+              <ItemDescription className="line-clamp-none whitespace-pre-wrap break-words">
                 {does}
               </ItemDescription>
             </ItemContent>
@@ -369,7 +369,7 @@ export function RoutinePage({
             <ItemActions>
               {/* Binary and immediate: it takes effect when switched, there is no save. */}
               <Switch
-                aria-label={`Enable the routine scheduled ${routine.schedule}`}
+                aria-label={`Turn on the routine scheduled ${routine.schedule}`}
                 checked={routine.enabled}
                 disabled={setEnabled.isPending}
                 onCheckedChange={(enabled) =>

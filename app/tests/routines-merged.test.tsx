@@ -554,7 +554,7 @@ test("a schedule's page pauses it, runs it, shows its runs and deletes it", asyn
 
   fireEvent.click(
     details.getByRole("switch", {
-      name: "Enable the routine scheduled Weekdays at 09:00",
+      name: "Turn on the routine scheduled Weekdays at 09:00",
     }),
   );
   await waitFor(() =>

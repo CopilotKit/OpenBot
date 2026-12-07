@@ -1,12 +1,12 @@
 import {
   type AttachmentLimits,
+  attachableFilesSentence,
   classifyAttachment,
   documentKindInWords,
   formatAttachmentLimit,
   largestAttachmentBytes,
   MAX_ATTACHMENTS_PER_MESSAGE,
   mediaTypeOf,
-  namesNoFormat,
 } from "@/lib/channels/attachments";
 import { newId } from "@/lib/new-id";
 import type { RejectedFile } from "./rejected-files";
@@ -60,37 +60,37 @@ export function screenPickedFiles(
       rejected.push(
         reject(
           file,
-          mediaType === "image/svg+xml"
-            ? `'${file.name}' can't be attached. SVG files aren't accepted.`
-            : `'${file.name}' isn't a supported image format.`,
+          // Ends with what can be attached, as the server's refusal of a type does.
+          `${
+            mediaType === "image/svg+xml"
+              ? `'${file.name}' can't be attached. SVG files aren't accepted.`
+              : `'${file.name}' isn't a supported image format.`
+          } ${attachableFilesSentence()}`,
         ),
       );
       continue;
     }
 
     /*
-     * THE BROWSER TOLD US NOTHING, SO THE SERVER GETS TO LOOK — AND ONLY THEN.
+     * A TYPE OPENBOT DOES NOT TAKE IS NOT A REFUSAL HERE: THE SERVER READS THE BYTES.
      *
-     * A claim that names no format is not a refusal, it is an absence: `sniffMimeType` throws
-     * exactly these claims away and reads the bytes, so the server accepts the plain text file
-     * behind an `application/octet-stream` that this screen used to turn away with "not a file type
-     * this chat accepts" — a sentence written by the half of the system that had not looked at it.
+     * The browser's type for a file is whatever the computer has registered for its extension, and
+     * for a plain text file that is often the name of something else. A `.pdb` protein structure
+     * is `chemical/x-pdb` on Linux, and a Windows machine with chemistry software installed names
+     * `.mol` and `.cif` too. Every one of those is text, and the server takes it as text: it keeps
+     * only a claim OpenBot acts on and reads the bytes for the rest, so a text file is stored as
+     * `text/plain` and anything else is refused by its bytes. Refusing the name here turned the
+     * person away from a file the server would have taken.
      *
-     * A claim that DOES name a format is still refused here, because there the two halves already
-     * agree: `sniffMimeType` hands such a name straight back for the server to refuse by name.
+     * The same holds for a browser that named nothing (`application/octet-stream`, `""`), which is
+     * where this branch began: `sniffMimeType` throws those claims away and reads the bytes.
      *
-     * The cost, stated because it is real: a genuinely unreadable file the browser could not name
+     * The cost, stated because it is real: a genuinely unreadable file (a `.zip`, an old `.doc`)
      * now takes a round trip to be refused, in the server's words rather than ours. That is the
      * right way round. The server has the bytes; this screen has a string somebody else wrote.
+     * Images are still refused here by name, as the server refuses them: an SVG, a HEIC.
      */
-    const unnamed = kind === "unsupported" && namesNoFormat(mediaType);
-
-    if (kind === "unsupported" && !unnamed) {
-      rejected.push(
-        reject(file, `'${file.name}' isn't a file type you can attach.`),
-      );
-      continue;
-    }
+    const unnamed = kind === "unsupported";
 
     if (kind === "image" && file.size > limits.imageBytes) {
       rejected.push(
@@ -122,7 +122,7 @@ export function screenPickedFiles(
       continue;
     }
 
-    // The LOOSE ceiling for a file nobody has named yet, because this screen does not know which
+    // The LOOSE ceiling for a file whose kind only its bytes will tell, because this screen does not know which
     // of the limits applies to it. Guessing the tight one would put back exactly the refusal this
     // branch exists to remove; the server applies the right limit once it has the bytes.
     const loosest = largestAttachmentBytes(limits);

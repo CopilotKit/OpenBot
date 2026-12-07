@@ -1,11 +1,11 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import {
   IconBrandGithub,
   IconBrandSlack,
   IconCheck,
   IconLink,
 } from "@/components/icons";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import {
   PageEmpty,
   PageRows,
@@ -256,7 +256,7 @@ export function LinkedAccountSection({
         <p className="mt-2 text-destructive text-sm" role="alert">
           {loadFailure(
             links.error,
-            `Couldn't load your account: ${state.error}`,
+            "Couldn't load your account. Try again in a moment.",
           )}
         </p>
       ) : null}
@@ -414,7 +414,7 @@ function LinkedAccountRow({ account }: { account: LinkedAccount }) {
             disabled={unlink.isPending}
             onClick={() => unlink.mutate(account.id)}
           >
-            Disconnect
+            {unlink.isPending ? "Disconnecting…" : "Disconnect"}
           </Button>
         </ItemActions>
       </Item>

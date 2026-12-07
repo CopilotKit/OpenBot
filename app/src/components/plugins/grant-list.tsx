@@ -23,6 +23,7 @@ import {
   groupGrants,
   RANK,
 } from "@/lib/plugins/grants";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 
 /**
  * What one account holds at one app, action by action, grouped by the permission each action needs.
@@ -65,12 +66,18 @@ export function GrantList({
   const [choosing, setChoosing] = useState<string | null>(null);
   // The refusal itself, not its words: a hold is drawn calmly (`failureSaid`).
   const [notice, setNotice] = useState<Failure | null>(null);
+  // Embedded in another app's page, the consent opens in a tab of its own (lib/plugins/consent-tab.ts).
+  const consent = useConsentTab();
   const authorize = useMutation({
     ...authorizeActionMutationOptions(returnTo, shared),
-    onError: (thrown: Error) => setNotice(thrown),
+    onError: (thrown: Error) => {
+      consent.drop();
+      setNotice(thrown);
+    },
     /* A full page navigation: the consent screen is the vendor's own and shown in this browser. */
     onSuccess: (authorizationUrl) => {
       if (authorizationUrl === null) {
+        consent.drop();
         setNotice({
           message:
             "OpenBot answered without a consent link, so nothing was authorized. Try again, or ask an admin if it keeps happening.",
@@ -78,7 +85,7 @@ export function GrantList({
         return;
       }
       finishOnReturn();
-      window.location.href = authorizationUrl;
+      consent.go(authorizationUrl);
     },
   });
 
@@ -242,7 +249,10 @@ export function GrantList({
           action={choosing}
           busy={authorize.isPending}
           onCancel={() => setChoosing(null)}
-          onContinue={() => authorize.mutate({ serverId, action: choosing })}
+          onContinue={() => {
+            consent.claim();
+            authorize.mutate({ serverId, action: choosing });
+          }}
           sentence={consentCopy(choosing, consentActions).sentence}
         />
       ) : null}

@@ -1,0 +1,10 @@
+{
+  "_about": "The request OpenBot Desktop's Move to Cloud sends to record its installation (move_to_cloud::record_desktop_installation), as a local server receives it. A Rust test (move_to_cloud/tests.rs) holds the sender's bytes to this file, and api/openapi-desktop-installations.test.ts holds this file to the spec. The Idempotency-Key is new per report; idempotency_key is one the sender made, kept for its shape.",
+  "method": "POST",
+  "path": "/api/v2/people/me/desktop-installations",
+  "content_type": "application/json",
+  "installation_id": "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88",
+  "body": "{\"installationId\":\"3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88\"}",
+  "idempotency_key": "6f1d3b7a-2c4e-4a8f-9b0d-5e7c1a3f9d24",
+  "absent_headers": ["openbot-organization", "origin"]
+}

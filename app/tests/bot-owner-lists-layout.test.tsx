@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -18,10 +18,11 @@ import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
-import { answerBotsList } from "./bots-api";
+import { answerBotsList, BOTS_PATH } from "./bots-api";
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
 
@@ -201,8 +202,19 @@ const CHECK_INS: BotCheckInMetrics[] = BOTS.map((one, index) => ({
 const json = (body: unknown) => Response.json(body);
 
 /** What the API answers for one request, or undefined for an address these screens never ask. */
-function answer(method: string, url: URL): Response | undefined {
+function answer(
+  method: string,
+  url: URL,
+  body: string | null = null,
+): Response | undefined {
   const path = url.pathname;
+  // readBots, a POST that writes nothing: the Bots a screen names by id.
+  if (method === "POST" && path === `${BOTS_PATH}/read`)
+    return answerBotsList(
+      url.href,
+      { method, body: body ?? "{}" },
+      { visible: BOTS, hidden: [] },
+    );
   if (method !== "GET") return undefined;
   if (path === DEPLOYMENT_PATH)
     return deploymentResponse({
@@ -497,7 +509,7 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url);
+      const response = answer(request.method(), url, request.postData());
       if (!response) unanswered.push(`${request.method()} ${path}`);
       return response
         ? route.fulfill({

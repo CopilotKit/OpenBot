@@ -366,7 +366,11 @@ fn translocation_mount(_path: &Path) -> Option<(PathBuf, PathBuf)> {
 /// Where a translocated Mac app really is: `/Applications/OpenBot.app/Contents/MacOS/openbot-desktop`
 /// for `<mount>/d/OpenBot.app/Contents/MacOS/openbot-desktop`, when `<mount>` holds the app copied
 /// from `/Applications/OpenBot.app`. None when the path is not inside that mount.
-fn untranslocated(current_exe: &Path, mounted_on: &Path, mounted_from: &Path) -> Option<PathBuf> {
+pub(crate) fn untranslocated(
+    current_exe: &Path,
+    mounted_on: &Path,
+    mounted_from: &Path,
+) -> Option<PathBuf> {
     let inside = current_exe.strip_prefix(mounted_on).ok()?;
     let mut parts = inside.components();
     // `d`, then the bundle itself, which the mount's source names.

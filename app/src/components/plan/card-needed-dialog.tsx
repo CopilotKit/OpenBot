@@ -328,9 +328,11 @@ function AdminsToAsk({
                 <PersonAvatar className="size-7" person={admin} />
               </ItemMedia>
               <ItemContent className="min-w-0">
-                <ItemTitle>{admin.name?.trim() || admin.email}</ItemTitle>
+                <ItemTitle className="line-clamp-none [overflow-wrap:anywhere]">
+                  {admin.name?.trim() || admin.email}
+                </ItemTitle>
                 {admin.name?.trim() ? (
-                  <ItemDescription className="truncate">
+                  <ItemDescription className="[overflow-wrap:anywhere]">
                     {admin.email}
                   </ItemDescription>
                 ) : null}

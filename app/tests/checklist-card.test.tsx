@@ -40,8 +40,8 @@ test("the model is told a checklist is for work to tick off, not for presenting 
   const description = checklist?.description.toLowerCase() ?? "";
   expect(description).toContain("tasks");
   expect(description).toMatch(/not .*(information|findings|recommendations)/);
-  // The guidance every Bot reads no longer sends "a list" to a checklist.
+  // The guidance every Bot reads sends no kind of answer to a checklist: what a checklist is for is
+  // said on the checklist's own tool, above, and the guidance says only when a component helps.
   const guidance = COMPONENT_GUIDANCE.replace(/\s+/g, " ");
-  expect(guidance).not.toMatch(/a list or a plan: a checklist/i);
-  expect(guidance).toMatch(/recommendations[^.]*never a checklist/i);
+  expect(guidance).not.toMatch(/checklist/i);
 });

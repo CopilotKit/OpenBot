@@ -309,7 +309,9 @@ test("a member held out by Require SSO is told why, in the server's sentence, an
     await view.findByRole("button", { name: "Link your company account" }),
   ).toBeTruthy();
   expect(view.getByRole("button", { name: "Sign out" })).toBeTruthy();
-  expect(view.queryByText(/Something went wrong/)).toBeNull();
+  expect(
+    view.queryByText(/Something went wrong|This page couldn't be shown/),
+  ).toBeNull();
   // An answer, not a fault: asked once, never again a second later, and nothing reported.
   await settleReactWork();
   expect(
@@ -424,6 +426,8 @@ test("Harbor begins to hold her out while the app is open: the first request ref
   heldOut = false;
   const { view } = openApp();
   await view.findByText("The app");
+  // Home can draw before its socket opens: hold out an established page, not a pending handshake.
+  await waitFor(() => expect(sockets).toHaveLength(1));
 
   heldOut = true;
   // Anything the page asks next, as it would on its next read.

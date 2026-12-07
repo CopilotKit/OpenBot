@@ -527,12 +527,9 @@ test("while the Bot holds the wheel the bar shows where the Bot is, read only, a
   expect(disabled(dialog.getByTitle("Close Expense report"))).toBe(true);
   expect(disabled(second as HTMLElement)).toBe(true);
 
-  // Watching, the browser says whose it is and how to have it.
-  expect(
-    dialog.getByText(
-      "Sales has control. Take control to click, type or scroll.",
-    ),
-  ).toBeTruthy();
+  // Watching, the toolbar's Take control says how to have it, and no line under the toolbar repeats it.
+  expect(dialog.getByRole("button", { name: "Take control" })).toBeTruthy();
+  expect(dialog.queryByText(/has control\. Take control/)).toBeNull();
   // Record is the person's alone, so its popover waits for the wheel, and says so.
   await openRecord(user, dialog);
   await user.type(
@@ -953,16 +950,14 @@ test("someone else taking the wheel does not open the Computer for this person o
 
 test("the wheel's line never echoes the person's own take as a reason, and says the Bot's when the Bot asked", async () => {
   const { dialog, user } = await openScreen();
-  const line = () =>
-    dialog.getByText(/^You have control\. Click and type on the page\./);
 
-  // The person takes the wheel themselves. The app says it is their take, and the computer records it so.
+  // The person takes the wheel themselves. The app says it is their take, and the computer records it so. Hand back
+  // says the wheel is theirs, and no line under the toolbar says it again.
   await user.click(dialog.getByRole("button", { name: "Take control" }));
   await waitFor(() =>
-    expect(line().textContent).toBe(
-      "You have control. Click and type on the page.",
-    ),
+    expect(dialog.getByRole("button", { name: "Hand back" })).toBeTruthy(),
   );
+  expect(dialog.queryByText(/You have control|Click and type/)).toBeNull();
   expect(
     requests.find((sent) => sent.path.endsWith("/control/request"))?.body,
   ).toEqual({
@@ -990,10 +985,12 @@ test("the wheel's line never echoes the person's own take as a reason, and says 
   );
   await user.click(dialog.getByRole("button", { name: "Take control" }));
   await waitFor(() =>
-    expect(line().textContent).toBe(
-      "You have control. Click and type on the page. Sign in to the bank, then hand back.",
-    ),
+    expect(
+      dialog.getByText("Sign in to the bank, then hand back."),
+    ).toBeTruthy(),
   );
+  expect(dialog.queryByText("The Bot needs you.")).toBeNull();
+  expect(dialog.queryByText(/You have control|Click and type/)).toBeNull();
 });
 
 test("a new tab takes the focus into its address bar, as Chrome does", async () => {

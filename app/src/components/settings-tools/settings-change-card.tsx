@@ -325,7 +325,7 @@ export function SettingsChangeCard({
   return (
     <figure
       aria-busy={state === "running"}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-settings-card
       data-state={state}
     >

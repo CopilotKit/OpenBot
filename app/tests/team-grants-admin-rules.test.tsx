@@ -37,12 +37,12 @@ import {
   getReplayNetworkPolicyMockHandler,
 } from "@/lib/api/generated/network-policies/network-policies.msw";
 import { getGetOrganizationSettingsMockHandler } from "@/lib/api/generated/organization-settings/organization-settings.msw";
-import { getListTeamsMockHandler } from "@/lib/api/generated/teams/teams.msw";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { settingsBody } from "./admin-settings-api";
 import { settleReactWork } from "./settle-react-work";
+import { teamsApi } from "./team-grants-api";
 
 /**
  * Admin's rules for a team: a permission switch on Permissions and a network policy on Computers.
@@ -99,11 +99,7 @@ let policies: NetworkPolicy[];
 let writes: { method: string; path: string; body: unknown }[];
 
 const server = setupServer(
-  getListTeamsMockHandler(() => ({
-    teams: TEAMS,
-    canCreate: true,
-    nextCursor: null,
-  })),
+  ...teamsApi(() => TEAMS),
   getGetOrganizationSettingsMockHandler(
     () =>
       settingsBody({
@@ -258,19 +254,32 @@ test("a permission is turned on for a team picked by name, and the team's id is 
   const { person, view, dialog } = await openOverrides();
 
   await person.click(within(dialog).getByRole("combobox", { name: "Scope" }));
-  // The organization's teams by name, then the rules that are still there for anything else.
+  // The roles, then what already has rules: never every team of the organization.
   expect(
     (await view.findAllByRole("option")).map((option) => option.textContent),
   ).toEqual([
     "Admins",
     "Members",
-    "Team: Sales",
-    "Team: Sales EMEA",
-    "Team: Finance",
     "A team that no longer exists",
     "Group: contractors",
   ]);
-  await person.click(view.getByRole("option", { name: "Team: Sales" }));
+  await person.keyboard("{Escape}");
+  // Any other team is found by typing part of its name.
+  await person.click(
+    within(dialog).getByRole("combobox", { name: "Choose another team" }),
+  );
+  await person.type(await view.findByLabelText("Search teams"), "sal");
+  await waitFor(() =>
+    expect(
+      view.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["Sales", "Sales EMEA"]),
+  );
+  await person.click(view.getByRole("option", { name: "Sales" }));
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole("combobox", { name: "Scope" }).textContent,
+    ).toContain("Team: Sales"),
+  );
   expect(dialog.textContent).toContain("A team can only add.");
   expect(dialog.textContent).not.toContain("team_sales");
 
@@ -313,12 +322,16 @@ test("a directory group's rule from before teams is still listed and can be remo
   await person.click(
     await view.findByRole("option", { name: "Group: contractors" }),
   );
-  // Only the permission the group has a rule for: a new rule is made for a team.
+  // Only the permission the group has a rule for: a new rule is made for a team, found by its name.
   expect(
     within(dialog)
       .getAllByRole("combobox")
       .map((box) => box.getAttribute("aria-label")),
-  ).toEqual(["Scope", "Cloud browser for Group: contractors"]);
+  ).toEqual([
+    "Scope",
+    "Choose another team",
+    "Cloud browser for Group: contractors",
+  ]);
   expect(
     within(dialog).getByRole("combobox", {
       name: "Cloud browser for Group: contractors",
