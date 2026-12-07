@@ -195,7 +195,8 @@ const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 /**
  * One Bot: its orb and name; while it is open, a gear to its page; and its caret, pointing down while
  * it is open and on, light, while it is closed. While something waits on the person from it, open or
- * closed, its orb is bolded (`BotOrb`'s state `waiting`), and the row says what in words to a
+ * closed, its orb is bolded (`BotOrb`'s state `waiting`) and so is its name, as an unread
+ * conversation's title is, and the row says what in words to a
  * screen reader. The caret keeps its place, open or closed.
  *
  * PRESSING A BOT OPENS OR CLOSES IT, anywhere on its row but the gear, and the page stays where it
@@ -252,7 +253,15 @@ function BotRow({
                 size={24}
                 state={waiting ? "waiting" : "idle"}
               />
-              <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+              {/* Bold while something waits, as an unread conversation's title is. */}
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  waiting && "font-semibold",
+                )}
+              >
+                {bot.name}
+              </span>
             </button>
           </ContextMenuTrigger>
           <ContextMenuContent>
