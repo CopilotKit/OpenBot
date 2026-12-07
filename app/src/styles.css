@@ -746,11 +746,13 @@
  * A Bot with something new for the person (`BotOrb`'s state `waiting`: a reply, a question, an
  * approval): its orb looks bolded, the way bold type is the same letter drawn heavier. The orb's own
  * edge is inked in a deeper shade of its color, a closed ring inside the orb's circle that thickens
- * toward the lower right like the tail of a Q: about 0.4 of the orb's 24 units at the lit upper left,
- * 1.8 at the lower right. Its ink is the orb's color (`--bot-orb-color`, set on the orb) at 70% of its
- * lightness with its chroma kept (crimson on red, gold on yellow, plum on lilac), never a grey outline;
- * where relative colors are not supported, the same color mixed 30% toward black. A Bot's colors are
- * the same in light and dark, so its rim is too. It replaced two short arcs outside the orb.
+ * toward the lower right like the tail of a Q: about 0.8 of the orb's 24 units at the lit upper left,
+ * 2.4 at the lower right. In light its ink is the orb's color (`--bot-orb-color`, set on the orb) at
+ * 70% of its lightness with its chroma kept (crimson on red, gold on yellow, plum on lilac), never a
+ * grey outline. On the dark sidebar a ring that deep reads as the orb's edge sinking into the dark,
+ * and goes muddy on the warm orbs, so in dark it is the orb's own hue, less deep and richer: 80% of its lightness and
+ * a third more chroma, a bright colored edge. Where relative colors are not supported, the color
+ * mixed toward black, less in dark. It replaced two short arcs outside the orb.
  *
  * It is drawn inside the orb's own circle (an inset shadow on `::before`, `inset: 0`), so nothing
  * reaches past the orb and the row never grows, and the routine's clock (`::after`) and the working
@@ -766,9 +768,17 @@
 .bot-orb[data-state="waiting"] {
   --bot-orb-bold: color-mix(in oklab, var(--bot-orb-color) 70%, black);
 }
+.dark .bot-orb[data-state="waiting"] {
+  --bot-orb-bold: color-mix(in oklab, var(--bot-orb-color) 88%, black);
+}
 @supports (color: oklch(from red l c h)) {
   .bot-orb[data-state="waiting"] {
     --bot-orb-bold: oklch(from var(--bot-orb-color) calc(l * 0.7) c h);
+  }
+  .dark .bot-orb[data-state="waiting"] {
+    --bot-orb-bold: oklch(
+      from var(--bot-orb-color) calc(l * 0.8) calc(c * 1.35) h
+    );
   }
 }
 .bot-orb[data-state="waiting"]::before {
@@ -777,9 +787,9 @@
   inset: 0;
   border-radius: 50%;
   pointer-events: none;
-  /* A 1.1-unit ring, shifted half a unit up and left: thin at the upper left, heavy at the lower right. */
-  box-shadow: inset calc(var(--bot-orb-unit) * -0.5)
-    calc(var(--bot-orb-unit) * -0.5) 0 calc(var(--bot-orb-unit) * 1.1)
+  /* A 1.6-unit ring, shifted 0.6 up and left: thinner at the upper left, heavy at the lower right. */
+  box-shadow: inset calc(var(--bot-orb-unit) * -0.6)
+    calc(var(--bot-orb-unit) * -0.6) 0 calc(var(--bot-orb-unit) * 1.6)
     var(--bot-orb-bold);
 }
 @media (prefers-reduced-motion: no-preference) {

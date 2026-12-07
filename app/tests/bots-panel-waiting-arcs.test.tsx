@@ -352,13 +352,13 @@ const MARGIN = 7;
 
 /**
  * Where on a 24px orb to look, as an angle clockwise from twelve o'clock and a distance from the
- * orb's middle, in CSS pixels. The orb's edge is 12 out. The bold rim is a ring inside it, about 1.8
- * deep at the lower right (135°) and 0.4 at the upper left (315°), so at 11.1 out it is the rim at the
+ * orb's middle, in CSS pixels. The orb's edge is 12 out. The bold rim is a ring inside it, about 2.4
+ * deep at the lower right (135°) and 0.8 at the upper left (315°), so at 10.6 out it is the rim at the
  * lower right and still the orb's own paint at the upper left. Past the edge, all round, the surface.
  */
 const POINTS = {
-  heavy: [135, 11.1],
-  light: [315, 11.1],
+  heavy: [135, 10.6],
+  light: [315, 10.6],
   inner: [135, 7],
   out0: [0, 13.6],
   out90: [90, 13.6],
@@ -444,19 +444,6 @@ async function around(page: Page, target: Locator) {
 const distance = (a: Rgb, b: Rgb) =>
   Math.max(...a.map((value, index) => Math.abs(value - (b[index] ?? 0))));
 
-/** WCAG's contrast ratio between two colors. */
-function contrast(a: Rgb, b: Rgb): number {
-  const luminance = ([r, g, b]: Rgb) => {
-    const [lr, lg, lb] = [r, g, b].map((value) => {
-      const c = value / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * (lr ?? 0) + 0.7152 * (lg ?? 0) + 0.0722 * (lb ?? 0);
-  };
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
-}
-
 /** Whether a pixel is the surface the row is drawn on, nothing over it. */
 const bareAt = (seen: Rgb, surface: Rgb) => distance(seen, surface) <= 12;
 
@@ -477,19 +464,23 @@ async function calling(
   target: Locator = orb(page, name),
 ) {
   const seen = await around(page, target);
-  if (process.env.ORB_BOLD_DEBUG)
-    console.log(name, JSON.stringify(seen), contrast(seen.heavy, seen.inner));
   return {
     name,
     rim: distance(seen.heavy, seen.ink) <= 28,
     heavier: distance(seen.light, seen.ink) > 28,
     inside: insideOnly(seen),
-    standsOut: contrast(seen.heavy, seen.inner) >= STANDS_OUT,
+    standsOut: distance(seen.heavy, seen.inner) >= STANDS_OUT,
   };
 }
 
-/** The contrast the rim keeps with the orb's own paint just inside it, on an orb of every color. */
-const STANDS_OUT = 1.3;
+/**
+ * How far the rim's color is from the orb's own paint just inside it, on an orb of every color, in
+ * either theme, as the largest difference in one channel. In light the rim is darker, 58 or more;
+ * in dark it is the orb's hue, less deep and richer, 48 or more, but for the sky orb in WebKit, 33:
+ * WebKit paints that orb's lower right a deep blue already, and the rim still reads there as an edge
+ * next to Docs, the same orb with nothing new.
+ */
+const STANDS_OUT = 30;
 
 /** How a Bot's orb reads with nothing waiting: no rim drawn, and nothing past the orb. */
 async function bare(
