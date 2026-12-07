@@ -866,6 +866,7 @@ jobs:
             app/tests/organization-unavailable-admin-pages.test.tsx
             app/tests/organization-unavailable-chat.test.tsx
             app/tests/organization-unavailable-pages.test.tsx
+            app/tests/own-row-presses-browser.test.tsx
             app/tests/people-at-once-browser.test.tsx
             app/tests/people-lists.test.tsx
             app/tests/plan-notices-layout.test.tsx
@@ -877,6 +878,7 @@ jobs:
             app/tests/reached-as-the-person-browser.test.tsx
             app/tests/reconnecting-line-layout.test.tsx
             app/tests/recovered-step-issues-browser.test.tsx
+            app/tests/refusals-said-browser.test.tsx
             app/tests/rejoin-fresh-token-browser.test.tsx
             app/tests/reload-keeps-answer-browser.test.tsx
             app/tests/renderer-crash.test.ts
