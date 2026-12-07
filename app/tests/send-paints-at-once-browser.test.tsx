@@ -58,8 +58,12 @@ const ANSWER =
   "Ahoy: a neap tide is the small tide at the first and last quarter of the moon.";
 const FIRST_WORD = "Ahoy";
 const FILE_NAME = "tide-table.csv";
-/** How soon after Send the message and "Thinking" have to be in the page. */
-const SHOWN_WITHIN_MS = 100;
+/**
+ * How soon after Send the message and "Thinking" have to be in the page. It stays under the
+ * shortest answer the server holds (`PACE`), so passing still proves nothing waited on the network.
+ * Locally they show in 4 to 60 ms; a loaded CI WebKit runner has taken up to 232 ms.
+ */
+const SHOWN_WITHIN_MS = 350;
 
 const BOT = {
   ...getGetBotResponseMock().bot,
@@ -103,10 +107,10 @@ type Pace = {
 const PACE: Pace = {
   route: 1200,
   create: 600,
-  read: 250,
+  read: 500,
   upload: 800,
   join: 1500,
-  groupSend: 400,
+  groupSend: 500,
   runStarts: 700,
   firstWords: 1200,
 };

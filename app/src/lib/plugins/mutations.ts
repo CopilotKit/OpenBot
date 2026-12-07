@@ -2,6 +2,7 @@ import {
   type MutationFunctionContext,
   mutationOptions,
   type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
 import {
   deleteBotGrant,
@@ -21,17 +22,28 @@ import {
 } from "@/lib/api/generated/connections/connections";
 import type {
   ConnectionStart as ApiConnectionStart,
+  App,
   ConnectAppRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { appGrantKeys } from "@/lib/app-grants/queries";
+import { appKeys } from "@/lib/apps/queries";
 import { ClientError } from "@/lib/client";
 import { desktopShell } from "@/lib/desktop/shell";
 import { enterpriseKeys } from "@/lib/enterprise/queries";
+import { inBackground } from "@/lib/in-background";
+import { optimistically } from "@/lib/optimistic";
+import { type Skill, skillKeys } from "@/lib/skills/queries";
 import { teamGrantKeys } from "@/lib/team-grants/queries";
-import { connectsInWindow } from "./consent-tab";
 import { confirmOnReturn } from "./confirm-on-return";
-import { pluginKeys } from "./queries";
+import { connectsInWindow } from "./consent-tab";
+import {
+  type BrokeredAccounts,
+  type GrantedPlugins,
+  type PluginConnection,
+  type PluginConnections,
+  pluginKeys,
+} from "./queries";
 import { type SharedUseApproval, sharedUseKeys } from "./shared-use";
 
 /**
@@ -80,6 +92,15 @@ export type PluginKind = "mcp" | "skill";
  * which asks what an app wants typed in. That is a question about the app rather than about
  * anybody's account, it writes nothing on either outcome, and it takes no `QueryClient` at all — so
  * the exemption is structural rather than a decision this comment has to be trusted about.
+ *
+ * AND BEHIND THE SCREEN: NO WRITE BELOW WAITS FOR IT. TanStack Query holds a write until a promise
+ * its `onSettled` returns has resolved, so returning this held every press (a switch, Disconnect,
+ * Make default, Remove) until every plugin list on screen had been read again: the server's answer,
+ * then a second round trip, before anything moved. Now a write puts what the server answered in the
+ * cache, or the pressed value where the new state is the pressed state, and this runs at once
+ * without being waited for (`inBackground`). It still runs on both outcomes, for the reason above.
+ * The one exception is a write whose result the server works out and does not answer with: it
+ * waits for the one read its control is drawn from ({@link settledOn}).
  */
 export function invalidatePlugins(queryClient: QueryClient) {
   return Promise.all([
@@ -108,6 +129,84 @@ export function invalidateAppConnection(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: teamGrantKeys.all }),
     queryClient.invalidateQueries({ queryKey: sharedUseKeys.requests() }),
   ]);
+}
+
+/** Every plugin read, behind the screen: what a write does once the server has answered. */
+export function refreshPluginsInBackground(queryClient: QueryClient): void {
+  inBackground(invalidatePlugins(queryClient));
+}
+
+/** Whether a read's key is `key` or under it. */
+const isUnder = (queryKey: QueryKey, key: QueryKey) =>
+  JSON.stringify(queryKey.slice(0, key.length)) === JSON.stringify(key);
+
+/**
+ * For a write whose result the server works out and does not answer with (a key accepted, a client
+ * registered): wait for the one read the control is drawn from, and read everything else again
+ * behind the screen. Neither the server's answer nor the pressed value would be the truth to draw,
+ * and without the read the control would go back to what it said before the press until it lands.
+ */
+export function settledOn(
+  queryClient: QueryClient,
+  drawnFrom: QueryKey,
+): Promise<void> {
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: pluginKeys.all,
+      predicate: (query) => !isUnder(query.queryKey, drawnFrom),
+    }),
+    queryClient.invalidateQueries({ queryKey: enterpriseKeys.overview() }),
+  );
+  return queryClient.invalidateQueries({ queryKey: drawnFrom });
+}
+
+/**
+ * A switch or a select on a plugin screen, drawn in its new place from the frame it is pressed in
+ * (`optimistically`), with every plugin read refreshed once the last such write is settled.
+ *
+ * THE TAKE-BACK IS IN `onSettled`, NOT `onError`. The plugin screens spread these options and
+ * declare their own `onError` over them, to put the refusal in their banner, and a declared
+ * `onError` replaces the one spread: the switch would stay where it was pressed over a refusal.
+ */
+export function pressedInPlace<Variables, Data>(
+  queryClient: QueryClient,
+  options: {
+    mutationKey: QueryKey;
+    queryKey: QueryKey;
+    apply: (data: Data, variables: Variables) => Data;
+  },
+) {
+  const { mutationKey, onMutate, onError, onSettled } = optimistically<
+    Variables,
+    Data
+  >(queryClient, {
+    ...options,
+    refresh: [pluginKeys.all, enterpriseKeys.overview()],
+  });
+  return {
+    mutationKey,
+    onMutate,
+    onSettled: (
+      _data: unknown,
+      error: Error | null,
+      variables: Variables,
+      kept: { before: Data | undefined } | undefined,
+    ) => {
+      if (error) onError(error, variables, kept);
+      onSettled();
+    },
+  };
+}
+
+/** An app as the server just answered it, on the list of apps, so the page it leads to draws it. */
+export function putApp(queryClient: QueryClient, app: App): void {
+  queryClient.setQueryData<App[]>(appKeys.list(), (apps) =>
+    !apps
+      ? apps
+      : apps.some((each) => each.id === app.id)
+        ? apps.map((each) => (each.id === app.id ? app : each))
+        : [...apps, app],
+  );
 }
 
 /**
@@ -186,20 +285,127 @@ export function grantIdOf(kind: PluginKind | "bot", ref: string): string {
  */
 export function setPluginGrantMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      kind: PluginKind;
-      ref: string;
-      agentId: string;
-      granted: boolean;
-    }) => {
+    mutationKey: pluginGrantMutationKey,
+    mutationFn: async (variables: PluginGrantChange) => {
       if (variables.granted) {
         await grantPlugin(variables);
         return;
       }
       await revokePlugin(variables);
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * THE SWITCH MOVES WHEN PRESSED. Every read a grant's switch is drawn from takes the pressed
+     * value at once: an action's Bots on the list of apps, a skill's Bots on the list of skills, and
+     * the skills one Bot carries. It stays disabled until the server answers, goes back with the
+     * server's reason on a refusal, and every plugin read is refreshed behind the screen once the
+     * last grant in flight is settled, refused or not, for the reason `invalidatePlugins` gives.
+     */
+    onMutate: (variables: PluginGrantChange) =>
+      Promise.all(
+        grantDrawings(queryClient, variables).map((drawing) =>
+          drawing.onMutate(variables),
+        ),
+      ),
+    // The take-back in `onSettled`, which a screen's own `onError` doesn't replace (`pressedInPlace`).
+    onSettled: (_data, error, variables, kept) => {
+      const drawings = grantDrawings(queryClient, variables);
+      if (error)
+        drawings.forEach((drawing, index) => {
+          drawing.onError(error, variables, kept?.[index] as never);
+        });
+      drawings[0]?.onSettled();
+    },
   });
+}
+
+/** One grant switched: which Bot, which action or skill, and on or off. */
+type PluginGrantChange = {
+  kind: PluginKind;
+  ref: string;
+  agentId: string;
+  granted: boolean;
+};
+
+/** Every grant switch's write, so the refetch waits for the last of them in flight. */
+export const pluginGrantMutationKey = [...pluginKeys.all, "grant"] as const;
+
+/** A list of Bot ids with one Bot switched in or out. */
+const switched = (ids: string[], agentId: string, granted: boolean) =>
+  granted
+    ? ids.includes(agentId)
+      ? ids
+      : [...ids, agentId]
+    : ids.filter((id) => id !== agentId);
+
+/** The reads a grant's switches are drawn from, each with the switch drawn in its pressed place. */
+function grantDrawings(queryClient: QueryClient, variables: PluginGrantChange) {
+  const own = {
+    mutationKey: pluginGrantMutationKey,
+    refresh: [pluginKeys.all, enterpriseKeys.overview()],
+  };
+  if (variables.kind === "mcp")
+    return [
+      optimistically<PluginGrantChange, App[]>(queryClient, {
+        ...own,
+        queryKey: appKeys.list(),
+        apply: (apps, { ref, agentId, granted }) =>
+          apps.map((app) =>
+            app.tools.some((tool) => tool.ref === ref)
+              ? {
+                  ...app,
+                  tools: app.tools.map((tool) =>
+                    tool.ref === ref
+                      ? {
+                          ...tool,
+                          grantedTo: switched(tool.grantedTo, agentId, granted),
+                        }
+                      : tool,
+                  ),
+                }
+              : app,
+          ),
+      }),
+    ];
+  return [
+    optimistically<PluginGrantChange, Skill[]>(queryClient, {
+      ...own,
+      queryKey: skillKeys.list(),
+      apply: (skills, { ref, agentId, granted }) =>
+        skills.map((skill) =>
+          skill.slug === ref
+            ? {
+                ...skill,
+                grantedTo: switched(skill.grantedTo, agentId, granted),
+              }
+            : skill,
+        ),
+    }),
+    optimistically<PluginGrantChange, GrantedPlugins>(queryClient, {
+      ...own,
+      queryKey: pluginKeys.forAgent(variables.agentId),
+      apply: (held, { ref, granted }) => {
+        const without = held.skills.filter((skill) => skill.slug !== ref);
+        if (!granted) return { ...held, skills: without };
+        // Drawn from the skill as the list of skills has it; not there, the refetch brings it.
+        const skill = queryClient
+          .getQueryData<Skill[]>(skillKeys.list())
+          ?.find((each) => each.slug === ref);
+        return skill
+          ? {
+              ...held,
+              skills: [
+                ...without,
+                {
+                  slug: skill.slug,
+                  title: skill.title,
+                  summary: skill.summary,
+                },
+              ],
+            }
+          : held;
+      },
+    }),
+  ];
 }
 
 /**
@@ -423,7 +629,8 @@ export function confirmBrokeredConnectionMutationOptions(
   return mutationOptions({
     mutationFn: (serverId: string) =>
       confirmBrokeredConnection(serverId, shared),
-    onSettled: () => invalidatePlugins(queryClient),
+    // The row draws the answer itself; the lists catch up behind the screen.
+    onSettled: () => refreshPluginsInBackground(queryClient),
   });
 }
 
@@ -494,15 +701,48 @@ async function forgetEndedConnection(
     await queryClient.cancelQueries({ queryKey });
     queryClient.removeQueries({ queryKey });
   }
-  return queryClient.invalidateQueries({
-    queryKey: pluginKeys.all,
-    predicate: (query) =>
-      !own.some(
-        (key) =>
-          JSON.stringify(query.queryKey.slice(0, key.length)) ===
-          JSON.stringify(key),
-      ),
+  /*
+   * Off the person's connections at once, on the server's word that it ended: the row reads as not
+   * connected, with Connect, the moment the server has answered rather than once the list is read.
+   */
+  await queryClient.cancelQueries({ queryKey: pluginKeys.connections() });
+  queryClient.setQueryData<PluginConnections>(
+    pluginKeys.connections(),
+    (list) =>
+      list && {
+        ...list,
+        connections: list.connections.filter(
+          (row) => row.holder === "deployment" || row.serverId !== serverId,
+        ),
+      },
+  );
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: pluginKeys.all,
+      predicate: (query) => !own.some((key) => isUnder(query.queryKey, key)),
+    }),
+    queryClient.invalidateQueries({ queryKey: enterpriseKeys.overview() }),
+  );
+}
+
+/** An app's one shared account as not connected, on the server's word that it ended. */
+async function forgetEndedSharedAccount(
+  queryClient: QueryClient,
+  serverId: string,
+) {
+  await queryClient.cancelQueries({
+    queryKey: pluginKeys.sharedConnection(serverId),
   });
+  queryClient.setQueryData<PluginConnection>(
+    pluginKeys.sharedConnection(serverId),
+    (row) => row && { ...row, connected: false },
+  );
+  queryClient.setQueryData<App[]>(appKeys.list(), (apps) =>
+    apps?.map((app) =>
+      app.id === serverId ? { ...app, sharedAccountConnected: false } : app,
+    ),
+  );
+  refreshPluginsInBackground(queryClient);
 }
 
 /**
@@ -531,14 +771,17 @@ export function disconnectBrokeredMutationOptions(
     },
     /*
      * In `onSettled`, which a screen's own `onSuccess` and `onError` cannot shadow. A person's own
-     * connection that is gone has its reads dropped rather than read again; the app's one shared
-     * account is still there to read, not connected, so it is refreshed like the rest, as is
-     * everything after a disconnect that failed.
+     * connection that is gone has its reads dropped rather than read again, and leaves their
+     * connections at once; the app's one shared account is still there to read, and reads as not
+     * connected at once. Everything is refreshed behind the screen, after a disconnect that failed
+     * too: the press is done when the server answers.
      */
     onSettled: (_result, error, serverId) =>
-      error || shared
-        ? invalidatePlugins(queryClient)
-        : forgetEndedConnection(queryClient, serverId),
+      error
+        ? refreshPluginsInBackground(queryClient)
+        : shared
+          ? forgetEndedSharedAccount(queryClient, serverId)
+          : forgetEndedConnection(queryClient, serverId),
   });
 }
 
@@ -559,8 +802,48 @@ export function setDefaultBrokeredAccountMutationOptions(
         { fallback: ACCOUNT_FALLBACK },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * "Default" moves to the pressed account at once, by app: its own key per app, so the account
+     * list each write draws in is the one it changes.
+     */
+    ...defaultAccountDrawing(queryClient),
   });
+}
+
+/** The writes that choose a default account, so the refetch waits for the last of them. */
+export const defaultAccountMutationKey = [
+  ...pluginKeys.all,
+  "default-account",
+] as const;
+
+/**
+ * Make default, drawn on the account list of the app it is about. The list is per app, so the
+ * pressed value is drawn as `pressedInPlace` draws one, with the read named by the press.
+ */
+function defaultAccountDrawing(queryClient: QueryClient) {
+  type Press = { serverId: string; accountId: string };
+  const drawing = ({ serverId }: Press) =>
+    pressedInPlace<Press, BrokeredAccounts>(queryClient, {
+      mutationKey: defaultAccountMutationKey,
+      queryKey: pluginKeys.accounts(serverId),
+      apply: (listed, { accountId }) => ({
+        ...listed,
+        accounts: listed.accounts.map((account) => ({
+          ...account,
+          isDefault: account.id === accountId,
+        })),
+      }),
+    });
+  return {
+    mutationKey: defaultAccountMutationKey,
+    onMutate: (press: Press) => drawing(press).onMutate(press),
+    onSettled: (
+      data: unknown,
+      error: Error | null,
+      press: Press,
+      kept: { before: BrokeredAccounts | undefined } | undefined,
+    ) => drawing(press).onSettled(data, error, press, kept),
+  };
 }
 
 /**
@@ -581,11 +864,27 @@ export function disconnectBrokeredAccountMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't disconnect that account." },
       ),
-    // The last account ends the connection, and the server says so. `onSettled`, as above.
-    onSettled: (result, error, variables) =>
-      !error && result?.connectionEnded
-        ? forgetEndedConnection(queryClient, variables.serverId)
-        : invalidatePlugins(queryClient),
+    /*
+     * The last account ends the connection, and the server says so. `onSettled`, as above. Any
+     * other account leaves the list when the server has ended it, never before: until then Bots can
+     * still use it, and its row says it is being changed.
+     */
+    onSettled: (result, error, variables) => {
+      if (!error && result?.connectionEnded)
+        return forgetEndedConnection(queryClient, variables.serverId);
+      if (!error)
+        queryClient.setQueryData<BrokeredAccounts>(
+          pluginKeys.accounts(variables.serverId),
+          (listed) =>
+            listed && {
+              ...listed,
+              accounts: listed.accounts.filter(
+                (account) => account.id !== variables.accountId,
+              ),
+            },
+        );
+      refreshPluginsInBackground(queryClient);
+    },
   });
 }
 
@@ -725,7 +1024,20 @@ export function connectBrokeredWithFieldsMutationOptions(
         variables.values = {};
       }
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    /*
+     * WAITED FOR, BUT ONLY ON THE ONE READ THE ROW IS DRAWN FROM. The row drops the "not connected"
+     * it asked on arrival once a key is handed over (`forgetAnswers` in brokered-account-row.tsx) and
+     * falls back on the account as recorded, and what the server recorded (when, checked or not) is
+     * not in this answer. So the press waits for that one read, the person's connections or the
+     * app's shared account, and every other plugin read is refreshed behind the screen.
+     */
+    onSettled: (_result, _error, variables) =>
+      settledOn(
+        queryClient,
+        shared
+          ? pluginKeys.sharedConnection(variables.serverId)
+          : pluginKeys.connections(),
+      ),
   });
 }
 
@@ -789,6 +1101,7 @@ export function recheckBrokeredConnectionMutationOptions(
         probe: check.checkedAction,
       };
     },
-    onSettled: () => invalidatePlugins(queryClient),
+    // The row draws the verdict itself; the lists catch up behind the screen.
+    onSettled: () => refreshPluginsInBackground(queryClient),
   });
 }

@@ -1,13 +1,14 @@
-import { IconArrowsExchange, IconBolt, IconLock } from "@/components/icons";
 import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
 } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { BotTypeahead } from "@/components/agents/bot-typeahead";
+import { IconArrowsExchange, IconBolt, IconLock } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -24,7 +25,11 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { handoffRoster } from "@/lib/agents/handoff-roster";
-import { setHandoffGrantMutationOptions } from "@/lib/agents/mutations";
+import {
+  type HandoffGrantChange,
+  handoffGrantWriteKey,
+  setHandoffGrantMutationOptions,
+} from "@/lib/agents/mutations";
 import {
   type AgentProfile,
   agentHandoffQueryOptions,
@@ -82,7 +87,18 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
     ...botPagesQueryOptions({ limit: 2 }),
     enabled: handoff.data !== undefined && rowIds.length === 0,
   });
-  const setGrant = useMutation(setHandoffGrantMutationOptions(queryClient));
+  const setGrant = useMutation(
+    setHandoffGrantMutationOptions(queryClient, agentId),
+  );
+  /*
+   * The Bots whose switch has a write out. Each row waits on its own alone: pressing one leaves
+   * every other switch as it was.
+   */
+  const changing = useMutationState({
+    filters: { mutationKey: handoffGrantWriteKey(agentId), status: "pending" },
+    select: (write) =>
+      (write.state.variables as HandoffGrantChange | undefined)?.ref,
+  });
 
   if (handoff.isPending || !handoff.data) return null;
   const { enabled, canGrant, grantable } = handoff.data;
@@ -226,7 +242,7 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
                   <Switch
                     aria-label={`Let this Bot ask ${candidate.name}`}
                     checked={reachable.includes(candidate.id)}
-                    disabled={!canGrant || setGrant.isPending}
+                    disabled={!canGrant || changing.includes(candidate.id)}
                     onCheckedChange={(next: boolean) => turn(candidate, next)}
                   />
                 </ItemActions>

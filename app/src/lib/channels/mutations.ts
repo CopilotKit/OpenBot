@@ -213,7 +213,8 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
  * that did not land is a dot that returns on the next refetch, which is the truth reasserting
  * itself, and a roster refetch here would race the socket's own patches for nothing. The Bots
  * badge counts unread on the server, so once the mark lands its count is asked for again rather
- * than left lit until its next poll.
+ * than left lit until its next poll: behind the screen, since the mark is done when the server has
+ * it and nothing waits on that count.
  */
 export function markChannelReadMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -223,7 +224,9 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
       });
     },
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+      inBackground(
+        queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
+      ),
     onMutate: (channelId) => {
       const now = new Date().toISOString();
       const markRead = (data: InfiniteData<ChannelPage> | undefined) =>

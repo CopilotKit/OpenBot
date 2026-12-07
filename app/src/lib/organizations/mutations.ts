@@ -15,13 +15,22 @@ import {
   updateOrganizationMember,
 } from "@/lib/api/generated/organizations/organizations";
 import { idempotencyKey } from "@/lib/api/request";
+import { authKeys } from "@/lib/auth/queries";
 import type { KnownRole } from "@/lib/auth/roles";
+import { inBackground } from "@/lib/in-background";
+import {
+  changedList,
+  inEveryList,
+  optimisticallyAcross,
+} from "@/lib/optimistic-lists";
 import { currentOrganizationId, setCurrentOrganization } from "./current";
 import {
   type OrganizationMemberSummary,
   type OrganizationSummary,
   type OwnOrganizations,
   organizationKeys,
+  type ReceivedInvitation,
+  type SentInvitation,
   workIn,
 } from "./queries";
 
@@ -42,6 +51,69 @@ function invalidateOrganizations(queryClient: QueryClient) {
 }
 
 /**
+ * Everything about organizations read again behind the screen: a write here is done when the server
+ * answers, and what the answer said is already in the cache (`lib/in-background.ts`).
+ */
+const refreshOrganizations = (queryClient: QueryClient) =>
+  inBackground(invalidateOrganizations(queryClient));
+
+/** The person's organizations as the server just answered one of them: replaced, or added last. */
+function putOrganization(
+  queryClient: QueryClient,
+  organization: OrganizationSummary,
+) {
+  queryClient.setQueryData<OwnOrganizations | null>(
+    organizationKeys.mine(),
+    (mine) =>
+      mine && {
+        ...mine,
+        organizations: mine.organizations.some(
+          (one) => one.id === organization.id,
+        )
+          ? mine.organizations.map((one) =>
+              one.id === organization.id ? organization : one,
+            )
+          : [...mine.organizations, organization],
+      },
+  );
+}
+
+/** A member as the server just answered them, on every list of the organization's members. */
+function putMember(
+  queryClient: QueryClient,
+  organizationId: string,
+  member: OrganizationMemberSummary,
+) {
+  inEveryList<OrganizationMemberSummary>(
+    queryClient,
+    organizationKeys.members(organizationId),
+    "members",
+    (members) => members.map((one) => (one.id === member.id ? member : one)),
+  );
+  // Their own role, where the member is the person asking: what the page offers them follows it.
+  const me = queryClient.getQueryData<{ id?: string } | null>(
+    authKeys.currentUser(),
+  );
+  if (me?.id !== member.id) return;
+  queryClient.setQueryData<OwnOrganizations | null>(
+    organizationKeys.mine(),
+    (mine) =>
+      mine && {
+        ...mine,
+        organizations: mine.organizations.map((one) =>
+          one.id === organizationId ? { ...one, role: member.role } : one,
+        ),
+      },
+  );
+}
+
+/** The writes that change a member's role, so the refetch after them waits for the last. */
+export const changeMemberRoleMutationKey = [
+  ...organizationKeys.all,
+  "change-role",
+] as const;
+
+/**
  * Work in another of the person's organizations.
  *
  * The server moves the session first, and refuses an organization the person is not in. Then
@@ -58,7 +130,20 @@ export function switchOrganizationMutationOptions(
     onSuccess: async (_done, organizationId) => {
       await leave();
       setCurrentOrganization(organizationId);
-      await invalidateOrganizations(queryClient);
+      // The server works in it now: the list says so at once, and is read again behind the screen.
+      queryClient.setQueryData<OwnOrganizations | null>(
+        organizationKeys.mine(),
+        (mine) =>
+          mine && {
+            ...mine,
+            currentId: organizationId,
+            organizations: mine.organizations.map((one) => ({
+              ...one,
+              active: one.id === organizationId,
+            })),
+          },
+      );
+      refreshOrganizations(queryClient);
     },
   });
 }
@@ -77,7 +162,10 @@ export function createOrganizationMutationOptions(queryClient: QueryClient) {
           { fallback: CREATE_FALLBACK },
         )
       ).organization,
-    onSuccess: () => invalidateOrganizations(queryClient),
+    onSuccess: (organization) => {
+      putOrganization(queryClient, organization);
+      refreshOrganizations(queryClient);
+    },
   });
 }
 
@@ -96,7 +184,10 @@ export function renameOrganizationMutationOptions(queryClient: QueryClient) {
           { fallback: RENAME_FALLBACK },
         )
       ).organization,
-    onSuccess: () => invalidateOrganizations(queryClient),
+    onSuccess: (organization) => {
+      putOrganization(queryClient, organization);
+      refreshOrganizations(queryClient);
+    },
   });
 }
 
@@ -117,8 +208,58 @@ export function inviteToOrganizationMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: INVITE_FALLBACK },
       ),
-    onSuccess: () => invalidateOrganizations(queryClient),
+    onSuccess: ({ invitation }, { organizationId }) => {
+      putSentInvitation(queryClient, organizationId, invitation);
+      refreshOrganizations(queryClient);
+    },
   });
+}
+
+/**
+ * An invitation the server just sent, on the organization's lists of them, newest first: in place of
+ * the one it replaces, or at the top of every list no search narrows. A searched list waits for its
+ * read, which knows whether the address matches.
+ */
+function putSentInvitation(
+  queryClient: QueryClient,
+  organizationId: string,
+  invitation: SentInvitation,
+) {
+  for (const [key, data] of queryClient.getQueriesData({
+    queryKey: organizationKeys.sentInvitations(organizationId),
+  })) {
+    const search = (key[3] as { search?: string } | undefined)?.search ?? "";
+    const held = changedList<SentInvitation>(data, "invitations", (list) =>
+      list.some((one) => one.id === invitation.id)
+        ? list.map((one) => (one.id === invitation.id ? invitation : one))
+        : list,
+    );
+    if (held === undefined) continue;
+    const listed = (
+      Array.isArray(held)
+        ? held
+        : (
+            held as { pages: { invitations: SentInvitation[] }[] }
+          ).pages.flatMap((page) => page.invitations)
+    ).some((one: SentInvitation) => one.id === invitation.id);
+    if (listed || search !== "") {
+      queryClient.setQueryData(key, held);
+      continue;
+    }
+    if (Array.isArray(held)) {
+      queryClient.setQueryData(key, [invitation, ...held]);
+      continue;
+    }
+    const paged = held as { pages: { invitations: SentInvitation[] }[] };
+    queryClient.setQueryData(key, {
+      ...paged,
+      pages: paged.pages.map((page, index) =>
+        index === 0
+          ? { ...page, invitations: [invitation, ...page.invitations] }
+          : page,
+      ),
+    });
+  }
 }
 
 /** Take back an invitation an organization sent, whatever state it is in. */
@@ -134,15 +275,31 @@ export function cancelSentInvitationMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: CANCEL_FALLBACK },
       ),
-    onSuccess: () => invalidateOrganizations(queryClient),
+    // Off its lists once the server has taken it back: until then it can still be accepted.
+    onSuccess: (_done, { organizationId, invitationId }) => {
+      inEveryList<SentInvitation>(
+        queryClient,
+        organizationKeys.sentInvitations(organizationId),
+        "invitations",
+        (list) => list.filter((one) => one.id !== invitationId),
+      );
+      refreshOrganizations(queryClient);
+    },
   });
 }
+
+/** The writes that end somebody's membership, so each member's row can wait on its own. */
+export const removeOrganizationMemberMutationKey = [
+  ...organizationKeys.all,
+  "remove-member",
+] as const;
 
 /** End somebody's membership of an organization. The server refuses removing its owner, in words. */
 export function removeOrganizationMemberMutationOptions(
   queryClient: QueryClient,
 ) {
   return mutationOptions({
+    mutationKey: removeOrganizationMemberMutationKey,
     mutationFn: (variables: {
       organizationId: string;
       personId: string;
@@ -153,24 +310,43 @@ export function removeOrganizationMemberMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: REMOVE_FALLBACK },
       ),
-    onSuccess: () => invalidateOrganizations(queryClient),
+    // Off the members' lists once the server has ended the membership, never before.
+    onSuccess: (_done, { organizationId, personId }) => {
+      inEveryList<OrganizationMemberSummary>(
+        queryClient,
+        organizationKeys.members(organizationId),
+        "members",
+        (members) => members.filter((one) => one.id !== personId),
+      );
+      refreshOrganizations(queryClient);
+    },
   });
 }
+
+type RoleChange = {
+  organizationId: string;
+  personId: string;
+  /** Only a role this app knows: one from `givableRoles`. */
+  role: KnownRole;
+};
 
 /**
  * Give a member of an organization another role. Which roles the person asking may give is the
  * server's verdict on each member (`assignableRoles`), and a change it refuses is refused in words.
- * Everything about organizations is read again, the list of the person's own included: the role
- * that changed can be theirs.
+ *
+ * DRAWN AT ONCE BETWEEN ADMIN AND MEMBER: the member's row says the new role from the frame it is
+ * chosen in, the Role menu waits while the server decides, and a refusal puts the old role back
+ * beside the server's sentence. Ownership is not drawn before the server says so: making somebody
+ * an owner, or an owner anything else, is asked about first and shown once it is done. The member as
+ * the server answers them (their new role, and the roles the person asking may now give them) then
+ * goes in, and everything about organizations is read again behind the screen, the person's own
+ * list included: the role that changed can be theirs.
  */
 export function changeMemberRoleMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      organizationId: string;
-      personId: string;
-      /** Only a role this app knows: one from `givableRoles`. */
-      role: KnownRole;
-    }): Promise<OrganizationMemberSummary> =>
+    mutationFn: async (
+      variables: RoleChange,
+    ): Promise<OrganizationMemberSummary> =>
       (
         await updateOrganizationMember(
           variables.organizationId,
@@ -180,7 +356,29 @@ export function changeMemberRoleMutationOptions(queryClient: QueryClient) {
           { fallback: CHANGE_ROLE_FALLBACK },
         )
       ).member,
-    onSuccess: () => invalidateOrganizations(queryClient),
+    ...optimisticallyAcross<RoleChange>(queryClient, {
+      mutationKey: changeMemberRoleMutationKey,
+      queryKey: ({ organizationId }) =>
+        organizationKeys.members(organizationId),
+      apply: (data, { personId, role }) =>
+        role === "owner"
+          ? undefined
+          : changedList<OrganizationMemberSummary>(
+              data,
+              "members",
+              (members) =>
+                members.some(
+                  (one) => one.id === personId && one.role === "owner",
+                )
+                  ? members
+                  : members.map((one) =>
+                      one.id === personId ? { ...one, role } : one,
+                    ),
+            ),
+      refresh: () => [organizationKeys.all],
+    }),
+    onSuccess: (member, { organizationId }) =>
+      putMember(queryClient, organizationId, member),
   });
 }
 
@@ -229,7 +427,27 @@ async function moveOffGone(
       setCurrentOrganization(next.id);
     }
   }
-  await invalidateOrganizations(queryClient);
+  /*
+   * Gone from their list once the server says so, and the list read again behind the screen. Still
+   * working in it (the session did not move), the list is left for that read, which moves it.
+   */
+  const now = currentOrganizationId();
+  if (now !== organizationId)
+    queryClient.setQueryData<OwnOrganizations | null>(
+      organizationKeys.mine(),
+      (mine) =>
+        mine && {
+          ...mine,
+          currentId: now ?? mine.currentId,
+          organizations: mine.organizations
+            .filter((one) => one.id !== organizationId)
+            .map((one) => ({
+              ...one,
+              active: one.id === (now ?? mine.currentId),
+            })),
+        },
+    );
+  refreshOrganizations(queryClient);
 }
 
 /**
@@ -268,11 +486,16 @@ export function acceptInvitationMutationOptions(queryClient: QueryClient) {
           { fallback: ACCEPT_FALLBACK },
         )
       ).organization,
-    onSuccess: () => invalidateOrganizations(queryClient),
+    // Joined: the organization is theirs to switch to, and the invitation is answered.
+    onSuccess: (organization, invitationId) => {
+      putOrganization(queryClient, organization);
+      answered(queryClient, invitationId, "accepted");
+      refreshOrganizations(queryClient);
+    },
     // A refusal means the invitation changed under the page (it expired, or was canceled or
     // answered elsewhere), so it is read again: the row then says what it is now and offers
-    // nothing to press, beside the server's sentence.
-    onError: () => invalidateOrganizations(queryClient),
+    // nothing to press. The server's sentence is shown at once, not after that read.
+    onError: () => refreshOrganizations(queryClient),
   });
 }
 
@@ -285,8 +508,30 @@ export function declineInvitationMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: DECLINE_FALLBACK },
       ),
-    onSuccess: () => invalidateOrganizations(queryClient),
+    onSuccess: (_done, invitationId) => {
+      answered(queryClient, invitationId, "declined");
+      refreshOrganizations(queryClient);
+    },
     // As for accepting: a refusal means the invitation is no longer what the row shows.
-    onError: () => invalidateOrganizations(queryClient),
+    onError: () => refreshOrganizations(queryClient),
   });
+}
+
+/**
+ * An invitation the server says the person has answered: off the list of those waiting for them,
+ * and its own page saying how it was answered.
+ */
+function answered(
+  queryClient: QueryClient,
+  invitationId: string,
+  status: "accepted" | "declined",
+) {
+  queryClient.setQueryData<ReceivedInvitation[]>(
+    organizationKeys.invitations(),
+    (list) => list?.filter((one) => one.id !== invitationId),
+  );
+  queryClient.setQueryData<ReceivedInvitation | null>(
+    organizationKeys.invitation(invitationId),
+    (invitation) => invitation && { ...invitation, status },
+  );
 }

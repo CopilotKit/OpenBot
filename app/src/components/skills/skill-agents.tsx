@@ -98,7 +98,6 @@ export function SkillAgents({
   slug: string;
   grantedTo: string[];
 }) {
-  const queryClient = useQueryClient();
   const held = new Set(grantedTo);
   const search = useBotSearch();
   const own = useOwnBots(search.query);
@@ -117,13 +116,8 @@ export function SkillAgents({
     if (own.hasMore && search.query === "") setMany(true);
   }, [own.hasMore, search.query]);
 
-  const grant = useMutation(setPluginGrantMutationOptions(queryClient));
-
-  /* `on` is the current state, so a click asks for its opposite. */
-  const toggle = (agent: AgentProfile, on: boolean) => {
-    setTouched((now) => ({ ...now, [agent.id]: agent }));
-    grant.mutate({ agentId: agent.id, granted: !on, kind: "skill", ref: slug });
-  };
+  // The last press the server refused, said once below. Each Bot's button writes on its own.
+  const [error, setError] = useState<Error | null>(null);
 
   const first = [
     ...new Map(
@@ -177,28 +171,19 @@ export function SkillAgents({
       ) : (
         <>
           <div className="flex flex-wrap gap-2">
-            {shown.map((agent) => {
-              const on = held.has(agent.id);
-              return (
-                <Button
-                  // A toggle, said so to a screen reader as well as by its fill.
-                  aria-pressed={on}
-                  disabled={grant.isPending}
-                  key={agent.id}
-                  onClick={() => toggle(agent, on)}
-                  size="sm"
-                  type="button"
-                  /*
-                   * The state is the fill, not a tick alone: a row of outline buttons where one
-                   * carries a small mark reads as a list of choices rather than as a set of
-                   * switches, and which are on has to survive a glance.
-                   */
-                  variant={on ? "default" : "outline"}
-                >
-                  {agent.name}
-                </Button>
-              );
-            })}
+            {shown.map((agent) => (
+              <SkillAgentButton
+                agent={agent}
+                key={agent.id}
+                on={held.has(agent.id)}
+                onPress={() => {
+                  setError(null);
+                  setTouched((now) => ({ ...now, [agent.id]: agent }));
+                }}
+                onRefused={setError}
+                slug={slug}
+              />
+            ))}
             {own.hasMore ? (
               <Button
                 disabled={own.loadingMore}
@@ -222,11 +207,59 @@ export function SkillAgents({
           </p>
         </>
       )}
-      {grant.error ? (
+      {error ? (
         <p className="text-destructive text-xs" role="alert">
-          {failureSaid(grant.error)}
+          {failureSaid(error)}
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * One of your Bots, on or off for this skill, with its own write: pressing it leaves every other Bot's
+ * button as it was. It shows the pressed state, dimmed, until the server answers.
+ */
+function SkillAgentButton({
+  agent,
+  slug,
+  on,
+  onPress,
+  onRefused,
+}: {
+  agent: AgentProfile;
+  slug: string;
+  /** What the server last said. */
+  on: boolean;
+  onPress: () => void;
+  onRefused: (error: Error) => void;
+}) {
+  const queryClient = useQueryClient();
+  const grant = useMutation(setPluginGrantMutationOptions(queryClient));
+  const shown = grant.isPending ? (grant.variables?.granted ?? on) : on;
+  return (
+    <Button
+      // A toggle, said so to a screen reader as well as by its fill.
+      aria-pressed={shown}
+      disabled={grant.isPending}
+      /* `on` is the current state, so a click asks for its opposite. */
+      onClick={() => {
+        onPress();
+        grant.mutate(
+          { agentId: agent.id, granted: !on, kind: "skill", ref: slug },
+          { onError: onRefused },
+        );
+      }}
+      size="sm"
+      type="button"
+      /*
+       * The state is the fill, not a tick alone: a row of outline buttons where one
+       * carries a small mark reads as a list of choices rather than as a set of
+       * switches, and which are on has to survive a glance.
+       */
+      variant={shown ? "default" : "outline"}
+    >
+      {agent.name}
+    </Button>
   );
 }
