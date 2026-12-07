@@ -46,8 +46,8 @@ export function useChatFiles(channelId: string) {
         selectionLimit: room,
         quality: 0.85,
         /*
-         * A camera photo is HEIC on an iPhone, which no model OpenBot runs on takes, so the server
-         * refuses it. Since expo-image-picker 17 the picker hands the photo over as it is stored
+         * A camera photo is HEIC on an iPhone, a type OpenBot does not take (the server refuses it,
+         * as Claude's and OpenAI's APIs do). Since expo-image-picker 17 the picker hands the photo over as it is stored
          * (`.current`); asking for the most compatible representation has iOS give a JPEG instead,
          * as the web app's file input gets from Safari. Android ignores it.
          */
