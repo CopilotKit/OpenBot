@@ -1388,6 +1388,12 @@ components:
           items:
             type: string
             enum: [google, microsoft, okta, apple]
+        tokenUsage:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps how many tokens its model calls used,
+            and answers getTokenUsage and exportTokenUsage. Absent or false,
+            it keeps no token counts.
         hostedSignIn:
           type: boolean
           description: >-
@@ -1713,7 +1719,15 @@ components:
           description: How many check-ins each Bot may run for one person in a day.
         modelSelection:
           type: boolean
-          description: Whether people may pick the model a built-in Bot answers on, per conversation.
+          deprecated: true
+          x-deprecation-date: 2026-12-07
+          x-sunset: 2027-12-07
+          description: >-
+            Deprecated, and it changes nothing: people can always pick the
+            model a built-in Bot answers on, per conversation. A value sent is
+            saved and read back, and has no effect. To limit which models
+            people may pick, set modelAllowlist (or a team's models,
+            replaceTeamModels) instead.
     AppsSetting:
       type: object
       description: >-

@@ -90,13 +90,14 @@ The colors and the rules for using them are in
 changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`. On top of that:
 
 - **The token set is shadcn's.** The color pairs, the chart and sidebar sets and `--radius`, plus
-  our `success` and `warning`. A new token needs agreeing first, a light and a dark value, and one
-  meaning.
+  our `success`, `warning` and `in-progress`. A new token needs agreeing first, a light and a dark
+  value, and one meaning.
 - **No token for a component or for a state.** Not `--color-primary-hover`, not
   `--spacing-menu-item-x`, not `--radius-card`. A stock shadcn theme doesn't set them, so they stay
   at our values while everything else changes, and the theme is broken. A state is made from the
   tokens there are, as shadcn does it: hover is `hover:bg-primary/80` or `hover:bg-muted`, disabled
-  is `disabled:opacity-50`, focus is `ring-ring/50`, invalid is `destructive`.
+  is `disabled:opacity-50`, focus is a ring in `ring` (a button's is solid: see
+  [Primitives](#primitives)), invalid is `destructive`.
 - **A token is a token wherever it is declared.** `:root`, `.dark`, `@theme` or a component's own
   stylesheet: the rules above hold for all of them. The test reads only `:root` and `.dark`; the
   rule is wider than the test.
@@ -118,11 +119,13 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `data-slot` on each part, `cn` for the classes. Check shadcn first: badge, radio group, kbd and
   the like are already there.
 - **A variant or a size keeps its meaning.** `default`, `secondary`, `outline`, `ghost`,
-  `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, look and measure as they do today
-  and as a shadcn user expects. Moving `sm` by 4px, or making every button a pill, redraws every
-  screen at once. A new look is a new variant, agreed first. A size of our own goes beside
-  shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is for a page's own menu,
-  Settings and Admin, and the app's main sidebar keeps `default` (32px).
+  `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, measure as they do today and as a
+  shadcn user expects, and keep their colors and corners. Moving `sm` by 4px, or making every
+  button a pill, redraws every screen at once. A new look is a new variant, agreed first. A size
+  of our own goes beside shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is
+  for a page's own menu, Settings and Admin, and the app's main sidebar keeps `default` (32px).
+- **A button's label is semibold,** and its keyboard focus is a solid ring in `ring`, drawn
+  outside it, the same on every variant. Its corner is a control's, `rounded-md`, from `--radius`.
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
   between two looks. A skin keeps its own layout and wears the scheme's colors: it sets none of
   them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means

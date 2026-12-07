@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment } from "react";
-import { IconBug, IconChevronRight } from "@/components/icons";
+import { Fragment, useEffect, useState } from "react";
+import { IconBug, IconChevronRight, IconSearch } from "@/components/icons";
 import {
   PageAddButton,
   PageEmpty,
@@ -9,6 +9,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -20,7 +21,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   type BugReportRecord,
   type BugReportScope,
-  bugReportListQueryOptions,
+  bugReportListPagesQueryOptions,
 } from "@/lib/bug-reports/queries";
 import {
   firstLine,
@@ -29,6 +30,7 @@ import {
   statusWords,
 } from "@/lib/bug-reports/words";
 import { FailureNotice } from "@/lib/load-failure";
+import { SEARCH_MAX } from "@/lib/people/queries";
 
 /**
  * A list of bug reports: the person's own (Your bug reports), or, in Admin, everyone's in the
@@ -36,8 +38,24 @@ import { FailureNotice } from "@/lib/load-failure";
  * opens the report.
  */
 export function ReportListPage({ scope }: { scope: BugReportScope }) {
-  const reports = useQuery(bugReportListQueryOptions(scope));
   const everyone = scope === "organization";
+  const [search, setSearch] = useState("");
+  // Debounced, so typing is one request rather than one per keystroke.
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  /*
+   * A page at a time, newest first, with Show more, as Admin's People is. Admin's list is searched on
+   * the server, so a report past the first page is found; a person's own list is short enough to read.
+   */
+  const list = useInfiniteQuery({
+    ...bugReportListPagesQueryOptions(scope, everyone ? query : ""),
+    // The rows already shown stay while a new search is asked, rather than the list going blank.
+    placeholderData: keepPreviousData,
+  });
+  const reports = list.data?.pages.flatMap((page) => page.bugReports) ?? [];
   return (
     <PageShell
       action={
@@ -54,12 +72,29 @@ export function ReportListPage({ scope }: { scope: BugReportScope }) {
       }
       title={everyone ? "Bug reports" : "Your bug reports"}
     >
-      {reports.isPending ? null : reports.error ? (
+      {/*
+        The server's search: filtering what already arrived would only search the pages read so far.
+        Shown once there is a report to search, or something typed.
+      */}
+      {everyone && (search || query || reports.length > 0) ? (
+        <Input
+          aria-label="Search bug reports"
+          maxLength={SEARCH_MAX}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search by words, person or #number"
+          value={search}
+        />
+      ) : null}
+      {list.isPending ? null : list.error ? (
         <FailureNotice
-          error={reports.error}
+          error={list.error}
           own="Couldn't load the bug reports. Try again in a moment."
         />
-      ) : reports.data.length === 0 ? (
+      ) : reports.length === 0 && everyone && query ? (
+        <PageEmpty icon={IconSearch} title="No matches">
+          {`No bug report matches "${query}". Clear the search to see them all.`}
+        </PageEmpty>
+      ) : reports.length === 0 ? (
         <PageEmpty
           action={
             everyone ? undefined : (
@@ -81,7 +116,7 @@ export function ReportListPage({ scope }: { scope: BugReportScope }) {
         </PageEmpty>
       ) : (
         <PageRows>
-          {reports.data.map((report, index) => (
+          {reports.map((report, index) => (
             <Fragment key={report.id}>
               {index > 0 ? <Separator /> : null}
               <ReportRow everyone={everyone} report={report} />
@@ -89,6 +124,18 @@ export function ReportListPage({ scope }: { scope: BugReportScope }) {
           ))}
         </PageRows>
       )}
+      {/* Only when the server says there is another page, as on Admin's People. */}
+      {list.hasNextPage ? (
+        <Button
+          className="mt-4 self-start"
+          disabled={list.isFetchingNextPage}
+          onClick={() => list.fetchNextPage()}
+          size="sm"
+          variant="outline"
+        >
+          {list.isFetchingNextPage ? "Loading…" : "Show more"}
+        </Button>
+      ) : null}
     </PageShell>
   );
 }

@@ -801,6 +801,7 @@ jobs:
             app/tests/bot-long-instructions-layout.test.tsx
             app/tests/bot-owner-lists-layout.test.tsx
             app/tests/bot-screen-sharp.test.tsx
+            app/tests/bot-sharing-teams-layout.test.tsx
             app/tests/bots-panel-start-conversation.test.tsx
             app/tests/bots-panel-waiting-arcs.test.tsx
             app/tests/browse-apps-pages.test.tsx
@@ -811,6 +812,7 @@ jobs:
             app/tests/chunk-recovery.test.tsx
             app/tests/command-card-layout.test.tsx
             app/tests/component-bots-layout.test.tsx
+            app/tests/composer-dictate-again.test.tsx
             app/tests/composer-dictation-caret.test.tsx
             app/tests/composer-dictation-language.test.tsx
             app/tests/composer-keeps-draft-browser.test.tsx
@@ -924,6 +926,7 @@ jobs:
             app/tests/table-export-browser.test.tsx
             app/tests/team-connections-directory-layout.test.tsx
             app/tests/teams-presses-at-once-browser.test.tsx
+            app/tests/token-usage-screens-layout.test.tsx
             app/tests/too-many-follow-ups.test.tsx
             app/tests/transcript-table-end.test.tsx
             app/tests/trusted-types-build.test.ts

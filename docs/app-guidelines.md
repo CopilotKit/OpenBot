@@ -17,11 +17,12 @@ one of the rules below is not merged.
 
 The scheme is the set of tokens in [`tokens/src/scheme.ts`](../tokens/src/scheme.ts), each with a
 light and a dark value and what it means: `background`, `foreground`, `card`, `popover`, `primary`,
-`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `border`, `input` and `ring`,
-and the chart and sidebar sets.
+`secondary`, `muted`, `accent`, `destructive`, `success`, `warning`, `in-progress`, `border`,
+`input` and `ring`, and the chart and sidebar sets.
 
-The grays are Tailwind's slate. In light each gray is slate at its own lightness; in dark, slate's
-hue moves from 265 to 252 with 40% of its tint, since slate's own dark leans indigo and reads purple.
+The grays are quiet blue-grays, the neutrals of the design's UI kit. In light each sits on one of
+Tailwind slate's hues with a fainter tint, and the panel is a near-white with none; in dark every
+gray sits on one hue, 252, with a faint tint, since slate's own dark leans indigo and reads purple.
 CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
 (`sidebar-accent`) and the empty pattern. `tokens/tests/slate.test.ts` holds both.
 
@@ -32,8 +33,9 @@ CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar
   colored to decorate it or to make it stand out.
 - **A color means one thing.** `destructive` is for what deletes or what failed. `success` is for
   what worked, or is working. `warning` is for what needs the person: something waits on them, or
-  may not go as they expect. `ring` is for focus. If none of those is what you mean, the answer is
-  no color.
+  may not go as they expect. `in-progress` is for what is under way and has no outcome yet: a run,
+  a task or a step that hasn't finished. `ring` is for focus. If none of those is what you mean,
+  the answer is no color.
 - **The token has the dark value.** Write the class once. No `dark:` override of a color.
 - **Light and dark, both.** A token carries both values, so a screen drawn with tokens has both.
   Check both before you ask for a review.
@@ -358,12 +360,12 @@ changes, for every screen at once, in a change agreed first.
 1. **Colors.** Only the scheme's tokens, as above.
 2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
    14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
-   `text-sm`; labels, times and counts are `text-xs`. The line under a row's name
-   (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and color set it
-   apart. No text size written by hand (`text-[13px]`).
-3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
-   (8px), cards and the page's panel `rounded-lg` (10px), menus, dialogs and the message box
-   `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
+   `text-sm`; labels, times and counts are `text-xs`. A button's label is semibold. The line under
+   a row's name (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and
+   color set it apart. No text size written by hand (`text-[13px]`).
+3. **Corners.** All from `--radius`, 12px, the design's radius base. Controls are `rounded-md`
+   (9.6px), cards and the page's panel `rounded-lg` (12px), menus, dialogs and the message box
+   `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part off. No other
    step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's

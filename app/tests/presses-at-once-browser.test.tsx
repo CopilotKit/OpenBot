@@ -182,11 +182,15 @@ class Server extends HeldServer {
     bot("research", "Research", "Reads the sources"),
     bot("writer", "Writer", "Writes it up"),
   ];
+  /*
+   * Planner may ask Research and Writer already: the panel draws a row, with its switch, only for a
+   * Bot it may ask (or one switched on this visit), and finds any other Bot by typing.
+   */
   handoff: BotHandoff = {
     enabled: true,
     canGrant: true,
     grantable: true,
-    reachable: [],
+    reachable: ["research", "writer"],
   };
   runs: unknown[] = [];
   /** The person's own review: one proposal waiting, one run finished, nothing approved by itself. */
@@ -349,8 +353,22 @@ class Server extends HeldServer {
     return new Response(`command ${command} not found`, { status: 500 });
   }
 
-  read(url: URL) {
+  read(url: URL, body?: unknown) {
     const path = url.pathname;
+    // readBots: the Bots a screen names by id (a Bot's handoff rows, a skill's Bots).
+    if (path === `${ORGANIZATION}/bots/read`)
+      return answerBotsList(
+        url.href,
+        { method: "POST", body: JSON.stringify(body ?? {}) },
+        {
+          visible: [
+            ...this.roster.map((each) =>
+              each.id === "planner" ? this.planner : each,
+            ),
+            this.expenses,
+          ],
+        },
+      );
     if (path.startsWith("/api/desktop/")) {
       const command = path.replace("/api/desktop/", "");
       if (command === "status") return Response.json(STATUS);
@@ -634,18 +652,18 @@ describe.skipIf(!asked)("a press answers at once", () => {
         const ms = await pressUntil(
           page,
           { switchOf: RESEARCH },
-          { switchOf: RESEARCH, checked: true },
+          { switchOf: RESEARCH, checked: false },
         );
-        console.log(`[${engine}] Bot switch shown on: ${ms.toFixed(1)} ms`);
+        console.log(`[${engine}] Bot switch shown off: ${ms.toFixed(1)} ms`);
         expect(ms).toBeLessThan(AT_ONCE_MS);
         expect(server.written).toEqual([
-          `PUT ${botGrantsPath("planner")}/bot%3Aresearch`,
+          `DELETE ${botGrantsPath("planner")}/bot%3Aresearch`,
         ]);
         // Never shown settled before the server says so: dimmed while it has not answered.
         expect(
           await shows(
             page,
-            { switchOf: RESEARCH, checked: true, disabled: true },
+            { switchOf: RESEARCH, checked: false, disabled: true },
             0,
           ),
         ).toBe(true);
@@ -653,16 +671,17 @@ describe.skipIf(!asked)("a press answers at once", () => {
         expect(
           await shows(
             page,
-            { switchOf: WRITER, checked: false, disabled: false },
+            { switchOf: WRITER, checked: true, disabled: false },
             0,
           ),
         ).toBe(true);
-        // The server answers; every read after it is still out, and the switch is on, solid.
+        // The server answers; every read after it is still out, and the switch is off, solid, its
+        // row still there.
         server.writes.release();
         expect(
           await shows(page, {
             switchOf: RESEARCH,
-            checked: true,
+            checked: false,
             disabled: false,
           }),
         ).toBe(true);
@@ -672,7 +691,7 @@ describe.skipIf(!asked)("a press answers at once", () => {
         expect(
           await shows(
             page,
-            { switchOf: RESEARCH, checked: true, disabled: false },
+            { switchOf: RESEARCH, checked: false, disabled: false },
             0,
           ),
         ).toBe(true);
@@ -690,14 +709,14 @@ describe.skipIf(!asked)("a press answers at once", () => {
           await pressUntil(
             page,
             { switchOf: RESEARCH },
-            { switchOf: RESEARCH, checked: true },
+            { switchOf: RESEARCH, checked: false },
           ),
         ).toBeLessThan(AT_ONCE_MS);
         server.writes.release();
         expect(
           await shows(page, {
             switchOf: RESEARCH,
-            checked: false,
+            checked: true,
             disabled: false,
           }),
         ).toBe(true);
@@ -1302,16 +1321,16 @@ describe.skipIf(!asked)("a press answers at once", () => {
       async () => {
         const cases: [string, ScreenName, Press | string, Shown][] = [
           [
-            "Bot switch on",
+            "Bot switch off",
             "setup",
             { switchOf: RESEARCH },
-            { switchOf: RESEARCH, checked: true },
+            { switchOf: RESEARCH, checked: false },
           ],
           [
             "Bot switch saved (solid)",
             "setup",
             { switchOf: RESEARCH },
-            { switchOf: RESEARCH, checked: true, disabled: false },
+            { switchOf: RESEARCH, checked: false, disabled: false },
           ],
           [
             "Generate key: key shown",
