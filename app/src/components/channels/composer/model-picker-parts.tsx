@@ -88,6 +88,12 @@ export function ConnectionMark({
   );
 }
 
+/**
+ * The plus that connects another AI provider, and its tooltip: beside the search in All models, and
+ * after the providers in Simplified. It goes straight to the chooser (`useConnectProviderAddress`).
+ */
+export const CONNECT_MORE = "Connect more providers";
+
 /** The modes, as the picker names them. */
 export const MODE_NAMES: Record<PickerMode, string> = {
   auto: "Auto",
