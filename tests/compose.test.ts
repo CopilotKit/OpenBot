@@ -977,8 +977,8 @@ test("starts each service on the OpenBot image as its own part of it, never as t
   // The server's executable and command, in a shell that waits after a refusal (see the test of
   // that shell below).
   expect(services.server.entrypoint?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
-  expect(services.server.entrypoint?.[2]).toStartWith(
-    "/app/bin/openbot server &\n",
+  expect(services.server.entrypoint?.[2]).toContain(
+    "\n/app/bin/openbot server &\n",
   );
   expect(services.server.command ?? null).toBeNull();
   expect(services.server.working_dir).toBe("/app/server");
@@ -2108,9 +2108,12 @@ describe("the shell the server runs in", () => {
       .replace("/app/bin/openbot server", `${stub} server`)
       .replace("sleep 300", "sleep 20");
   };
-  const start = (server: string) => {
+  const start = (server: string, env: Record<string, string> = {}) => {
     writeFileSync(stub, `#!/bin/sh\n${server}\n`, { mode: 0o755 });
-    return Bun.spawn(["sh", "-c", script()], { stderr: "pipe" });
+    return Bun.spawn(["sh", "-c", script()], {
+      stderr: "pipe",
+      env: { ...process.env, ...env },
+    });
   };
 
   test("after a refusal it says so and waits, and a stop ends the wait with 78", async () => {
@@ -2126,11 +2129,59 @@ describe("the shell the server runs in", () => {
     expect(said).toContain("The server refused to start (exit 78)");
   }, 20_000);
 
-  test("passes any other exit straight on, at once", async () => {
+  test("passes the server's own clean stop straight on, at once", async () => {
     const began = Date.now();
-    expect(await start("exit 3").exited).toBe(3);
     expect(await start("exit 0").exited).toBe(0);
-    expect(Date.now() - began).toBeLessThan(5_000);
+    expect(Date.now() - began).toBeLessThan(1_000);
+  }, 20_000);
+
+  /*
+   * A crash used to be passed straight on, and the engine started the server again at once: about
+   * 130 installs did that every few seconds for days on 7 Dec 2026, each start asking Intelligence
+   * for every operation OpenBot calls. Each container (here, its own temporary directory) keeps the
+   * wait so far, and `sleep` is stood in for so the waits are read, not waited.
+   */
+  test("after a crash it waits, longer after each crash that follows a short run, up to a minute", async () => {
+    const container = mkdtempSync(join(directory, "container-"));
+    const waits = join(container, "waits");
+    const sleep = join(container, "bin");
+    mkdirSync(sleep);
+    writeFileSync(
+      join(sleep, "sleep"),
+      `#!/bin/sh\necho "$1" >> "${waits}"\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const env = { TMPDIR: container, PATH: `${sleep}:${process.env.PATH}` };
+    let said = "";
+    for (let i = 0; i < 9; i++) {
+      const shell = start('echo "It broke." >&2; exit 3', env);
+      expect(await shell.exited).toBe(3);
+      said = await new Response(shell.stderr).text();
+    }
+    expect(readFileSync(waits, "utf8").trim().split("\n").map(Number)).toEqual([
+      1, 2, 4, 8, 16, 32, 60, 60, 60,
+    ]);
+    expect(said).toContain("It broke.");
+    expect(said).toContain("It starts again in 60 s.");
+
+    // A new container starts from a second again.
+    const fresh = mkdtempSync(join(directory, "container-"));
+    expect(
+      await start("exit 3", { TMPDIR: fresh, PATH: env.PATH }).exited,
+    ).toBe(3);
+    expect(readFileSync(waits, "utf8").trim().split("\n").at(-1)).toBe("1");
+  }, 30_000);
+
+  test("a stop during the wait after a crash ends it at once", async () => {
+    const shell = start("exit 3", {
+      TMPDIR: mkdtempSync(join(directory, "container-")),
+    });
+    await Bun.sleep(300);
+    expect(shell.exitCode).toBeNull();
+    shell.kill("SIGTERM");
+    expect(await shell.exited).toBe(3);
   }, 20_000);
 
   test("hands a stop to the server, which shuts down as it would on its own", async () => {

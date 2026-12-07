@@ -146,12 +146,22 @@ services:
     # again at once, for ever: every second under Podman, about once a minute under Docker. So after
     # a 78 this says why it stopped and waits five minutes before exiting 78 itself, and the engine
     # tries again then. The server's own sentence is the line before, and in `.openbot/refusal`
-    # (OPENBOT_REFUSAL_FILE). Any other exit is passed straight on, so a crash restarts at once as
-    # before. A stop is handed to the server, so it still shuts down cleanly.
+    # (OPENBOT_REFUSAL_FILE). A stop is handed to the server, so it still shuts down cleanly.
+    #
+    # AND A GROWING WAIT AFTER A CRASH. Any other failed exit used to be passed straight on, and the
+    # engine started the server again at once: every few seconds for days under Podman, and under
+    # Docker too once a run lasts 10 s, which resets its own back-off. Each start asks Intelligence
+    # for every operation OpenBot calls, so on 7 Dec 2026 about 130 such installs sent it about ten
+    # requests a second. So a crash now waits 1 s, doubled after each crash that follows a run under
+    # 5 minutes, up to 60 s, as Docker's restart policy does; after a run of 5 minutes or more it
+    # starts at 1 s again. The wait so far is kept in the container's /tmp, which a restart of the
+    # same container keeps. Exit 0 (the server stopping on its own) is passed straight on.
     entrypoint:
       - /bin/sh
       - -c
       - |
+        backoff="$${TMPDIR:-/tmp}/openbot-server-backoff"
+        started=$$(date +%s)
         /app/bin/openbot server &
         server=$$!
         trap 'kill -TERM "$$server" 2>/dev/null' TERM INT
@@ -165,6 +175,18 @@ services:
           sleep 300 &
           pause=$$!
           trap 'kill "$$pause" 2>/dev/null; exit 78' TERM INT
+          wait "$$pause"
+        elif [ "$$code" != 0 ]; then
+          ran=$$(($$(date +%s) - started))
+          waited=$$(cat "$$backoff" 2>/dev/null)
+          case "$$waited" in "" | *[!0-9]*) waited=0 ;; esac
+          if [ "$$ran" -ge 300 ] || [ "$$waited" -lt 1 ]; then delay=1; else delay=$$((waited * 2)); fi
+          if [ "$$delay" -gt 60 ]; then delay=60; fi
+          printf '%s' "$$delay" > "$$backoff" 2>/dev/null
+          echo "The server stopped (exit $$code) after $$ran s, for the reason above. It starts again in $$delay s." >&2
+          sleep "$$delay" &
+          pause=$$!
+          trap 'kill "$$pause" 2>/dev/null; exit "$$code"' TERM INT
           wait "$$pause"
         fi
         exit "$$code"
