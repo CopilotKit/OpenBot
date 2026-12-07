@@ -3375,7 +3375,7 @@ export const ResetBotResponse = zod.object({
 });
 
 /**
- * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. Each section holds at most its newest items, so this is one view rather than a list to page through. Only the caller's own work with the Bot is in it.
+ * Return what a Bot is doing for the caller, in four sections: in progress, scheduled, goals that run only when asked, and recently completed. In progress, scheduled and on demand hold everything that is under way, lined up or waiting on the caller. Completed holds the newest finished work; completedNextCursor, when it is a string, reads the rest with listBotCompletedActivity. Only the caller's own work with the Bot is in it.
  * @summary Read what a Bot is doing for the caller
  */
 
@@ -3559,6 +3559,109 @@ export const GetBotActivityResponse = zod.object({
     )
     .max(getBotActivityResponseCompletedMax)
     .describe("The most recently finished, newest first."),
+  completedNextCursor: zod
+    .string()
+    .nullish()
+    .describe(
+      "The cursor for listBotCompletedActivity that reads the finished work after the last item of completed. Null when completed holds all of it. Absent from a server older than it, which offers no more than completed.",
+    ),
+});
+
+/**
+ * Return one page of the work a Bot finished for the caller: its routine and goal runs, the tasks it handed to another Bot or was handed, and its follow-ups, newest first by when each ended, then by id. The first page is the completed section of getBotActivity, and its completedNextCursor is this list's cursor for the page after it. Only the caller's own work with the Bot is in it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the work a Bot finished for the caller
+ */
+
+export const listBotCompletedActivityPathBotIdRegExp = new RegExp("\\S");
+
+export const ListBotCompletedActivityParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(listBotCompletedActivityPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const listBotCompletedActivityQueryLimitDefault = 50;
+export const listBotCompletedActivityQueryLimitMax = 100;
+
+export const listBotCompletedActivityQueryCursorMax = 4096;
+
+export const listBotCompletedActivityQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListBotCompletedActivityQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listBotCompletedActivityQueryLimitMax)
+    .default(listBotCompletedActivityQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listBotCompletedActivityQueryCursorMax)
+    .regex(listBotCompletedActivityQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const ListBotCompletedActivityResponse = zod.object({
+  completed: zod
+    .array(
+      zod.object({
+        id: zod
+          .string()
+          .describe(
+            "Unique in the activity. For a handoff, what stop-handoff takes; for a follow-up, what cancelling it takes.",
+          ),
+        kind: zod.enum([
+          "routine",
+          "responsibility",
+          "handoff",
+          "approval",
+          "question",
+          "follow_up",
+        ]),
+        title: zod.string(),
+        detail: zod.string().nullable(),
+        status: zod
+          .string()
+          .describe(
+            "A short state a person reads, such as running, waiting for you or queued.",
+          ),
+        at: zod.iso
+          .datetime({ offset: true })
+          .describe("When it started, is due, or ended, by section."),
+        channelId: zod
+          .string()
+          .nullable()
+          .describe("The conversation it belongs to, when one can be named."),
+        needsYou: zod
+          .boolean()
+          .describe("Whether it needs the caller to do something."),
+        stoppable: zod
+          .boolean()
+          .describe("A handoff that can still be stopped."),
+        cancellable: zod
+          .boolean()
+          .describe("A follow-up that can still be cancelled."),
+      }),
+    )
+    .describe("Finished work, newest first by when it ended, then by id."),
+  nextCursor: zod
+    .string()
+    .nullable()
+    .describe("The cursor for the next page, or null at the end."),
 });
 
 /**
