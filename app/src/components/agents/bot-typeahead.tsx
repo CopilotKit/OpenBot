@@ -43,9 +43,12 @@ export function useBotPicks({
   untyped,
   limit = BOT_PICKS_PAGE,
   untypedLimit = limit,
+  enabled = true,
 }: {
   /** What to search for, typing rested (`useBotSearch().query`). */
   query: string;
+  /** False reads nothing, for a picker that isn't on screen yet. */
+  enabled?: boolean;
   /** What is in the box right now, which an older answer is narrowed to until the new one comes. */
   shownFor?: string;
   untyped: "nothing" | "pinned-or-first";
@@ -54,8 +57,8 @@ export function useBotPicks({
   /** How many a page holds with nothing typed. */
   untypedLimit?: number;
 }) {
-  const typed = query !== "";
-  const listsUntyped = !typed && untyped === "pinned-or-first";
+  const typed = enabled && query !== "";
+  const listsUntyped = enabled && !typed && untyped === "pinned-or-first";
   const search = useInfiniteQuery({
     ...botPagesQueryOptions({ search: query, orderBy: "name", limit }),
     enabled: typed,
