@@ -24,8 +24,10 @@ The grays are Tailwind's slate. In light each gray is slate at its own lightness
 hue moves from 265 to 252 with 40% of its tint, since slate's own dark leans indigo and reads purple.
 The one exception is the dark window, the design's violet-gray, lifted above the slabs on it.
 CopilotKit's lavender marks only what it means: the `ring`, the selected sidebar row
-(`sidebar-accent`, and half of it on a row the pointer is on, on its way to being chosen) and the
-empty pattern. `tokens/tests/slate.test.ts` holds both.
+(`sidebar-accent`, and half of it on a row the pointer is on, on its way to being chosen), the
+circle under the pointer on the sidebar's strip (the whole of `sidebar-accent`, as the design draws
+it: the strip marks its open section with a notch, not a fill) and the empty pattern.
+`tokens/tests/slate.test.ts` holds both.
 
 - **Only the tokens.** No color value in a screen or a component: no hex, no `rgb()`, no `oklch()`.
   No class from Tailwind's palette either (`bg-blue-500`, `text-amber-600`). Write `bg-background`,

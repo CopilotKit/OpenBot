@@ -27,7 +27,8 @@ import { test } from "./renderer-crash";
  * "shown open, not said current". So: on Bots, Bots is the open section and no page is said current.
  * Chosen from the account menu, /invitations is no section's page: no section says it is, and no
  * square is filled but the open one's, whatever the pointer was left resting on. With the pointer
- * moved onto a section afterwards, its square fills as hover always did.
+ * moved onto a section afterwards, its square fills as hover always did, with the whole of the
+ * sidebar's accent, as the design draws it (Figma's item hover), not the half a panel's row takes.
  *
  * The whole app, as main.tsx mounts it on app/src/routeTree.gen.ts, against a stand-in server
  * (sidebar-current-row.fixture.tsx), in a real Chromium and WebKit, where hover is the browser's
@@ -305,7 +306,8 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
             }).toMatchObject({ current: [], filledButNotOpen: [] });
             expect(box).toBeTruthy();
 
-            // The pointer moves onto a section: its square fills, as hover always did.
+            // The pointer moves onto a section: its square fills, as hover always did, with the
+            // whole of `sidebar-accent` (it was half, and read as almost nothing on the strip).
             if (width >= 768) {
               const routines = page.locator("[data-slot=strip-item]", {
                 hasText: "Routines",
@@ -321,6 +323,33 @@ describe.skipIf(!asked)("the strip on a page no section owns", () => {
               expect(
                 hovered.find((item) => item.label === "Routines")?.filled,
               ).toBe(true);
+              const fills = await page.evaluate(() => {
+                const circle = [
+                  ...document.querySelectorAll<HTMLElement>(
+                    "[data-slot=strip-item]",
+                  ),
+                ]
+                  .find(
+                    (item) =>
+                      item
+                        .querySelector("[data-slot=strip-label]")
+                        ?.textContent?.trim() === "Routines",
+                  )
+                  ?.querySelector("[data-slot=strip-icon]");
+                // The token as this engine resolves it, in the same syntax as the circle's.
+                const probe = document.createElement("span");
+                probe.style.backgroundColor = "var(--sidebar-accent)";
+                document.body.append(probe);
+                const accent = getComputedStyle(probe).backgroundColor;
+                probe.remove();
+                return {
+                  circle: circle
+                    ? getComputedStyle(circle).backgroundColor
+                    : "",
+                  accent,
+                };
+              });
+              expect(fills.circle).toBe(fills.accent);
             }
           } finally {
             await page.close();

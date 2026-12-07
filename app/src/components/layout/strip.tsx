@@ -81,15 +81,17 @@ export function Strip({
  */
 export const stripItemClassName = cn(
   "relative flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-hidden ring-sidebar-ring transition-colors",
-  "hover:bg-sidebar-accent/50 hover:text-sidebar-foreground focus-visible:ring-2 data-popup-open:bg-sidebar-accent/50 [&_svg]:size-4.5 [&_svg]:shrink-0",
+  "hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 data-popup-open:bg-sidebar-accent [&_svg]:size-4.5 [&_svg]:shrink-0",
 );
 
 /**
- * The look of one section on the strip: its icon in a circle that half fills on hover, as far as a
- * row of the panel does on its way to being chosen. Every section's icon is in the text's color, as
- * the design draws them; the open section's is filled where it has a filled face (`openIcon`), and a
- * notch marks the sidebar's edge beside it (`OpenNotch`). The button is as wide as the strip, so the
- * notch at the strip's edge is part of it.
+ * The look of one section on the strip: its icon in a circle that fills with the sidebar's accent
+ * on hover, the whole of it, as the design draws it (Figma's item hover is the `sidebar-accent`).
+ * The strip marks its open section with a notch, not a fill, so the circle says only where the
+ * pointer is, and a row's half fill would read as nothing on the strip. Every section's icon is in
+ * the text's color, as the design draws them; the open section's is filled where it has a filled
+ * face (`openIcon`), and a notch marks the sidebar's edge beside it (`OpenNotch`). The button is as
+ * wide as the strip, so the notch at the strip's edge is part of it.
  */
 const stripSectionClassName = cn(
   "group/strip-item relative flex h-10 w-full shrink-0 items-center justify-center text-sidebar-foreground outline-hidden transition-colors",
@@ -163,7 +165,7 @@ export function StripItem({
           <>
             {active ? <OpenNotch /> : null}
             <span
-              className="flex size-10 items-center justify-center rounded-full ring-sidebar-ring transition-colors group-hover/strip-item:bg-sidebar-accent/50 group-focus-visible/strip-item:ring-2 [&_svg]:size-4.5 [&_svg]:shrink-0"
+              className="flex size-10 items-center justify-center rounded-full ring-sidebar-ring transition-colors group-hover/strip-item:bg-sidebar-accent group-focus-visible/strip-item:ring-2 [&_svg]:size-4.5 [&_svg]:shrink-0"
               data-slot="strip-icon"
             >
               <Glyph aria-hidden="true" />
