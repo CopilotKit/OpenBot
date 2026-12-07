@@ -8,11 +8,6 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
-- **Privatemode is now named Privatemode AI, with its own mark.** OpenBot Desktop's setup,
-  Settings, Admin AI providers and OpenBot Mobile show the name Privatemode AI asks for, and the
-  Desktop and web app rows carry the mark Privatemode AI supplied in place of the placeholder lock. Nothing else
-  changes: the provider id is still `privatemode`, and saved connections keep working.
-
 ## 1.2.12
 
 **Before upgrading.**
