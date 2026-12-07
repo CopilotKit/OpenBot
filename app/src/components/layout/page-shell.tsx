@@ -1,4 +1,4 @@
-import { Link, type LinkProps } from "@tanstack/react-router";
+import { Link, type LinkProps, useRouterState } from "@tanstack/react-router";
 import type * as React from "react";
 import { IconChevronLeft, IconPlus } from "@/components/icons";
 import { cn } from "@/lib/utils";
@@ -76,6 +76,8 @@ export function PageShell({
    */
   const showToggle = useSidebarToggleVisible();
   const bar = showToggle || !!backButton;
+  // The address, without its search: another page opens at its top (`PageColumn`'s `page`).
+  const page = useRouterState({ select: (state) => state.location.pathname });
 
   const header = (
     <PageHeader
@@ -136,7 +138,7 @@ export function PageShell({
   return (
     <>
       {barRow}
-      <PageColumn bar={bar} className={className}>
+      <PageColumn bar={bar} className={className} page={page}>
         {header}
         {children}
       </PageColumn>
