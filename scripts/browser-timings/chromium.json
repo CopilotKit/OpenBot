@@ -45,6 +45,7 @@
     "app/tests/chunk-recovery.test.tsx": 20567,
     "app/tests/command-card-layout.test.tsx": 2402,
     "app/tests/component-bots-layout.test.tsx": 39279,
+    "app/tests/composer-dictate-again.test.tsx": 25610,
     "app/tests/composer-dictation-caret.test.tsx": 14463,
     "app/tests/composer-dictation-language.test.tsx": 7363,
     "app/tests/composer-keeps-draft-browser.test.tsx": 13690,

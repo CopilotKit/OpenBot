@@ -3221,7 +3221,7 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
           [/^Google Gemini/, "Google Gemini API key", false],
           [/^xAI/, "xAI API key", true],
           [/^TrustedRouter/, "TrustedRouter API key", false],
-          [/^Privatemode/, "Privatemode API key", false],
+          [/^Privatemode AI/, "Privatemode AI API key", false],
         ];
         for (const [name, label, tabs] of presets) {
           const row = chooser.getByRole("button", { name });

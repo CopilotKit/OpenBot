@@ -14,46 +14,47 @@
    * light and dark value and what it means live. Change a color there, never here.
    */
   /* tokens/src/scheme.ts, light: all (bun run tokens:generate) */
-  --background: oklch(0.983 0.003 247.9);
-  --foreground: oklch(0.108 0.042 264.7);
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.179 0.02 252.2);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.108 0.042 264.7);
+  --card-foreground: oklch(0.179 0.02 252.2);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.108 0.042 264.7);
-  --primary: oklch(0.108 0.042 264.7);
+  --popover-foreground: oklch(0.179 0.02 252.2);
+  --primary: oklch(0.179 0.02 252.2);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.956 0.009 250.2);
-  --secondary-foreground: oklch(0.108 0.042 264.7);
-  --muted: oklch(0.956 0.009 250.2);
-  --muted-foreground: oklch(0.506 0.045 257.4);
-  --accent: oklch(0.956 0.009 250.2);
-  --accent-foreground: oklch(0.108 0.042 264.7);
+  --secondary: oklch(0.962 0.011 252.1);
+  --secondary-foreground: oklch(0.179 0.02 252.2);
+  --muted: oklch(0.936 0.009 264.5);
+  --muted-foreground: oklch(0.46 0.014 248.1);
+  --accent: oklch(0.962 0.011 252.1);
+  --accent-foreground: oklch(0.179 0.02 252.2);
   --destructive: oklch(0.46 0.173 22.6);
-  --success: oklch(0.514 0.1 167.2);
-  --warning: oklch(0.521 0.143 47.7);
-  --border: oklch(0.108 0.042 264.7 / 10%);
-  --input: oklch(0.108 0.042 264.7 / 10%);
-  --ring: oklch(0.638 0.167 276.1);
+  --success: oklch(0.461 0.0903 168.6);
+  --warning: oklch(0.492 0.143 44);
+  --in-progress: oklch(0.448 0.189 261.7);
+  --border: oklch(0.928 0.001 252);
+  --input: oklch(0.928 0.001 252);
+  --ring: oklch(0.607 0.09 271.7);
   --chart-1: oklch(0.46 0.2 264);
   --chart-2: oklch(0.66 0.146 66);
   --chart-3: oklch(0.62 0.122 170);
   --chart-4: oklch(0.5 0.2 18);
   --chart-5: oklch(0.6 0.2 286);
   --empty-pattern-color: oklch(0.746 0.117 279.9);
-  --sidebar: oklch(0.948 0.01 251.8);
-  --sidebar-foreground: oklch(0.108 0.042 264.7);
-  --sidebar-primary: oklch(0.108 0.042 264.7);
+  --sidebar: oklch(0.936 0.009 264.5);
+  --sidebar-foreground: oklch(0.179 0.02 252.2);
+  --sidebar-primary: oklch(0.179 0.02 252.2);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.832 0.085 281.4 / 30%);
-  --sidebar-accent-foreground: oklch(0.108 0.042 264.7);
-  --sidebar-border: oklch(0.108 0.042 264.7 / 10%);
-  --sidebar-ring: oklch(0.638 0.167 276.1);
+  --sidebar-accent-foreground: oklch(0.179 0.02 252.2);
+  --sidebar-border: oklch(0.928 0.001 252);
+  --sidebar-ring: oklch(0.607 0.09 271.7);
   /* end of tokens/src/scheme.ts */
   /*
    * Every corner comes from this (docs/app-guidelines.md, "The look"), the design's radius base:
-   * 10px cards, 8px controls, 14px menus and dialogs.
+   * 12px cards, 9.6px controls, 16.8px menus and dialogs.
    */
-  --radius: 0.625rem;
+  --radius: 0.75rem;
   /*
    * The pattern behind empty states, in three parts so a customer can change each without touching
    * a component: the tile (an SVG used as a mask, so only its shapes' opacity matters), its colour
@@ -67,40 +68,41 @@
 .dark {
   color-scheme: dark;
   /* tokens/src/scheme.ts, dark: all (bun run tokens:generate) */
-  --background: oklch(0.182 0.017 252);
-  --foreground: oklch(0.956 0.004 252);
-  --card: oklch(0.212 0.017 252);
-  --card-foreground: oklch(0.956 0.004 252);
-  --popover: oklch(0.212 0.017 252);
-  --popover-foreground: oklch(0.956 0.004 252);
-  --primary: oklch(0.956 0.004 252);
-  --primary-foreground: oklch(0.108 0.017 252);
-  --secondary: oklch(0.253 0.017 252);
-  --secondary-foreground: oklch(0.956 0.004 252);
-  --muted: oklch(0.253 0.017 252);
-  --muted-foreground: oklch(0.69 0.016 252);
-  --accent: oklch(0.28 0.016 252);
-  --accent-foreground: oklch(0.956 0.004 252);
-  --destructive: oklch(0.792 0.121 16.4);
-  --success: oklch(0.832 0.13 170.1);
-  --warning: oklch(0.828 0.189 84.4);
-  --border: oklch(0.956 0.004 252 / 12%);
-  --input: oklch(0.956 0.004 252 / 12%);
-  --ring: oklch(0.713 0.151 277.7);
+  --background: oklch(0.179 0.02 252.2);
+  --foreground: oklch(0.962 0.011 252.1);
+  --card: oklch(0.206 0.019 252.1);
+  --card-foreground: oklch(0.962 0.011 252.1);
+  --popover: oklch(0.206 0.019 252.1);
+  --popover-foreground: oklch(0.962 0.011 252.1);
+  --primary: oklch(0.962 0.011 252.1);
+  --primary-foreground: oklch(0.179 0.02 252.2);
+  --secondary: oklch(0.253 0.016 252.4);
+  --secondary-foreground: oklch(0.962 0.011 252.1);
+  --muted: oklch(0.33 0.015 252.3);
+  --muted-foreground: oklch(0.719 0.012 252.1);
+  --accent: oklch(0.33 0.015 252.3);
+  --accent-foreground: oklch(0.962 0.011 252.1);
+  --destructive: oklch(0.829 0.092 13.4);
+  --success: oklch(0.782 0.1307 173);
+  --warning: oklch(0.783 0.156 60.7);
+  --in-progress: oklch(0.821 0.089 262.1);
+  --border: oklch(0.314 0.017 251.8);
+  --input: oklch(0.314 0.017 251.8);
+  --ring: oklch(0.607 0.09 271.7);
   --chart-1: oklch(0.58 0.2 264);
   --chart-2: oklch(0.76 0.168 66);
   --chart-3: oklch(0.86 0.17 170);
   --chart-4: oklch(0.6 0.2 18);
   --chart-5: oklch(0.76 0.128 286);
   --empty-pattern-color: oklch(0.832 0.085 281.4);
-  --sidebar: oklch(0.156 0.017 252);
-  --sidebar-foreground: oklch(0.956 0.004 252);
-  --sidebar-primary: oklch(0.956 0.004 252);
-  --sidebar-primary-foreground: oklch(0.108 0.017 252);
+  --sidebar: oklch(0.113 0.011 251.8);
+  --sidebar-foreground: oklch(0.962 0.011 252.1);
+  --sidebar-primary: oklch(0.962 0.011 252.1);
+  --sidebar-primary-foreground: oklch(0.179 0.02 252.2);
   --sidebar-accent: oklch(0.832 0.085 281.4 / 12%);
-  --sidebar-accent-foreground: oklch(0.956 0.004 252);
-  --sidebar-border: oklch(0.956 0.004 252 / 12%);
-  --sidebar-ring: oklch(0.713 0.151 277.7);
+  --sidebar-accent-foreground: oklch(0.962 0.011 252.1);
+  --sidebar-border: oklch(0.314 0.017 251.8);
+  --sidebar-ring: oklch(0.607 0.09 271.7);
   /* end of tokens/src/scheme.ts */
   --empty-pattern-opacity: 0.15;
 }
@@ -176,6 +178,7 @@ body {
   --color-destructive: var(--destructive);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-in-progress: var(--in-progress);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);

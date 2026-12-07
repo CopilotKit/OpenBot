@@ -6,6 +6,7 @@ import {
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
   ARTIFACT_PATCH_TOOL,
+  ARTIFACT_PIN_TOOL,
   ARTIFACT_READ_TOOL,
   ARTIFACT_RENAME_TOOL,
   ARTIFACT_RESTORE_TOOL,
@@ -149,6 +150,45 @@ export const CASES = {
     key: "rename-not-found",
     tool: ARTIFACT_RENAME_TOOL,
     args: { id: "missing", title: "Q1 plan" },
+    answer: {
+      ok: false,
+      reason:
+        "There's no artifact missing that the person you work for can open. Nothing was changed. Use artifact_list to find the one they mean.",
+    },
+  },
+  pin: {
+    key: "pin",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: PLAN.id, pinned: true },
+    answer: { ok: true, artifact: PLAN, pinned: true },
+  },
+  unpin: {
+    key: "unpin",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: DECK.id, pinned: false },
+    answer: { ok: true, artifact: DECK, pinned: false },
+  },
+  pinRunning: {
+    key: "pin-running",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: PLAN.id, pinned: true },
+    answer: undefined,
+  },
+  pinForbidden: {
+    key: "pin-forbidden",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: PLAN.id, pinned: true },
+    answer: {
+      ok: false,
+      refused: true,
+      reason:
+        "The person you work for can open this artifact by its link but isn't in its organization, so it can't be pinned for them. Nothing was changed.",
+    },
+  },
+  pinNotFound: {
+    key: "pin-not-found",
+    tool: ARTIFACT_PIN_TOOL,
+    args: { id: "missing", pinned: true },
     answer: {
       ok: false,
       reason:
