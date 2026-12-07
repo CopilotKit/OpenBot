@@ -38,7 +38,7 @@ import type {
   TeamMember,
 } from "@/lib/api/generated/model";
 import { componentListQueryOptions } from "@/lib/components/queries";
-import { computerFleetQueryOptions } from "@/lib/computers/queries";
+import { computerFleetPagesQueryOptions } from "@/lib/computers/queries";
 import { credentialListQueryOptions } from "@/lib/credentials/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
@@ -335,8 +335,10 @@ held(credentialListQueryOptions(), [
   },
 ] as never);
 
-held(computerFleetQueryOptions(), {
+// The Computers screen reads its list a page at a time: one page, nothing after it.
+const computersPage = {
   isolation: "per-person",
+  nextCursor: null,
   computers: [
     {
       computer: "person:sam",
@@ -357,6 +359,10 @@ held(computerFleetQueryOptions(), {
       egress: null,
     },
   ],
+};
+held(computerFleetPagesQueryOptions({ search: "" }), {
+  pages: [computersPage],
+  pageParams: [""],
 });
 
 held(
