@@ -11,7 +11,9 @@ import {
   type ReactElement,
   Suspense,
   type SVGProps,
+  useEffect,
   useRef,
+  useState,
 } from "react";
 import { seriesColour } from "@/components/gallery/palette";
 import { byPosition } from "@/components/gallery/positions";
@@ -323,9 +325,35 @@ function cartesianChartOf(R: Recharts, chartType: string) {
   }
 }
 
+/**
+ * Draws again once the page's fonts have loaded. Labels are measured in the axis type, and until
+ * Figtree has loaded a measure is of the fallback face, narrower than the one the labels end up
+ * drawn in. Without this the category column kept the fallback's width while Recharts drew its
+ * ticks again in Figtree, and cut "North America" to "North Ameri…" (WebKit, CI, 2026-12-07).
+ */
+function useFontsLoaded(): number {
+  const [loaded, setLoaded] = useState(0);
+  useEffect(() => {
+    const fonts = typeof document === "undefined" ? undefined : document.fonts;
+    if (!fonts) return;
+    let live = true;
+    const again = () => {
+      if (live) setLoaded((count) => count + 1);
+    };
+    fonts.addEventListener("loadingdone", again);
+    void fonts.ready.then(again);
+    return () => {
+      live = false;
+      fonts.removeEventListener("loadingdone", again);
+    };
+  }, []);
+  return loaded;
+}
+
 /** The chart, built from the Recharts module once it has loaded. */
 function createRechartsChart(R: Recharts) {
   return memo(function RechartsChart({ props }: { props: ChartProps }) {
+    useFontsLoaded();
     const data = (props.data ?? []) as Row[];
     const chartType = props.chartType ?? "bar";
     const series = chartSeries(props.series, data, props.xKey);

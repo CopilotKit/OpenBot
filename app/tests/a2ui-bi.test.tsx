@@ -323,16 +323,29 @@ for (const engine of engines) {
           );
         for (const height of heights) expect(height).toBeLessThanOrEqual(20.5);
 
-        // "North America" whole, on one line, beside its bars.
-        const labels = await answer(page, "quarters")
-          .locator(".recharts-yAxis-tick-labels text")
-          .evaluateAll((texts) =>
-            texts.map((text) => ({
-              words: text.textContent,
-              lines: Math.max(1, text.querySelectorAll("tspan").length),
-            })),
+        // "North America" whole, on one line, beside its bars, once the app's type has loaded: the
+        // column is measured in Figtree, not in the face drawn before it loaded (cut to "North
+        // Ameri…" in WebKit on Linux when the column kept the fallback's width).
+        const labels = () =>
+          answer(page, "quarters")
+            .locator(".recharts-yAxis-tick-labels text")
+            .evaluateAll((texts) =>
+              texts.map((text) => ({
+                words: text.textContent,
+                lines: Math.max(1, text.querySelectorAll("tspan").length),
+              })),
+            );
+        let drawn = await labels();
+        const whole = () =>
+          drawn.some(
+            (label) => label.words === "North America" && label.lines === 1,
           );
-        expect(labels).toContainEqual({ words: "North America", lines: 1 });
+        const end = Date.now() + 5_000;
+        while (!whole() && Date.now() < end) {
+          await page.waitForTimeout(100);
+          drawn = await labels();
+        }
+        expect(drawn).toContainEqual({ words: "North America", lines: 1 });
 
         const dashes = await answer(page, "money")
           .locator(".recharts-cartesian-grid line")
