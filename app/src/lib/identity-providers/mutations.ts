@@ -4,12 +4,31 @@ import {
   deleteIdentityProvider,
 } from "@/lib/api/generated/identity-providers/identity-providers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { identityProviderKeys } from "./queries";
+import { inBackground } from "@/lib/in-background";
+import {
+  type IdentityProvider,
+  type IdentityProviders,
+  identityProviderKeys,
+} from "./queries";
 
 const FALLBACK = "Could not change that identity provider";
 
-function invalidateProviders(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: identityProviderKeys.all });
+/**
+ * The list as the server's answer changed it, at once, so the dialog closes and the row leaves when
+ * the server has done it; then the list is read again behind the screen.
+ */
+function changedProviders(
+  queryClient: QueryClient,
+  change: (providers: IdentityProvider[]) => IdentityProvider[],
+) {
+  queryClient.setQueryData<IdentityProviders>(
+    identityProviderKeys.list(),
+    (list) =>
+      list?.managedHere ? { ...list, providers: change(list.providers) } : list,
+  );
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: identityProviderKeys.all }),
+  );
 }
 
 /**
@@ -42,16 +61,27 @@ export function registerIdentityProviderMutationOptions(
   queryClient: QueryClient,
 ) {
   return mutationOptions({
-    mutationFn: async (input: IdentityProviderInput): Promise<void> => {
+    mutationFn: async (
+      input: IdentityProviderInput,
+    ): Promise<IdentityProvider> => {
       const { providerId, ...rest } = input;
-      await createIdentityProvider(
-        organizationId(),
-        { id: providerId, ...rest },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
-      );
+      const { id, deployment, ...provider } = (
+        await createIdentityProvider(
+          organizationId(),
+          { id: providerId, ...rest },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: FALLBACK },
+        )
+      ).identityProvider;
+      return { providerId: id, ...provider, deployment: deployment === true };
     },
-    onSuccess: () => invalidateProviders(queryClient),
+    onSuccess: (added) =>
+      changedProviders(queryClient, (providers) => [
+        ...providers.filter(
+          (provider) => provider.providerId !== added.providerId,
+        ),
+        added,
+      ]),
   });
 }
 
@@ -74,6 +104,10 @@ export function deleteIdentityProviderMutationOptions(
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateProviders(queryClient),
+    // It leaves the list once the server has removed it: until then people can still sign in with it.
+    onSuccess: (_answer, removed) =>
+      changedProviders(queryClient, (providers) =>
+        providers.filter((provider) => provider.providerId !== removed),
+      ),
   });
 }

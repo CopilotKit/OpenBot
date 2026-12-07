@@ -164,11 +164,15 @@ export type AppAccessInbox = {
  */
 export const appAccessKeys = {
   all: ["plugins", "app-access"] as const,
+  /** Every read of every Bot's apps. */
+  bots: ["plugins", "app-access", "bot"] as const,
   bot: (agentId: string) => ["plugins", "app-access", "bot", agentId] as const,
   app: (agentId: string, app: string) =>
     ["plugins", "app-access", "bot", agentId, "app", app] as const,
   inbox: (app?: string) =>
     ["plugins", "app-access", "inbox", { app: app ?? null }] as const,
+  /** Every inbox read, one app's and the whole deployment's alike. */
+  inboxes: ["plugins", "app-access", "inbox"] as const,
   mine: ["plugins", "app-access", "mine"] as const,
   giveable: ["plugins", "app-access", "giveable"] as const,
 };

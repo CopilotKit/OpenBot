@@ -38,7 +38,13 @@ import {
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { reviewerGuidanceQueryOptions } from "@/lib/reviewer-guidance/queries";
 import { queryClient } from "@/query-client";
-import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
+import {
+  HOST_LABELS,
+  LabelSelect,
+  RuleForm,
+  RuleRow,
+  useRuleWrites,
+} from "./rules";
 import { SharedUseRequests } from "./shared-use-requests";
 
 /** The kinds of action Bots ask about by name, in the order members meet them. */
@@ -93,6 +99,7 @@ export function TeamApprovalSettings() {
   const revokeTeam = useMutation(
     revokeTeamApprovalRuleMutationOptions(queryClient),
   );
+  const rowWrites = useRuleWrites();
   const error =
     inbox.error ?? team.error ?? changeTeamRule.error ?? revokeTeam.error;
   if (inbox.isPending && !error) return null;
@@ -231,7 +238,7 @@ export function TeamApprovalSettings() {
           {teamRules.map((rule) => (
             <Fragment key={rule.id}>
               <RuleRow
-                disabled={revokeTeam.isPending || changeTeamRule.isPending}
+                {...rowWrites(rule.id)}
                 onChange={(behaviour) =>
                   changeTeamRule.mutate({ id: rule.id, behaviour })
                 }
