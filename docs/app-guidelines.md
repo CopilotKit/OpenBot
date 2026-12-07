@@ -360,25 +360,28 @@ changes, for every screen at once, in a change agreed first.
 1. **Colors.** Only the scheme's tokens, as above.
 2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
    14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
-   `text-sm`; labels, times and counts are `text-xs`. A button's label is semibold. The line under
-   a row's name (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's weight and
-   color set it apart. No text size written by hand (`text-[13px]`).
+   `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. A
+   button's label is semibold. The line under a row's name (`ItemDescription`) is `text-sm` too, in
+   `muted-foreground`: the name's weight and color set it apart. No text size written by hand
+   (`text-[13px]`).
 3. **Corners.** All from `--radius`, 12px, the design's radius base. Controls are `rounded-md`
-   (9.6px), cards and the page's panel `rounded-lg` (12px), menus, dialogs and the message box
-   `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part off. No other
-   step and no corner of its own (`rounded-[20px]`).
+   (9.6px), cards and the page's panel `rounded-lg` (12px), menus, tooltips, dialogs and the
+   message box `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part
+   off. No other step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
-   `input`, the sidebar's `sidebar-border`) is the text color at 10% in light and 12% in dark,
-   about 1.25:1 against a card in light and 1.38:1 in dark, so no line in the app is fainter than
-   another. A line is never the only cue of a control: a checkbox's edge is `muted-foreground`.
+   `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
+   #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.38:1 in dark,
+   fainter on a gray fill. A line is never the only cue of a control: a checkbox's edge is
+   `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
-   - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob, the
-     chosen tab, a checkbox;
+   - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob. A
+     checkbox, a radio and the chosen tab are flat;
    - `shadow-lg` and a border for what opens beside the thing that opened it: menus, selects,
-     popovers, tooltips, toasts;
+     popovers, toasts. A tooltip is flat, as the design draws it: its `foreground` fill sets it
+     apart;
    - `shadow-2xl` and a border for what sits over the app: dialogs, the command menu, sheets.
 
    Nothing else has a shadow, and none is written by hand.

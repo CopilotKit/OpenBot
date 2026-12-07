@@ -1372,7 +1372,7 @@ const END_PAGE_STYLE: &str = r#"
   --foreground: oklch(0.179 0.02 252.2);
   --card: oklch(1 0 0);
   --muted-foreground: oklch(0.46 0.014 248.1);
-  --border: oklch(0.179 0.02 252.2 / 10%);
+  --border: oklch(0.928 0.001 252);
   --sidebar: oklch(0.936 0.009 264.5);
   /* end of tokens/src/scheme.ts */
   --shadow: 0 1px 2px oklch(0.108 0.042 264.7 / 4%), 0 24px 64px -16px oklch(0.45 0.12 276 / 22%);
@@ -1387,7 +1387,7 @@ const END_PAGE_STYLE: &str = r#"
     --foreground: oklch(0.962 0.011 252.1);
     --card: oklch(0.206 0.019 252.1);
     --muted-foreground: oklch(0.719 0.012 252.1);
-    --border: oklch(0.962 0.011 252.1 / 12%);
+    --border: oklch(0.314 0.017 251.8);
     --sidebar: oklch(0.113 0.011 251.8);
     /* end of tokens/src/scheme.ts */
     --shadow: 0 1px 2px oklch(0 0 0 / 30%), 0 24px 64px -16px oklch(0 0 0 / 60%);
