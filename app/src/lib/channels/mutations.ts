@@ -24,6 +24,7 @@ import {
   channelKeys,
   channelOf,
 } from "./queries";
+import { refreshConversations, refreshRoster } from "./roster-head";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -82,7 +83,8 @@ export function createChannelMutationOptions(queryClient: QueryClient) {
     onSuccess: (channel) => {
       queryClient.setQueryData(channelKeys.detail(channel.id), channel);
       inBackground(
-        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+        // The new conversation is at the top: the roster's first page is read, not every page.
+        refreshConversations(queryClient),
         // Creating the first starter-Bot conversation claims this person's tour on the server.
         queryClient.invalidateQueries({
           queryKey: [...settingsKeys.all, "preferences"],
@@ -160,9 +162,8 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
     },
     onSuccess: (_done, { channelId, pinned }) => {
       patchRows(queryClient, channelId, { pinned });
-      inBackground(
-        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-      );
+      // A pin moves it to the first page, which is read again; the pages under it lose it then.
+      inBackground(refreshConversations(queryClient));
     },
   });
 }
@@ -194,7 +195,8 @@ export function renameChannelMutationOptions(queryClient: QueryClient) {
        */
       if (name !== "") patchRows(queryClient, channelId, { summary: name });
       const refresh = Promise.all([
-        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+        // The first page; a row further down takes its name from the socket's word of it.
+        refreshRoster(queryClient),
         // A search found it by its old name, or would find it by its new one.
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
@@ -286,7 +288,7 @@ export function deleteChannelMutationOptions(
     onSuccess: (_done, channelId) => {
       patchRows(queryClient, channelId, null);
       inBackground(
-        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
+        refreshRoster(queryClient),
         queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
         queryClient.invalidateQueries({ queryKey: channelKeys.byBots() }),
         queryClient.invalidateQueries({ queryKey: agentKeys.lists() }),

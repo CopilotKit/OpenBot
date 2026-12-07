@@ -70,7 +70,11 @@ test("every Bots and Team Bots operation asks for its resource's read or write s
     expect({ path, method, scopes }).toEqual({
       path,
       method,
-      scopes: [`${resource}:${method === "get" ? "read" : "write"}`],
+      // readBots is a read with its ids in a body (a hundred would overrun an address), as
+      // readBotApp is: it asks for the read scope.
+      scopes: [
+        `${resource}:${method === "get" || path.endsWith("/bots/read") ? "read" : "write"}`,
+      ],
     });
   }
 });
