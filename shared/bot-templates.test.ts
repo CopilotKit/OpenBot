@@ -54,7 +54,8 @@ test("the Business Intelligence instructions keep every rule the Bot is held to"
     "dateRange",
     "units",
     "update the same surface in place",
-    "side canvas",
+    "never a second createSurface",
+    'target "canvas"',
     "draw nothing",
     "Set no colours",
   ]) {
