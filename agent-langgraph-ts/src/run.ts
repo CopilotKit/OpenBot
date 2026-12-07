@@ -20,7 +20,9 @@
  *  - Gemini's thought signature on a handed-back call travels the AG-UI way: a
  *    REASONING_ENCRYPTED_VALUE on the call, and `encryptedValue` on it in the snapshot, which the
  *    caller returns unchanged with the call (https://docs.ag-ui.com/spec/draft/events/reasoning).
- *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`).
+ *  - Every run ends with RUN_FINISHED or one RUN_ERROR (`errors.ts`), which says what the run's
+ *    model calls used as AG-UI's `usage` (one entry per provider and model, `runUsage`), where the
+ *    provider counted any.
  *  - No closing MESSAGES_SNAPSHOT. Every message a step adds is already in the caller's thread from
  *    its events (TEXT_MESSAGE_*, TOOL_CALL_*, TOOL_CALL_RESULT, REASONING_ENCRYPTED_VALUE), and a
  *    snapshot is the whole thread: each step of a long task sent the whole conversation back, N²/2
@@ -51,7 +53,15 @@
  *    only in what the model is sent, never in the thread, the events or the snapshot.
  */
 import { randomUUID } from "node:crypto";
-import type { BaseEvent, Message, RunAgentInput, Tool } from "@ag-ui/core";
+import {
+  aggregateTokenUsage,
+  type BaseEvent,
+  type Message,
+  type RunAgentInput,
+  type TokenUsage,
+  type Tool,
+  tokenUsageFromLangChainMetadata,
+} from "@ag-ui/core";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
@@ -196,6 +206,11 @@ export type RunContext = {
    * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
    */
   brokeMidCall: boolean;
+  /**
+   * What each of this run's model calls used, as the provider counted it (`usage_metadata`), for the
+   * run's own RUN_FINISHED or RUN_ERROR (`runUsage`).
+   */
+  usage: TokenUsage[];
   log: Pick<Console, "warn" | "error">;
 };
 
@@ -376,6 +391,7 @@ async function streamStep(
     throw error;
   }
   answering();
+  if (whole) counted(run, whole);
   if (carry.textOpen)
     run.emit({ type: "TEXT_MESSAGE_END", messageId } as BaseEvent);
   if (!whole) return new AIMessage({ id: messageId, content: before });
@@ -503,6 +519,44 @@ async function streamStep(
       ...(whole.usage_metadata ? { usage_metadata: whole.usage_metadata } : {}),
     });
   }
+}
+
+/**
+ * One model call's usage, kept for the run's end: the provider's own counts as LangChain gives them
+ * (`usage_metadata`, which counts cache reads and writes inside the input, as AG-UI does), with the
+ * provider and the model the answer named. A call whose provider said nothing adds nothing.
+ */
+function counted(run: RunContext, whole: AIMessageChunk): void {
+  const metadata = (whole.response_metadata ?? {}) as {
+    model?: unknown;
+    model_name?: unknown;
+  };
+  // The model the answer named, else the one this run's model was asked for (Claude's stream names
+  // it only on `message_start`, which LangChain does not keep on the answer).
+  const named =
+    metadata.model ??
+    metadata.model_name ??
+    (run.model as { model?: unknown }).model;
+  let provider: string | undefined;
+  try {
+    provider = run.model._llmType();
+  } catch {
+    // No name: the entry goes without one.
+  }
+  const entry = tokenUsageFromLangChainMetadata(whole.usage_metadata, {
+    ...(provider ? { provider } : {}),
+    ...(typeof named === "string" && named ? { model: named } : {}),
+  });
+  if (entry) run.usage.push(entry);
+}
+
+/**
+ * A run's `usage` for its RUN_FINISHED or RUN_ERROR, as AG-UI 1.0 defines it: one entry per provider
+ * and model, summed over the run's calls (https://docs.ag-ui.com/spec/draft/events/lifecycle). None
+ * where no call reported any, never zeros.
+ */
+function runUsage(usage: readonly TokenUsage[]): { usage?: TokenUsage[] } {
+  return usage.length > 0 ? { usage: aggregateTokenUsage([...usage]) } : {};
 }
 
 /** Blocks a provider puts first in an answer, which a carried-on step's earlier words go after. */
@@ -940,6 +994,8 @@ export async function runAgent(
     threadId: input.threadId,
     runId: input.runId,
   } as BaseEvent);
+  // Every call's usage, said on the run's own end however it ends.
+  const usage: TokenUsage[] = [];
 
   try {
     const model = (options.makeModel ?? chatModel)(choice, env);
@@ -952,6 +1008,7 @@ export async function runAgent(
       signal: options.signal,
       retries: !choice.sendOnce,
       brokeMidCall: false,
+      usage,
       log,
       answersRecall: !offered.some((tool) => tool.name === RECALL),
       room: {
@@ -998,6 +1055,7 @@ export async function runAgent(
       ...(pending.length
         ? { outcome: { type: "success", pendingToolCallIds: pending } }
         : {}),
+      ...runUsage(usage),
     } as BaseEvent);
   } catch (error) {
     if (options.signal?.aborted) return;
@@ -1015,6 +1073,8 @@ export async function runAgent(
       ...(failure.category
         ? { metadata: { errorCategory: failure.category } }
         : {}),
+      // What the calls before the failure used, counted the same way.
+      ...runUsage(usage),
     } as BaseEvent);
   }
 }

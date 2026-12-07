@@ -1,9 +1,4 @@
-import {
-  IconArrowDown,
-  IconArrowUp,
-  IconCirclePlus,
-  IconSearch,
-} from "@/components/icons";
+import { IconCirclePlus, IconSearch } from "@/components/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   type ColumnDef,
@@ -36,6 +31,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableSortButton,
 } from "@/components/ui/table";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { type AuditOutcome, outcomeOf } from "@/lib/audit/outcome";
@@ -91,6 +87,13 @@ const UNDRAWN = new Set(["search", "startedBy"]);
 const STACKED_ON_A_PHONE = new Set(["bot", "decision"]);
 
 const INITIAL_SORT: SortingState = [{ id: "when", desc: true }];
+
+/** A heading's `aria-sort`, for the column the rows are sorted by. */
+function ariaSort(sorted: false | "asc" | "desc") {
+  if (sorted === "asc") return "ascending";
+  if (sorted === "desc") return "descending";
+  return undefined;
+}
 
 const OUTCOME_LABEL: Record<AuditOutcome, string> = {
   allowed: "Allowed",
@@ -206,11 +209,12 @@ export function AuditTable({
       >
         <TableHeader>
           {table.getHeaderGroups().map((group) => (
-            <TableRow className="hover:bg-transparent" key={group.id}>
+            <TableRow key={group.id}>
               {group.headers
                 .filter((header) => drawn(header.column.id))
                 .map((header) => (
                   <TableHead
+                    aria-sort={ariaSort(header.column.getIsSorted())}
                     className={cn(
                       header.column.id === "mark" && "w-8 pr-0 pl-4",
                     )}
@@ -423,21 +427,15 @@ function auditColumns(
       header: ({ column }) => {
         const sorted = column.getIsSorted();
         return (
-          <button
-            className="-mx-1 inline-flex items-center gap-1 rounded px-1 hover:text-foreground"
+          <TableSortButton
             onClick={column.getToggleSortingHandler()}
-            type="button"
+            sort={sorted === "asc" ? "ascending" : "descending"}
           >
             When
-            {sorted === "asc" ? (
-              <IconArrowUp className="size-3.5" />
-            ) : (
-              <IconArrowDown className="size-3.5" />
-            )}
             <span className="sr-only">
               {sorted === "asc" ? ", oldest first" : ", newest first"}
             </span>
-          </button>
+          </TableSortButton>
         );
       },
       cell: ({ row }) => <WhenCell event={row.original} />,

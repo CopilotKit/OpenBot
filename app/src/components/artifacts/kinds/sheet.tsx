@@ -182,7 +182,7 @@ function SheetGrid({ sheet }: { sheet: SheetTab }) {
                   >
                     <button
                       className={cn(
-                        "group/sort flex h-9 w-full items-center gap-1.5 px-2 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        "flex h-9 w-full items-center gap-1.5 px-2 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                         align === "right" && "flex-row-reverse",
                         align === "center" && "justify-center",
                       )}

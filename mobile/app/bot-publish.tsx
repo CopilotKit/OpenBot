@@ -19,7 +19,9 @@ import {
   Text,
   Toggle,
 } from "../src/components";
+import { TeamPicker } from "../src/components/team-picker";
 import { queries } from "../src/queries";
+import { useTeamsNamed } from "../src/teams";
 import { useAction } from "../src/use-action";
 import { useLoad } from "../src/use-load";
 
@@ -41,7 +43,6 @@ export default function BotPublishScreen() {
   const signedIn = Boolean(session && botId);
   const action = useAction();
   const published = useLoad(queries.botPublication(botId), signedIn);
-  const teams = useLoad(queries.teams(), signedIn);
   const [loaded, setLoaded] = useState(false);
   const [audience, setAudience] = useState<"team" | "people">("team");
   const [emails, setEmails] = useState<string[]>([]);
@@ -50,6 +51,8 @@ export default function BotPublishScreen() {
   const [typed, setTyped] = useState("");
   const [found, setFound] = useState<OrganizationMember[]>([]);
   const [searchError, setSearchError] = useState("");
+  // The chosen teams' names, each read by itself: not every team in the organization.
+  const chosenTeams = useTeamsNamed(chosen, signedIn);
   // Each opening starts from the current answer.
   useEffect(() => {
     if (loaded || published.data === undefined) return;
@@ -113,7 +116,7 @@ export default function BotPublishScreen() {
         Only the people and teams you publish it to can use it. You can
         unpublish at any time.
       </Text>
-      <Notice message={action.error || published.error || teams.error} />
+      <Notice message={action.error || published.error} />
       <Section title="Published to">
         <ChoiceList
           label="Published to"
@@ -125,28 +128,40 @@ export default function BotPublishScreen() {
       {audience === "people" ? (
         <>
           <Section title="Teams">
-            {teams.data && teams.data.length === 0 ? (
-              <Text tone="muted" className="px-1 text-sm">
-                There are no teams yet. An admin creates them on the Teams page.
-              </Text>
-            ) : null}
-            {teams.data?.length ? (
+            {/* The teams chosen, first, each by its name; then the others, found by name, a page at a time. */}
+            {chosen.length ? (
               <Rows iconless>
-                {teams.data.map((team) => (
-                  <Row
-                    key={team.id}
-                    title={team.name}
-                    trailing={
-                      <Toggle
-                        label={`Publish it to ${team.name}`}
-                        value={chosen.includes(team.id)}
-                        onValueChange={(on) => toggleTeam(team.id, on)}
-                      />
-                    }
-                  />
-                ))}
+                {chosen.map((teamId) => {
+                  const name =
+                    chosenTeams.find((team) => team.id === teamId)?.name ??
+                    "A team";
+                  return (
+                    <Row
+                      key={teamId}
+                      title={name}
+                      trailing={
+                        <Toggle
+                          label={`Publish it to ${name}`}
+                          value
+                          onValueChange={(on) => toggleTeam(teamId, on)}
+                        />
+                      }
+                    />
+                  );
+                })}
               </Rows>
             ) : null}
+            <TeamPicker
+              enabled={signedIn}
+              leftOut={new Set(chosen)}
+              trailing={(team) => (
+                <Toggle
+                  label={`Publish it to ${team.name}`}
+                  value={false}
+                  onValueChange={(on) => toggleTeam(team.id, on)}
+                />
+              )}
+            />
           </Section>
           <Section title="People">
             {emails.length > 0 ? (

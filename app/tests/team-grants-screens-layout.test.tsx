@@ -19,7 +19,7 @@ import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
-import { answerBotsList, botPath } from "./bots-api";
+import { answerBotsList, BOTS_PATH, botPath } from "./bots-api";
 import {
   connectionPage,
   MY_CONNECTIONS_PATH,
@@ -29,6 +29,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillPath, skillsResponse } from "./skills-api";
+import { answerTeamsApi } from "./team-grants-api";
 
 /**
  * The Admin screens where a rule or a grant names a team hold their layout, wide and on a phone, in
@@ -389,11 +390,38 @@ const WHAT_IF = `/admin/what-if?action=${encodeURIComponent(
 const json = (body: unknown) => Response.json(body);
 
 /** What the API answers for one request, or undefined for an address these screens never ask. */
-function answer(method: string, url: URL): Response | undefined {
+function answer(
+  method: string,
+  url: URL,
+  body: string | null = null,
+): Response | undefined {
   const path = url.pathname;
   if (method === "POST") {
+    // readBots, which writes nothing: the Bots a screen names by id.
+    if (path === `${BOTS_PATH}/read`)
+      return answerBotsList(
+        url.href,
+        { method, body: body ?? "{}" },
+        { visible: BOTS, hidden: [] },
+      );
     if (path === TRANSLATE_CAPABILITIES_PATH) return json(TRANSLATION);
     if (path === PREVIEW_CAPABILITIES_PATH) return json(PREVIEW);
+    // The members among the ids in the body (readOrganizationMembers): how Runs as names a person.
+    if (path === `${ORGANIZATION}/members/read`) {
+      const ids = new Set(JSON.parse(body ?? "{}").ids as string[] | undefined);
+      return json({
+        members: VOCABULARY.people
+          .filter((person) => ids.has(person.id))
+          .map((person) => ({
+            ...person,
+            image: null,
+            role: "member",
+            joinedAt: "2026-11-01T09:00:00.000Z",
+            removable: true,
+            assignableRoles: [],
+          })),
+      });
+    }
     if (path === REPLAY_NETWORK_POLICY_PATH)
       return json({
         scanned: 0,
@@ -450,9 +478,62 @@ function answer(method: string, url: URL): Response | undefined {
       },
       version: "v1.0.4",
     });
-  if (path === `${ORGANIZATION}/teams`)
-    return json({ teams: TEAMS, canCreate: true, nextCursor: null });
-  if (path === `${ORGANIZATION}/what-if/vocabulary`) return json(VOCABULARY);
+  // The teams searched and paged as the server does, and one team read by its id (or 404 when gone).
+  const teams = answerTeamsApi(url.href, { method }, TEAMS);
+  if (teams) return teams;
+  if (path === `${ORGANIZATION}/what-if/vocabulary`) {
+    // Bots and people left out when asked, as the server answers `omit`: the pickers page them.
+    const omit = (url.searchParams.get("omit") ?? "").split(",");
+    return json({
+      ...VOCABULARY,
+      ...(omit.includes("bots") ? { bots: [] } : {}),
+      ...(omit.includes("people") ? { people: [] } : {}),
+    });
+  }
+  // The members, a page at a time, narrowed by what is typed (listOrganizationMembers with search).
+  if (path === `${ORGANIZATION}/members`) {
+    const typed = (url.searchParams.get("search") ?? "").toLowerCase();
+    return json({
+      members: VOCABULARY.people
+        .filter(
+          (person) =>
+            person.name.toLowerCase().includes(typed) ||
+            person.email.includes(typed),
+        )
+        .map((person) => ({
+          ...person,
+          image: null,
+          role: "member",
+          joinedAt: "2026-11-01T09:00:00.000Z",
+          removable: true,
+          assignableRoles: [],
+        })),
+      nextCursor: null,
+    });
+  }
+  // The Bots an action can name, a page at a time, each with whose it is (listWhatIfVocabularyBots).
+  if (path === `${ORGANIZATION}/what-if/vocabulary/bots`) {
+    const typed = (url.searchParams.get("search") ?? "").toLowerCase();
+    return json({
+      bots: VOCABULARY.bots
+        .map((bot) => {
+          const owner = VOCABULARY.people.find((one) => one.id === bot.owner);
+          return {
+            id: bot.id,
+            name: bot.name,
+            owner: owner
+              ? { id: owner.id, name: owner.name, email: owner.email }
+              : null,
+          };
+        })
+        .filter((bot) => bot.name.toLowerCase().includes(typed))
+        .filter((bot) => {
+          const id = url.searchParams.get("id");
+          return !id || bot.id === id;
+        }),
+      nextCursor: null,
+    });
+  }
   if (path === `${ORGANIZATION}/computers`)
     return json({
       computers: [
@@ -769,15 +850,16 @@ const SCREENS: Screen[] = [
     steps: [
       ...RUNS_AS_MENU,
       async (page) => {
+        // Runs as is a search over the people, with the teams and directory groups under them; a
+        // choice closes it, and the chips are what is looked at.
         await page
-          .getByRole("menuitemradio", { name: before ? GROUP : SUCCESS.name })
+          .getByRole("listbox")
+          .getByRole("option", { name: before ? GROUP : SUCCESS.name })
           .click();
         await runsAs(page)
           .getByText(`Anyone in ${before ? GROUP : SUCCESS.name}`)
           .waitFor();
-        // The menu stays open after a choice. Closed, the chips are what is looked at.
-        await page.keyboard.press("Escape");
-        await page.getByRole("menu").waitFor({ state: "detached" });
+        await page.getByRole("listbox").waitFor({ state: "detached" });
       },
     ],
   },
@@ -904,7 +986,7 @@ async function open(
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
-      const response = answer(request.method(), url);
+      const response = answer(request.method(), url, request.postData());
       if (!response) unanswered.push(`${request.method()} ${path}`);
       return response
         ? route.fulfill({

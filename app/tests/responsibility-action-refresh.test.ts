@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import type { QueryClient } from "@tanstack/react-query";
+import { afterEach, expect, test } from "bun:test";
+import { MutationObserver, QueryClient } from "@tanstack/react-query";
 import { readsFor } from "../src/lib/live/apply-hints";
 import { HINT_FALLBACK_MS, noteKindsSent } from "../src/lib/live/hinted";
 import {
@@ -10,34 +10,37 @@ import {
 } from "../src/lib/responsibilities";
 import { routineKeys, routinesQueryOptions } from "../src/lib/routines/queries";
 
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+/** A real client whose every invalidation is written down, against a server that says yes. */
 function invalidationRecorder() {
   const invalidated: unknown[] = [];
-  const queryClient = {
-    invalidateQueries: async (filter: unknown) => {
-      invalidated.push(filter);
-    },
-  } as unknown as QueryClient;
+  const queryClient = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  });
+  queryClient.invalidateQueries = (async (filter: unknown) => {
+    invalidated.push(filter);
+  }) as typeof queryClient.invalidateQueries;
+  globalThis.fetch = (async () =>
+    Response.json({}, { status: 200 })) as unknown as typeof fetch;
   return { queryClient, invalidated };
 }
 
-const context = (queryClient: QueryClient) => ({
-  client: queryClient,
-  meta: undefined,
-});
-
+/**
+ * One write through a real `MutationObserver`, from the press to the last of its callbacks, so React
+ * Query decides which of them run and when: what it refreshes, wherever the factory asks for it.
+ */
 async function settle(
-  options: { onSuccess?: unknown },
+  options: unknown,
   queryClient: QueryClient,
   variables: unknown,
 ) {
-  await (
-    options.onSuccess as (
-      data: unknown,
-      variables: unknown,
-      onMutateResult: unknown,
-      context: unknown,
-    ) => Promise<unknown>
-  )({}, variables, undefined, context(queryClient));
+  await new MutationObserver(queryClient, options as never).mutate(
+    variables as never,
+  );
 }
 
 const keys = (invalidated: unknown[]) =>

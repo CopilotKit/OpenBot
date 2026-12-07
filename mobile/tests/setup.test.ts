@@ -16,6 +16,7 @@ import type {
 import {
   aiConnectMode,
   askSetupFacts,
+  asksForModel,
   CONNECT_YOUR_AI_ROUTE,
   connectAiRouteFor,
   connectionInput,
@@ -280,6 +281,27 @@ test("a key form sends what the API asks for, and nothing while it is missing so
     baseUrl: "http://10.0.0.2:11434/v1",
     model: "llama",
   });
+});
+
+/*
+ * Atai's report: adding Google asked for a model name above the key. The picker offers every model a named provider
+ * lists, so its key is all the form asks for, and the request carries the preset's model.
+ */
+test("a named provider's key asks for no model name; only an address of the person's own does", () => {
+  expect(PHONE_PROVIDERS.filter(asksForModel).map((one) => one.id)).toEqual([
+    "openai-compatible",
+  ]);
+  for (const named of PHONE_PROVIDERS.filter((one) => one.preset)) {
+    expect(
+      connectionInput(named, { apiKey: "typed", baseUrl: "", model: "" }),
+    ).toEqual({
+      provider: named.id,
+      login: "endpoint",
+      baseUrl: named.preset?.baseUrl ?? "",
+      model: named.preset?.model ?? "",
+      apiKey: "typed",
+    });
+  }
 });
 
 test("the phone offers every provider the web app does, with its key way in and the same presets", () => {

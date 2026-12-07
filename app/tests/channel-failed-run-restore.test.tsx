@@ -858,7 +858,7 @@ test("Carry on after an interrupted turn sends the Bot what the turn already did
   const stopped = await live.findByTestId("transcript-stopped");
   expect(within(stopped).getByRole("alert").textContent).toBe(TURN_INTERRUPTED);
   // What it saved stays on screen.
-  await live.findByText("Reading the first meeting.");
+  await live.findAllByText("Reading the first meeting.");
 
   const user = userEvent.setup({ document: live.container.ownerDocument });
   await user.click(within(stopped).getByRole("button", { name: "Carry on" }));
@@ -905,12 +905,14 @@ test.each(["Dismiss", "Escape"])(
       expect(live.queryByTestId("transcript-stopped")).toBeNull(),
     );
     // What it saved stays on screen.
-    await live.findByText("Reading the first meeting.");
+    // Said on the turn's line while it runs, and among its steps inside it.
+    await live.findAllByText("Reading the first meeting.");
 
     live.unmount();
     const back = open();
     await settled(back, "Summarise last week's customer meetings");
-    await back.findByText("Reading the first meeting.");
+    // Said on the turn's line while it runs, and among its steps inside it.
+    await back.findAllByText("Reading the first meeting.");
     // The replay says how the run ended again; the notice stays down.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(back.queryByTestId("transcript-stopped")).toBeNull();

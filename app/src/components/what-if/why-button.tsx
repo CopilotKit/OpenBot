@@ -55,7 +55,8 @@ export function WhyButton({ event }: { event: AuditEvent }) {
       const explained = await explainAuditEvent(event.id);
       setAnswer(explained);
       // Kept for "Try a change" now, so the link carries a handle rather than the action itself.
-      setTryChange(handOver(explained.action));
+      // With the names it gave the Bot and the person, which the page can't look up in a list of all.
+      setTryChange(handOver(explained.action, explained.labels));
     } catch (thrown) {
       setProblem(failureOf(thrown, String(thrown)));
     } finally {

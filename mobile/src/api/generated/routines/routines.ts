@@ -330,7 +330,7 @@ export const getListRoutineRunsUrl = (
 };
 
 /**
- * Return one page of the routine's newest runs, newest first: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the routine's runs, newest first, every run it ever had a page at a time: how each ended and what started it. What a run said is not kept here: it is in the routine's conversation, where the Bot posted it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a routine's runs
  */
 export const listRoutineRuns = async (

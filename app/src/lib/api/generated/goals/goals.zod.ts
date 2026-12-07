@@ -993,7 +993,7 @@ export const RunGoalResponse = zod.object({
 });
 
 /**
- * Return one page of the goal's newest runs, newest first, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the goal's runs, newest first, every run it ever had a page at a time, each with how it ended and what the Bot said. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a goal's runs
  */
 

@@ -3,7 +3,10 @@ import { PageShell } from "@/components/layout/page-shell";
 import { MemoryList, RememberFact } from "@/components/memory/memories";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { deploymentOffersMemory } from "@/lib/deployment/queries";
-import { memoriesQueryOptions, memorySourcesQueryOptions } from "@/lib/memory";
+import {
+  memoryPagesQueryOptions,
+  memorySourcesQueryOptions,
+} from "@/lib/memory";
 import { loadFirstScreen } from "@/lib/route-data";
 
 /**
@@ -20,8 +23,9 @@ export const Route = createFileRoute("/_authed/_app/memory")({
     }
   },
   loader: ({ context }) =>
+    // The list's first page, not all of it: the rest is read as the person scrolls.
     loadFirstScreen(context.queryClient, [
-      memoriesQueryOptions(),
+      memoryPagesQueryOptions(),
       agentListQueryOptions(),
       memorySourcesQueryOptions(),
     ]),

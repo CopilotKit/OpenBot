@@ -146,9 +146,20 @@ describe("how a Bot reads dates and reports the latest state", () => {
     );
   });
 
+  // Parity round 4 (PX-48): asked for "my most recent customer call", every run took the meeting
+  // recorder's list as the list of calls. The leaders anchor "my last meeting" on the calendar
+  // (Copilot recaps the meeting picked from the Teams calendar; Meet's notes hang off the event), and
+  // keep the recorder, the CRM and mail for what was said. Said by kind of app, never by product.
+  test("the calendar says which meetings happened, and recorders, CRMs and mail what was said", () => {
+    expect(flat(DATES_AND_STATE_GUIDANCE)).toContain(
+      "their calendar says which meetings they had; recorders, crms and mail hold what was said",
+    );
+  });
+
   test("names no app and no tool, so it holds for every source", () => {
+    // "calendar" is a kind of app, like "recorder" and "CRM"; a product's name is still refused.
     expect(DATES_AND_STATE_GUIDANCE).not.toMatch(
-      /slack|gmail|google|notion|linear|hubspot|fireflies|salesforce|jira|calendar|[A-Z]+_[A-Z]+/i,
+      /slack|gmail|google|notion|linear|hubspot|fireflies|salesforce|jira|outlook|teams|[A-Z]+_[A-Z]+/i,
     );
   });
 });

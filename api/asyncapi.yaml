@@ -222,10 +222,14 @@ channels:
         $ref: "#/components/messages/ScreenError"
       screenInputError:
         $ref: "#/components/messages/ScreenInputError"
+      screenCursor:
+        $ref: "#/components/messages/ScreenCursor"
       screenFrameReceived:
         $ref: "#/components/messages/ScreenFrameReceived"
       screenViewSize:
         $ref: "#/components/messages/ScreenViewSize"
+      screenLossless:
+        $ref: "#/components/messages/ScreenLossless"
       screenMouse:
         $ref: "#/components/messages/ScreenMouse"
       screenWheel:
@@ -654,6 +658,7 @@ operations:
       - $ref: "#/channels/botScreen/messages/screenFrame"
       - $ref: "#/channels/botScreen/messages/screenError"
       - $ref: "#/channels/botScreen/messages/screenInputError"
+      - $ref: "#/channels/botScreen/messages/screenCursor"
   receiveBotScreenInput:
     action: receive
     title: Take a person's mouse and keyboard
@@ -667,6 +672,7 @@ operations:
     messages:
       - $ref: "#/channels/botScreen/messages/screenFrameReceived"
       - $ref: "#/channels/botScreen/messages/screenViewSize"
+      - $ref: "#/channels/botScreen/messages/screenLossless"
       - $ref: "#/channels/botScreen/messages/screenMouse"
       - $ref: "#/channels/botScreen/messages/screenWheel"
       - $ref: "#/channels/botScreen/messages/screenKey"
@@ -1055,6 +1061,15 @@ components:
       summary: The person's input was not applied, and why.
       payload:
         $ref: "#/components/schemas/ScreenInputError"
+    ScreenCursor:
+      name: screenCursor
+      title: Cursor
+      summary: >-
+        The pointer's shape where the person's mouse is on the page, as the
+        page sets it: a hand over a link, a text cursor over text. Sent while
+        the person has control, each time the shape changes.
+      payload:
+        $ref: "#/components/schemas/ScreenCursor"
     ScreenFrameReceived:
       name: screenFrameReceived
       title: Frame received
@@ -1072,6 +1087,15 @@ components:
         the size changes. A viewer that only watches may send it too.
       payload:
         $ref: "#/components/schemas/ScreenViewSize"
+    ScreenLossless:
+      name: screenLossless
+      title: Lossless
+      summary: >-
+        The viewer draws PNG frames too, so a still page may be sent to it
+        lossless. Sent once, only when hello said lossless. A viewer that
+        never sends it is sent JPEG frames only.
+      payload:
+        $ref: "#/components/schemas/ScreenLossless"
     ScreenMouse:
       name: screenMouse
       title: Mouse
@@ -1668,8 +1692,8 @@ components:
         confirmFrames:
           type: boolean
           description: >-
-            When true, the next frame is sent only after the viewer says it
-            received the last.
+            When true, frames are paced by the viewer saying it received each
+            one: no more are on their way at once than its connection carries.
         viewSize:
           type: boolean
           description: >-
@@ -1678,6 +1702,13 @@ components:
             detail the screen has. Absent or false, frames come at the
             screen's own width and height in pixels, and a view-size is not
             sent.
+        lossless:
+          type: boolean
+          description: >-
+            When true, the viewer may say it draws PNG frames (lossless), and
+            a still page is then sent to it as one PNG frame once it has
+            stopped changing, while the link carries it quickly. Absent or
+            false, every frame is a JPEG, and lossless is not sent.
     ScreenFrame:
       type: object
       required:
@@ -1694,9 +1725,18 @@ components:
           contentEncoding: base64
           contentMediaType: image/jpeg
           description: >-
-            The picture, a JPEG in base64. It can have more pixels than width
-            and height, when the viewer asked for a sharper picture
-            (view-size); it always shows the whole screen.
+            The picture, a JPEG in base64, or a PNG when format says png. It
+            can have more pixels than width and height, when the viewer asked
+            for a sharper picture (view-size); it always shows the whole
+            screen.
+        format:
+          type: string
+          x-extensible-enum:
+            - png
+          description: >-
+            png: data is a PNG, a still page sent lossless to a viewer that
+            said it draws PNG (lossless). Absent, data is a JPEG. A format the
+            viewer doesn't know is a frame it doesn't draw.
         width:
           type: number
           description: The screen's width in pixels, which mouse positions are measured in.
@@ -1727,6 +1767,56 @@ components:
         error:
           type: string
           description: Why, in words a person can read.
+    ScreenCursor:
+      type: object
+      required:
+        - type
+        - cursor
+      properties:
+        type:
+          type: string
+          const: cursor
+        cursor:
+          type: string
+          x-extensible-enum:
+            - default
+            - pointer
+            - text
+            - vertical-text
+            - wait
+            - progress
+            - help
+            - context-menu
+            - cell
+            - crosshair
+            - alias
+            - copy
+            - move
+            - no-drop
+            - not-allowed
+            - grab
+            - grabbing
+            - all-scroll
+            - col-resize
+            - row-resize
+            - n-resize
+            - e-resize
+            - s-resize
+            - w-resize
+            - ne-resize
+            - nw-resize
+            - se-resize
+            - sw-resize
+            - ew-resize
+            - ns-resize
+            - nesw-resize
+            - nwse-resize
+            - zoom-in
+            - zoom-out
+          description: >-
+            The shape, as a CSS cursor keyword. A page's own picture of a
+            cursor is sent as the keyword it falls back to, and a pointer the
+            page hides as default. A shape the viewer doesn't know is default.
     ScreenFrameReceived:
       type: object
       required:
@@ -1757,6 +1847,15 @@ components:
           type: number
           exclusiveMinimum: 0
           description: How tall the viewer draws the screen, in the same pixels.
+    ScreenLossless:
+      type: object
+      required:
+        - type
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          const: lossless
     ScreenMouse:
       type: object
       required:

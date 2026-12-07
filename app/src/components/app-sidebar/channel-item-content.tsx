@@ -11,17 +11,20 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * the title, then the pin and the unread dot at the right. It draws no Bot name, and says it to a
  * screen reader.
  *
- * A conversation with something new in it, unread, has its title in bold, and its Bot's orb wears
- * the waiting arcs (`BotOrb`'s state), as a Bot waiting on the person does in the Bots panel. Where
- * there is no lone orb to wear them (a group's avatar, a face, a row under its Bot with no avatar),
+ * A conversation with something new in it, unread, has its title in bold, and its Bot's orb is
+ * bolded too (`BotOrb`'s state `waiting`), as a Bot waiting on the person is in the Bots panel. Where
+ * there is no lone orb to bold (a group's avatar, a face, a row under its Bot with no avatar),
  * the row ends in the unread dot instead. The dot has a place of its own at the row's end, kept
  * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
  * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
- * the column. A row whose orb says it keeps no place for a dot.
+ * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
+ * panel, which has no orb, says it with two short arcs in the dot's color instead, coming out of its
+ * title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css), and keeps no
+ * place for a dot either.
  *
  * A conversation a routine spoke in last, with nothing written since (`routine`), has a small clock
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
- * the person's own at a glance. Like the arcs it needs a lone orb, and draws nothing elsewhere.
+ * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
@@ -68,14 +71,17 @@ export function ChannelItemContent({
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
   const onOrb = oneOrb && (view !== "compact" || avatar);
-  const unreadDot = onOrb ? null : unread ? (
-    <span
-      className="size-2 shrink-0 rounded-full bg-primary"
-      data-slot="unread-dot"
-    />
-  ) : (
-    <span aria-hidden="true" className="size-2 shrink-0" />
-  );
+  // Under its Bot (a compact row with no avatar), the arcs at the title's corner say it.
+  const underItsBot = view === "compact" && !avatar;
+  const unreadDot =
+    onOrb || underItsBot ? null : unread ? (
+      <span
+        className="size-2 shrink-0 rounded-full bg-primary"
+        data-slot="unread-dot"
+      />
+    ) : (
+      <span aria-hidden="true" className="size-2 shrink-0" />
+    );
   const pin = pinned ? (
     <IconPinFilled
       className="size-3 shrink-0 text-muted-foreground"
@@ -138,6 +144,20 @@ export function ChannelItemContent({
          */}
         {avatar ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
+        ) : null}
+        {/*
+         * Under its Bot, something new: the waiting arcs, at the title's upper-left corner, hung
+         * from a place of no width (its `-mr-2` gives back the row's gap), so the title keeps its
+         * column.
+         */}
+        {underItsBot && unread ? (
+          <span
+            aria-hidden="true"
+            className="relative -mr-2 w-0 self-stretch"
+            data-slot="unread-arcs"
+          >
+            <span className="waiting-arcs-left" />
+          </span>
         ) : null}
         <span
           className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}

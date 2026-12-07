@@ -29,6 +29,12 @@
  *
  * The cases name kinds of fact and kinds of step, never an app or a tool, so they hold for any app,
  * any engine and any connected Bot.
+ *
+ * A LARGE JOB THAT CONTRADICTS ITS OWN MATERIAL (parity round 4, from claude.ai's agentic prompt: "An
+ * expensive request that disagrees with its own material is not clear yet; Claude asks before
+ * building on it", and "If the person has said how they want this handled — ask first, or make the
+ * call ... go with what they said"). Added to the large-work case, so a check lets that question go
+ * and still holds back one about a single draft. Asking first is already the fourth case.
  */
 
 /** The kinds of question only the person can answer. Every check lets each of them go to the person. */
@@ -37,7 +43,7 @@ export const ONLY_THE_PERSON_CAN_ANSWER: readonly string[] = [
   "which of several existing things to change, or whom to send, post or share to, when the request does not tell them apart",
   "a confirmation before a step that is hard to undo or reaches other people, which they did not ask for",
   "anything they asked to be asked, or to confirm before the work goes on",
-  "a choice between readings that lead to large pieces of work slow to redo (not a single draft, file or answer)",
+  "a choice between readings that lead to large pieces of work slow to redo (not a single draft, file or answer), or such a piece of work whose request contradicts its own material, unless the person said to make the call without asking",
 ];
 
 /**

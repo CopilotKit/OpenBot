@@ -616,7 +616,7 @@ export const CreateAppResponse = zod
   );
 
 /**
- * Return one app added here, as listApps answers it. Anybody signed in may read it.
+ * Return one app added here, as listApps answers it, with every action it offers. To read an app's actions a page at a time, or search them, use listAppTools. Anybody signed in may read it.
  * @summary Read one app
  */
 
@@ -1516,6 +1516,124 @@ export const DeleteAppHeader = zod.object({
 });
 
 export const DeleteAppResponse = zod.void();
+
+/**
+ * Return one page of the actions an app added here offers, each as getApp's tools hold it, with the Bots that may use it. An app can offer hundreds of actions, so this reads them a page at a time where getApp answers every one. Actions come by name, compared character by character, so capitals come before small letters. search narrows the list to actions whose name or description holds it, ignoring case. total says how many actions match across every page. Anybody signed in may read it. A missing cursor starts at the first page and nextCursor null ends the list. A cursor belongs to the search that made it, so changing the search starts again without one.
+ * @summary List one app's actions
+ */
+
+export const listAppToolsPathAppIdMax = 200;
+
+export const listAppToolsPathAppIdRegExp = new RegExp("\\S");
+
+export const ListAppToolsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  appId: zod
+    .string()
+    .min(1)
+    .max(listAppToolsPathAppIdMax)
+    .regex(listAppToolsPathAppIdRegExp)
+    .describe(
+      "The app's id, as listApps answers it. Percent-encode it in the path.",
+    ),
+});
+
+export const listAppToolsQuerySearchMax = 200;
+
+export const listAppToolsQuerySearchRegExp = new RegExp("^[^\\x00]*$");
+export const listAppToolsQueryLimitDefault = 50;
+export const listAppToolsQueryLimitMax = 100;
+
+export const listAppToolsQueryCursorMax = 4096;
+
+export const listAppToolsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
+
+export const ListAppToolsQueryParams = zod.object({
+  search: zod
+    .string()
+    .max(listAppToolsQuerySearchMax)
+    .regex(listAppToolsQuerySearchRegExp)
+    .optional()
+    .describe(
+      "Part of an action's name or description, matched without regard to case. Leading and trailing spaces are ignored; empty lists every action.",
+    ),
+  limit: zod
+    .int()
+    .min(1)
+    .max(listAppToolsQueryLimitMax)
+    .default(listAppToolsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listAppToolsQueryCursorMax)
+    .regex(listAppToolsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listAppToolsResponseNextCursorMax = 4096;
+
+export const listAppToolsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+export const listAppToolsResponseTotalMin = 0;
+
+export const ListAppToolsResponse = zod.object({
+  tools: zod
+    .array(
+      zod
+        .object({
+          name: zod
+            .string()
+            .describe("The action's name, as the app lists it."),
+          ref: zod
+            .string()
+            .describe(
+              "The app's id and the action's name, joined by a slash. What a Bot is given.",
+            ),
+          description: zod
+            .string()
+            .describe("What the app says the action does."),
+          effect: zod
+            .enum(["read", "write"])
+            .describe(
+              "Whether the action only reads or may change something. Anything not known to be a read is a write.",
+            ),
+          destructive: zod
+            .boolean()
+            .describe(
+              "Whether the app warns that the action deletes or destroys something. False means the app made no such claim.",
+            ),
+          grantedTo: zod
+            .array(zod.string())
+            .describe("The ids of the Bots that may use the action."),
+        })
+        .describe("One action an app offers."),
+    )
+    .describe("By name, compared character by character."),
+  nextCursor: zod
+    .string()
+    .max(listAppToolsResponseNextCursorMax)
+    .regex(listAppToolsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+  total: zod
+    .int()
+    .min(listAppToolsResponseTotalMin)
+    .describe(
+      "How many actions match this search across every page, so a screen can say how many there are while it reads only the first page.",
+    ),
+});
 
 /**
  * Ask the app what actions it offers now, replace the ones OpenBot has recorded, and answer the app. Where asking needs an account, it is asked with the administrator's own. An app that can't be asked still answers 200, with the reason in lastError and its actions as they were. Bots keep any action the app stopped offering, listed in withdrawn. Recorded on the audit trail when that changes. Only an administrator may.

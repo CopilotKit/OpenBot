@@ -392,12 +392,23 @@ function Opened({
                   Duplicate
                 </DropdownMenuItem>
               ) : null}
+              {/*
+               * Pinned or unpinned from the press, and waiting while the server decides; a refusal
+               * puts it back and says the server's sentence, as Duplicate's and Restore's do.
+               */}
               <DropdownMenuItem
+                disabled={pin.isPending}
                 onClick={() =>
-                  pin.mutate({
-                    artifactId: artifact.id,
-                    pinned: !artifact.pinned,
-                  })
+                  pin.mutate(
+                    {
+                      artifactId: artifact.id,
+                      pinned: !artifact.pinned,
+                    },
+                    {
+                      onError: (error) =>
+                        toast.add({ title: failureSaid(error), type: "error" }),
+                    },
+                  )
                 }
               >
                 {artifact.pinned ? <IconPinnedOff /> : <IconPin />}

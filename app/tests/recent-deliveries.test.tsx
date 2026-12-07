@@ -99,6 +99,65 @@ test("each row names its kind and its channel in the words the routing switches 
     expect(page).not.toContain(raw);
 });
 
+/*
+ * FOUND HERE: the list was one read of the newest hundred, with no way past them, so a delivery
+ * older than a hundred others could never be read back. Now it is the API's pages: the newest 50,
+ * and each older page on Show more, until the last.
+ */
+test("every delivery can be read back, a page at a time, however many were sent", async () => {
+  const sent = Array.from({ length: 120 }, (_, index) => ({
+    ...delivery(`d${index}`, "push", "reply", "delivered"),
+    // Each a distinct failure, so every row can be found by its own words.
+    error: `Delivery number ${index} bounced.`,
+  }));
+  const asked: string[] = [];
+  // The server's paging: `limit` rows from the cursor, and a cursor while more follow.
+  global.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input), "http://openbot.test");
+    if (!url.pathname.endsWith("/people/me/deliveries"))
+      return new Response(null, { status: 404 });
+    asked.push(url.search);
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const start = Number(url.searchParams.get("cursor") ?? 0);
+    const page = sent.slice(start, start + limit);
+    return Response.json({
+      deliveries: page.map((one) => ({
+        ...one,
+        conversationId: "c1",
+        botId: "b1",
+      })),
+      nextCursor: start + limit < sent.length ? String(start + limit) : null,
+    });
+  }) as unknown as typeof fetch;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <RecentDeliveries />
+    </QueryClientProvider>,
+  );
+
+  // The newest page first, not the whole outbox.
+  expect(await view.findByText("Delivery number 49 bounced.")).toBeTruthy();
+  expect(view.queryByText("Delivery number 50 bounced.")).toBeNull();
+  (await view.findByRole("button", { name: "Show more" })).click();
+  expect(await view.findByText("Delivery number 99 bounced.")).toBeTruthy();
+  (await view.findByRole("button", { name: "Show more" })).click();
+  // The oldest, past the hundred the list once stopped at.
+  expect(await view.findByText("Delivery number 119 bounced.")).toBeTruthy();
+  await settleReactWork();
+  expect(view.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(view.getAllByText(/^Delivery number \d+ bounced\.$/)).toHaveLength(
+    120,
+  );
+  expect(asked).toEqual([
+    "?limit=50",
+    "?limit=50&cursor=50",
+    "?limit=50&cursor=100",
+  ]);
+});
+
 test("a state with no plain word of its own is never shown as the server's name for it", async () => {
   const view = draw([
     delivery(

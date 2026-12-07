@@ -10,6 +10,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableSortButton,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { ALIGN_CLASS, alignOf, CellText } from "./cells";
@@ -55,7 +56,7 @@ export function SortIcon({
     return (
       <IconArrowsSort
         aria-hidden="true"
-        className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100"
+        className="size-3.5 text-muted-foreground/60"
       />
     );
   return ascending ? (
@@ -106,10 +107,10 @@ export function ArtifactTable({
         // In its card the table runs to the card's edges, its heading row a strip across it.
         framed &&
           !unboxed &&
-          "-mx-4 -mb-3 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child>*]:pl-4 [&_th:last-child>*]:pr-4",
+          "-mx-4 -mb-3 [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4",
         // Unboxed, it is drawn as a document's table: no strip, its first column in line with the title.
         unboxed &&
-          "[&_td:first-child]:pl-0 [&_td:last-child]:pr-0 [&_th:first-child>*]:pl-0 [&_th:last-child>*]:pr-0",
+          "[&_:is(th,td):first-child]:pl-0 [&_:is(th,td):last-child]:pr-0",
         !framed && className,
       )}
       data-slot="artifact-table"
@@ -120,51 +121,40 @@ export function ArtifactTable({
         className={size === "large" ? "text-lg" : undefined}
         containerClassName="min-h-0 flex-1"
       >
+        {/* Unboxed, as a document's table: no strip, opaque for the heading that stays in view. */}
         <TableHeader className={unboxed ? "bg-card" : undefined}>
-          <TableRow className="hover:bg-transparent">
+          <TableRow>
             {columns.map((column, index) => {
               const align = alignOf(column);
-              const active = sort?.column === index;
+              const order =
+                sort?.column === index
+                  ? sort.ascending
+                    ? "ascending"
+                    : "descending"
+                  : undefined;
               return (
                 <TableHead
-                  aria-sort={
-                    active
-                      ? sort.ascending
-                        ? "ascending"
-                        : "descending"
-                      : undefined
-                  }
+                  aria-sort={order}
                   className={cn(
-                    "p-0",
-                    size === "large" ? "h-12 text-base" : "h-9 text-xs",
+                    size === "large" ? "h-12 text-base" : "h-9",
+                    align === "right" && "text-right",
+                    align === "center" && "text-center",
                   )}
                   key={column.key}
                   style={column.width ? { minWidth: column.width } : undefined}
                 >
                   {onPaper ? (
                     // Paper can't be sorted: the heading alone.
-                    <span
-                      className={cn(
-                        "flex h-full w-full items-center px-3",
-                        align === "right" && "justify-end text-right",
-                        align === "center" && "justify-center",
-                      )}
-                    >
-                      <span className="truncate">{column.label}</span>
-                    </span>
+                    column.label
                   ) : (
-                    <button
-                      className={cn(
-                        "group/sort flex h-full w-full items-center gap-1.5 px-3 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                        align === "right" && "flex-row-reverse text-right",
-                        align === "center" && "justify-center",
-                      )}
+                    <TableSortButton
+                      // A right-aligned column's words end at its edge, the arrow before them.
+                      className={cn(align === "right" && "flex-row-reverse")}
                       onClick={() => setSort(nextSort(sort, index))}
-                      type="button"
+                      sort={order ?? false}
                     >
-                      <span className="truncate">{column.label}</span>
-                      <SortIcon active={active} ascending={sort?.ascending} />
-                    </button>
+                      {column.label}
+                    </TableSortButton>
                   )}
                 </TableHead>
               );

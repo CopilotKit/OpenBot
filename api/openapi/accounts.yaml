@@ -1605,8 +1605,13 @@ paths:
         deleting the account it answers 409 with the code
         ACCOUNT_DELETION_UNDER_WAY; send it again in a moment. An answer
         lost on the way back is followed by 401 on the next request, because
-        the account is gone. Only the person themselves may do this, signed
-        in to OpenBot or its app, never with an API key.
+        the account is gone. On OpenBot Cloud the person's plan is cancelled
+        first, at once and with no further charge. The answer carries a
+        receipt saying, per system, what was deleted, anonymized, kept and
+        why, or is still being done (getAccountDeletionReceipt reads it again
+        by its id, with no sign-in, for 30 days); the 503 and 409 refusals
+        carry its id as receiptId. Only the person themselves may do this,
+        signed in to OpenBot or its app, never with an API key.
       security:
         - webSession: []
         - appOAuth: [people:write]
@@ -1628,7 +1633,8 @@ paths:
         '200':
           description: >-
             The account is deleted. Every sign-in it had has ended, so the
-            app signs out and goes to sign-in.
+            app shows the receipt (what the deletion did, per system), then
+            signs out and goes to sign-in.
           headers:
             Cache-Control:
               $ref: './common.yaml#/components/headers/PrivateNoStore'
@@ -1690,6 +1696,63 @@ paths:
           $ref: '#/components/responses/AccountDeletionSignInOnly'
         '409':
           $ref: '#/components/responses/AccountDeletionUnderWay'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/account-deletion-receipts/{receiptId}:
+    parameters:
+      - name: receiptId
+        in: path
+        required: true
+        description: >-
+          The receipt's id, from requestAccountDeletion's answer, its 409 or
+          503 refusal, or getAccountDeletion while a deletion is finishing.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: ^[A-Za-z0-9_-]+$
+    get:
+      tags: [People]
+      operationId: getAccountDeletionReceipt
+      summary: Read what deleting an account did
+      description: >-
+        Return the receipt for a deleted account: for each system that held
+        something of the person's, whether it was deleted, anonymized (kept
+        for others without their name), kept (with why, and for how long),
+        pending (still being done), or skipped (not done, and why). It is
+        made when the deletion begins and filled in as it goes, so it can be
+        read while the deletion is still finishing. Nobody is signed in to
+        read it: the account is gone by then, and the id, random and shown
+        only to the person, is what reading it takes. It names nobody: no
+        address, name or id of the person. Kept for 30 days after the
+        deletion finishes (expiresAt), then deleted; after that, and for an
+        id that never was, it answers 404. Outside services the person's data
+        was sent to are read when the receipt is opened, so a line can move
+        from pending to done between two reads.
+      security: []
+      responses:
+        '200':
+          description: The receipt.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountDeletionReceipt'
+              examples:
+                deleted:
+                  $ref: '#/components/examples/AccountDeletionReceiptExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/AccountDeletionReceiptNotFound'
         '429':
           $ref: './common.yaml#/components/responses/TooManyRequests'
         '500':
@@ -2413,6 +2476,77 @@ components:
             when nothing does.
           items:
             $ref: '#/components/schemas/AccountDeletionBlocker'
+        receiptId:
+          type: string
+          description: >-
+            While status is deleting: the deletion's receipt, read with
+            getAccountDeletionReceipt. Absent otherwise, and from a server
+            from before receipts.
+    AccountDeletionReceipt:
+      type: object
+      description: >-
+        What deleting an account did, per system. Names nobody. The server's
+        words in name and detail are shown as they are.
+      required: [id, status, startedAt, finishedAt, expiresAt, systems]
+      properties:
+        id:
+          type: string
+          description: The receipt's id.
+        status:
+          type: string
+          x-extensible-enum: [deleting, deleted]
+          description: >-
+            deleting: the deletion is still finishing. deleted: the account is
+            gone. A later OpenBot may add a state; read one you don't know as
+            deleting.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the deletion began.
+        finishedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the account was gone. Null while deleting.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the receipt is deleted, 30 days after the deletion finished.
+            Null while deleting.
+        systems:
+          type: array
+          description: Each system that held something of the person's, in the order to show.
+          items:
+            $ref: '#/components/schemas/AccountDeletionReceiptSystem'
+    AccountDeletionReceiptSystem:
+      type: object
+      description: What became of what one system held about the person.
+      required: [system, name, outcome, detail]
+      properties:
+        system:
+          type: string
+          description: >-
+            A stable id for the system: account, plan, conversations, bots,
+            memory, files, computers, connected_apps, saved_logins,
+            organization, security_log, sign_in, backups, and on OpenBot Cloud
+            the outside services stripe, stigg, hubspot, loops, resend and
+            posthog. A later OpenBot may add one; show it by its name.
+        name:
+          type: string
+          description: The system's name, in words to show.
+        outcome:
+          type: string
+          x-extensible-enum: [deleted, anonymized, kept, pending, skipped]
+          description: >-
+            deleted: gone, or there was nothing to delete. anonymized: kept
+            for others, without the person's name. kept: kept, and detail
+            says why and for how long. pending: still being done. skipped:
+            not done, and detail says why. A later OpenBot may add an
+            outcome; show one you don't know with its detail, never as
+            deleted.
+        detail:
+          type: string
+          description: What happened, in words to show.
     RequestAccountDeletionRequest:
       type: object
       additionalProperties: false
@@ -2451,10 +2585,18 @@ components:
           type: string
           x-extensible-enum: [deleted]
           description: deleted.
+        receipt:
+          $ref: '#/components/schemas/AccountDeletionReceipt'
+          description: >-
+            What the deletion did, per system: the same receipt
+            getAccountDeletionReceipt answers by its id. Absent from a server
+            from before receipts.
     AccountDeletionProblem:
       description: >-
         A refused account deletion: the shared problem details, with the
-        organizations that block it (ACCOUNT_DELETION_BLOCKED).
+        organizations that block it (ACCOUNT_DELETION_BLOCKED), or the
+        receipt of a deletion another request is finishing
+        (ACCOUNT_DELETION_UNDER_WAY).
       allOf:
         - $ref: './common.yaml#/components/schemas/Problem'
         - type: object
@@ -2464,6 +2606,26 @@ components:
               description: The organizations to deal with first, as getAccountDeletion lists them.
               items:
                 $ref: '#/components/schemas/AccountDeletionBlocker'
+            receiptId:
+              type: string
+              description: >-
+                The receipt of the deletion under way, read with
+                getAccountDeletionReceipt, which needs no sign-in once the
+                account is gone.
+    AccountDeletionIncompleteProblem:
+      description: >-
+        A deletion that stopped partway: the shared problem details, with its
+        receipt.
+      allOf:
+        - $ref: './common.yaml#/components/schemas/Problem'
+        - type: object
+          properties:
+            receiptId:
+              type: string
+              description: >-
+                The deletion's receipt, read with getAccountDeletionReceipt,
+                which needs no sign-in: the server may finish the deletion on
+                its own, after which this session no longer works.
     CompanySignInTicket:
       type: object
       required: [url, expiresAt]
@@ -2612,6 +2774,29 @@ components:
           saml: '#/components/schemas/SamlIdentityProviderRequest'
           oidc: '#/components/schemas/OidcIdentityProviderRequest'
   responses:
+    AccountDeletionReceiptNotFound:
+      description: >-
+        No receipt has that id: it never was, or it was deleted 30 days after
+        its deletion finished.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            missing:
+              value:
+                type: https://open.bot/errors/not-found
+                title: Not found.
+                status: 404
+                detail: This receipt isn't here. Receipts are kept for 30 days.
+                code: NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     AccountDeletionSignInOnly:
       description: >-
         The request was signed with an API key rather than by the person
@@ -2843,7 +3028,7 @@ components:
       content:
         application/problem+json:
           schema:
-            $ref: './common.yaml#/components/schemas/Problem'
+            $ref: '#/components/schemas/AccountDeletionIncompleteProblem'
           examples:
             incomplete:
               value:
@@ -2856,6 +3041,7 @@ components:
                 retryable: true
                 requestId: req_example
                 traceId: trace_example
+                receiptId: 3q2-7wEXAMPLEreceipt0g
             reused:
               value:
                 type: https://open.bot/errors/idempotency-key-conflict
@@ -3467,6 +3653,43 @@ components:
                 requestId: req_example
                 traceId: trace_example
   examples:
+    AccountDeletionReceiptExample:
+      summary: A finished deletion on OpenBot Cloud
+      value:
+        id: 3q2-7wEXAMPLEreceipt0g
+        status: deleted
+        startedAt: '2026-12-06T18:00:00Z'
+        finishedAt: '2026-12-06T18:00:04Z'
+        expiresAt: '2027-01-05T18:00:04Z'
+        systems:
+          - system: account
+            name: Your OpenBot account
+            outcome: deleted
+            detail: Your account, sign-ins and API keys are deleted.
+          - system: plan
+            name: Your plan
+            outcome: deleted
+            detail: Your plan is cancelled. You won't be charged again.
+          - system: conversations
+            name: Conversations
+            outcome: anonymized
+            detail: Conversations only you were in are deleted. In 2 conversations others are in, what you said stays for them, shown as from Deleted user.
+          - system: connected_apps
+            name: Apps
+            outcome: kept
+            detail: Your app connections are ended in OpenBot. Slack may still list OpenBot as allowed. Remove it in its own settings.
+          - system: stripe
+            name: Stripe (payments)
+            outcome: kept
+            detail: Customer deleted. Invoices and payments are kept for as long as tax law requires.
+          - system: posthog
+            name: PostHog (product analytics)
+            outcome: skipped
+            detail: "Not done: this service hasn't been asked to delete your data."
+          - system: backups
+            name: Backups
+            outcome: kept
+            detail: Backups keep a copy for up to 35 days, then it's deleted.
     AccountDeletionBlockedExample:
       summary: Two organizations to deal with first
       value:
@@ -3488,6 +3711,7 @@ components:
       value:
         status: deleting
         blockers: []
+        receiptId: 3q2-7wEXAMPLEreceipt0g
     ServiceTermsToAgreeExample:
       summary: OpenBot Cloud, for somebody who hasn't agreed yet.
       value:

@@ -26,6 +26,7 @@ import type { ArtifactCommentThread } from "@/lib/api/generated/model";
 import { deliverArtifactActivity } from "@/lib/artifacts/activity";
 import { queryClient } from "@/query-client";
 import { fakeArtifactServer } from "./artifact-pages-api";
+import { answerBotsList } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
 
 /*
@@ -92,12 +93,50 @@ function thread(
 let threads: ArtifactCommentThread[];
 let writes: { method: string; path: string; body: unknown }[];
 
+type Listed = {
+  id: string;
+  name: string;
+  avatarSeed: string;
+  pinned?: boolean;
+};
+const FEW: Listed[] = [
+  { id: "atlas", name: "Atlas", avatarSeed: "atlas" },
+  { id: "scout", name: "Scout", avatarSeed: "scout" },
+];
+/**
+ * Hundreds of Bots, as the server pages them (50 at most to a page): Atlas made the artifact, Nova
+ * is pinned, and Zephyr is the last made and the last by name, so on no first page.
+ */
+const MANY: Listed[] = [
+  { id: "atlas", name: "Atlas", avatarSeed: "atlas" },
+  ...Array.from({ length: 240 }, (_, index) => {
+    const n = String(index + 1).padStart(3, "0");
+    return { id: `bot-${n}`, name: `Helper ${n}`, avatarSeed: n };
+  }),
+  { id: "nova", name: "Nova", avatarSeed: "nova", pinned: true },
+  { id: "zephyr", name: "Zephyr", avatarSeed: "zephyr" },
+];
+/** The Bots this person can use. */
+let botsServed: Listed[] = FEW;
+/** Every read of the Bots list, by address and query. */
+let botReads: string[] = [];
+
 function serving() {
   const fake = fakeArtifactServer();
   writes = [];
+  botReads = [];
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = new URL(String(input), "http://openbot.test").pathname;
+    const url = new URL(String(input), "http://openbot.test");
+    const path = url.pathname;
     const method = (init?.method ?? "GET").toUpperCase();
+    const bots = answerBotsList(input, init, {
+      visible: botsServed,
+      pageSize: 50,
+    });
+    if (bots) {
+      botReads.push(`${path}${url.search}`);
+      return bots;
+    }
     const base =
       "/api/v2/organizations/default/artifacts/art_1/comment-threads";
     if (path.startsWith(base) && method !== "GET") {
@@ -127,6 +166,7 @@ function serving() {
 beforeEach(() => {
   queryClient.clear();
   threads = [];
+  botsServed = FEW;
   serving();
 });
 
@@ -314,8 +354,61 @@ test("Send to Bot sends to the artifact's Bot by default or to one picked, and s
   await person.click(
     within(again).getByRole("button", { name: "Send to another Bot" }),
   );
-  await person.click(await view.findByRole("menuitem", { name: /Scout/ }));
+  await person.click(await view.findByRole("option", { name: /Scout/ }));
   await waitFor(() => expect(writes.at(-1)?.body).toEqual({ botId: "scout" }));
+});
+
+test("with hundreds of Bots, Send to another Bot never reads the whole list, and typing finds one past the first page", async () => {
+  botsServed = MANY;
+  threads = [thread()];
+  const { view, person } = await draw();
+  const card = await view.findByRole("article");
+  await within(card).findByRole("button", { name: /Send to Atlas/ });
+  const more = within(card).getByRole("button", {
+    name: "Send to another Bot",
+  });
+  await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(false));
+  await person.click(more);
+
+  // Nothing typed: the Bot it goes to by default first, then the pinned ones.
+  const listbox = await view.findByRole("listbox", {
+    name: "Bots to send it to",
+  });
+  await waitFor(() =>
+    expect(
+      within(listbox)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Atlas", "Nova"]),
+  );
+
+  const box = view.getByRole("combobox", { name: "Search your Bots" });
+  await person.type(box, "qqq");
+  expect(
+    await view.findByText("No Bots match “qqq”. Try other words.", undefined, {
+      timeout: 2000,
+    }),
+  ).toBeTruthy();
+
+  await person.clear(box);
+  await person.type(box, "zeph");
+  await person.click(
+    await view.findByRole("option", { name: "Zephyr" }, { timeout: 2000 }),
+  );
+  await waitFor(() =>
+    expect(writes.at(-1)).toEqual({
+      method: "POST",
+      path: "/thread_1/send-to-bot",
+      body: { botId: "zephyr" },
+    }),
+  );
+  // Only the default Bot by id, the pinned page and the searches: no page past the first.
+  const pastFirst = botReads.filter((read) => {
+    const query = new URL(read, "http://openbot.test").searchParams;
+    return query.has("cursor") && !query.has("search") && !query.has("ids");
+  });
+  expect(pastFirst).toEqual([]);
+  expect(botReads.some((read) => read.includes("search=zeph"))).toBe(true);
 });
 
 test("a thread that failed says so, and the panel reads again when the socket says comments changed", async () => {

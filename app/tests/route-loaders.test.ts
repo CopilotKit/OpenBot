@@ -9,7 +9,10 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import {
+  agentListQueryOptions,
+  botPagesQueryOptions,
+} from "@/lib/agents/queries";
 import {
   appSetupQueryOptions,
   appsQueryOptions,
@@ -28,12 +31,15 @@ import {
   appsSettingQueryOptions,
   computerModeQueryOptions,
 } from "@/lib/enterprise/queries";
-import { managementQueryOptions } from "@/lib/management/queries";
 import {
   identityProvidersQueryOptions,
   linkedAccountsQueryOptions,
 } from "@/lib/identity/queries";
-import { memoriesQueryOptions, memorySourcesQueryOptions } from "@/lib/memory";
+import { managementQueryOptions } from "@/lib/management/queries";
+import {
+  memoryPagesQueryOptions,
+  memorySourcesQueryOptions,
+} from "@/lib/memory";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { organizationHasOthersQueryOptions } from "@/lib/organizations/queries";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
@@ -170,8 +176,7 @@ test("Bots loads the roster, what needs attention and whether anyone else is in 
   expect(await keysAfterLoading(BotsRoute)).toEqual(
     keysOf(
       deploymentCapabilitiesQueryOptions(),
-      agentListQueryOptions(),
-      agentListQueryOptions(true),
+      ...rosterFirstPages(),
       botAttentionQueryOptions(),
       organizationHasOthersQueryOptions("default"),
     ),
@@ -184,12 +189,22 @@ test("Bots in the personal edition does not ask who else is in the organization"
   expect(await keysAfterLoading(BotsRoute)).toEqual(
     keysOf(
       deploymentCapabilitiesQueryOptions(),
-      agentListQueryOptions(),
-      agentListQueryOptions(true),
+      ...rosterFirstPages(),
       botAttentionQueryOptions(),
     ),
   );
 });
+
+/** The first page of each of the roster's sections and of the hidden Bots, never the whole list. */
+function rosterFirstPages() {
+  return [
+    botPagesQueryOptions({ group: "pinned" }),
+    botPagesQueryOptions({ group: "mine" }),
+    botPagesQueryOptions({ group: "shared" }),
+    botPagesQueryOptions({ group: "included" }),
+    botPagesQueryOptions({ hidden: true }),
+  ];
+}
 
 test("Routines loads the routines, goals, check-ins and Bots", async () => {
   expect(await keysAfterLoading(RoutinesRoute)).toEqual(
@@ -203,10 +218,10 @@ test("Routines loads the routines, goals, check-ins and Bots", async () => {
   );
 });
 
-test("Memory loads the memories, the Bots and the sources", async () => {
+test("Memory loads the first page of memories, the Bots and the sources", async () => {
   expect(await keysAfterLoading(MemoryRoute)).toEqual(
     keysOf(
-      memoriesQueryOptions(),
+      memoryPagesQueryOptions(),
       agentListQueryOptions(),
       memorySourcesQueryOptions(),
     ),
