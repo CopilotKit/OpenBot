@@ -459,6 +459,44 @@ test("an admin gives a team one model, sees it named, adds another, then lets th
   expect(lists.team_sales).toBeUndefined();
 });
 
+/*
+ * FOUND IN THE WHOLE-APP SWEEP: Save stayed on "Saving…" until every teams read and the model
+ * catalogue had been read again after the server had already saved. With every read after the save
+ * held, the dialog closes on the server's answer and the row draws the list it answered with.
+ */
+test("Save closes on the server's answer and the row shows the saved list, with the reads after it still out", async () => {
+  await queryClient.fetchQuery(modelCatalogueQueryOptions());
+  const { view, person } = open("/admin/teams/team_sales");
+  await person.click(
+    await modelsRow(view, "Everything the organization allows"),
+  );
+  const dialog = await view.findByRole("dialog", { name: "Models for Sales" });
+  await person.click(
+    await within(dialog).findByRole("checkbox", { name: "Allow GPT-6 Sol" }),
+  );
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("*", async () => {
+      await held;
+      return undefined;
+    }),
+  );
+  try {
+    await person.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Models for Sales" }),
+      ).toBeNull(),
+    );
+    await modelsRow(view, "GPT-6 Sol");
+  } finally {
+    release();
+  }
+});
+
 test("a model the organization no longer allows stays on the team's list greyed, says why, and comes off on save", async () => {
   lists = { team_sales: ["openai/gpt-6-sol", "openai/gpt-4o"] };
   const { view, person } = open("/admin/teams/team_sales");
