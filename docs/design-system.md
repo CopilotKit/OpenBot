@@ -121,11 +121,13 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   `data-slot` on each part, `cn` for the classes. Check shadcn first: badge, radio group, kbd and
   the like are already there.
 - **A variant or a size keeps its meaning.** `default`, `secondary`, `outline`, `ghost`,
-  `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, look and measure as they do today
-  and as a shadcn user expects. Moving `sm` by 4px, or making every button a pill, redraws every
-  screen at once. A new look is a new variant, agreed first. A size of our own goes beside
-  shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is for a page's own menu,
-  Settings and Admin, and the app's main sidebar keeps `default` (32px).
+  `destructive` and `link`, and `xs`, `sm`, `default` and `lg`, measure as they do today and as a
+  shadcn user expects, and keep their colors and corners. Moving `sm` by 4px, or making every
+  button a pill, redraws every screen at once. A new look is a new variant, agreed first. A size
+  of our own goes beside shadcn's, never in place of one: `SidebarMenuButton`'s `page` (36px) is
+  for a page's own menu, Settings and Admin, and the app's main sidebar keeps `default` (32px).
+- **A button's label is semibold,** and its keyboard focus is every control's solid ring (below),
+  the same on every variant. Its corner is a control's, `rounded-md`, from `--radius`.
 - **One system.** No second kit beside the first, no "legacy" mode, no variant that switches
   between two looks. A skin keeps its own layout and wears the scheme's colors: it sets none of
   them under `:root[data-skin]`, and each color role of its own reads the scheme's token that means

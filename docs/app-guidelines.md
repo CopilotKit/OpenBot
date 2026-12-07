@@ -358,13 +358,14 @@ changes, for every screen at once, in a change agreed first.
 1. **Colors.** Only the scheme's tokens, as above.
 2. **Type.** Figtree on Tailwind's own type scale, in whole pixels: `text-xs` is 12px, `text-sm`
    14px, `text-base` 16px and a page title's `text-2xl` 24px. Controls, rows and navigation are
-   `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. The
-   line under a row's name (`ItemDescription`) is `text-sm` too, in `muted-foreground`: the name's
-   weight and color set it apart. No text size written by hand (`text-[13px]`).
-3. **Corners.** All from `--radius`, 10px, the design's radius base. Controls are `rounded-md`
-   (8px), cards and the page's panel `rounded-lg` (10px), menus, tooltips, dialogs and the message
-   box `rounded-xl` (14px), round things `rounded-full`. `rounded-none` squares a part off. No other
-   step and no corner of its own (`rounded-[20px]`).
+   `text-sm`; labels (a table's column headings among them), times and counts are `text-xs`. A
+   button's label is semibold. The line under a row's name (`ItemDescription`) is `text-sm` too, in
+   `muted-foreground`: the name's weight and color set it apart. No text size written by hand
+   (`text-[13px]`).
+3. **Corners.** All from `--radius`, 12px, the design's radius base. Controls are `rounded-md`
+   (9.6px), cards and the page's panel `rounded-lg` (12px), menus, tooltips, dialogs and the
+   message box `rounded-xl` (16.8px), round things `rounded-full`. `rounded-none` squares a part
+   off. No other step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
