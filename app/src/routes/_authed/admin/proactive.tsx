@@ -8,7 +8,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { ForATeam, useEdition } from "@/components/edition/for-a-team";
-import { BotRows } from "@/components/manage/bot-switch-rows";
 import { IconChevronRight, IconRadar } from "@/components/icons";
 import {
   PageEmpty,
@@ -16,6 +15,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { BotRows } from "@/components/manage/bot-switch-rows";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -48,7 +48,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import { type OwnedBot, whoseSentence } from "@/lib/agents/owners";
-import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
+import { type AgentProfile, botsByIdQueryOptions } from "@/lib/agents/queries";
 import {
   setCapabilityMutationOptions,
   setEnterpriseSettingMutationOptions,
@@ -279,14 +279,19 @@ function Activity({
 }) {
   const [openBot, setOpenBot] = useState<string | undefined>();
   const bot = metrics.data?.bots.find((row) => row.botId === openBot);
-  // Every Bot in the organization with its owner, hidden ones too, to say whose each is.
+  /*
+   * Whose each counted Bot is: those Bots alone, read by id with their owners, hidden ones too. It
+   * read every Bot in the organization for this, which under Admin is tens of thousands.
+   */
   const scope = useBotListScope();
-  const shown = useQuery(agentListQueryOptions(false, scope));
-  const hidden = useQuery(agentListQueryOptions(true, scope));
-  const roster = {
-    isPending: shown.isPending,
-    data: shown.data ? [...shown.data, ...(hidden.data ?? [])] : undefined,
-  };
+  const counted = useQuery({
+    ...botsByIdQueryOptions(
+      (metrics.data?.bots ?? []).map((row) => row.botId),
+      scope,
+    ),
+    enabled: (metrics.data?.bots.length ?? 0) > 0,
+  });
+  const roster = { isPending: counted.isPending, data: counted.data };
 
   return (
     <PageSection

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { IconChevronRight, IconSearch } from "@/components/icons";
 import { LoadingRows } from "@/components/layout/loading-rows";
 import { PageEmpty, PageRows } from "@/components/layout/page-shell";
+import { reachWords } from "@/components/manage/paged-bots";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -15,7 +16,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
-import { grantSummary } from "@/lib/agents/grant-summary";
 import { appToolsQueryOptions, TOOLS_PAGE } from "@/lib/apps/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
@@ -46,13 +46,16 @@ export function AppToolRows({
   personal,
   listed,
   botCount,
+  countPending = false,
 }: {
   appId: string;
   personal: boolean;
   /** Every tool in the personal edition's order. Unused in the team edition. */
   listed: readonly ToolRow[];
-  /** How many Bots the grant counts are out of. */
-  botCount: number;
+  /** How many Bots the grant counts are out of, or null when that isn't known (`reachWords`). */
+  botCount: number | null;
+  /** The Bots are still being read: no count yet, rather than one out of the wrong total. */
+  countPending?: boolean;
 }) {
   const [search, setSearch] = useState("");
   // Debounced, so typing a name is one request rather than one per keystroke.
@@ -81,7 +84,12 @@ export function AppToolRows({
           query={query}
         />
       ) : (
-        <TeamTools appId={appId} botCount={botCount} query={query} />
+        <TeamTools
+          appId={appId}
+          botCount={botCount}
+          countPending={countPending}
+          query={query}
+        />
       )}
     </>
   );
@@ -90,10 +98,12 @@ export function AppToolRows({
 function TeamTools({
   appId,
   botCount,
+  countPending,
   query,
 }: {
   appId: string;
-  botCount: number;
+  botCount: number | null;
+  countPending: boolean;
   query: string;
 }) {
   const paths = useManagePaths();
@@ -138,9 +148,11 @@ function TeamTools({
               <ItemDescription>{tool.description}</ItemDescription>
             </ItemContent>
             <ItemActions>
-              <span className="text-muted-foreground text-xs">
-                {grantSummary(tool.grantedTo.length, botCount)}
-              </span>
+              {countPending ? null : (
+                <span className="text-muted-foreground text-xs">
+                  {reachWords(tool.grantedTo.length, botCount)}
+                </span>
+              )}
               <Effect effect={tool.effect} />
               <IconChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </ItemActions>

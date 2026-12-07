@@ -1,6 +1,6 @@
-import { IconBolt, IconPlugOff, IconTool } from "@/components/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { IconBolt, IconPlugOff, IconTool } from "@/components/icons";
 import {
   PageEmpty,
   PageRows,
@@ -12,6 +12,7 @@ import {
   switchedOn,
   useBotCalled,
 } from "@/components/manage/bot-switch-rows";
+import { PagedBots } from "@/components/manage/paged-bots";
 import {
   Item,
   ItemActions,
@@ -20,9 +21,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Switch } from "@/components/ui/switch";
-import { grantRoster } from "@/lib/agents/grant-roster";
 import { useBotListScope } from "@/lib/agents/list-scope";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import type { AgentProfile } from "@/lib/agents/queries";
 import { appSetupQueryOptions, appsQueryOptions } from "@/lib/apps/queries";
 import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
@@ -58,12 +58,8 @@ export function PluginToolPage({
   const queryClient = useQueryClient();
   const plugins = useQuery(appsQueryOptions());
   const setup = useQuery(appSetupQueryOptions());
-  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx).
+  // Under Admin, every Bot in the organization (lib/agents/list-scope.tsx), a page at a time.
   const scope = useBotListScope();
-  const roster = useQuery(agentListQueryOptions(false, scope));
-  const agents = roster.data;
-  /* The ones this person has hidden, so a grant one of them holds still has its switch here. */
-  const { data: hiddenAgents } = useQuery(agentListQueryOptions(true, scope));
   /*
    * Whether to add that a Bot's agent needs a key, for the one case where it might.
    *
@@ -77,19 +73,12 @@ export function PluginToolPage({
    * mentions the key there and nowhere else. A Bot OpenBot runs is handed its key on every run.
    */
   const sharedCallback = setup.data?.botsMayCallBack === true;
-  const mayNeedKey = (bot: { id: string }) => {
-    if (sharedCallback) return false;
-    const agent = [...(agents ?? []), ...(hiddenAgents ?? [])].find(
-      (one) => one.id === bot.id,
-    );
-    return (
-      agent !== undefined &&
-      Boolean(agent.endpoint) &&
-      agent.builtIn !== true &&
-      agent.keyFromOpenBot !== true &&
-      agent.hasCallbackToken !== true
-    );
-  };
+  const mayNeedKey = (agent: AgentProfile) =>
+    !sharedCallback &&
+    Boolean(agent.endpoint) &&
+    agent.builtIn !== true &&
+    agent.keyFromOpenBot !== true &&
+    agent.hasCallbackToken !== true;
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
   const [error, setError] = useState<Failure | null>(null);
   const called = useBotCalled();
@@ -154,17 +143,6 @@ export function PluginToolPage({
     );
   }
 
-  /*
-   * Everybody on the roster, and anybody hidden from it who holds this tool: see `grantRoster`.
-   * Named from the roster rows themselves, because the id-to-name lookup other admin screens use is
-   * built from the visible roster alone.
-   */
-  const bots = grantRoster({
-    roster: agents ?? [],
-    hidden: hiddenAgents ?? [],
-    holders: tool.grantedTo,
-  });
-
   return (
     <PageShell
       backButton={back}
@@ -218,77 +196,82 @@ export function PluginToolPage({
         description="A Bot can call this tool only while its switch is on. Turning it off applies from the next call."
         title="Bots"
       >
-        {/* A roster that couldn't be read is not a roster of none. */}
-        {agents === undefined && roster.error ? (
-          <p className="mt-4 text-destructive text-sm" role="alert">
-            {loadFailure(
-              roster.error,
-              "Couldn't load your Bots. Try again in a moment.",
-            )}
-          </p>
-        ) : null}
-        {bots.length === 0 ? (
-          agents === undefined ? null : (
+        {/*
+         * A page at a time, by name, with a search that asks the server, and anybody hidden from
+         * this person's list who holds this tool first (`PagedBots`, `grantRoster`). A list that
+         * couldn't be read says so; it is not a list of none.
+         */}
+        <PagedBots
+          empty={
             <PageEmpty icon={IconBolt} title="No Bots yet">
               Create one to give it this tool.
             </PageEmpty>
-          )
-        ) : (
-          /*
-           * A row per Bot saying whose it is, each person's copy of one Bot gathered under one row
-           * (`BotRows`): under Admin this is every Bot in the organization, and a list of names
-           * alone drew "General Assistant" once per person.
-           */
-          <BotRows
-            bots={bots}
-            copies={(group) =>
-              alwaysOn
-                ? null
-                : switchedOn(group, (bot) => tool.grantedTo.includes(bot.id))
-            }
-            row={(bot) => {
-              const held = tool.grantedTo.includes(bot.id);
-              return {
-                note: `${bot.hidden ? "Hidden from your roster. " : ""}${
-                  held
-                    ? `Can call this tool. Every call is still checked against boundaries and logged in ${paths.auditLabel}.${
-                        mayNeedKey(bot) ? ` ${KEY_FOR_OWN_CALLS}` : ""
-                      }`
-                    : "Can't call this tool. The Bot never sees it."
-                }`,
-                /*
-                 * Binary and immediate, which is what a Switch is for: it takes effect when switched
-                 * and there is no save. Disabled only while its own write is in flight, so switching
-                 * one Bot does not freeze the rest of the list.
-                 */
-                action: alwaysOn ? (
-                  // Refused one Bot at a time by the server: Routines is every Bot's.
-                  <span className="text-muted-foreground text-xs">
-                    Always on
-                  </span>
-                ) : (
-                  <Switch
-                    aria-label={`Let ${called(bot)} call ${toolName}`}
-                    checked={held}
-                    disabled={
-                      setGrant.isPending &&
-                      setGrant.variables?.agentId === bot.id
-                    }
-                    onCheckedChange={(next) => {
-                      setError(null);
-                      setGrant.mutate({
-                        agentId: bot.id,
-                        granted: next,
-                        kind: "mcp",
-                        ref: tool.ref,
-                      });
-                    }}
-                  />
-                ),
-              };
-            }}
-          />
-        )}
+          }
+          holders={tool.grantedTo}
+          scope={scope}
+        >
+          {({ bots, more }) => (
+            /*
+             * A row per Bot saying whose it is, each person's copy of one Bot gathered under one
+             * row (`BotRows`): under Admin this is every Bot in the organization, and a list of
+             * names alone drew "General Assistant" once per person.
+             */
+            <BotRows
+              bots={bots}
+              copies={(group, partial) =>
+                alwaysOn
+                  ? null
+                  : switchedOn(
+                      group,
+                      (bot) => tool.grantedTo.includes(bot.id),
+                      partial,
+                    )
+              }
+              more={more}
+              row={(bot) => {
+                const held = tool.grantedTo.includes(bot.id);
+                return {
+                  note: `${bot.hidden ? "Hidden from your roster. " : ""}${
+                    held
+                      ? `Can call this tool. Every call is still checked against boundaries and logged in ${paths.auditLabel}.${
+                          mayNeedKey(bot) ? ` ${KEY_FOR_OWN_CALLS}` : ""
+                        }`
+                      : "Can't call this tool. The Bot never sees it."
+                  }`,
+                  /*
+                   * Binary and immediate, which is what a Switch is for: it takes effect when switched
+                   * and there is no save. Disabled only while its own write is in flight, so switching
+                   * one Bot does not freeze the rest of the list.
+                   */
+                  action: alwaysOn ? (
+                    // Refused one Bot at a time by the server: Routines is every Bot's.
+                    <span className="text-muted-foreground text-xs">
+                      Always on
+                    </span>
+                  ) : (
+                    <Switch
+                      aria-label={`Let ${called(bot)} call ${toolName}`}
+                      checked={held}
+                      disabled={
+                        setGrant.isPending &&
+                        setGrant.variables?.agentId === bot.id
+                      }
+                      onCheckedChange={(next) => {
+                        setError(null);
+                        setGrant.mutate({
+                          agentId: bot.id,
+                          granted: next,
+                          kind: "mcp",
+                          ref: tool.ref,
+                        });
+                      }}
+                    />
+                  ),
+                };
+              }}
+            />
+          )}
+        </PagedBots>
       </PageSection>
     </PageShell>
   );

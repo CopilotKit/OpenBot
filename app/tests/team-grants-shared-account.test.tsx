@@ -18,7 +18,6 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SharedUseRequests } from "@/components/approvals/shared-use-requests";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
-import { agentKeys } from "@/lib/agents/queries";
 import type { Team } from "@/lib/api/generated/model";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
@@ -29,6 +28,7 @@ import {
   seedAppReads,
   type TodayServer,
 } from "./apps-api";
+import { answerBotsPage, listedBot } from "./bots-list-server";
 import { settleReactWork } from "./settle-react-work";
 import { answerTeamsApi } from "./team-grants-api";
 
@@ -150,6 +150,11 @@ beforeEach(() => {
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const path = String(input).split("?")[0] ?? "";
       const method = init?.method ?? "GET";
+      // The Bot this page is about (readBots is a POST that writes nothing).
+      const bot = answerBotsPage(input, init, [
+        listedBot("bot-1", { name: "Helpdesk", mine: true, withheld: false }),
+      ]);
+      if (bot) return bot;
       if (method !== "GET") {
         writes.push({
           method,
@@ -207,9 +212,6 @@ function drawBotAndApp() {
   });
   seedAppReads(queryClient, apps);
   queryClient.setQueryData(pluginKeys.connections(), { connections: [] });
-  const bots = [{ id: "bot-1", name: "Helpdesk", hidden: false }];
-  queryClient.setQueryData(agentKeys.list(false), bots);
-  queryClient.setQueryData(agentKeys.list(true), bots);
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/"] }),
     routeTree: createRootRoute({
