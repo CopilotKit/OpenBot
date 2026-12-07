@@ -15,8 +15,14 @@ import { still } from "./page-still";
  */
 export const ORIGIN = "http://openbot.test";
 export const ORGANIZATION = "/api/v2/organizations/default";
-/** The longest a press may take to show. A frame is 16 ms; this is the "instant" of NN/g's limits. */
-export const AT_ONCE_MS = 100;
+/**
+ * The longest a press may take to show while its write is held. On a quiet machine it shows in a
+ * frame or two (6 to 16 ms measured, well inside NN/g's 0.1 s "instant"); CI runs eight browsers at
+ * once and a WebKit frame there has taken 150 ms. What a test proves is that the screen moved while
+ * the server had not answered, and the write is held for as long as the test wants, so the bound
+ * only has to be far under the hold, never near a frame.
+ */
+export const AT_ONCE_MS = 1_000;
 export const shots = process.env.OPENBOT_APP_SHOTS;
 export const timings = process.env.OPENBOT_APP_TIMINGS === "1";
 export const THEMES = ["light", "dark"] as const;

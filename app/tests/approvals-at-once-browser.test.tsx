@@ -61,8 +61,12 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 const ORIGIN = "http://openbot.test";
 const ORGANIZATION = "/api/v2/organizations/default";
 
-/** The longest a press may take to show. A frame is 16 ms; this is the "instant" of NN/g's limits. */
-const AT_ONCE_MS = 100;
+/**
+ * The longest a press may take to show while its write is held: far under the hold, never near a
+ * frame. On a quiet machine it shows in 5 to 15 ms; under CI's eight browsers a WebKit frame has
+ * taken 150 ms (press-at-once.harness.ts says more).
+ */
+const AT_ONCE_MS = 1_000;
 
 const BOT = {
   ...getGetBotResponseMock().bot,
