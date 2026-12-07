@@ -91,7 +91,10 @@ export function Row({
   alert,
   chevron = true,
   accessibilityLabel,
+  wrap = false,
 }: {
+  /** Title and description in full, however many lines: where the words are the point (a receipt's lines). */
+  wrap?: boolean;
   icon?: TablerIcon;
   /** What leads the row when it isn't one of the app's glyphs: a provider's own mark. */
   leading?: ReactNode;
@@ -123,12 +126,16 @@ export function Row({
         <Text
           variant="label"
           tone={tone === "danger" ? "danger" : "default"}
-          numberOfLines={2}
+          numberOfLines={wrap ? undefined : 2}
         >
           {title}
         </Text>
         {description ? (
-          <Text variant="caption" tone="muted" numberOfLines={2}>
+          <Text
+            variant="caption"
+            tone="muted"
+            numberOfLines={wrap ? undefined : 2}
+          >
             {description}
           </Text>
         ) : null}

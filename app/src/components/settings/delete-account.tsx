@@ -37,10 +37,16 @@ import {
   confirmingDeletion,
   deletionResumed,
   deletionToResume,
+  rememberedReceipt,
+  rememberReceipt,
   resumeDeletionAfterSignIn,
   showBeingDeleted,
+  signOutAfterReceipt,
 } from "@/lib/account-deletion/being-deleted";
-import { requestAccountDeletionMutationOptions } from "@/lib/account-deletion/mutations";
+import {
+  deletesWhenSentAgain,
+  requestAccountDeletionMutationOptions,
+} from "@/lib/account-deletion/mutations";
 import {
   ACCOUNT_DELETION_BLOCKED,
   type AccountDeletionBlocker,
@@ -60,11 +66,15 @@ import {
   WINDOWS_COMPUTER_STILL_THERE,
 } from "@/lib/account-deletion/queries";
 import { signInAgainAtProvider } from "@/lib/account-deletion/reauthenticate";
+import { receiptIdOf } from "@/lib/account-deletion/receipt";
 import { signOutMutationOptions } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { forgetSignedIn } from "@/lib/auth/was-signed-in";
 import { ClientError } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { embedConfig } from "@/lib/embed/config";
+import { markEmbeddedSignedOut } from "@/lib/embed/session";
 import { failureSaid } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { switchOrganizationMutationOptions } from "@/lib/organizations/mutations";
@@ -359,15 +369,37 @@ export function DeleteAccountDialog({
     request.mutate(
       { confirmEmail: typedEmail, confirmPhrase: typedPhrase },
       {
-        onSuccess: async () => {
+        onSuccess: async (deleted) => {
           onOpenChange(false);
-          // Gone: nothing is left to be signed in to. Whatever the sign-out says, sign-in is next.
+          const receipt = deleted?.receipt;
+          if (receipt) {
+            // The server's own answer for this id, so the page shows it without asking again: the
+            // window's sign-in is gone, and reading it again must not be what showing it turns on.
+            queryClient.setQueryData(
+              accountDeletionKeys.receipt(receipt.id),
+              receipt,
+            );
+            openReceiptOfDeleted(navigate, receipt.id);
+            return;
+          }
+          // An OpenBot from before receipts. Gone: nothing is left to be signed in to. Whatever the
+          // sign-out says, sign-in is next.
           const out = await signOutNow
             .mutateAsync()
             .catch(() => ({ leaving: false }));
           if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
         },
         onError: (error) => {
+          const receiptId = receiptIdOf(error) ?? rememberedReceipt();
+          rememberReceipt(receiptId);
+          // Sent again by itself and still finishing (requestAccountDeletionMutationOptions): the
+          // being-deleted page shows what is done and what is still going, from its receipt, and
+          // reads it again until it is finished. Nothing more to type here.
+          if (receiptId && deletesWhenSentAgain(error)) {
+            onOpenChange(false);
+            showBeingDeleted();
+            return;
+          }
           // An organization, or a Windows computer in one, stops it: the section behind lists it
           // now, with what to do. A server from before it listed Windows computers sends no
           // blockers with that refusal, so the dialog stays open on its sentence instead.
@@ -379,9 +411,17 @@ export function DeleteAccountDialog({
                 error.body.blockers.length > 0))
           )
             onOpenChange(false);
-          // The sign-in ended with the request, as it does once the account is gone: to sign-in.
-          if (error instanceof ClientError && error.status === 401)
-            accountDeletionDeps.openSignIn(navigate);
+          // The sign-in ended with the request, as it does once the account is gone: its receipt
+          // when one is known (another request finished it, or an answer was lost on the way),
+          // else sign-in.
+          if (error instanceof ClientError && error.status === 401) {
+            if (!receiptId) {
+              accountDeletionDeps.openSignIn(navigate);
+              return;
+            }
+            onOpenChange(false);
+            openReceiptOfDeleted(navigate, receiptId);
+          }
         },
       },
     );
@@ -504,6 +544,22 @@ export function DeleteAccountDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * The account is gone: its receipt next, in this window, and the sign-out once the person is done
+ * with it there (Done). Nothing is left to be signed in to, so the next visit draws no app frame, and
+ * embedded, nothing signs them back in from the host's assertion meanwhile.
+ */
+function openReceiptOfDeleted(
+  navigate: ReturnType<typeof useNavigate>,
+  receiptId: string,
+) {
+  if (embedConfig()) markEmbeddedSignedOut();
+  forgetSignedIn();
+  rememberReceipt(receiptId);
+  signOutAfterReceipt();
+  accountDeletionDeps.openReceipt(navigate, receiptId);
 }
 
 /**
