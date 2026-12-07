@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { PICTURES } from "./generated-image-browser.data";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * The picture card a Bot's `generate_image` call draws, in a real browser, beside the card a file the

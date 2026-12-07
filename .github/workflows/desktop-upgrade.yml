@@ -69,7 +69,7 @@ jobs:
     # `legs` is skipped on a pull request, so this runs unless the run was cancelled.
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (needs.legs.result == 'success' && needs.legs.outputs.releases != '[]')) }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}
-    timeout-minutes: 60
+    timeout-minutes: 30 # usually about 3 minutes (.github/ci-budgets.json holds every job to 30)
     strategy:
       fail-fast: false
       matrix:

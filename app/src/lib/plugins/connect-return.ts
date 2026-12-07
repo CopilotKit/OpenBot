@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { signsInInThisWindow } from "./consent-tab";
 import { connectionsQueryOptions, personalConnections } from "./queries";
 
 /**
@@ -18,6 +19,10 @@ import { connectionsQueryOptions, personalConnections } from "./queries";
  * which is still there when the tab comes back to OpenBot. On the app's page, once the account is
  * listed as connected, the tab closes, which puts the person back on the tab they pressed Connect
  * in. Where the browser will not let it close, it goes to that page instead.
+ *
+ * A HOME SCREEN WEB APP HAS NO NEW TAB: its sign-in goes in its one window (`signsInInThisWindow`),
+ * so the note is written into that window's own session storage instead, which is still there when
+ * the vendor brings it back, and the app's page goes back to where Connect was pressed.
  *
  * ONLY THE PAGE THE SIGN-IN LANDS ON acts on it, and only once: the note is read and dropped on
  * arrival, so somebody who stays in that tab and moves on is never taken anywhere later. A sign-in
@@ -43,6 +48,20 @@ export function markConnectReturn(
     tab.sessionStorage.setItem(KEY, JSON.stringify({ app, path }));
   } catch {
     // No storage: the tab stays where the sign-in lands, as it did before. See above.
+  }
+}
+
+/**
+ * Drop the note this window wrote for itself, for a press that ended with no sign-in to come back
+ * from (refused, a key form, or connected at once). Only a Home Screen web app writes one for its own
+ * window (`signsInInThisWindow`), and left there it would send a later visit to the app's page back
+ * to that conversation.
+ */
+export function forgetConnectReturn(): void {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // No storage, so no note.
   }
 }
 
@@ -99,7 +118,8 @@ export function useBackAfterConnect(app: string): void {
   const path = note?.path;
   useEffect(() => {
     if (!connected || !path) return;
-    window.close();
+    // A Home Screen web app's sign-in ran in its one window, which is never closed: it goes back.
+    if (!signsInInThisWindow()) window.close();
     if (!window.closed) router.history.replace(path);
   }, [connected, path, router]);
 }

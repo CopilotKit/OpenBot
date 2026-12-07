@@ -25,8 +25,19 @@ type Snapshot = {
   control: ControlState | null;
   busy: boolean;
   problem: string | null;
+  /**
+   * The last read was refused because this person may not reach the Bot's computer (`BOT_GONE`): a teammate on a
+   * private Bot shared with them, or a Bot taken from them. Nobody will ever have control to show them, so a view
+   * says that (lib/computers/access.ts) and stops saying "Checking who has control…".
+   */
+  refused: boolean;
 };
-const EMPTY: Snapshot = { control: null, busy: false, problem: null };
+const EMPTY: Snapshot = {
+  control: null,
+  busy: false,
+  problem: null,
+  refused: false,
+};
 type ControlStore = {
   getSnapshot: () => Snapshot;
   refresh: () => Promise<void>;
@@ -120,13 +131,17 @@ function createControlStore(computerId: string): ControlStore {
      * takes the tab to signing in again (`askWhoIsSignedIn`).
      */
     gone = answer === BOT_GONE || answer === SIGNED_OUT;
+    const refused = answer === BOT_GONE;
     if (gone) {
       failures = 0;
       if (answer === SIGNED_OUT) void askWhoIsSignedIn(queryClient);
-      if (snapshot.control || snapshot.problem)
-        publish({ ...snapshot, control: null, problem: null });
+      if (snapshot.control || snapshot.problem || snapshot.refused !== refused)
+        publish({ ...snapshot, control: null, problem: null, refused });
       return;
     }
+    // Reachable again (the tab came back to a Bot that is theirs once more): no longer refused, and that is news.
+    const wasRefused = snapshot.refused;
+    if (wasRefused) snapshot = { ...snapshot, refused: false };
     const control =
       answer === BOT_GONE || answer === SIGNED_OUT ? null : answer;
     /*
@@ -148,6 +163,7 @@ function createControlStore(computerId: string): ControlStore {
     // The same answer as last time changes nothing on screen, so nothing is told. Every view of the
     // computer re-rendered once a second for a state that had not moved.
     if (
+      !wasRefused &&
       problem === snapshot.problem &&
       JSON.stringify(control) === JSON.stringify(snapshot.control)
     ) {
@@ -191,6 +207,7 @@ function createControlStore(computerId: string): ControlStore {
               : await cancelControl(computerId, requestId)
             : null;
       publish({
+        ...snapshot,
         control: next ?? control,
         busy: false,
         problem: next

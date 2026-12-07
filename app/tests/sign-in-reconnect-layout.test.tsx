@@ -307,14 +307,12 @@ describe.skipIf(!asked)("Reconnect on an app that signs in", () => {
             "/connections/notion?held=1",
           );
           try {
-            await page
-              .getByText("Your Notion connection needs reconnecting.")
-              .waitFor({ timeout: 15_000 })
-              .catch(() => {});
+            // The withdrawn sign-in, as its Reconnect says: waited for, never let pass unseen.
+            const reconnect = page.getByRole("button", { name: "Reconnect" });
+            await reconnect.waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, "app-page", name);
             expect(await sideways(page)).toBe(false);
-            const reconnect = page.getByRole("button", { name: "Reconnect" });
             await reconnect.click({ timeout: 5_000 });
             await page
               .getByRole("button", { name: "Connecting…" })

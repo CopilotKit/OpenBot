@@ -21,7 +21,7 @@ export function RecordingSection() {
       description="Set OTEL_EXPORTER_OTLP_ENDPOINT to stream audit events and Bot actions to your OpenTelemetry collector or SIEM. They are tagged openbot.surface."
       title="Recording and export"
     >
-      {({ data, setSetting, saving }) => (
+      {({ data, setSetting, savingSetting }) => (
         <>
           <PageRows>
             <Item size="sm">
@@ -37,7 +37,7 @@ export function RecordingSection() {
                 <Switch
                   aria-label="Action Recording"
                   checked={data.settings.actionRecording}
-                  disabled={saving}
+                  disabled={savingSetting("actionRecording")}
                   onCheckedChange={(checked) =>
                     setSetting("actionRecording", checked)
                   }
@@ -81,7 +81,11 @@ function RecordedActions() {
       </p>
     );
   if (actions.data.length === 0)
-    return <PageEmpty icon={IconTerminal2} title="No commands recorded yet" />;
+    return (
+      <PageEmpty icon={IconTerminal2} title="No commands recorded yet">
+        They show here once Bots run commands.
+      </PageEmpty>
+    );
   return (
     <PageRows>
       {actions.data.map((action, index) => (
@@ -89,7 +93,7 @@ function RecordedActions() {
           {index > 0 ? <Separator /> : null}
           <Item size="sm">
             <ItemContent>
-              <ItemTitle className="font-mono text-xs">
+              <ItemTitle className="line-clamp-none font-mono text-xs [overflow-wrap:anywhere]">
                 {action.command}
               </ItemTitle>
               <ItemDescription>

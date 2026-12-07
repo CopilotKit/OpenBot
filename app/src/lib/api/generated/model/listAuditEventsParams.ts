@@ -4,6 +4,8 @@
 import type { AuditActorParameter } from "./auditActorParameter";
 import type { AuditAppsParameter } from "./auditAppsParameter";
 import type { AuditBotsParameter } from "./auditBotsParameter";
+import type { AuditChangeOutcomesParameter } from "./auditChangeOutcomesParameter";
+import type { AuditCredentialKindsParameter } from "./auditCredentialKindsParameter";
 import type { AuditEffectParameter } from "./auditEffectParameter";
 import type { AuditEventTypesParameter } from "./auditEventTypesParameter";
 import type { AuditExcludedCallsParameter } from "./auditExcludedCallsParameter";
@@ -56,6 +58,12 @@ export type ListAuditEventsParams = {
    * @maxLength 4096
    * @pattern ^[^\x00]*$
    */
+  changeOutcome?: AuditChangeOutcomesParameter;
+  /**
+   * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
+   * @maxLength 4096
+   * @pattern ^[^\x00]*$
+   */
   actorUserId?: AuditActorParameter;
   /**
    * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
@@ -63,6 +71,12 @@ export type ListAuditEventsParams = {
    * @pattern ^[^\x00]*$
    */
   initiatorKind?: AuditInitiatorKindsParameter;
+  /**
+   * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
+   * @maxLength 4096
+   * @pattern ^[^\x00]*$
+   */
+  credentialKind?: AuditCredentialKindsParameter;
   /**
    * Text a filter on the audit trail matches. Blank is no filter. It never holds a NUL character, which no event can.
    * @maxLength 4096

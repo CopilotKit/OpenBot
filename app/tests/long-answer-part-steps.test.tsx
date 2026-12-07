@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { toVisibleChatItems } from "../src/components/channels/chat-messages";
 import {
   groupToolSteps,
@@ -98,7 +98,13 @@ function drawRow(messages: Message[]) {
     ...messages,
   ]);
   const rows = groupToolSteps(items, nothingDrawn);
-  const group = rows.find((row) => row.kind === "tools") as ToolGroup;
+  // Every step in one line's list, as a turn's folded line opens to them: a subtask is a run of its
+  // own (`SubtaskRows`), and opened among a turn's steps it is one more row.
+  const group: ToolGroup = {
+    kind: "tools",
+    id: "steps",
+    steps: rows.flatMap((row) => (row.kind === "tools" ? row.steps : [])),
+  };
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <ToolActivity active={false} group={group} />
@@ -172,8 +178,15 @@ for (const [who, tool] of [
     expect(view.getByText("Used Fireflies")).toBeDefined();
     // Each read says, in words, which answer it read on in and which part.
     expect(lines(view)).toEqual([
-      "Get transcriptFireflies",
-      "Read the next part of an answerGet transcript on Fireflies, part 2 of 3",
-      "Read the next part of an answerGet transcript on Fireflies, part 3 of 3",
+      "Get transcript",
+      "Read the next part of an answerGet transcript, part 2 of 3",
+      "Read the next part of an answerGet transcript, part 3 of 3",
     ]);
+    // Each row draws its app's logo, as every step's row does, and the logo names it.
+    expect(
+      within(view.getByRole("list", { name: "Tool steps" })).queryAllByRole(
+        "img",
+        { name: "Fireflies" },
+      ),
+    ).toHaveLength(3);
   });

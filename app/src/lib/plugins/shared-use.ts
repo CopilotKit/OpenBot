@@ -16,6 +16,7 @@ import {
   listSharedUseRequests,
 } from "@/lib/api/generated/shared-use/shared-use";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { teamName } from "@/lib/teams/names";
 
@@ -103,8 +104,15 @@ export function botSharedAppsQueryOptions(botId: string) {
   });
 }
 
+/** The decisions on requests to use a shared account, so each request's row waits on its own. */
+export const decideSharedUseMutationKey = [
+  ...sharedUseKeys.requests(),
+  "decide",
+] as const;
+
 export function decideSharedUseMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
+    mutationKey: decideSharedUseMutationKey,
     mutationFn: async ({
       id,
       decision,
@@ -120,7 +128,17 @@ export function decideSharedUseMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't save that decision." },
       ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+    /*
+     * Decided when the server says so, never before: the row leaves the list then, and everything
+     * under the inbox is read again behind the screen rather than before the row can go.
+     */
+    onSuccess: (_decided, { id }) =>
+      queryClient.setQueryData<SharedUseRequest[]>(
+        sharedUseKeys.requests(),
+        (requests) => requests?.filter((request) => request.id !== id),
+      ),
+    onSettled: () =>
+      inBackground(queryClient.invalidateQueries({ queryKey: ["approvals"] })),
   });
 }
 
@@ -137,6 +155,10 @@ export function requestSharedUseMutationOptions(queryClient: QueryClient) {
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't send the request." },
       ),
+    /*
+     * Waited for, and only this: the answer names the request and nothing else, and "Waiting for an
+     * admin" is drawn from this one Bot's read, so the notice says it when that read is in.
+     */
     onSettled: (_data, _error, body) =>
       queryClient.invalidateQueries({
         queryKey: sharedUseKeys.bot(body.botId),
@@ -152,6 +174,20 @@ export function approvalNamesTeam(
     approval?.audience === "people" &&
     approval.members.some((member) => member.kind === "team")
   );
+}
+
+/**
+ * The teams a named audience names, by id: what a screen reads to say their names
+ * (`describeApproval`). None for any other audience.
+ */
+export function approvalTeamIds(
+  approval: SharedUseApproval | null | undefined,
+): string[] {
+  return approval?.audience === "people"
+    ? approval.members
+        .filter((member) => member.kind === "team")
+        .map((member) => member.value)
+    : [];
 }
 
 /** Whether an approval is for named teams and people and names nobody, which covers no one. */

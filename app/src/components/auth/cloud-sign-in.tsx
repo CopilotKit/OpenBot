@@ -1,20 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Trademark } from "@/components/edition/brand-name";
+import { Trademarked } from "@/components/edition/brand-name";
+import { SelfHostedMarks } from "@/components/edition/self-hosted-marks";
 import {
   openTeamFeatures,
   TeamFeaturesDialog,
 } from "@/components/edition/team-features-dialog";
-import { IconBuilding, IconChevronRight } from "@/components/icons";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { hostedSignInAddress } from "@/lib/auth/hosted";
@@ -26,39 +18,41 @@ import {
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
-/** The sign-in screen's heading on OpenBot Cloud. */
-export const CLOUD_SIGN_IN_TITLE = "Sign in to OpenBot Cloud";
-
-/** Under the heading: who runs it, and that signing in is also how somebody new starts. */
-export const CLOUD_SIGN_IN_LINE =
-  "We run OpenBot for you. New here? Signing in creates your account.";
+/**
+ * The sign-in screen's heading on OpenBot Cloud: OpenBot, not OpenBot Cloud, since one of its
+ * choices is Self-hosted.
+ */
+export const CLOUD_SIGN_IN_TITLE = "Sign in to OpenBot";
 
 /**
- * Under the button that creates the account: how a new one starts, on a free trial measured by use.
- * Never the number of runs.
+ * The first choice, the one primary button. The hosted sign-in makes an account for an address it
+ * doesn't know, and a new account starts on a free trial (no card until it ends), so the button
+ * says both in its own words, with no line of its own. It names no OpenBot Cloud: Self-hosted
+ * under it says the difference.
  */
-export const CLOUD_TRIAL_LINE =
-  "New accounts start on a free usage-based trial.";
+export const CLOUD_SIGN_IN_ACTION = "Sign in or start a free trial";
 
-/** OpenBot for Business, in the words OpenBot Desktop's first screen gives it. */
-export const BUSINESS_SUMMARY = "Your own cloud or on-prem. Book a demo.";
+/**
+ * The second choice: OpenBot run by the company itself. Not "OpenBot for Business", since OpenBot
+ * Cloud is for business too; the marks beside it say where it runs.
+ */
+export const SELF_HOSTED_TITLE = "Self-hosted";
+
+/**
+ * Under the ways in, apart from them: OpenBot for Business, where it runs, and its one action. The
+ * line says both ways it runs, run by us or by the company itself, and leaves booking to the
+ * button, where OpenBot Desktop's tile says "Your own cloud or on-prem. Book a demo.". "Our cloud",
+ * not OpenBot Cloud, since the screen names no OpenBot Cloud; short enough to stay one line beside
+ * the button on a phone.
+ */
+export const BUSINESS_TITLE = "OpenBot for Business";
+export const BUSINESS_LINE = "On our cloud or self-hosted.";
+export const BOOK_A_DEMO = "Book a demo";
 
 /** The field for a company's own OpenBot, in words anybody can follow. */
 export const COMPANY_ADDRESS_LABEL = "Your company's OpenBot address";
 export const COMPANY_ADDRESS_HELP =
   "Ask your IT team or whoever set up OpenBot at your company for this address.";
-
-/** The trial line, with "usage-based" held on one line so it never breaks at the hyphen. */
-function trialLineWords() {
-  const [before, after] = CLOUD_TRIAL_LINE.split("usage-based");
-  return (
-    <>
-      {before}
-      <span className="whitespace-nowrap">usage-based</span>
-      {after}
-    </>
-  );
-}
 
 /** How the page leaves for another OpenBot's address. A test replaces it to see where it was sent. */
 export const cloudSignInDeps = {
@@ -86,14 +80,16 @@ export function companyOpenBotAddress(typed: string): URL | null {
 }
 
 /**
- * What OpenBot Cloud's signed-out screen offers, under its heading: signing in to OpenBot Cloud,
- * and OpenBot for Business for a company that runs OpenBot itself.
+ * What OpenBot Cloud's signed-out screen offers, under its heading, as three choices: signing in to
+ * OpenBot Cloud, running OpenBot yourself (Self-hosted), and going to the OpenBot your company
+ * already runs.
  *
  * Signing in is the hosted sign-in (`hostedSignInAddress`), which takes any email address and makes
- * an account for somebody new, so it is the one primary button. OpenBot for Business opens the app's
- * OpenBot for Business dialog, the same words and booking calendar OpenBot Desktop's first screen
- * shows (`shared/openbot-for-business`). Somebody whose company already runs OpenBot types its
- * address and the browser goes there, to sign in on that OpenBot.
+ * an account for somebody new, so it is the one primary button. Self-hosted is the one card, and
+ * opens the app's OpenBot for Business dialog as Self-hosted OpenBot: what it is and the guide to
+ * set it up yourself, beside the booking calendar OpenBot Desktop's first screen shows
+ * (`shared/openbot-for-business`). Somebody whose company already runs OpenBot follows the line
+ * under it, types its address, and the browser goes there, to sign in on that OpenBot.
  *
  * Only on OpenBot Cloud (`hostedSignIn`). An OpenBot a company runs itself keeps its own sign-in
  * screen, and nothing here mentions installing OpenBot on a computer.
@@ -110,9 +106,6 @@ export function CloudSignIn({
   const [goingElsewhere, setGoingElsewhere] = useState(false);
   return (
     <div className="flex w-full flex-col">
-      <p className="text-pretty text-center text-muted-foreground text-sm">
-        {CLOUD_SIGN_IN_LINE}
-      </p>
       {/*
        * A link that looks like the primary button: the server takes the browser on to the hosted
        * sign-in and back to where sign-in would have brought them: an app's `?flow_id=` carried
@@ -123,7 +116,7 @@ export function CloudSignIn({
         aria-disabled={opening || undefined}
         className={cn(
           buttonVariants({ size: "lg" }),
-          "mt-6 h-10 w-full tracking-tight",
+          "h-10 w-full tracking-tight",
           opening && "pointer-events-none opacity-50",
         )}
         href={hostedSignInAddress(resumeUrl)}
@@ -151,18 +144,8 @@ export function CloudSignIn({
           );
         }}
       >
-        {opening ? "Opening sign-in…" : "Sign in or create an account"}
+        {opening ? "Opening sign-in…" : CLOUD_SIGN_IN_ACTION}
       </a>
-      {/*
-       * Its own short line, so the line under the heading keeps its two lines; and "usage-based"
-       * is never split at its hyphen, at any width.
-       */}
-      <p
-        className="mt-3 text-balance text-center text-muted-foreground text-xs"
-        data-testid="cloud-trial-line"
-      >
-        {trialLineWords()}
-      </p>
       {failed ? (
         <p className="mt-3 text-center text-sm text-destructive" role="alert">
           {failureSaid(failed)}
@@ -174,34 +157,20 @@ export function CloudSignIn({
         <Separator className="flex-1" />
       </div>
       {/*
-       * The whole row opens the dialog. The element given to `render` has no children of its own.
-       * Its border, fill and hover are the outline button's, as the sign-in screen's other choices
-       * are drawn: an outline row is borderless in dark mode by itself.
+       * Self-hosted: an outline button the size and shape of the one above, so the choices share
+       * one look, set apart from signing in by the "or". Its name, and the marks of where it runs
+       * on the right; it opens the dialog, where booking a demo and setting it up yourself are.
        */}
-      <Item
-        className="text-left hover:bg-muted dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
-        render={
-          <button onClick={() => openTeamFeatures("sign_in")} type="button" />
-        }
-        size="sm"
+      <Button
+        className="h-10 w-full justify-between px-4 tracking-tight"
+        onClick={() => openTeamFeatures("sign_in", "self-hosted")}
+        size="lg"
+        type="button"
         variant="outline"
       >
-        <ItemMedia variant="icon">
-          <IconBuilding />
-        </ItemMedia>
-        <ItemContent>
-          <ItemTitle>
-            <span>
-              OpenBot for Business
-              <Trademark />
-            </span>
-          </ItemTitle>
-          <ItemDescription>{BUSINESS_SUMMARY}</ItemDescription>
-        </ItemContent>
-        <ItemActions>
-          <IconChevronRight className="size-4 text-muted-foreground" />
-        </ItemActions>
-      </Item>
+        {SELF_HOSTED_TITLE}
+        <SelfHostedMarks className="text-muted-foreground" />
+      </Button>
       {goingElsewhere ? (
         <GoToCompanyOpenBot />
       ) : (
@@ -217,6 +186,31 @@ export function CloudSignIn({
           .
         </p>
       )}
+      {/*
+       * OpenBot for Business, under the ways in and set apart from them, for a company weighing
+       * OpenBot: Book a demo opens the dialog's OpenBot for Business page beside its booking
+       * calendar. The calendar stays in the dialog, so the sign-in screen loads no scheduler for
+       * the many who only came to sign in.
+       */}
+      <section
+        aria-labelledby="sign-in-business"
+        className="mt-20 flex items-center justify-between gap-3 border-t pt-8"
+      >
+        <div className="flex flex-col gap-0.5">
+          <h2 className="font-medium text-sm" id="sign-in-business">
+            <Trademarked>{BUSINESS_TITLE}</Trademarked>
+          </h2>
+          <p className="text-muted-foreground text-sm">{BUSINESS_LINE}</p>
+        </div>
+        <Button
+          onClick={() => openTeamFeatures("sign_in")}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {BOOK_A_DEMO}
+        </Button>
+      </section>
       <TeamFeaturesDialog />
     </div>
   );
@@ -259,7 +253,7 @@ function GoToCompanyOpenBot() {
       }}
     >
       <Label className="mb-2" htmlFor="company-openbot-address">
-        {COMPANY_ADDRESS_LABEL}
+        <Trademarked>{COMPANY_ADDRESS_LABEL}</Trademarked>
       </Label>
       <Input
         aria-describedby={
@@ -287,7 +281,7 @@ function GoToCompanyOpenBot() {
         className="mt-2 text-pretty text-muted-foreground text-xs"
         id="company-openbot-help"
       >
-        {COMPANY_ADDRESS_HELP}
+        <Trademarked>{COMPANY_ADDRESS_HELP}</Trademarked>
       </p>
       {problem ? (
         <p
@@ -295,7 +289,7 @@ function GoToCompanyOpenBot() {
           id="company-openbot-problem"
           role="alert"
         >
-          {problem}
+          <Trademarked>{problem}</Trademarked>
         </p>
       ) : null}
       <Button
@@ -305,7 +299,11 @@ function GoToCompanyOpenBot() {
         type="submit"
         variant="outline"
       >
-        {leaving ? "Opening…" : "Go to your company's OpenBot"}
+        {leaving ? (
+          "Opening…"
+        ) : (
+          <Trademarked>Go to your company's OpenBot</Trademarked>
+        )}
       </Button>
     </form>
   );

@@ -1,8 +1,8 @@
-import { IconCheck } from "@/components/icons";
 import { type RegisterableHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Badge, type Tone } from "@/components/gallery/frame";
+import { IconCheck } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { isComposing } from "@/lib/composing";
 import { type Failure, failureSaid } from "@/lib/load-failure";
@@ -138,7 +138,7 @@ export function DecisionCard({
   return (
     <figure
       ref={card}
-      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card dark:border-transparent"
+      className="my-2 w-full max-w-2xl overflow-hidden rounded-xl border border-border bg-card"
       data-slot="decision-card"
     >
       <figcaption className="flex items-start gap-4 px-4 pt-3 pb-2">
@@ -151,11 +151,12 @@ export function DecisionCard({
         {/* Swapped in place, so the badge's change of word is the only thing that moves. */}
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
-            animate={{ opacity: 1, scale: 1 }}
+            // A 2px blur while the two words cross, so they read as one badge changing, not two overlapping.
+            animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
             // The title's line height, centred, so the badge sits level with the title.
             className="flex h-5 shrink-0 items-center"
-            exit={{ opacity: 0, scale: 0.9 }}
-            initial={{ opacity: 0, scale: 0.9 }}
+            exit={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
+            initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }}
             key={answer ? "answered" : "waiting"}
             transition={fold}
           >
@@ -189,14 +190,19 @@ export function DecisionCard({
               aria-label={title}
               className="min-w-0 border-border border-t"
             >
+              {/*
+               * ONLY A CLICK OR A KEY PICKS, AND ONLY THE PICKED ROW LOOKS PICKED. A row under the
+               * pointer used to take a tint all but the picked row's, so moving the pointer across
+               * the card made "Allow for this conversation" look chosen (PX-40, PX-45 in the parity
+               * runs). The pointer now only darkens the row's own ring, as a radio's hover does.
+               */}
               {options.map((option, index) => (
                 <label
                   className={cn(
-                    "flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:bg-foreground/5",
-                    picked === option.value
-                      ? "bg-primary/[0.06]"
-                      : "hover:bg-foreground/[0.03]",
+                    "group flex w-full cursor-pointer items-start gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
+                    picked === option.value && "bg-primary/[0.06]",
                   )}
+                  data-picked={picked === option.value ? "" : undefined}
                   key={option.value}
                 >
                   <input
@@ -233,7 +239,7 @@ export function DecisionCard({
               {other ? (
                 <div
                   className={cn(
-                    "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150",
+                    "flex w-full items-center gap-3 border-border border-b px-4 py-2.5 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50 has-[:focus-visible]:ring-inset",
                     picked === OTHER && "bg-primary/[0.06]",
                   )}
                 >
@@ -296,7 +302,10 @@ export function DecisionCard({
             transition={{ ...fold, delay: reduceMotion ? 0 : 0.06 }}
           >
             <p className="flex min-w-0 items-center gap-2 border-border border-t px-4 py-2.5 text-sm">
-              <IconCheck aria-hidden className="size-4 shrink-0 text-success" />
+              <IconCheck
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground"
+              />
               <span className="font-medium">
                 {answer.choice ?? answer.label}
               </span>
@@ -320,7 +329,9 @@ function Dot({ on }: { on: boolean }) {
       aria-hidden
       className={cn(
         "mt-0.5 size-3.5 shrink-0 rounded-full border transition-[border-width,border-color] duration-150",
-        on ? "border-[4.5px] border-primary" : "border-foreground/25",
+        on
+          ? "border-4 border-primary"
+          : "border-muted-foreground group-hover:border-foreground",
       )}
     />
   );

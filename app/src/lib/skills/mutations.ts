@@ -1,7 +1,10 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type { Skill as ApiSkill } from "@/lib/api/generated/model";
 import { deleteSkill, replaceSkill } from "@/lib/api/generated/skills/skills";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { pluginKeys } from "@/lib/plugins/queries";
+import { type Skill, skillKeys, skillRecord } from "./queries";
 
 /** A skill as the API takes it, under its slug. */
 export type SkillInput = {
@@ -29,6 +32,25 @@ function invalidateSkills(queryClient: QueryClient) {
 }
 
 /**
+ * The list of skills with one skill as the server just answered it, or without it (`null` for the
+ * slug's), so the list or the skill's page a save leads to draws it at once. Every screen reads a
+ * skill from this list.
+ */
+function putSkill(queryClient: QueryClient, slug: string, skill: Skill | null) {
+  queryClient.setQueryData<Skill[]>(skillKeys.list(), (list) => {
+    if (!list) return list;
+    const others = list.filter((each) => each.slug !== slug);
+    // In the list's own order, by title and then slug, so the row doesn't move when it is read again.
+    return skill
+      ? [...others, skill].sort(
+          (a, b) =>
+            a.title.localeCompare(b.title) || a.slug.localeCompare(b.slug),
+        )
+      : others;
+  });
+}
+
+/**
  * Write a skill, or rewrite one.
  *
  * One write for both: the slug is the identity, so saving under an existing one replaces it. The
@@ -36,7 +58,7 @@ function invalidateSkills(queryClient: QueryClient) {
  */
 export function saveSkillMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: (input: SkillInput): Promise<unknown> =>
+    mutationFn: (input: SkillInput): Promise<ApiSkill> =>
       replaceSkill(
         organizationId(),
         input.slug,
@@ -54,7 +76,9 @@ export function saveSkillMutationOptions(queryClient: QueryClient) {
          */
         { fallback: "Couldn't save the skill." },
       ),
-    onSettled: () => invalidateSkills(queryClient),
+    onSuccess: (skill) => putSkill(queryClient, skill.slug, skillRecord(skill)),
+    // On both outcomes, as every plugin write (`invalidatePlugins`), and without holding the press.
+    onSettled: () => inBackground(invalidateSkills(queryClient)),
   });
 }
 
@@ -68,6 +92,7 @@ export function removeSkillMutationOptions(queryClient: QueryClient) {
         { fallback: "Couldn't delete the skill." },
       );
     },
-    onSettled: () => invalidateSkills(queryClient),
+    onSuccess: (_done, slug) => putSkill(queryClient, slug, null),
+    onSettled: () => inBackground(invalidateSkills(queryClient)),
   });
 }

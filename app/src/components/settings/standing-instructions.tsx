@@ -56,7 +56,10 @@ export function StandingInstructionsRow() {
           <ItemTitle>Standing instructions</ItemTitle>
           <ItemDescription>
             {stored.error
-              ? loadFailure(stored.error, "Couldn't load your instructions.")
+              ? loadFailure(
+                  stored.error,
+                  "Couldn't load your instructions. Try again in a moment.",
+                )
               : written || "None yet. Tell every Bot how you want things done."}
           </ItemDescription>
         </ItemContent>

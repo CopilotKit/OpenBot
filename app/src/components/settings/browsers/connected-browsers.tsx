@@ -55,7 +55,9 @@ export function ConnectedBrowsers({
           )}
         </p>
       ) : connections.data.connections.length === 0 ? (
-        <PageEmpty>No browsers connected yet.</PageEmpty>
+        <PageEmpty>
+          No browsers connected yet. Connect one with Connect this browser.
+        </PageEmpty>
       ) : (
         <PageRows>
           {connections.data.connections.map((connection, index) => (

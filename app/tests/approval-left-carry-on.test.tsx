@@ -263,7 +263,7 @@ function mounting() {
   );
 }
 
-const WORKING = '.tool-line-running, [data-slot="live-connector-step"]';
+const WORKING = ".tool-line-running";
 
 /** The person allows the DM, and the server carries the conversation on: shown as working. */
 async function allowed(view: ReturnType<typeof mounting>) {

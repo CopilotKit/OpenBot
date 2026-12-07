@@ -14,7 +14,7 @@ import { test } from "./renderer-crash";
  * the line beside Hand back read "You have control. Click and type on t…", the reason the Bot handed over the wheel
  * cut off with it, and a tall blank band sat between the page and that row. The sentence now wraps. The Bot's browser
  * is the window now, over the app: Hand back is in its toolbar, and the sentence is a line of the browser's own under
- * it, over the page, at any width.
+ * it, over the page, at any width. Hand back says who has the wheel, so the line says only what the Bot asked for.
  *
  * Rendered in a real browser, because where a line breaks and how tall a column of flexible boxes comes out are the
  * browser's to decide. The view is the real `ComputerView` (bot-screen-record-layout.fixture.tsx), opened full size,
@@ -40,7 +40,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const BOT = "fernhill-guide";
 const REASON = "This page is asking for a code sent to your phone.";
-const SAID = `You have control. Click and type on the page. ${REASON}`;
+const SAID = REASON;
 
 /** A 1x1 PNG: the picture the Computer draws until the live screen connects. */
 const PIXEL =

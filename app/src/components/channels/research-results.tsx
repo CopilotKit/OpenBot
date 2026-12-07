@@ -41,6 +41,7 @@ export function ResearchResults({
       {hidden > 0 || all ? (
         <button
           className="w-full border-t border-border px-3 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          aria-expanded={all}
           onClick={() => setAll(!all)}
           type="button"
         >
@@ -95,6 +96,7 @@ function SourceEntry({ source }: { source: ResearchSource }) {
           </p>
           {long ? (
             <button
+              aria-expanded={open}
               className="mt-1 text-xs text-muted-foreground hover:text-foreground"
               onClick={() => setOpen(!open)}
               type="button"

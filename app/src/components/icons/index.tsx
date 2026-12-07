@@ -14,6 +14,7 @@
  */
 import {
   AiBrain01Icon,
+  AiGenerativeIcon,
   AiImageIcon,
   Alert02Icon,
   AlertDiamondIcon,
@@ -82,6 +83,7 @@ import {
   DatabaseLockedIcon,
   Delete02Icon,
   Doc01Icon,
+  DocumentValidationIcon,
   Download01Icon,
   Eraser01Icon,
   File01Icon,
@@ -114,6 +116,7 @@ import {
   HierarchySquare02Icon,
   HistoryIcon,
   Home01Icon,
+  HtmlFile01Icon,
   IdIcon,
   Image01Icon,
   ImageOffIcon,
@@ -174,6 +177,7 @@ import {
   PlusSignIcon,
   Ppt01Icon,
   PresentationBarChart01Icon,
+  ProfileIcon,
   Progress01Icon,
   Pulse01Icon,
   PuzzleIcon,
@@ -312,6 +316,7 @@ export const IconAdjustmentsHorizontal = defineIcon(
   "adjustments-horizontal",
   SlidersHorizontalIcon,
 );
+export const IconAiGenerative = defineIcon("ai-generative", AiGenerativeIcon);
 export const IconAlertOctagon = defineIcon("alert-octagon", AlertDiamondIcon);
 export const IconAlertTriangle = defineIcon("alert-triangle", Alert02Icon);
 export const IconAlertTriangleFilled = defineIcon(
@@ -452,6 +457,10 @@ export const IconDeviceMobileMessage = defineIcon(
   MessageNotification01Icon,
 );
 export const IconDevices = defineIcon("devices", ComputerPhoneSyncIcon);
+export const IconDocumentValidation = defineIcon(
+  "document-validation",
+  DocumentValidationIcon,
+);
 export const IconDots = defineIcon("dots", MoreHorizontalIcon);
 export const IconDownload = defineIcon("download", Download01Icon);
 export const IconEraser = defineIcon("eraser", Eraser01Icon);
@@ -467,6 +476,7 @@ export const IconFiles = defineIcon("files", Files01Icon);
 export const IconFileText = defineIcon("file-text", File02Icon);
 export const IconFileTypeCsv = defineIcon("file-type-csv", Csv01Icon);
 export const IconFileTypeDocx = defineIcon("file-type-docx", Doc01Icon);
+export const IconFileTypeHtml = defineIcon("file-type-html", HtmlFile01Icon);
 export const IconFileTypePdf = defineIcon("file-type-pdf", Pdf01Icon);
 export const IconFileTypePpt = defineIcon("file-type-ppt", Ppt01Icon);
 export const IconFileTypeXls = defineIcon("file-type-xls", Xls01Icon);
@@ -510,6 +520,7 @@ export const IconListDetails = defineIcon(
   "list-details",
   LeftToRightListBulletIcon,
 );
+export const IconListSquare = defineIcon("list-square", ProfileIcon);
 export const IconListNumbers = defineIcon(
   "list-numbers",
   LeftToRightListNumberIcon,

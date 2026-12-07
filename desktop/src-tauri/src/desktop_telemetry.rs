@@ -85,6 +85,12 @@ impl DesktopTelemetry {
             .unwrap_or_default()
     }
 
+    /// `data` saved as an earlier run of the app saved it, with nothing sent.
+    #[cfg(test)]
+    pub(crate) fn record_for_test(&self, data: telemetry::EventData) {
+        self.emitter.record(data).unwrap();
+    }
+
     /// An emitter in `data_dir`, sharing or not, for tests that drive the app's commands.
     #[cfg(test)]
     pub(crate) fn for_tests(data_dir: std::path::PathBuf, sharing: bool) -> Self {
@@ -130,24 +136,47 @@ pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         .map(|directory| usage_data::saved(&directory))
         .unwrap_or(true);
     usage_data::set_off(!shared);
+    open_then_launch(
+        app,
+        app.path()
+            .app_local_data_dir()
+            .ok()
+            .map(|directory| directory.join("telemetry")),
+        Some(
+            std::env::var("COPILOTKIT_TELEMETRY_URL")
+                .unwrap_or_else(|_| "https://telemetry.copilotkit.ai/ingest".into()),
+        ),
+        if shared {
+            telemetry::EnvOverride::Process
+        } else {
+            telemetry::EnvOverride::Disabled
+        },
+    );
+}
+
+/// The emitter opened in `data_dir`, sending to `endpoint`, knowing whether setup already ended
+/// with a connection, then this launch's first screen (`first_screen`, by the same reading).
+fn open_then_launch<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    data_dir: Option<std::path::PathBuf>,
+    endpoint: Option<String>,
+    env_override: telemetry::EnvOverride,
+) {
+    // Read before the state is opened: a setup session the last run left open is then closed, or
+    // said abandoned, in the one write that opens it.
+    let setup_ended = crate::desktop_connected::setup_ended_with_connection(app);
     let initialized = (|| {
         let context = context(&app.package_info().version.to_string())?;
-        let emitter = telemetry::Telemetry::open_with_env(
-            app.path().app_local_data_dir().ok()?.join("telemetry"),
+        let emitter = telemetry::Telemetry::open_with_setup(
+            data_dir?,
             context,
             telemetry::Config {
                 enabled: true,
-                endpoint: Some(
-                    std::env::var("COPILOTKIT_TELEMETRY_URL")
-                        .unwrap_or_else(|_| "https://telemetry.copilotkit.ai/ingest".into()),
-                ),
+                endpoint,
                 max_queue: 256,
             },
-            if shared {
-                telemetry::EnvOverride::Process
-            } else {
-                telemetry::EnvOverride::Disabled
-            },
+            env_override,
+            setup_ended,
         )
         .ok()?;
         app.manage(DesktopTelemetry::new(emitter));
@@ -157,12 +186,44 @@ pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         log::warn!("[telemetry] local setup telemetry could not initialize");
         return;
     }
-    record(
+    // The same reading of the choice that opened the state: one decision for the launch.
+    first_screen(app, setup_ended);
+}
+
+/// `initialize` as the app runs it, sharing, in `data_dir` and sending nowhere: for tests of a
+/// launch.
+#[cfg(test)]
+pub(crate) fn initialize_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    data_dir: std::path::PathBuf,
+) {
+    open_then_launch(app, Some(data_dir), None, telemetry::EnvOverride::Enabled);
+}
+
+/**
+The first screen viewed when OpenBot (Self-Contained) is chosen once connected
+(`desktop_connected::use_this_computer`), before the window has shown anything, as a launch views
+it (`open_then_launch`, through `first_screen`). Once setup ended with a connection to an OpenBot
+that runs elsewhere (`desktop_connected::setup_ended_with_connection`), that view starts no setup
+session, so a launch that opens that OpenBot, or shows the first screen to sign in again, and is
+then quit is not `setup_abandoned`. `use_this_computer` calls it once the choice is this computer,
+so there it starts a setup, and a quit before the window shows anything abandons it.
+*/
+pub fn launched<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    first_screen(
         app,
-        telemetry::EventData::StepViewed {
-            step: telemetry::Step::Welcome,
-        },
+        crate::desktop_connected::setup_ended_with_connection(app),
     );
+}
+
+/// `launched`, with whether setup already ended as already read.
+fn first_screen<R: tauri::Runtime>(app: &tauri::AppHandle<R>, setup_ended: bool) {
+    let step = telemetry::Step::Welcome;
+    if setup_ended {
+        record_step_after_setup(app, step);
+    } else {
+        record(app, telemetry::EventData::StepViewed { step });
+    }
 }
 
 fn context(version: &str) -> Option<telemetry::Context> {
@@ -245,6 +306,41 @@ pub fn usage_data_now() -> UsageData {
         shared: !off_by_environment && !usage_data::off(),
         off_by_environment,
     }
+}
+
+/**
+This installation's usage-data id, as OpenBot Cloud is told it (`recordDesktopInstallation`), while
+the person shares usage data (`usage_data_now`: Settings' switch, and no environment opt-out); None
+otherwise. It is the id the desktop's own events are sent under as their `deployment_id`
+(`telemetry::Telemetry::install_id`), so what the installation did before a sign-in joins what the
+person does after it.
+
+Settings is read again once the id is in hand: turning sharing off marks it off before the emitter
+forgets the id (`set_usage_data_in`), and from that moment there is no id to give. Only a random
+(version 4) UUID is given, in lower case, as the operation takes it; the emitter has never made any
+other kind, and one read back from an older file that is not one is not sent.
+*/
+pub fn installation_id<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    if !usage_data_now().shared {
+        return None;
+    }
+    let id = app.try_state::<DesktopTelemetry>()?.emitter.install_id()?;
+    if !usage_data_now().shared {
+        return None;
+    }
+    as_installation_id(&id)
+}
+
+/// `id` as the operation takes it, or None: a random (version 4) UUID of the standard (RFC 4122)
+/// variant, which is what the spec's pattern and the page's check accept, given in lower case with
+/// hyphens. Anything else (another version or variant, the nil UUID, braces, a URN, spaces) is None.
+fn as_installation_id(id: &str) -> Option<String> {
+    let parsed = uuid::Uuid::try_parse(id).ok()?;
+    let hyphenated = parsed.hyphenated().to_string();
+    (parsed.get_version_num() == 4
+        && parsed.get_variant() == uuid::Variant::RFC4122
+        && hyphenated.eq_ignore_ascii_case(id))
+    .then_some(hyphenated)
 }
 
 /// Turn sharing on or off from Settings. Kept for the next launch, and applied at once to the
@@ -517,10 +613,38 @@ fn link_account_unlocked(
 }
 
 pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::EventData) {
+    saved_then_sent(app, |emitter| emitter.record(event));
+}
+
+/// Setup ended with a connection the app now keeps (`desktop_connected::keep`): the open setup
+/// session closes without a `setup_abandoned` (`Telemetry::end_setup_session`).
+pub fn setup_ended<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(state) = app.try_state::<DesktopTelemetry>() else {
         return;
     };
-    if state.emitter.record(event).is_err() {
+    if state.emitter.end_setup_session().is_err() {
+        log::warn!("[telemetry] the setup session could not be closed");
+    }
+}
+
+/// A setup step shown again once setup ended with a connection
+/// (`Telemetry::record_step_after_setup`).
+pub fn record_step_after_setup<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    step: telemetry::Step,
+) {
+    saved_then_sent(app, |emitter| emitter.record_step_after_setup(step));
+}
+
+/// An event saved by `save`, then sent in the background.
+fn saved_then_sent<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    save: impl FnOnce(&telemetry::Telemetry) -> telemetry::Result<()>,
+) {
+    let Some(state) = app.try_state::<DesktopTelemetry>() else {
+        return;
+    };
+    if save(&state.emitter).is_err() {
         log::warn!("[telemetry] setup event could not be saved");
         return;
     }
@@ -613,9 +737,9 @@ pub fn setup_failed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, failure: Setup
     state.failures.fetch_add(1, Ordering::SeqCst);
     let step = state
         .emitter
-        .snapshot()
+        .last_step_shown()
         .ok()
-        .and_then(|state| state.last_step)
+        .flatten()
         .unwrap_or(telemetry::Step::Install);
     record(app, failure.event(step));
 }
@@ -1529,6 +1653,104 @@ mod tests {
         );
         link_account_background(&handle);
         assert!(cli.calls().starts_with("telemetry link --installation-id "));
+    }
+
+    /// Only what the operation's pattern takes is given (`installationId` in the spec, and the page's
+    /// check in app/src/lib/auth/window-session.ts): a version 4 UUID of the standard variant,
+    /// hyphenated, given in lower case. Nothing else is turned into one.
+    #[test]
+    fn only_an_id_the_operation_takes_is_given() {
+        let given = "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88";
+        assert_eq!(as_installation_id(given).as_deref(), Some(given));
+        assert_eq!(
+            as_installation_id("3F2C9A64-8E1B-4C7D-9A35-0B6E2D4F1C88").as_deref(),
+            Some(given)
+        );
+        for refused in [
+            // the variant: Microsoft's (c), NCS (7) and the future's (e), not RFC 4122's (8, 9, a, b)
+            "3f2c9a64-8e1b-4c7d-ca35-0b6e2d4f1c88",
+            "3f2c9a64-8e1b-4c7d-7a35-0b6e2d4f1c88",
+            "3f2c9a64-8e1b-4c7d-ea35-0b6e2d4f1c88",
+            // other versions, and the nil and max UUIDs
+            "3f2c9a64-8e1b-1c7d-9a35-0b6e2d4f1c88",
+            "018f2c9a-648e-7b4c-9a35-0b6e2d4f1c88",
+            "00000000-0000-0000-0000-000000000000",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff",
+            // the same UUID spelled any other way
+            "3f2c9a648e1b4c7d9a350b6e2d4f1c88",
+            "{3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88}",
+            "urn:uuid:3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88",
+            " 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88",
+            "3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88\n",
+            "",
+            "not an id",
+        ] {
+            assert_eq!(as_installation_id(refused), None, "{refused:?}");
+        }
+    }
+
+    /**
+    OpenBot Cloud is told this installation's id only while the person shares usage data: Settings'
+    switch on and neither environment opt-out set. Then it is the emitter's own id, which every
+    desktop event is sent under as `deployment_id`, as a lower-case random (version 4) UUID. Off
+    either way, or with no id yet, there is nothing to give.
+    */
+    #[test]
+    fn the_installation_id_is_given_only_while_sharing_usage_data() {
+        if crate::test_support::isolated_process(
+            "desktop_telemetry::tests::the_installation_id_is_given_only_while_sharing_usage_data",
+        ) {
+            return;
+        }
+        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
+        std::env::remove_var("DO_NOT_TRACK");
+        usage_data::set_off(false);
+        let app = tauri::test::mock_builder()
+            .manage(DesktopTelemetry::for_tests(
+                temp_root("installation-id-sharing"),
+                true,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let state = app.state::<DesktopTelemetry>();
+
+        // Sharing: the emitter's own id, a lower-case version 4 UUID.
+        let id = installation_id(app.handle()).expect("sharing gives the id");
+        assert_eq!(Some(&id), state.emitter.install_id().as_ref());
+        assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version_num(), 4);
+        assert_eq!(id, id.to_ascii_lowercase());
+
+        // Settings' switch off: none, from the moment it is marked off.
+        usage_data::set_off(true);
+        assert_eq!(installation_id(app.handle()), None);
+        usage_data::set_off(false);
+        assert_eq!(installation_id(app.handle()), Some(id.clone()));
+
+        // Either environment opt-out: none, whatever Settings says.
+        for variable in ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"] {
+            std::env::set_var(variable, "1");
+            assert_eq!(installation_id(app.handle()), None, "{variable}");
+            std::env::remove_var(variable);
+        }
+        assert_eq!(installation_id(app.handle()), Some(id));
+
+        // An emitter with no id yet (not sharing when it opened), or no emitter at all: none.
+        let not_sharing = tauri::test::mock_builder()
+            .manage(DesktopTelemetry::for_tests(
+                temp_root("installation-id-not-sharing"),
+                false,
+            ))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert_eq!(
+            not_sharing.state::<DesktopTelemetry>().emitter.install_id(),
+            None
+        );
+        assert_eq!(installation_id(not_sharing.handle()), None);
+        let without = tauri::test::mock_builder()
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert_eq!(installation_id(without.handle()), None);
     }
 
     /// The environment opt-out wins: Settings cannot turn sharing on over it.
@@ -2540,6 +2762,7 @@ mod tests {
             ("anthropic", "api_key"),
             ("google", "oauth"),
             ("xai", "oauth"),
+            ("cloudflare", "oauth"),
             ("compatible", "api_key"),
             ("compatible", "none"),
             ("none", "none"),

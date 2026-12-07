@@ -10,6 +10,7 @@ import {
 import { useBotLook } from "@/components/agents/bot-look";
 import {
   ChatTranscript,
+  type OlderMessages,
   skillLabels,
 } from "@/components/channels/chat-transcript";
 import {
@@ -39,6 +40,8 @@ import { newId } from "../../lib/new-id";
 
 /** How soon a drain the Bot was still too busy for goes again. Nothing is sent while it waits. */
 export const STILL_WORKING_RETRY_MS = 500;
+/** The longest a waiting message goes between tries, however long the Bot stays busy. */
+export const STILL_WORKING_RETRY_MAX_MS = 4_000;
 
 export function ConversationView({
   messages,
@@ -63,11 +66,14 @@ export function ConversationView({
   stoppedDismissed,
   onDismissStopped,
   working,
+  reconnecting = false,
   stoppable,
   queueWhileBusy = false,
+  freeToSend,
   restoring = false,
   readOnly = false,
   kept = false,
+  older,
   intro,
   starterSuggestions,
   onSubmit,
@@ -143,6 +149,8 @@ export function ConversationView({
   onDismissStopped?: () => void;
   /** Work the conversation waits on that is not this tab's run. Drawn at the end of the transcript. */
   working?: ReactNode;
+  /** The Bot is waiting to reconnect to its model; see the transcript's `reconnecting`. */
+  reconnecting?: boolean;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
@@ -162,6 +170,13 @@ export function ConversationView({
    * moving it onto this composer or asking for it upstream, and neither is a queue.
    */
   queueWhileBusy?: boolean;
+  /**
+   * Whether the conversation is free for the next message, asked before what is queued goes:
+   * `true` or `false` when the answer is known here, a promise when the server has to be asked
+   * (after a Stop, while the stopped run may still be going there). Answered `false`, the queue
+   * stays as it is, on screen with Remove, and is tried again shortly. Without it, it goes.
+   */
+  freeToSend?: () => boolean | Promise<boolean>;
   /** History has been asked for and has not arrived. Drawn as placeholder rows; see `ChatTranscript`. */
   restoring?: boolean;
   /**
@@ -174,6 +189,8 @@ export function ConversationView({
    * is read again (`lib/copilot/kept-transcripts.ts`). They do not slide in; see `ChatTranscript`.
    */
   kept?: boolean;
+  /** Older messages of a long conversation still to read as the person scrolls back; see `ChatTranscript`. */
+  older?: OlderMessages;
   /**
    * The top of the conversation, drawn above the first message and scrolled away with it. Only
    * where Bots are orbs (`useBotLook`); elsewhere the transcript starts at its first message.
@@ -370,6 +387,27 @@ export function ConversationView({
    * server, so it is not held back: it goes again on this tick, until the Bot is free.
    */
   const [busyRetry, setBusyRetry] = useState(0);
+  /**
+   * How many tries in a row the Bot was too busy for. Each one waits twice as long as the last, up
+   * to `STILL_WORKING_RETRY_MAX_MS`: a try may ask the server whether a run is still going, and a
+   * run the server is still letting go of can take a while. Back to none once a send goes.
+   */
+  const busyTries = useRef(0);
+  /**
+   * Not before this, the next try: the turn that was refused ending must not send again at once,
+   * which went round as fast as the server answered. `busyRetry` brings the drain back then.
+   */
+  const tryNotBefore = useRef(0);
+  const tryAgainSoon = useCallback(() => {
+    const wait = Math.min(
+      STILL_WORKING_RETRY_MS * 2 ** busyTries.current,
+      STILL_WORKING_RETRY_MAX_MS,
+    );
+    busyTries.current += 1;
+    // A few milliseconds short, so the timer that brings the drain back is never turned away.
+    tryNotBefore.current = Date.now() + wait - 10;
+    setTimeout(() => setBusyRetry((tick) => tick + 1), wait);
+  }, []);
   const restoreFailedRun = useCallback(
     (messages: readonly QueuedMessage[], error?: unknown) => {
       if (messages.length === 0) {
@@ -380,19 +418,24 @@ export function ConversationView({
       // true by the moment the queue is non-empty again rather than one statement later.
       heldBack.current = !stillWorking;
       apply({ messages, type: "restore" });
-      if (stillWorking)
-        setTimeout(
-          () => setBusyRetry((tick) => tick + 1),
-          STILL_WORKING_RETRY_MS,
-        );
+      if (stillWorking) tryAgainSoon();
     },
-    [apply],
+    [apply, tryAgainSoon],
   );
+  /** Read through a ref, so a caller's inline function does not re-run the drain effect. */
+  const freeToSendRef = useRef(freeToSend);
+  freeToSendRef.current = freeToSend;
+  /** A drain asking `freeToSend` and not answered yet: one ask at a time. */
+  const askingFree = useRef(false);
+  /** `inFlight` and `disabled` as of now, for a drain that goes once the server has answered. */
+  const nowIdle = useRef(true);
+  nowIdle.current = !(pending || running) && !disabled;
 
   const start = async (draft: ComposerDraft) => {
     setRunning(true);
     try {
       await onSubmit(draft);
+      busyTries.current = 0;
     } finally {
       setRunning(false);
     }
@@ -407,16 +450,49 @@ export function ConversationView({
    */
   const submit = useCallback(
     (draft: ComposerDraft, whileBusy: boolean) => {
+      const id = newId();
       const next = apply({
         busy: whileBusy,
         draft,
-        id: newId(),
+        id,
         type: "submit",
       });
       if (!next.run) {
         return undefined;
       }
-      const started = startRef.current(next.run);
+      const run = next.run;
+      const started = startRef.current(run);
+      /*
+       * A SEND THE BOT WAS STILL TOO BUSY FOR IS PARKED, NOT HANDED BACK. Nothing was sent: the Bot
+       * still had the turn here, or the server still had a run going. The words wait as queued,
+       * with Remove, and go by themselves once the Bot is free. Handed back to the box, they waited
+       * for the person to send them again, which no other assistant asks of anybody.
+       *
+       * With the queue they joined, in the order they were typed. The live draft carries what of
+       * its files the join kept.
+       */
+      const live: QueuedMessage = {
+        attachments: draft.attachments.filter((attachment) =>
+          run.attachments.includes(attachment),
+        ),
+        commandIds: [...draft.commandIds],
+        id,
+        text: draft.text,
+      };
+      const parkWhenBusy = started.catch((error: unknown) => {
+        if (!(error instanceof StillWorkingError)) throw error;
+        restoreFailedRun(
+          [
+            ...next.restoreIfRunFails,
+            ...(live.text.trim() ||
+            live.commandIds.length > 0 ||
+            live.attachments.length > 0
+              ? [live]
+              : []),
+          ],
+          error,
+        );
+      });
       /*
        * A SEND THAT TOOK THE QUEUE WITH IT AND THEN FAILED LEAVES THE PARKED HALF HELD BY NOBODY,
        * which is the same shape the drain effect below answers, and with the same line.
@@ -431,18 +507,20 @@ export function ConversationView({
        * on the transition that emptied it. Restoring the composer's own as well would queue a
        * second copy of the words that are back in somebody's box.
        *
-       * `started` IS WHAT GOES BACK TO THE COMPOSER, not the promise this `catch` derives from it.
-       * The composer needs the rejection to restore the words, so the failure must still be its to
-       * handle; the derived promise exists only to hang the restore off, is settled by the `catch`
-       * itself, and is deliberately dropped.
+       * `parkWhenBusy` IS WHAT GOES BACK TO THE COMPOSER. It rejects as `started` does for every
+       * failure but a busy one, so the composer still restores the words of a send that failed; a
+       * busy one is parked above and resolves, so the box stays clear. The promise below exists
+       * only to hang the restore off, is settled by its own `catch`, and is deliberately dropped.
        */
       if (next.restoreIfRunFails.length > 0) {
         const carried = next.restoreIfRunFails;
         void started.catch((error: unknown) => {
+          // Parked whole with the live draft, above.
+          if (error instanceof StillWorkingError) return;
           restoreFailedRun(carried, error);
         });
       }
-      return started;
+      return parkWhenBusy;
     },
     [apply, restoreFailedRun],
   );
@@ -540,6 +618,44 @@ export function ConversationView({
         };
 
   /**
+   * "MAKE THIS AN ARTIFACT" IS THE PERSON ASKING, SENT AS A MESSAGE TYPED HERE IS.
+   *
+   * The ask goes to the Bot as an ordinary message from the person, which any Bot answers by making
+   * the artifact with the `artifact_create` it already holds: a Bot connected over plain AG-UI gets
+   * exactly what a built-in one does. Like Carry on, it goes at once while the conversation is free
+   * and waits as queued while a turn is in flight. Pressed again while the same ask is waiting or
+   * still being sent, it does nothing, so two presses never become two artifacts.
+   */
+  const [artifactAskSending, setArtifactAskSending] = useState<string | null>(
+    null,
+  );
+  const pressMakeArtifact = (ask: string) => {
+    if (artifactAskSending === ask) return;
+    if (queuedRef.current.some((message) => message.text === ask)) return;
+    if (stopIfNeedsCard()) return;
+    const started = submit(
+      {
+        agentId: null,
+        attachments: [],
+        commandIds: [],
+        isEmpty: false,
+        text: ask,
+      },
+      inFlight,
+    );
+    if (!started) return;
+    setArtifactAskSending(ask);
+    void started
+      .catch((error: unknown) => {
+        restoreFailedRun(
+          [{ attachments: [], commandIds: [], id: newId(), text: ask }],
+          error,
+        );
+      })
+      .finally(() => setArtifactAskSending(null));
+  };
+
+  /**
    * The turn ended. Whatever was waiting for it goes now, as one message.
    *
    * KEYED ON THE TURN BEING OVER AND NOT ON HOW IT ENDED, which is what makes Stop useful rather
@@ -575,7 +691,37 @@ export function ConversationView({
       heldBack.current = false;
       return;
     }
-    if (disabled || heldBack.current || queuedRef.current.length === 0) {
+    if (
+      disabled ||
+      heldBack.current ||
+      askingFree.current ||
+      queuedRef.current.length === 0 ||
+      Date.now() < tryNotBefore.current
+    ) {
+      return;
+    }
+    /*
+     * ASKED BEFORE IT GOES, AND WHILE IT IS ASKED THE QUEUE STAYS ON SCREEN. A drain the server
+     * then refused would take the messages out of the queue, draw them as sent for as long as the
+     * refusal took, and put them back. Asked first, they stay where they are, with Remove, until the
+     * conversation is free.
+     */
+    const free = freeToSendRef.current?.() ?? true;
+    if (free === false) {
+      tryAgainSoon();
+      return;
+    }
+    if (free !== true) {
+      askingFree.current = true;
+      void free
+        .catch(() => true)
+        .then((answer) => {
+          askingFree.current = false;
+          if (answer) {
+            // Asked and free: the next look goes without asking (`freeToSend` answers `true`).
+            if (nowIdle.current) setBusyRetry((tick) => tick + 1);
+          } else tryAgainSoon();
+        });
       return;
     }
     const next = apply({ type: "settle" });
@@ -617,7 +763,7 @@ export function ConversationView({
        */
       restoreFailedRun(carried, error);
     });
-  }, [apply, disabled, inFlight, restoreFailedRun, busyRetry]);
+  }, [apply, disabled, inFlight, restoreFailedRun, tryAgainSoon, busyRetry]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -644,15 +790,18 @@ export function ConversationView({
           restoring={restoring}
           readOnly={readOnly}
           kept={kept}
+          older={older}
           {...(stopped ? { stopped } : {})}
           {...(refusals ? { refusals } : {})}
           {...((stopped || refusals) && stoppedNotice ? { stoppedNotice } : {})}
           {...(stopped && pressCarryOn && !disabled
             ? { onCarryOn: pressCarryOn }
             : {})}
+          {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
           working={working}
+          reconnecting={reconnecting}
         />
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}

@@ -257,7 +257,11 @@ function TeamModelsDialog({
                 value={search}
               />
               {rows.length === 0 ? (
-                <PageEmpty icon={IconSearch} title="No matches" />
+                <PageEmpty icon={IconSearch} title="No matches">
+                  {needle
+                    ? `No model matches "${search.trim()}". Clear the search to see them all.`
+                    : null}
+                </PageEmpty>
               ) : (
                 <div className="flex flex-col gap-px">
                   {rows.map((model) => (
@@ -279,9 +283,7 @@ function TeamModelsDialog({
                           />
                         )}
                       </ItemMedia>
-                      <ItemContent
-                        className={model.withdrawn ? "opacity-60" : undefined}
-                      >
+                      <ItemContent>
                         <ItemTitle>{model.label}</ItemTitle>
                         {/* By its name, as the Allowed models dialog lists it: the id is nobody's to read. */}
                         {model.withdrawn ? (

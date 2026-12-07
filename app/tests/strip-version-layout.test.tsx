@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Page, Request } from "playwright-core";
 import {
   alerts,
@@ -13,6 +13,7 @@ import {
   stop,
   style,
 } from "./organization-notices-browser";
+import { test } from "./renderer-crash";
 
 /**
  * On OpenBot Cloud the release the server runs is on screen on every page, under the strip's avatar,
@@ -209,7 +210,7 @@ describe.skipIf(!asked)("the version on the strip", () => {
               cut: false,
               inside: true,
               underAvatar: true,
-              fontSize: "10px",
+              fontSize: "12px",
             });
             if (!("lines" in sits)) throw new Error("no version on the strip");
             expect(sits.centred).toBeLessThanOrEqual(1);

@@ -5,9 +5,11 @@ import type { AccountDeletionBlocker } from "./accountDeletionBlocker";
 import type { Problem } from "./problem";
 
 /**
- * A refused account deletion: the shared problem details, with the organizations that block it (ACCOUNT_DELETION_BLOCKED).
+ * A refused account deletion: the shared problem details, with the organizations that block it (ACCOUNT_DELETION_BLOCKED), or the receipt of a deletion another request is finishing (ACCOUNT_DELETION_UNDER_WAY).
  */
 export type AccountDeletionProblem = Problem & {
   /** The organizations to deal with first, as getAccountDeletion lists them. */
   blockers?: AccountDeletionBlocker[];
+  /** The receipt of the deletion under way, read with getAccountDeletionReceipt, which needs no sign-in once the account is gone. */
+  receiptId?: string;
 };

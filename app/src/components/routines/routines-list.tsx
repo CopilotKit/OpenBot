@@ -84,7 +84,7 @@ function RoutineItem({
       }
       size="sm"
     >
-      <ItemContent className={routine.enabled ? "" : "opacity-60"}>
+      <ItemContent>
         {/* The clamp is on the words: on the title itself it undid the gap before the kind label. */}
         <ItemTitle>
           <span className="line-clamp-2">{routine.title ?? does}</span>
@@ -184,7 +184,7 @@ function GoalItem({
       }
       size="sm"
     >
-      <ItemContent className={goal.status === "active" ? "" : "opacity-60"}>
+      <ItemContent>
         <ItemTitle>
           {goal.title}
           <span className="font-normal text-muted-foreground text-xs">

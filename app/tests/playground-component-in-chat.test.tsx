@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { BOT, INVOICE, PAYROLL } from "./playground-component-in-chat.data";
 import { still } from "./page-still";
+import { BOT, INVOICE, PAYROLL } from "./playground-component-in-chat.data";
+import { test } from "./renderer-crash";
 
 /**
  * A component published in the Playground is drawn when its Bot calls it in a conversation, and one

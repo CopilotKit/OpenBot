@@ -37,14 +37,19 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  forbidRules,
+  hasTemplate,
   RULE_ATTRIBUTES,
   RULE_TEMPLATES,
   type RuleTemplate,
+  ruleIs,
+  ruleOnItsOwn,
+  textInput,
+  withRuleAdded,
 } from "@/lib/boundaries/rules";
 import { isComposing } from "@/lib/composing";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
 import {
-  type ActionPolicy,
   actionPolicyQueryOptions,
   policyDryRunQueryOptions,
 } from "@/lib/computers/queries";
@@ -70,7 +75,9 @@ type Start = RuleTemplate | "describe" | "custom";
  *
  * A template fills the form rather than adding itself, so its name, its cost and the rule it is
  * made of are all read before it applies to every Bot. A description does the same: the model's rule
- * lands in the CEL field beside an independent reading of it, and only Add rule saves it. What the
+ * lands in the rule field, in Cedar, beside an independent reading of it, and only Add rule saves it,
+ * with the sentence it was written from. A rule typed by hand in CEL is still taken, and OpenBot
+ * moves it to Cedar when it is saved. What the
  * rule would have stopped is worked out as it is written, over a Bot's computer actions and its app
  * calls alike, so its reach is on screen before Add rule rather than behind a button somebody may
  * never press.
@@ -95,7 +102,10 @@ function NewRulePage() {
 
   const policy = stored.data;
   const trimmed = rule.trim();
-  const duplicate = Boolean(policy?.deny.includes(trimmed));
+  /** Whether a rule written as `text` is already in place, in either language. */
+  const inPlace = (text: string) =>
+    Boolean(policy && forbidRules(policy).some((one) => ruleIs(one, text)));
+  const duplicate = Boolean(trimmed) && inPlace(trimmed);
   /*
    * The model's rule, unedited, that the compiler refused. Its error is already under the rule, from
    * the writing, so it is neither replayed nor offered to Add rule.
@@ -127,14 +137,12 @@ function NewRulePage() {
    * password fields "would have stopped" the Salesforce writes the rule before it now stops. The
    * labels are left out too: nothing evaluates them, and a renamed rule needs no new answer.
    */
-  const candidate: ActionPolicy | null =
-    policy && settled && !policy.deny.includes(settled) && !broken
-      ? { mode: policy.mode, deny: [settled], allow: ["true"] }
+  const candidate =
+    policy && settled && !inPlace(settled) && !broken
+      ? ruleOnItsOwn(policy.mode, settled)
       : null;
   const preview = useQuery({
-    ...policyDryRunQueryOptions(
-      candidate ?? { mode: "enforce", deny: [], allow: [] },
-    ),
+    ...policyDryRunQueryOptions(candidate ?? { mode: "enforce", rules: [] }),
     enabled: candidate !== null,
     // The last answer stays up while the next loads, so the list does not blink between keystrokes.
     placeholderData: keepPreviousData,
@@ -156,7 +164,7 @@ function NewRulePage() {
     }
   };
 
-  /* The model's rule goes into the CEL field, where the preview picks it up as it would any rule. */
+  /* The model's rule goes into the rule field, where the preview picks it up as it would any rule. */
   const takeWritten = (next: WrittenRule) => {
     setWritten(next);
     setRule(next.rule);
@@ -178,17 +186,20 @@ function NewRulePage() {
   const add = () => {
     if (!policy || !ready) return;
     setProblem(null);
+    // The sentence the rule was written from, while the rule is still what was written.
+    const english =
+      written && written.rule.trim() === trimmed ? written.text : null;
+    const describedAs = description.trim();
     savePolicy.mutate(
       {
-        ...policy,
-        deny: [...policy.deny, trimmed],
-        labels: {
-          ...policy.labels,
-          [trimmed]: { name: name.trim(), description: description.trim() },
-        },
-        ...(written
-          ? { authoring: { source: "english" as const, text: written.text } }
-          : {}),
+        ...withRuleAdded(policy, {
+          effect: "forbid",
+          ...textInput(trimmed),
+          name: name.trim(),
+          ...(describedAs ? { description: describedAs } : {}),
+          ...(english ? { english } : {}),
+        }),
+        ...(english ? { authoring: { source: "english", text: english } } : {}),
       },
       {
         onError: (thrown: Error) => setProblem(thrown),
@@ -220,9 +231,8 @@ function NewRulePage() {
             const template =
               custom || describe ? null : (option.value as RuleTemplate);
             const selected = chosen === option.value;
-            const taken = template
-              ? policy?.deny.includes(template.rule)
-              : false;
+            const taken =
+              template && policy ? hasTemplate(policy, template) : false;
             return (
               <div key={option.key}>
                 <Item
@@ -246,7 +256,7 @@ function NewRulePage() {
                           : template.description
                         : describe
                           ? "Say what no Bot may do, and your model writes the rule."
-                          : "Describe the action yourself, in CEL."}
+                          : "Write the rule yourself, in Cedar."}
                     </ItemDescription>
                   </ItemContent>
                   {selected ? (
@@ -329,7 +339,7 @@ function NewRulePage() {
                 <Field>
                   <FieldLabel htmlFor="rule-expression">Rule</FieldLabel>
                   <FieldDescription>
-                    Written in CEL. OpenBot checks the rule before it's added,
+                    Written in Cedar. OpenBot checks the rule before it's added,
                     so a typo can't stop every action.
                   </FieldDescription>
                   <Textarea
@@ -338,7 +348,9 @@ function NewRulePage() {
                     className="min-h-20 font-mono text-xs"
                     id="rule-expression"
                     onChange={(event) => setRule(event.target.value)}
-                    placeholder='tool.name == "computer_click" && contains(element.name, "delete")'
+                    placeholder={
+                      'forbid (principal, action == OpenBot::Action::"activate", resource)\nwhen { context.element.name like "*delete*" };'
+                    }
                     spellCheck={false}
                     value={rule}
                   />
@@ -387,22 +399,32 @@ function RuleReference() {
       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
         What a rule can check
       </summary>
-      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+      {/*
+       * A name over its meaning on a phone, beside it from `sm` up: the Cedar names are long, and in
+       * two columns at a phone's width the meanings ran past the card's edge.
+       */}
+      <dl className="mt-3 grid grid-cols-1 gap-y-2 sm:grid-cols-[auto_1fr] sm:gap-x-4">
         {RULE_ATTRIBUTES.map((attribute) => (
-          <div className="contents" key={attribute.name}>
+          <div
+            className="flex min-w-0 flex-col gap-0.5 sm:contents"
+            key={attribute.name}
+          >
             <dt>
               <code className="font-mono text-xs">{attribute.name}</code>
             </dt>
-            <dd className="text-muted-foreground">{attribute.meaning}</dd>
+            <dd className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+              {attribute.meaning}
+            </dd>
           </div>
         ))}
       </dl>
       <p className="mt-3 text-muted-foreground">
-        A rule that names something an action doesn't have, such as{" "}
-        <code className="font-mono text-xs">key</code> on a click, counts as a
-        match. Name the tool first so the rest is only checked where it applies:{" "}
+        OpenBot compares text in lower case, so write the words in a rule in
+        lower case. <code className="font-mono text-xs">like</code> matches part
+        of a value, with <code className="font-mono text-xs">*</code> for
+        anything:{" "}
         <code className="font-mono text-xs">
-          tool.name == "computer_key" && key == "Enter"
+          context.page.host like "*.example.com"
         </code>
         .
       </p>

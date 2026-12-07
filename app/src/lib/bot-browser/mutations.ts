@@ -17,6 +17,7 @@ import {
   type NarrationPost,
   sendNarrationWith,
 } from "@/lib/browser/mutations";
+import { inBackground } from "@/lib/in-background";
 import { botBrowserKeys } from "./queries";
 
 /*
@@ -31,6 +32,21 @@ function invalidateBotBrowser(queryClient: QueryClient, botId: string) {
   return queryClient.invalidateQueries({
     queryKey: botBrowserKeys.state(botId),
   });
+}
+
+/**
+ * Every write here answers with the Bot's browser after it, as its read answers it: drawn at once,
+ * and read again behind the screen rather than waited for. The read is polled every second, so one
+ * already on its way, asked before the write, is dropped first: it would draw the browser as it was.
+ */
+async function answered(
+  queryClient: QueryClient,
+  botId: string,
+  state: BotBrowserApiState,
+) {
+  await queryClient.cancelQueries({ queryKey: botBrowserKeys.state(botId) });
+  queryClient.setQueryData(botBrowserKeys.state(botId), state);
+  inBackground(invalidateBotBrowser(queryClient, botId));
 }
 
 /**
@@ -59,7 +75,7 @@ export function startBotBrowserRecordingMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't start recording. Try again." },
       ),
-    onSuccess: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
   });
 }
 
@@ -81,7 +97,8 @@ export function stopBotBrowserRecordingMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't stop recording. Try again." },
       ),
-    onSettled: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
+    onError: () => inBackground(invalidateBotBrowser(queryClient, botId)),
   });
 }
 
@@ -99,7 +116,7 @@ export function botBrowserTabsMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't change the tabs. Try again." },
       ),
-    onSuccess: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
   });
 }
 
@@ -119,7 +136,7 @@ export function navigateBotBrowserMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't open that page. Try again." },
       ),
-    onSuccess: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
   });
 }
 
@@ -139,7 +156,8 @@ export function clearBotBrowserMutationOptions(
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Couldn't clear the browser. Try again." },
       ),
-    onSettled: () => invalidateBotBrowser(queryClient, botId),
+    onSuccess: (state) => answered(queryClient, botId, state),
+    onError: () => inBackground(invalidateBotBrowser(queryClient, botId)),
   });
 }
 

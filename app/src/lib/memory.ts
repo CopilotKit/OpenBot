@@ -1,4 +1,6 @@
 import {
+  type InfiniteData,
+  infiniteQueryOptions,
   mutationOptions,
   type QueryClient,
   queryOptions,
@@ -23,7 +25,14 @@ import type {
   UpdateMemoryRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
+import { optimistically } from "@/lib/optimistic";
+import {
+  changedList,
+  inEveryList,
+  optimisticallyAcross,
+} from "@/lib/optimistic-lists";
 import { everyPage } from "@/lib/routines/queries";
 
 /** Memory is always the signed-in person's own: the API addresses them as `me`. */
@@ -43,9 +52,63 @@ export const memoryKeys = {
   all: ["memory"] as const,
   sources: ["memory", "sources"] as const,
   available: (id: string) => ["memory", "available", id] as const,
+  /** The Memory page's list, a page at a time, for what was typed in its search ("" for none). */
+  pages: (search: string) => ["memory", "pages", search] as const,
+  /** Every search's paged list: what each `pages` key starts with. */
+  everyPage: ["memory", "pages"] as const,
 };
 
-/** Every memory the person's Bots hold about them, read to the end of the list. */
+/** How many memories the Memory page reads at a time. */
+export const MEMORY_PAGE = 50;
+
+/** The longest search the server takes (the spec's `search`, maxLength 200). */
+export const MEMORY_SEARCH_MAX = 200;
+
+/** One page of the Memory page's list, as the server answers it. */
+export type MemoryPage = {
+  memories: MemoryRecord[];
+  nextCursor: string | null;
+};
+
+/**
+ * The Memory page's list, a page at a time: the first page as soon as it is read, and the next when
+ * the page asks for it (`fetchNextPage`). With `search`, only the memories holding it, found by the
+ * server among all of them, not just the ones already read. A page can come back with none and still
+ * have more after it; only a null cursor ends the list. A cursor the server hands back unchanged ends
+ * it too, so a server that never moves on can't keep the page reading.
+ *
+ * Read again on the server's word that memory changed (`hinted`), every page read so far, so a
+ * memory forgotten, edited or paused anywhere shows here as it now is.
+ */
+export const memoryPagesQueryOptions = (search = "") =>
+  infiniteQueryOptions({
+    queryKey: memoryKeys.pages(search),
+    initialPageParam: "",
+    queryFn: async ({ pageParam, signal }): Promise<MemoryPage> => {
+      const page = await listMemories(
+        organizationId(),
+        ME,
+        {
+          limit: MEMORY_PAGE,
+          ...(search ? { search } : {}),
+          ...(pageParam ? { cursor: pageParam } : {}),
+        },
+        { signal, fallback: "Could not load memory" },
+      );
+      return { memories: page.memories, nextCursor: page.nextCursor };
+    },
+    getNextPageParam: (page: MemoryPage, _pages, pageParam: string) =>
+      page.nextCursor && page.nextCursor !== pageParam
+        ? page.nextCursor
+        : undefined,
+    ...hinted("memory"),
+  });
+
+/**
+ * Every memory the person's Bots hold about them, read to the end of the list. For a reader that
+ * needs one memory wherever it is in the list (a memory card in a conversation). The Memory page
+ * reads a page at a time (`memoryPagesQueryOptions`).
+ */
 export const memoriesQueryOptions = () =>
   queryOptions({
     queryKey: memoryKeys.all,
@@ -162,42 +225,189 @@ export async function memorySourceAction(
     );
 }
 
-const settleMemory = (queryClient: QueryClient) => () =>
-  queryClient.invalidateQueries({ queryKey: memoryKeys.all });
+/** Everything about memory, read again behind the screen: the write does not wait for it. */
+const refreshMemory = (queryClient: QueryClient) =>
+  inBackground(queryClient.invalidateQueries({ queryKey: memoryKeys.all }));
 
+/*
+ * A memory is drawn from two kinds of read: the whole list (`memoryKeys.all`, exactly, an array) and
+ * the Memory page's list a page at a time (every search under `memoryKeys.everyPage`, an infinite
+ * query). Every write below draws into both, each in its own shape: a change made to the whole list
+ * alone never reaches the Memory page. Nothing else under `["memory"]` holds memories (the sources
+ * and a Bot's read actions are lists too), so nothing is drawn by the `["memory"]` prefix.
+ */
+
+/** `change` made to the whole list and to each page of every paged list already read. */
+function inMemoryLists(
+  queryClient: QueryClient,
+  change: (memories: MemoryRecord[]) => MemoryRecord[],
+) {
+  queryClient.setQueryData<MemoryRecord[]>(
+    memoryKeys.all,
+    (memories) => memories && change(memories),
+  );
+  inEveryList(queryClient, memoryKeys.everyPage, "memories", change);
+}
+
+/**
+ * One memory as the server answered it, in its place wherever it is listed. A new one is added at
+ * the end of the whole list, and at the top of the Memory page's unsearched list, which is newest
+ * first (a search's list gets it when it is read again, the server deciding whether it matches).
+ */
+function withMemory(queryClient: QueryClient, memory: MemoryRecord) {
+  const listed = (memories: MemoryRecord[]) =>
+    memories.some((entry) => entry.id === memory.id);
+  const fresh = !listed(queryClient.getQueryData(memoryKeys.all) ?? []);
+  inMemoryLists(queryClient, (memories) =>
+    memories.map((entry) => (entry.id === memory.id ? memory : entry)),
+  );
+  queryClient.setQueryData<MemoryRecord[]>(memoryKeys.all, (memories) =>
+    memories && fresh ? [...memories, memory] : memories,
+  );
+  queryClient.setQueryData<InfiniteData<MemoryPage, string>>(
+    memoryKeys.pages(""),
+    (data) => {
+      const [first, ...rest] = data?.pages ?? [];
+      if (!data || !first || data.pages.some((page) => listed(page.memories)))
+        return data;
+      return {
+        ...data,
+        pages: [{ ...first, memories: [memory, ...first.memories] }, ...rest],
+      };
+    },
+  );
+}
+
+/** The new fact in the list from the server's answer, so the dialog closes on it. */
 export const createMemoryMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: createMemory,
-    onSettled: settleMemory(queryClient),
+    onSuccess: (memory) => withMemory(queryClient, memory),
+    onSettled: () => refreshMemory(queryClient),
   });
-export const updateMemoryMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: ({ id, input }: { id: string; input: MemoryChange }) =>
-      updateMemory(id, input),
-    onSettled: settleMemory(queryClient),
+
+type MemoryWrite = { id: string; input: MemoryChange };
+
+/** The list with a switch's pressed value in it. */
+const switched = (
+  memories: MemoryRecord[],
+  { id, input: { enabled } }: MemoryWrite,
+) =>
+  enabled === undefined
+    ? memories
+    : memories.map((memory) =>
+        memory.id === id ? { ...memory, enabled } : memory,
+      );
+
+/**
+ * Change a memory. Whether Bots use it is a switch, drawn in its new place from the frame it is
+ * pressed in, in the whole list and every page of the Memory page's (`optimistically` and
+ * `optimisticallyAcross`), and put back in each with the server's reason when refused. New words and
+ * a confirmation are drawn from the server's answer, when it has saved them.
+ */
+export const updateMemoryMutationOptions = (queryClient: QueryClient) => {
+  const mutationKey = [...memoryKeys.all, "write"];
+  const whole = optimistically<MemoryWrite, MemoryRecord[]>(queryClient, {
+    mutationKey,
+    queryKey: memoryKeys.all,
+    apply: switched,
   });
+  const paged = optimisticallyAcross<MemoryWrite>(queryClient, {
+    mutationKey,
+    queryKey: () => memoryKeys.everyPage,
+    apply: (data, write) =>
+      write.input.enabled === undefined
+        ? undefined
+        : changedList<MemoryRecord>(data, "memories", (memories) =>
+            switched(memories, write),
+          ),
+    // The whole write's own refresh reads everything under `["memory"]` again, pages included.
+    refresh: () => [],
+  });
+  return mutationOptions({
+    mutationKey,
+    mutationFn: ({ id, input }: MemoryWrite) => updateMemory(id, input),
+    onMutate: async (write: MemoryWrite) => {
+      const kept = await whole.onMutate(write);
+      const pages = await paged.onMutate(write);
+      return { before: kept.before, pages: pages.before };
+    },
+    onError: (error, write, kept) => {
+      whole.onError(error, write, kept);
+      paged.onError(error, write, kept && { before: kept.pages });
+    },
+    onSuccess: (memory) => withMemory(queryClient, memory),
+    onSettled: () => whole.onSettled(),
+  });
+};
+
+/**
+ * Forget a memory. It leaves the list once the server has forgotten it: until then Bots still use
+ * it, so its row stays.
+ */
 export const deleteMemoryMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: deleteMemory,
-    onSettled: settleMemory(queryClient),
+    onSuccess: (_answer, id) =>
+      inMemoryLists(queryClient, (memories) =>
+        memories.filter((memory) => memory.id !== id),
+      ),
+    onSettled: () => refreshMemory(queryClient),
   });
 
-/** Opt a Bot in to reading one of its connected apps' actions as a memory source. */
+/** One source as the server answered it, in its place in the list, or added at the end. */
+const withSource = (queryClient: QueryClient, source: MemorySource) =>
+  queryClient.setQueryData<MemorySource[]>(memoryKeys.sources, (sources) =>
+    sources?.some((entry) => entry.id === source.id)
+      ? sources.map((entry) => (entry.id === source.id ? source : entry))
+      : sources && [...sources, source],
+  );
+
+/**
+ * Opt a Bot in to reading one of its connected apps' actions as a memory source. The answer is the
+ * source after its first read, which goes into the list so the dialog closes on it.
+ */
 export const addMemorySourceMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
     mutationFn: addMemorySource,
-    onSuccess: settleMemory(queryClient),
+    onSuccess: (sync) => {
+      withSource(queryClient, sync.source);
+      refreshMemory(queryClient);
+    },
   });
 
-/** Sync, remove, enable or disable one memory source. */
+type SourceAction = {
+  sourceId: string;
+  name: "sync" | "remove" | "enable" | "disable";
+};
+
+/**
+ * Sync, remove, enable or disable one memory source. Turning one on or off is a switch, drawn in its
+ * new place at once (`optimistically`); a removed source leaves the list once the server has removed
+ * it, and a sync's facts arrive with the read that follows it.
+ */
 export const memorySourceActionMutationOptions = (queryClient: QueryClient) =>
   mutationOptions({
-    mutationFn: ({
-      sourceId,
-      name,
-    }: {
-      sourceId: string;
-      name: "sync" | "remove" | "enable" | "disable";
-    }) => memorySourceAction(sourceId, name),
-    onSuccess: settleMemory(queryClient),
+    mutationFn: ({ sourceId, name }: SourceAction) =>
+      memorySourceAction(sourceId, name),
+    ...optimistically<SourceAction, MemorySource[]>(queryClient, {
+      mutationKey: [...memoryKeys.sources, "write"],
+      queryKey: memoryKeys.sources,
+      apply: (sources, { sourceId, name }) =>
+        name === "enable" || name === "disable"
+          ? sources.map((source) =>
+              source.id === sourceId
+                ? { ...source, enabled: name === "enable" }
+                : source,
+            )
+          : sources,
+      refresh: [memoryKeys.all],
+    }),
+    onSuccess: (_answer, { sourceId, name }) => {
+      if (name === "remove")
+        queryClient.setQueryData<MemorySource[]>(
+          memoryKeys.sources,
+          (sources) => sources?.filter((source) => source.id !== sourceId),
+        );
+    },
   });

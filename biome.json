@@ -15,7 +15,8 @@
       "!desktop/src-tauri/gen",
       "!**/target",
       "!app/tests/fixtures/arcade-catalogue.json",
-      "!app/src/typeset.css"
+      "!app/src/typeset.css",
+      "!.claude/skills/impeccable/scripts"
     ]
   },
   "formatter": {

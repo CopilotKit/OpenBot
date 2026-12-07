@@ -4,7 +4,7 @@ import {
   fieldEnergy,
   HOME_FIELD_COLORS,
 } from "@/lib/home-field";
-import { ORB_PALETTES } from "@/lib/orb-palette";
+import { OPENBOT_ORB, ORB_PALETTES } from "@/lib/orb-palette";
 
 /*
  * The orb's field behind Home's message box (docs/superpowers/specs, home orb field): its colours,
@@ -16,7 +16,7 @@ const hex = (value: string) =>
 
 describe("the field's colours", () => {
   test("are the orbs' own: periwinkle, sky, violet, pink and the Bot green", () => {
-    const periwinkle = ORB_PALETTES[2].mesh;
+    const periwinkle = OPENBOT_ORB.mesh;
     const unit = (color: readonly number[]) => color.map((v) => v / 255);
     expect(HOME_FIELD_COLORS.map((c) => c.map((v) => v.toFixed(3)))).toEqual(
       [

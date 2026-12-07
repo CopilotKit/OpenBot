@@ -236,8 +236,10 @@ export function TabStrip({
                 className={cn(
                   "mr-1 rounded-full",
                   // Shown on the tab that shows and the one under the pointer, as a desktop browser does.
+                  // Only where there is hover: on a touch screen a hidden button would still take the
+                  // tap meant for its tab, so there it stays in sight.
                   !tab.active &&
-                    "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
+                    "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/tab:opacity-100 focus-visible:opacity-100",
                 )}
                 disabled={disabled}
                 onClick={() => onClose(tab.id)}

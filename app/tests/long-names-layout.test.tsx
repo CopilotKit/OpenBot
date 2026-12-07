@@ -189,6 +189,13 @@ function answer(method: string, url: URL, body: string): Response | undefined {
       },
       rules: JSON.parse(body || "{}").rules,
     });
+  // readBots, which writes nothing: each rule's Bot, named by id in its picker.
+  if (method === "POST" && path === `${BOTS_PATH}/read`)
+    return answerBotsList(
+      url.href,
+      { method, body: body || "{}" },
+      { visible: BOTS, hidden: [] },
+    );
   if (method !== "GET") return undefined;
   if (path === DEPLOYMENT_PATH)
     return deploymentResponse({

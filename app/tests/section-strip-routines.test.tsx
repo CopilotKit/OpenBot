@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { personBody } from "./accounts-api";
+import { launchBrowserEngines } from "./browser-engines";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -26,8 +27,8 @@ import { test } from "./renderer-crash";
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/section-strip-routines.test.tsx
  *
- * Chromium always, WebKit too (the engine OpenBot Desktop's Mac window draws with) when
- * `OPENBOT_APP_ENGINES` names it. With OPENBOT_APP_SHOTS=<dir> it saves the strip and the panel on
+ * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit or both.
+ * With OPENBOT_APP_SHOTS=<dir> it saves the strip and the panel on
  * Routines, after Conversations, Bots and then Routines, as section-strip-routines-<engine>-<theme>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
@@ -190,11 +191,11 @@ beforeAll(async () => {
     readFileSync(join(APP, "src", file), "utf8").split(/[\s"'`]+/),
   );
   css = await stylesheet([...new Set(sources)].sort());
-  const { chromium, webkit } = await import("playwright-core");
-  // The CI job installs full Chromium without the headless shell.
-  engines.push(["chromium", await chromium.launch({ channel: "chromium" })]);
-  if ((process.env.OPENBOT_APP_ENGINES ?? "").includes("webkit"))
-    engines.push(["webkit", await (webkit as BrowserType).launch()]);
+  await launchBrowserEngines(
+    await import("playwright-core"),
+    process.env.OPENBOT_APP_ENGINES,
+    engines,
+  );
 }, 120_000);
 
 afterAll(async () => {

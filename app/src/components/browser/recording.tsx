@@ -240,7 +240,7 @@ export type Stopped = NonNullable<ReturnType<typeof stoppedRecording>>;
 /** What a recording holds, which the person can go by next time: the browser's own pages (a new tab, its settings)
  * and the sites they leave out are never recorded (@openbot/shared/recorder-disclosure says it in full). */
 const WHAT_IT_RECORDS =
-  "The Recorder records the pages you open on websites and what you do there, with what each step saves, AI assistant conversations and your narration, in every tab you use while it records, except sites you leave out.";
+  "The Recorder records the pages you open and what you do on them, with what each step saves. It also records AI assistant conversations and your narration. It works in every tab you use while it records, except sites you leave out.";
 
 /** What a saved recording held: its actions, and its narrated phrases when there were any. */
 function heldIn(stopped: Stopped): string {
@@ -492,11 +492,17 @@ export function RecordingBar({
   recording,
   children,
   words = RECORD_WORDS,
+  variant = "default",
 }: {
   recording: Recording;
   children?: ReactNode;
   /** What the button, its popover and the button that starts say: a Bot's browser says Teach (`TEACH_WORDS`). */
   words?: RecordingWords;
+  /**
+   * How Record is drawn at rest: solid where it is the toolbar's one action, quiet (`ghost`) where another action
+   * beside it is the one to see, as Take control and Hand back are in a Bot's browser.
+   */
+  variant?: "default" | "ghost";
 }) {
   const [naming, setNaming] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -529,13 +535,10 @@ export function RecordingBar({
   return (
     <Popover onOpenChange={setNaming} open={naming}>
       <PopoverTrigger
-        className={buttonVariants({ size: "sm" })}
+        className={buttonVariants({ size: "sm", variant })}
         disabled={recording.starting}
       >
-        <IconPlayerRecordFilled
-          className="text-red-500"
-          data-icon="inline-start"
-        />
+        <IconPlayerRecordFilled data-icon="inline-start" />
         {recording.starting ? "Starting…" : words.button}
       </PopoverTrigger>
       <PopoverContent

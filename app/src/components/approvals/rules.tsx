@@ -1,5 +1,9 @@
 import { ruleTitle } from "@openbot/shared/tool-name";
-import { type UseMutationResult, useQuery } from "@tanstack/react-query";
+import {
+  type UseMutationResult,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { IconChevronRight } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -32,6 +36,8 @@ import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import {
   type ApprovalRuleInput,
   type ApprovalRuleRow,
+  approvalRuleChangeKey,
+  approvalRuleRemoveKey,
   BEHAVIOUR_LABELS,
   type HostCommandPolicy,
   type RuleBehaviour,
@@ -54,6 +60,25 @@ export const HOST_LABELS: Record<HostCommandPolicy, string> = {
   allow: "Always allow",
   never: "Never",
 };
+
+/**
+ * Which rules have a write out, by id: a behaviour being changed, or the rule being removed. Each
+ * row waits on its own write alone, so changing one rule leaves every other row as it was.
+ */
+export function useRuleWrites() {
+  const changing = useMutationState({
+    filters: { mutationKey: approvalRuleChangeKey, status: "pending" },
+    select: (write) =>
+      (write.state.variables as { id: string } | undefined)?.id,
+  });
+  const removing = useMutationState({
+    filters: { mutationKey: approvalRuleRemoveKey, status: "pending" },
+    select: (write) => write.state.variables as string | undefined,
+  });
+  return (id: string) => ({
+    disabled: removing.includes(id) || changing.includes(id),
+  });
+}
 
 /**
  * One value from a fixed set of labelled choices: a rule's behaviour, or how commands on a computer
@@ -162,6 +187,7 @@ export function RuleRow({
   rule: ApprovalRuleRow;
   team?: boolean;
   locked?: boolean;
+  /** A write on this rule is out: it waits, and still applies, until the server has answered. */
   disabled: boolean;
   onRevoke: () => void;
   onChange: (behaviour: RuleBehaviour) => void;

@@ -25,6 +25,7 @@ import {
   teamBotPath,
 } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
+import { answerTeamsApi } from "./team-grants-api";
 
 /**
  * A Bot's Sharing page: its owner publishes it to everyone in the organization or to people and
@@ -74,6 +75,8 @@ const PUBLISHED: TeamBot = teamBotOf("expenses", "Expenses", {
 });
 
 const writes: SentRequest[] = [];
+/** Every listTeams request, by the query it sent. */
+const teamReads: URLSearchParams[] = [];
 
 /** One of the organization's teams, as the API lists it to somebody who is not in it. */
 const team = (id: string, name: string): Team => ({
@@ -117,6 +120,7 @@ function serving(
   teams: Team[] = [SALES, SUPPORT],
 ) {
   writes.length = 0;
+  teamReads.length = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const sent = sentRequest(input, init);
@@ -128,8 +132,11 @@ function serving(
     }
     const listed = answerTeamBots(input, init, teamBots);
     if (listed) return listed;
+    // The organization's teams as the API serves them: listTeams searched and paged, getTeam by id.
     if (sent.path.split("?")[0] === TEAMS_PATH)
-      return Response.json({ teams, canCreate: false, nextCursor: null });
+      teamReads.push(new URL(sent.path, "http://openbot.invalid").searchParams);
+    const teamsAnswer = answerTeamsApi(input, init, teams);
+    if (teamsAnswer) return teamsAnswer;
     // The organization's members, searched as somebody to publish it to is typed.
     if (sent.path.split("?")[0] === MEMBERS_PATH) {
       const typed = (
@@ -302,6 +309,101 @@ test("a Bot published to teams names them, and its directory groups from before 
   );
 });
 
+/*
+ * FOUND IN THE PAGINATION AUDIT: the Sharing page read every team in the organization, 100 at a time
+ * to the end, in three places: to name the teams a Bot is published and assigned to, to list the
+ * teams to tick when publishing, and to fill the menu when assigning. With 300 teams it names its
+ * teams by reading those teams alone, and finds a team far past the first page by typing.
+ */
+test("in an organization of hundreds of teams, sharing never reads every team, and a team past the first 20 is found by typing", async () => {
+  const many = Array.from({ length: 300 }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0");
+    return team(`team_${number}`, `Team ${number}`);
+  });
+  serving(
+    [
+      {
+        ...PUBLISHED,
+        audience: "people",
+        teams: ["team_240"],
+        assignedGroups: ["team:team_250"],
+      },
+    ],
+    "admin",
+    many,
+  );
+  const view = draw(BOT);
+  // Named by reading those two teams, never by reading all 300.
+  expect(await view.findByText("To Team 240")).toBeTruthy();
+  expect(view.getByText("Team 250")).toBeTruthy();
+  expect(teamReads).toEqual([]);
+
+  // Publishing: the chosen team first, ticked, then a short first page; any team found by typing.
+  const user = userEvent.setup({ document });
+  await user.click(view.getByRole("button", { name: /Audience/ }));
+  const dialog = await view.findByRole("dialog", {
+    name: "Who it is published to",
+  });
+  const box = (name: string) =>
+    within(dialog).queryByRole("checkbox", { name }) as HTMLElement | null;
+  await waitFor(() => expect(box("Team 001")).not.toBeNull());
+  expect(box("Team 240")?.getAttribute("aria-checked")).toBe("true");
+  expect(box("Team 021")).toBeNull();
+  await user.type(within(dialog).getByLabelText("Search teams"), "237");
+  await waitFor(() => expect(box("Team 237")).not.toBeNull());
+  await user.click(box("Team 237") as HTMLElement);
+  await user.click(within(dialog).getByRole("button", { name: "Update" }));
+  await waitFor(() =>
+    expect(writes).toEqual([
+      {
+        path: teamBotPath("expenses"),
+        method: "PUT",
+        key: expect.stringMatching(/^[0-9a-f]{32}$/),
+        body: {
+          audience: "people",
+          emails: [],
+          groups: [],
+          teams: ["team_240", "team_237"],
+        },
+      },
+    ]),
+  );
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+  // Assigning: a team found by typing, far past the first page.
+  writes.length = 0;
+  await user.click(view.getByRole("button", { name: /Assign to a team/ }));
+  const assigning = await view.findByRole("dialog", {
+    name: "Assign Expenses",
+  });
+  await user.click(
+    within(assigning).getByRole("combobox", { name: "Assign to" }),
+  );
+  await user.click(await view.findByRole("option", { name: "A team" }));
+  await user.click(within(assigning).getByRole("combobox", { name: "Team" }));
+  await user.type(await view.findByLabelText("Search teams"), "275");
+  await user.click(await view.findByRole("option", { name: "Team 275" }));
+  await user.click(within(assigning).getByRole("button", { name: "Assign" }));
+  await waitFor(() =>
+    expect(writes).toEqual([
+      {
+        path: teamBotAssignmentPath("expenses", "team:team_275"),
+        method: "PUT",
+        key: expect.stringMatching(/^[0-9a-f]{32}$/),
+        body: undefined,
+      },
+    ]),
+  );
+
+  // Every read of the teams was one short page, and none read on to the end.
+  expect(teamReads.length).toBeGreaterThan(0);
+  for (const query of teamReads) {
+    expect(Number(query.get("limit"))).toBeLessThanOrEqual(20);
+    expect(query.get("cursor")).toBeNull();
+  }
+  expect(teamReads.map((query) => query.get("search") ?? "")).toContain("275");
+});
+
 test("with no teams yet, the publish dialog says where they are made", async () => {
   serving([], "user", []);
   const view = draw(BOT);
@@ -383,7 +485,17 @@ test("an admin assigns a published Bot to a team chosen from the organization's,
   await user.click(within(dialog).getByRole("combobox", { name: "Assign to" }));
   expect(
     (await view.findAllByRole("option")).map((option) => option.textContent),
-  ).toEqual(["Everyone in the organization", "Sales", "Support"]);
+  ).toEqual(["Everyone in the organization", "A team"]);
+  await user.click(view.getByRole("option", { name: "A team" }));
+  // A team is chosen from the organization's own, found by the server.
+  expect(assign.hasAttribute("disabled")).toBe(true);
+  await user.click(within(dialog).getByRole("combobox", { name: "Team" }));
+  await waitFor(() =>
+    expect(view.getAllByRole("option").map((one) => one.textContent)).toEqual([
+      "Sales",
+      "Support",
+    ]),
+  );
   await user.click(view.getByRole("option", { name: "Sales" }));
   await user.click(assign);
   await waitFor(() =>
@@ -411,12 +523,18 @@ test("an admin assigns a published Bot to everyone in the organization", async (
   );
   const dialog = await view.findByRole("dialog", { name: "Assign Expenses" });
   await user.click(within(dialog).getByRole("combobox", { name: "Assign to" }));
+  await user.click(await view.findByRole("option", { name: "A team" }));
+  await user.click(within(dialog).getByRole("combobox", { name: "Team" }));
   // The team it is already assigned to is not offered again.
-  expect(
-    (await view.findAllByRole("option")).map((option) => option.textContent),
-  ).toEqual(["Everyone in the organization", "Support"]);
+  await waitFor(() =>
+    expect(view.getAllByRole("option").map((one) => one.textContent)).toEqual([
+      "Support",
+    ]),
+  );
+  await user.keyboard("{Escape}");
+  await user.click(within(dialog).getByRole("combobox", { name: "Assign to" }));
   await user.click(
-    view.getByRole("option", { name: "Everyone in the organization" }),
+    await view.findByRole("option", { name: "Everyone in the organization" }),
   );
   await user.click(within(dialog).getByRole("button", { name: "Assign" }));
   await waitFor(() =>

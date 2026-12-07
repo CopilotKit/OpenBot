@@ -196,9 +196,10 @@ test("a token answer gives the access token, the new refresh token and how long 
   expect(() => readGrant({ refresh_token: "obr_2" })).toThrow(SignInError);
 });
 
-test("a refused refresh ends the sign-in; a server that is down does not", () => {
+test("a refused refresh ends the sign-in; a server that is down, or a rate limit, does not", () => {
   expect(signInEnded(400)).toBe(true);
   expect(signInEnded(401)).toBe(true);
+  expect(signInEnded(429)).toBe(false);
   expect(signInEnded(500)).toBe(false);
   expect(signInEnded(503)).toBe(false);
 });

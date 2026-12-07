@@ -179,9 +179,11 @@ describe.skipIf(!asked)("a hold longer than one Retry-After", () => {
                 .filter({ hasText: hold.said })
                 .count(),
             ).toBe(1);
-            expect(await page.getByText("Something went wrong").count()).toBe(
-              0,
-            );
+            expect(
+              await page
+                .getByText(/Something went wrong|This page couldn't be shown/)
+                .count(),
+            ).toBe(0);
             expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
 
             // Nothing pressed: once OpenBot answers again, Teams opens, never the terms.

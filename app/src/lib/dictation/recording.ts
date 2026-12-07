@@ -1,11 +1,12 @@
-import { createTranscription } from "@/lib/api/generated/conversations/conversations";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   DICTATION_TIMEOUT_MS,
   dictationExtension,
   dictationMediaType,
   MAX_DICTATION_BYTES,
 } from "@openbot/shared/dictation";
+import { createTranscription } from "@/lib/api/generated/conversations/conversations";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { anySignal, type Deferred, deferred } from "@/lib/older-browsers";
 
 export interface Recording {
   /** Shared with the visualizer; the recorder owns this stream's lifetime. */
@@ -46,7 +47,7 @@ export async function startRecording(
   }
   let chunks: Blob[] = [];
   let size = 0;
-  let done: ReturnType<typeof Promise.withResolvers<Blob>> | undefined;
+  let done: Deferred<Blob> | undefined;
   const cancel = () => {
     recorder.ondataavailable = null;
     recorder.onstop = null;
@@ -67,12 +68,12 @@ export async function startRecording(
   };
   recorder.onerror = () => {
     cancel();
-    onError(new Error("The microphone stopped recording. Please try again."));
+    onError(new Error("The microphone stopped recording. Try again."));
   };
   recorder.onstop = () => {
     release();
     if (!done) {
-      onError(new Error("Recording was interrupted. Please try again."));
+      onError(new Error("Recording was interrupted. Try again."));
       return;
     }
     done.resolve(
@@ -91,7 +92,7 @@ export async function startRecording(
     cancel,
     finish() {
       if (done) return done.promise;
-      done = Promise.withResolvers<Blob>();
+      done = deferred<Blob>();
       if (recorder.state === "inactive") {
         release();
         done.reject(
@@ -113,17 +114,15 @@ export async function transcribeRecording(
   const type = dictationMediaType(audio.type);
   const extension = dictationExtension(type);
   if (!extension || !audio.size || audio.size > MAX_DICTATION_BYTES) {
-    throw new Error(
-      "The recording is empty or unsupported. Please record again.",
-    );
+    throw new Error("Couldn't hear anything in that recording. Record again.");
   }
   const result = await createTranscription(
     organizationId(),
     { file: new File([audio], `recording.${extension}`, { type: audio.type }) },
     { "Idempotency-Key": idempotencyKey() },
     {
-      fallback: "Transcription failed. Please retry.",
-      signal: AbortSignal.any([
+      fallback: "Couldn't turn your recording into text. Try again.",
+      signal: anySignal([
         signal,
         AbortSignal.timeout(DICTATION_TIMEOUT_MS + 5_000),
       ]),

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
@@ -15,6 +15,7 @@ import { teamBotOf } from "./bots-api";
 import { personLearningBody, reviewBody } from "./learning-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
 
 /**
@@ -593,7 +594,8 @@ const SCREENS: Screen[] = [
       await page
         .getByRole("button", { name: /Assign to a team or everyone/ })
         .click();
-      await page.getByRole("combobox", { name: "Assign to" }).waitFor();
+      // Assigned to everyone already, so a team is all that is left to choose, found by searching.
+      await page.getByRole("combobox", { name: "Team" }).waitFor();
     },
   },
   // The same team screens as Admin draws them, in its frame, for an admin who opened them there.

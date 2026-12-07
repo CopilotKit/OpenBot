@@ -188,7 +188,7 @@ export class VoiceSession {
       }, 1000);
     } catch (error) {
       if (current())
-        this.fail(failureOf(error, "Could not start the voice call."));
+        this.fail(failureOf(error, "Couldn't start the voice call."));
     }
   };
 
@@ -199,7 +199,7 @@ export class VoiceSession {
       this.connection.mute(muted);
       this.update({ muted, listening: muted ? false : this.state.listening });
     } catch {
-      this.fail("The microphone could not be changed. Please call again.");
+      this.fail("The microphone couldn't be changed. Call again.");
     }
   };
 
@@ -274,7 +274,7 @@ export class VoiceSession {
         const response = object(event.response);
         if (response?.status === "failed") {
           this.fail(
-            "The voice service could not complete its response. Please call again.",
+            "The voice service couldn't complete its response. Call again.",
           );
           return;
         }
@@ -297,7 +297,7 @@ export class VoiceSession {
           return;
         }
         this.fail(
-          "The voice service reported an error. Please end the call and try again.",
+          "The voice service reported an error. End the call and try again.",
         );
         break;
       }
