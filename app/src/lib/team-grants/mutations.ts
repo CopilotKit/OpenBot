@@ -2,13 +2,23 @@ import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { replaceAppTeamGrants } from "@/lib/api/generated/bot-grants/bot-grants";
 import { replaceSkillTeamGrants } from "@/lib/api/generated/skills/skills";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { type TeamGrants, teamGrantKeys } from "./queries";
 
 const FALLBACK = "Couldn't save the teams it's given to. Try again.";
 
-/** What the server now holds is read again, never guessed from what was sent. */
-function invalidateTeamGrants(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: teamGrantKeys.all });
+/**
+ * The teams as the server now holds them, from its answer, never guessed from what was sent: in the
+ * cache at once, so the dialog closes on them, and read again behind the screen with everything else
+ * about grants.
+ */
+function savedGrants(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  teams: TeamGrants,
+) {
+  queryClient.setQueryData<TeamGrants>(queryKey, teams);
+  inBackground(queryClient.invalidateQueries({ queryKey: teamGrantKeys.all }));
 }
 
 /**
@@ -30,7 +40,8 @@ export function replaceAppTeamGrantsMutationOptions(queryClient: QueryClient) {
           { fallback: FALLBACK },
         )
       ).teams,
-    onSuccess: () => invalidateTeamGrants(queryClient),
+    onSuccess: (teams, { appId }) =>
+      savedGrants(queryClient, teamGrantKeys.app(appId), teams),
   });
 }
 
@@ -55,6 +66,7 @@ export function replaceSkillTeamGrantsMutationOptions(
           { fallback: FALLBACK },
         )
       ).teams,
-    onSuccess: () => invalidateTeamGrants(queryClient),
+    onSuccess: (teams, { skillId }) =>
+      savedGrants(queryClient, teamGrantKeys.skill(skillId), teams),
   });
 }

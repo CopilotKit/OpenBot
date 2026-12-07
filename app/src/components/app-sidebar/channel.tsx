@@ -41,6 +41,7 @@ export const Channel = memo(function Channel({
   pinned,
   canRename,
   unread,
+  routine = false,
   busy,
   status,
   emphasis,
@@ -61,6 +62,8 @@ export const Channel = memo(function Channel({
   /** Whether this person started the conversation, and so may rename it. The server's answer. */
   canRename: boolean;
   unread: boolean;
+  /** Whether a routine spoke last and nobody has written since (`routineSpokeLast`). */
+  routine?: boolean;
   busy: boolean;
   /** What its Bot is doing while it works, said in place of its age. See `ChannelItemContent`. */
   status?: string;
@@ -141,6 +144,7 @@ export const Channel = memo(function Channel({
               busy={busy}
               status={status}
               unread={unread}
+              routine={routine}
               pinned={pinned}
               revealing={revealed.typing}
               view={view}

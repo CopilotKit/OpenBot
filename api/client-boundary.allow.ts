@@ -165,6 +165,12 @@ export const ALLOWED: Allowed[] = [
     why: "the app's one request function, which the generated client's mutator calls",
   },
   {
+    file: "app/src/lib/client.ts",
+    what: "new XMLHttpRequest()",
+    rule: "transport",
+    why: "the app's one request function, sending a request whose caller follows its upload's progress, which fetch reports in no browser",
+  },
+  {
     file: "app/serve.ts",
     what: /^\/api(\/|\/v2\/organizations\/\[\^\/\]\+)?$/,
     rule: "transport",
@@ -419,6 +425,12 @@ export const ALLOWED: Allowed[] = [
     why: "the model gateway Desktop gives every engine, which presents the gateway token",
   },
   {
+    file: "shared/model-pass.ts",
+    what: "/api/model-provider/",
+    rule: "machine-credential",
+    why: "the model gateway's root, where a TypeScript engine trades a run's refresh credential for a new pass (`/pass`)",
+  },
+  {
     file: "desktop/src-tauri/src/learning_model.rs",
     what: "/api/learning-model/v1",
     rule: "machine-credential",
@@ -548,6 +560,18 @@ export const ALLOWED: Allowed[] = [
     what: "fetch()",
     rule: "third-party",
     why: "GitHub's API, for a CI job's log, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the open flaky-test issues that set a test aside, never OpenBot's server",
+  },
+  {
+    file: "scripts/flaky-tests-watch.ts",
+    what: "fetch()",
+    rule: "third-party",
+    why: "GitHub's API, for the notes CI's test jobs left on a run, never OpenBot's server",
   },
   {
     file: "scripts/model-compat.ts",

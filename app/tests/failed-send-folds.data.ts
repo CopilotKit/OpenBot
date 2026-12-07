@@ -166,3 +166,86 @@ export function kiteTurn({
 }
 
 export const KITE_TURN = kiteTurn();
+
+export const DECK_FILE = {
+  attachmentId: "ee539643-73a5-464d-b7a1-eb74cbb0c727",
+  name: "Board update U18.pptx",
+  mimeType:
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  sizeBytes: 184_374,
+  url: "/api/attachments/ee539643-73a5-464d-b7a1-eb74cbb0c727",
+};
+
+export const DECK_MISSING =
+  "There's no file at work/Board update U18.pptx in the workspace. Nothing was sent.";
+
+/**
+ * The turn of a staging run (task PX-18) that found a miss standing on its own, with the arguments
+ * and answers it stored: asked to copy a deck and add five images, the Bot built the deck with its
+ * commands, said so, asked to send it from the top of its workspace, was told there was no file
+ * there, and sent it from the folder its shell was in two seconds later. Its words sit between its
+ * commands and the miss, so the miss has no work beside it to fold into. `mended: false` is the same
+ * turn with no second send: the deck never arrived.
+ */
+export function deckTurn({
+  mended = true,
+}: {
+  mended?: boolean;
+} = {}): unknown[] {
+  made = 0;
+  return [
+    {
+      id: "u1",
+      role: "user",
+      content:
+        "Make a copy of my Board update deck called Board update U18 and add the five images, one per slide.",
+    },
+    ...step(
+      "computer_run_command",
+      { command: "pwd; ls -la; find / -name orig.pptx 2>/dev/null | head" },
+      {
+        ok: true,
+        exitCode: 0,
+        stdout:
+          "/workspace/computers/agent_8549eb89/dt/work\norig.pptx\n/workspace/computers/agent_8549eb89/dt/work/orig.pptx\n",
+        stderr: "",
+      },
+    ),
+    ...step(
+      "computer_run_command",
+      { command: "python3 add_slides.py" },
+      {
+        ok: true,
+        exitCode: 0,
+        stdout:
+          "PX-18-slide-image-1.png 1600 900\nPX-18-slide-image-2.png 1600 900\n8\n",
+        stderr: "",
+      },
+    ),
+    {
+      id: "built",
+      role: "assistant",
+      content:
+        "The 8-slide copy is built (your 3 original slides plus images 1–5, one per slide). Next I'll upload it to the same Drive folder as a Google Slides deck.",
+    },
+    ...step(
+      SEND_FILE_TOOL,
+      { path: "work/Board update U18.pptx" },
+      { ok: false, reason: DECK_MISSING },
+    ),
+    ...(mended
+      ? step(
+          SEND_FILE_TOOL,
+          { path: "dt/work/Board update U18.pptx" },
+          { ok: true, file: DECK_FILE },
+        )
+      : []),
+    {
+      id: "done",
+      role: "assistant",
+      content: mended
+        ? "Done. **Board update U18** has your three original slides and then images 1 to 5, one per slide."
+        : "I couldn't send the deck.",
+    },
+  ];
+}

@@ -38,6 +38,7 @@ import { botGrantsPath, botGrantsResponse } from "./bot-grants-api";
 import { answerBotsList, botPath } from "./bots-api";
 import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { conversationOf, conversationPath } from "./conversations-api";
+import { openWorkedFor } from "./open-folds";
 import {
   ANSWER_TEXT,
   ANSWERED_EARLY,
@@ -404,6 +405,9 @@ test("a reply is shown once when the roster announces its turn while the convers
       ?.messages.filter((message) => message.role === "assistant")
       .map((message) => message.content),
   ).toEqual([ASKING_TEXT, ASKED_TEXT]);
+  // Said on the way to the question, it folds with the turn's steps once the turn is over; opened,
+  // it is there once.
+  await act(async () => openWorkedFor(view.container));
   expect(shown(view.container, ASKING_TEXT)).toBe(1);
   expect(shown(view.container, ASKED_TEXT)).toBe(1);
   expect(historyReads).toBeGreaterThan(0);
@@ -434,6 +438,9 @@ test("a reply still being written when the conversation is opened arrives whole"
   const view = opened();
   await view.findByText(ASKED_SO_FAR, undefined, { timeout: 4000 });
   await view.findByText(ASKED_TEXT, undefined, { timeout: 6000 });
+  // Said on the way to the question, it folds with the turn's steps once the turn is over; opened,
+  // it is there once.
+  await act(async () => openWorkedFor(view.container));
   expect(shown(view.container, ASKING_TEXT)).toBe(1);
   expect(shown(view.container, ASKED_TEXT)).toBe(1);
 }, 15_000);
@@ -580,6 +587,9 @@ test("a reply is shown once and whole after leaving its conversation and coming 
       ?.messages.filter((message) => message.role === "assistant")
       .map((message) => message.content),
   ).toEqual([ASKING_TEXT, ASKED_TEXT]);
+  // Said on the way to the question, it folds with the turn's steps once the turn is over; opened,
+  // it is there once.
+  await act(async () => openWorkedFor(view.container));
   expect(shown(view.container, ASKING_TEXT)).toBe(1);
   expect(shown(view.container, ASKED_TEXT)).toBe(1);
 }, 20_000);

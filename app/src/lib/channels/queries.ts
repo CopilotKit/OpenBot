@@ -95,6 +95,12 @@ export type ChannelSummary = AgentChannel & {
   opening?: string | null;
   lastMessage: string | null;
   lastMessageAgentId: string | null;
+  /**
+   * Who started the turn the last message belongs to: `person`, `routine` (a routine, check-in or
+   * goal) or `task`, or another the server adds later. Null or absent when the server can't say, or
+   * predates saying it (`routineSpokeLast`).
+   */
+  lastTurnInitiator?: string | null;
   /** ISO-8601. Ordering falls back to this, so a channel just created sorts to the top. */
   createdAt: string;
   /** Whether this member pinned the channel. Pinned channels sort first in the roster. */
@@ -344,6 +350,21 @@ export function listedChannel(
     .getQueryData<InfiniteData<ChannelPage>>(channelKeys.list())
     ?.pages.flatMap((page) => page.channels)
     .find((one) => one.id === channelId);
+}
+
+/**
+ * Whether a routine spoke last in a conversation and nobody has written since: the last message is a
+ * Bot's, in a turn a routine started. A person's message starts a turn of their own, so it ends
+ * this. Read only from what the server says; one that says nothing of who started the turn shows
+ * none.
+ */
+export function routineSpokeLast(
+  channel: Pick<ChannelSummary, "lastTurnInitiator" | "lastMessageAgentId">,
+): boolean {
+  return (
+    channel.lastTurnInitiator === "routine" &&
+    channel.lastMessageAgentId !== null
+  );
 }
 
 /**

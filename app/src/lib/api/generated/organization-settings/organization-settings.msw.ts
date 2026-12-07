@@ -43,6 +43,7 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
     documentBytes: 104857600,
     fileBytes: 104857600,
   },
+  attachmentUploadsInParts: true,
   attachmentsReadWhole: true,
   api: ["v2"],
   minimumClients: { desktop: "1.2.0" },

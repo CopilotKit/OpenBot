@@ -119,6 +119,13 @@ export function PageShell({
    */
   const showToggle = useSidebarToggleVisible();
   const bar = showToggle || !!back;
+  /*
+   * The address, without its search: another page opens at its top (`PageColumn`'s `page`). Read
+   * as the shell renders, which a new address always makes it do, and from no router at all where a
+   * page is drawn outside one (Desktop's setup window draws Settings pages that way): `useRouter`
+   * answers nothing there, where `useRouterState` would throw.
+   */
+  const page = useRouter({ warn: false })?.state.location.pathname;
 
   const header = (
     <PageHeader
@@ -192,7 +199,7 @@ export function PageShell({
   return (
     <>
       {barRow}
-      <PageColumn bar={bar} className={className}>
+      <PageColumn bar={bar} className={className} page={page}>
         {header}
         {children}
       </PageColumn>

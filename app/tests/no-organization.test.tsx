@@ -223,7 +223,7 @@ test("an app page answers with the page for somebody in no organization: the sen
 });
 
 /** OpenBot Cloud's sign-in screen's way in (components/auth/cloud-sign-in.tsx). */
-const CLOUD_SIGN_IN = "Sign in or create an account";
+const CLOUD_SIGN_IN = "Sign in or start a free trial";
 
 test("the sign-in screen shows as for anybody, with OpenBot Cloud's sign-in", async () => {
   const { view } = openApp("/sign");

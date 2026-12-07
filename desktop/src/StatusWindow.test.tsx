@@ -639,3 +639,132 @@ test("every label and value on the Status window is in plain words, and the tech
     cleanup();
   }
 });
+
+/** A promise settled from outside, to hold an answer of the native side. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+/** The App row's state, its buttons and whether each can be pressed, as a person sees them. */
+function appRow(view: ReturnType<typeof render>) {
+  const app = view.getByRole("region", { name: "App" });
+  return {
+    state: app.querySelector(".status-state")?.textContent,
+    buttons: within(app)
+      .queryAllByRole("button")
+      .map((button) => ({
+        name: button.textContent,
+        disabled: (button as HTMLButtonElement).disabled,
+      })),
+  };
+}
+
+/**
+ * Stop here only asks the native side, which stops on a thread of its own and answers at once.
+ * Before, the row went straight back to Running with Stop pressable, and nothing said a stop was
+ * under way until it was over. The native side says it is stopping (`stopping`) until it is done,
+ * and the row says so the whole time.
+ */
+test("Stop says Stopping OpenBot… at once and keeps saying it until the stop is over", async () => {
+  let now: Record<string, unknown> = running;
+  invokeHandler = async (command, args) => {
+    if (command === "desktop_status") return now;
+    if (command === "stop_openbot_from_status") {
+      now = { ...running, stopping: true };
+      return null;
+    }
+    return answers()(command, args);
+  };
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const app = await view.findByRole("region", { name: "App" });
+  await waitFor(() => expect(app.textContent).toContain("Running · 400 MB"));
+  const reads = statusReads().length;
+  await userEvent.click(within(app).getByRole("button", { name: "Stop" }));
+  // The window has read the status again since: the stop is still under way.
+  await waitFor(() => expect(statusReads().length).toBeGreaterThan(reads));
+  await settled();
+  expect(view.getByText("Stopping OpenBot…")).toBeTruthy();
+  expect(appRow(view)).toEqual({
+    state: "Stopping",
+    buttons: [
+      { name: "Restart", disabled: true },
+      { name: "Stop", disabled: true },
+    ],
+  });
+  // The stop is over: the native side says so, and the row says Stopped with Start.
+  now = stopped;
+  await act(async () => said("status:refresh"));
+  await waitFor(() => expect(appRow(view).state).toBe("Stopped"));
+  expect(view.queryByText("Stopping OpenBot…")).toBeNull();
+  expect(appRow(view).buttons).toEqual([{ name: "Start", disabled: false }]);
+});
+
+/**
+ * Start here asks the main window's Start, which runs there and answers this window at once. The
+ * row stays Starting, with nothing to press, until the native side says the start is over: running,
+ * or, when it didn't start, Stopped with Start again.
+ */
+test("Start says Starting OpenBot… until the start is over, whichever way it went", async () => {
+  let now: Record<string, unknown> = stopped;
+  invokeHandler = async (command, args) => {
+    if (command === "desktop_status") return now;
+    if (command === "start_openbot_from_status") return null;
+    return answers()(command, args);
+  };
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  const app = await view.findByRole("region", { name: "App" });
+  await waitFor(() => expect(appRow(view).state).toBe("Stopped"));
+  const reads = statusReads().length;
+  await userEvent.click(within(app).getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(statusReads().length).toBeGreaterThan(reads));
+  await settled();
+  expect(view.getByText("Starting OpenBot…")).toBeTruthy();
+  expect(appRow(view)).toEqual({
+    state: "Starting",
+    buttons: [{ name: "Start", disabled: true }],
+  });
+  // The main window's start didn't go: told so, the row offers Start again.
+  await act(async () => said("status:refresh"));
+  await waitFor(() =>
+    expect(appRow(view).buttons).toEqual([{ name: "Start", disabled: false }]),
+  );
+  expect(appRow(view).state).toBe("Stopped");
+  expect(view.queryByText("Starting OpenBot…")).toBeNull();
+  // Pressed again, and this time OpenBot comes up: the row says Running.
+  await userEvent.click(within(app).getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(appRow(view).state).toBe("Starting"));
+  now = running;
+  await act(async () => said("status:refresh"));
+  await waitFor(() => expect(appRow(view).state).toBe("Running · 400 MB"));
+  expect(view.queryByText("Starting OpenBot…")).toBeNull();
+});
+
+/** Refresh reads everything, memory and the services' readiness: it says so while it does. */
+test("Refresh says Refreshing… while it reads, and Refresh again once it has", async () => {
+  invokeHandler = answers();
+  const view = render(<StatusWindow readEveryMs={60_000} />);
+  await view.findByRole("region", { name: "App" });
+  await waitFor(() =>
+    expect(view.getByRole("button", { name: "Refresh" })).toBeTruthy(),
+  );
+  await settled();
+  const held = deferred<unknown>();
+  invokeHandler = async (command, args) => {
+    if (command === "desktop_status") {
+      await held.promise;
+      return running;
+    }
+    return answers()(command, args);
+  };
+  await userEvent.click(view.getByRole("button", { name: "Refresh" }));
+  const pending = view.getByRole("button", { name: "Refreshing…" });
+  expect((pending as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => held.resolve(null));
+  await waitFor(() =>
+    expect(view.getByRole("button", { name: "Refresh" })).toBeTruthy(),
+  );
+});

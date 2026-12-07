@@ -7,6 +7,8 @@ import {
   expect,
   test,
 } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -38,6 +40,7 @@ import {
   NOTIFY_PROMPT_KEY,
   NotifyPrompt,
 } from "@/components/notifications/notify-prompt";
+import { type AgentProfile, agentKeys } from "@/lib/agents/queries";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
 import {
   forgetReadyForTests,
@@ -1025,6 +1028,90 @@ describe("the Bots tab in the shell", () => {
       within(header).getByRole("button", { name: "Account" }),
     ).toBeTruthy();
     expect(view.getByRole("textbox", { name: "Search Bots" })).toBeTruthy();
+  });
+
+  /*
+   * The sizes the shell gives a Bot's row are rules in styles.css that go by the panel's own
+   * markup, and the panel is reworked often. Twice a rework left a rule matching nothing, and a
+   * row or a button on it at 36px in the phone app with every other test green. So each such rule
+   * has to land on what the panel draws for an open Bot, and each press on the row has to be under
+   * one of them.
+   */
+  test("every size its stylesheet gives a Bot's row lands on what the panel draws", async () => {
+    inShell(true);
+    serve([]);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    client.setQueryData(agentKeys.list(false), [
+      {
+        id: "research",
+        name: "Research Bot",
+        title: "",
+        roleDescription: "",
+        avatarSeed: "research",
+        lastConversationAt: null,
+      } as unknown as AgentProfile,
+    ]);
+    const router = createRouter({
+      routeTree: createRootRoute({
+        component: () => (
+          <ShellBots creating={false} onClose={() => {}} onCreated={() => {}} />
+        ),
+      }),
+      history: createMemoryHistory({ initialEntries: ["/bots"] }),
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    const press = await waitFor(() => {
+      const found = view.container.querySelector<HTMLElement>(
+        "[data-slot=bot-row] button[aria-expanded]",
+      );
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(press);
+    const gear = await view.findByRole("link", {
+      name: "Research Bot settings",
+    });
+    const start = await view.findByRole("link", {
+      name: "New conversation with Research Bot",
+    });
+
+    // Every selector of a shell rule that names a Bot's row or a row under it, without the shell's
+    // own mark on <html>, which this page does not carry.
+    const styles = readFileSync(
+      join(import.meta.dir, "..", "src", "styles.css"),
+      "utf8",
+    );
+    const selectors = [
+      ...styles.matchAll(/^(html\[data-native-shell\][^{}]*)\{/gm),
+    ]
+      .flatMap((rule) => rule[1].split(","))
+      .map((selector) => selector.replace(/\s+/g, " ").trim())
+      .filter((selector) => /bot-row|data-bot-list-action/.test(selector))
+      .map((selector) => selector.replace("html[data-native-shell] ", ""));
+    expect(selectors.length).toBeGreaterThanOrEqual(4);
+    for (const selector of selectors)
+      expect({
+        selector,
+        lands: view.container.querySelectorAll(selector).length > 0,
+      }).toEqual({ selector, lands: true });
+
+    const row = press.closest("[data-slot=bot-row]") as HTMLElement;
+    for (const [name, part] of [
+      ["the Bot's row", row],
+      ["the press that opens the Bot", press],
+      ["the gear", gear],
+      ["New conversation", start],
+    ] as const)
+      expect({
+        name,
+        sized: selectors.some((selector) => part.matches(selector)),
+      }).toEqual({ name, sized: true });
   });
 });
 

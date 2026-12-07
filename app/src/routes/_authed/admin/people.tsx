@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useMutationState,
+  useQuery,
+} from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { TeamPage } from "@/components/edition/for-a-team";
@@ -37,7 +42,9 @@ import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import {
+  setPersonAccessMutationKey,
   setPersonAccessMutationOptions,
+  setPersonRoleMutationKey,
   setPersonRoleMutationOptions,
 } from "@/lib/people/mutations";
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
@@ -148,6 +155,25 @@ function useRemovalOrganization(): string | undefined {
     ?.name;
 }
 
+/**
+ * Who has a write out on their row, by id: their role being changed, or their access removed or
+ * given back (from the row or from Remove's dialog). Each row waits on its own write alone, so
+ * changing one person leaves every other row as it was.
+ */
+function usePersonWrites() {
+  const select = (write: { state: { variables: unknown } }) =>
+    (write.state.variables as { userId: string } | undefined)?.userId;
+  const role = useMutationState({
+    filters: { mutationKey: setPersonRoleMutationKey, status: "pending" },
+    select,
+  });
+  const access = useMutationState({
+    filters: { mutationKey: setPersonAccessMutationKey, status: "pending" },
+    select,
+  });
+  return (id: string) => role.includes(id) || access.includes(id);
+}
+
 function PeoplePage() {
   const [search, setSearch] = useState("");
   /*
@@ -165,6 +191,7 @@ function PeoplePage() {
   const currentUser = useQuery(currentUserQueryOptions());
   const setRole = useMutation(setPersonRoleMutationOptions(queryClient));
   const setAccess = useMutation(setPersonAccessMutationOptions(queryClient));
+  const writing = usePersonWrites();
   // Offboarding: stops this person's Bots' computers, keeping their disks. Access is unchanged.
   const terminate = useMutation(terminateMemberComputersMutationOptions());
   /*
@@ -260,7 +287,8 @@ function PeoplePage() {
           <PageRows>
             {rows.map((person, index) => {
               const isSelf = person.id === currentUser.data?.id;
-              const busy = setRole.isPending || setAccess.isPending;
+              // Only this person's own write holds their row; everybody else's stays free.
+              const busy = writing(person.id);
               /*
                * An owner governs the organization as an admin does, so their Admin switch reads on.
                * Their role is not this switch's to change (only an owner gives ownership away, in

@@ -19,10 +19,13 @@ type Dictation = ReturnType<typeof useDictation>;
 export function DictationButton({
   dictation,
   disabled,
+  onPress,
   onStarted,
 }: {
   dictation: Dictation;
   disabled: boolean;
+  /** The microphone was pressed, before dictation starts: the words go where the caret was. */
+  onPress?: () => void;
   /** Live dictation began: the caret goes to the box, so Enter stops it there. */
   onStarted?: () => void;
 }) {
@@ -32,6 +35,7 @@ export function DictationButton({
       <LiveDictationButton
         dictation={dictation}
         disabled={disabled}
+        onPress={onPress}
         onStarted={onStarted}
       />
     );
@@ -46,7 +50,10 @@ export function DictationButton({
       }
       className="size-8 shrink-0 self-end rounded-full"
       disabled={disabled || !dictation.supported || dictation.busy}
-      onClick={() => void dictation.session.start()}
+      onClick={() => {
+        onPress?.();
+        void dictation.session.start();
+      }}
       size="icon"
       type="button"
       variant="ghost"
@@ -65,10 +72,12 @@ export function DictationButton({
 function LiveDictationButton({
   dictation,
   disabled,
+  onPress,
   onStarted,
 }: {
   dictation: Dictation;
   disabled: boolean;
+  onPress?: () => void;
   onStarted?: () => void;
 }) {
   const { session, state, active } = dictation.live;
@@ -81,6 +90,7 @@ function LiveDictationButton({
         className="size-8 shrink-0 self-end rounded-full"
         disabled={disabled}
         onClick={() => {
+          onPress?.();
           void session.start();
           onStarted?.();
         }}

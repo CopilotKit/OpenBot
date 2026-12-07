@@ -1967,6 +1967,24 @@ pub fn status<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> crate::DesktopSta
     crate::DesktopStatus::of_the_app_alone(app)
 }
 
+/**
+Sign Out in the tray and the window menu: signed out on a thread of its own, since it asks the
+OpenBot it signs out of, then the setup window. Until then both menus say Signing Out… and the item
+can't be chosen again (`crate::sign_out_menu_item`). Before, nothing showed until that OpenBot
+answered.
+*/
+pub fn sign_out_from_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    let Some(signing_out) = crate::MenuWork::begin(&crate::SIGNING_OUT, &app) else {
+        return;
+    };
+    std::thread::spawn(move || {
+        sign_out_now(&signing_out.app);
+        if let Err(error) = crate::show_setup_and_focus(signing_out.app.clone()) {
+            log::warn!("[connect] could not show setup after signing out: {error}");
+        }
+    });
+}
+
 /// Quit while connected: only the relay stops. Nothing on this computer runs because of it.
 pub fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(attempt) = state(app).connected.attempt.lock().unwrap().take() {
@@ -1975,16 +1993,6 @@ pub fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     stop_relay(app);
     stop_window(app);
     log::info!("[quit] connected to an OpenBot that runs elsewhere; nothing to stop here");
-}
-
-/// Sign Out in the tray and the window menu.
-pub fn sign_out_from_menu<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
-    std::thread::spawn(move || {
-        sign_out_now(&app);
-        if let Err(error) = crate::show_setup_and_focus(app) {
-            log::warn!("[connect] could not show setup after signing out: {error}");
-        }
-    });
 }
 
 /**

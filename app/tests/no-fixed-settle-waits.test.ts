@@ -23,9 +23,17 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "approval-answer-carries-on-browser.test.tsx": {
+    most: 1,
+    why: "lets the conversation stay unchanged for longer than the follow rule's quiet second, as a card waiting on a person does",
+  },
   "artifact-events-socket.test.ts": {
     most: 1,
     why: "lets the socket's retry clock run, to prove an address that isn't there is not asked again",
+  },
+  "bots-panel-start-conversation.test.tsx": {
+    most: 1,
+    why: "paces the panel's recording (OPENBOT_APP_VIDEOS) as a person presses, so its moves can be watched",
   },
   "carry-on-carried-turn-browser.test.tsx": {
     most: 1,
@@ -91,6 +99,14 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 2,
     why: "lets a typeahead's search, which waits for typing to stop, be asked and answered",
   },
+  "queued-send-busy-browser.test.tsx": {
+    most: 4,
+    why: "lets a held conversation refuse a queued message, then proves it goes once, and that one removed never goes",
+  },
+  "queued-send-locked-browser.test.tsx": {
+    most: 3,
+    why: "polls the fake server for the Stop, lets the held lock refuse a send, then proves the message goes once",
+  },
   "roster-working.test.tsx": {
     most: 3,
     why: "polls the fake server for a read, and proves a row's Working is not settled back",
@@ -98,6 +114,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "section-strip-routines.test.tsx": {
     most: 1,
     why: "polls what the strip shows until it is what is wanted, for a few seconds at most",
+  },
+  "send-paints-at-once-browser.test.tsx": {
+    most: 1,
+    why: "photographs what each send shows a set time after Send, while every answer is still held",
   },
   "sidebar-current-row.test.tsx": {
     most: 1,

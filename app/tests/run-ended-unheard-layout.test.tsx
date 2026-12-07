@@ -691,7 +691,11 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           scene = { ends: "onStep", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
-            await page.getByText(FINISHED_REPORT).waitFor({ timeout: 30_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page
+              .getByText(FINISHED_REPORT)
+              .first()
+              .waitFor({ timeout: 30_000 });
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
@@ -744,7 +748,11 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           scene = { ends: "carried", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
-            await page.getByText(FINISHED_REPORT).waitFor({ timeout: 30_000 });
+            // The Bot's words on its turn's line while it runs, and among its steps inside it.
+            await page
+              .getByText(FINISHED_REPORT)
+              .first()
+              .waitFor({ timeout: 30_000 });
             await page
               .getByRole("button", { name: "Stop the Bot" })
               .waitFor({ state: "detached", timeout: 15_000 });
