@@ -13,7 +13,7 @@ import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { agentListQueryOptions } from "@/lib/agents/queries";
+import { botsByIdQueryOptions } from "@/lib/agents/queries";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
@@ -42,7 +42,6 @@ const FINDS_SHOWN = 3;
  * its check-ins watch. Given a Bot (its own page), there is one group of each.
  */
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {
-  const agents = useQuery(agentListQueryOptions());
   const settings = useQuery(proactiveSettingsQueryOptions());
   const list = useNeedsYou(agentId);
   // A question or an action waiting in a task's own conversation is that task waiting: one row.
@@ -96,6 +95,10 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   const found = new Map<string, typeof list.items>();
   for (const item of list.items)
     found.set(item.botId, [...(found.get(item.botId) ?? []), item]);
+  // Only the Bots on the board, by id: never every Bot the person reaches.
+  const agents = useQuery(
+    botsByIdQueryOptions([...blocked.keys(), ...found.keys()]),
+  );
 
   /*
    * Each read that failed, said on its own whatever else loaded. A failed read is never "nothing

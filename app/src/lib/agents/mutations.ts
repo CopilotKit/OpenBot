@@ -1,4 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  mutationOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   createBot,
   deleteBot,
@@ -22,7 +26,12 @@ import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
 import { optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
-import { type AgentProfile, agentKeys, type HandoffGrants } from "./queries";
+import {
+  type AgentProfile,
+  agentKeys,
+  type BotPage,
+  type HandoffGrants,
+} from "./queries";
 
 /**
  * What a Bot is created or changed with: api/openapi.yaml's `CreateBotRequest`, generated from the
@@ -51,9 +60,34 @@ function invalidateAgents(queryClient: QueryClient) {
  */
 function putBot(queryClient: QueryClient, bot: AgentProfile) {
   queryClient.setQueryData(agentKeys.detail(bot.id), bot);
-  queryClient.setQueriesData<AgentProfile[]>(
+  changeEveryList(queryClient, (list) =>
+    list.map((each) => (each.id === bot.id ? bot : each)),
+  );
+}
+
+/**
+ * `change` applied to every list of Bots held: the whole lists (an array) and the ones read a page
+ * at a time (`botPagesQueryOptions`, each page's Bots), so a write shows at once on either.
+ */
+function changeEveryList(
+  queryClient: QueryClient,
+  change: (list: AgentProfile[]) => AgentProfile[],
+) {
+  queryClient.setQueriesData<AgentProfile[] | InfiniteData<BotPage>>(
     { queryKey: agentKeys.lists() },
-    (list) => list?.map((each) => (each.id === bot.id ? bot : each)),
+    (data) => {
+      if (data === undefined) return data;
+      if (Array.isArray(data)) return change(data);
+      if ("pages" in data)
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            bots: change(page.bots),
+          })),
+        };
+      return data;
+    },
   );
 }
 
@@ -76,12 +110,8 @@ function patchBot(
   queryClient.setQueryData<AgentProfile>(agentKeys.detail(agentId), (bot) =>
     bot ? { ...bot, ...change } : bot,
   );
-  queryClient.setQueriesData<AgentProfile[]>(
-    { queryKey: agentKeys.lists() },
-    (list) =>
-      list?.map((each) =>
-        each.id === agentId ? { ...each, ...change } : each,
-      ),
+  changeEveryList(queryClient, (list) =>
+    list.map((each) => (each.id === agentId ? { ...each, ...change } : each)),
   );
 }
 
@@ -216,9 +246,8 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
       await queryClient.cancelQueries(itsDelegation);
       queryClient.removeQueries(itsDelegation);
       // Off every list at once, so the roster a delete leads back to no longer shows it.
-      queryClient.setQueriesData<AgentProfile[]>(
-        { queryKey: agentKeys.lists() },
-        (list) => list?.filter((each) => each.id !== agentId),
+      changeEveryList(queryClient, (list) =>
+        list.filter((each) => each.id !== agentId),
       );
       inBackground(
         queryClient.invalidateQueries({ queryKey: botAgentKeys.list() }),
