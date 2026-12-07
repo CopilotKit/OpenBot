@@ -10,6 +10,7 @@ import {
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
+import { GroupChat } from "@/components/channels/group-chat";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { readableTurns, withOlderPage } from "@/lib/copilot/thread-messages";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -92,10 +93,13 @@ function Conversation() {
   );
 }
 
+/* `?screen=group`: a group conversation instead, read from the API the test plays. */
+const group = search.get("screen") === "group";
+
 const rootRoute = createRootRoute({
   component: () => (
     <div className="flex h-svh flex-col bg-background text-foreground">
-      <Conversation />
+      {group ? <GroupChat channelId="group-long" /> : <Conversation />}
     </div>
   ),
 });

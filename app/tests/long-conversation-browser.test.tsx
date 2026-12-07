@@ -107,6 +107,53 @@ async function stylesheet(classes: string[]): Promise<string> {
   return compiler.build(classes);
 }
 
+/** A group of this many lines, as `listConversationMessages` answers it: newest first, paged. */
+const GROUP_LINES = 1_000;
+/** Each read of the group's lines, as asked. */
+const groupReads: string[] = [];
+
+function groupAnswer(path: string, url: URL): unknown {
+  const at = "/api/v2/organizations/default/conversations/group-long";
+  if (path === `${at}/members`)
+    return {
+      members: [
+        { kind: "bot", id: "errands", name: "Errand Helper" },
+        {
+          kind: "person",
+          id: "me",
+          name: "Me",
+          email: "me@example.test",
+          creator: true,
+        },
+      ],
+      nextCursor: null,
+    };
+  if (path !== `${at}/messages`) return undefined;
+  groupReads.push(url.search);
+  const limit = Number(url.searchParams.get("limit") ?? "50");
+  const from = Number(url.searchParams.get("cursor") ?? "0");
+  const newestFirst = Array.from({ length: GROUP_LINES }, (_, offset) => {
+    const index = GROUP_LINES - 1 - offset;
+    const bot = index % 2 === 1;
+    return {
+      id: `line-${index}`,
+      role: bot ? "bot" : "person",
+      personId: "me",
+      botId: bot ? "errands" : null,
+      text: bot
+        ? `Line ${index}. The errands are booked for Thursday.`
+        : `Line ${index}: what is left for this week?`,
+      status: "completed",
+      createdAt: new Date(Date.UTC(2026, 10, 1) + index * 60_000).toISOString(),
+    };
+  });
+  const page = newestFirst.slice(from, from + limit);
+  return {
+    messages: page,
+    nextCursor: from + limit < newestFirst.length ? String(from + limit) : null,
+  };
+}
+
 const browsers = new Map<string, Browser>();
 let script: string;
 
@@ -153,6 +200,22 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
+  /*
+   * A group reads older lines when its lines don't fill its view, so it is styled before it is drawn,
+   * as the app is: from the classes its own files name. Drawn unstyled, its view filled nothing and
+   * it read page after page. The rest is styled once drawn, as before.
+   */
+  const early = query.includes("screen=group")
+    ? await stylesheet(
+        [
+          "src/components/channels/group-chat.tsx",
+          "src/components/channels/conversation-columns.tsx",
+          "tests/long-conversation-browser.fixture.tsx",
+        ].flatMap((file) =>
+          readFileSync(join(APP, file), "utf8").split(/[\s"'`{}]+/),
+        ),
+      )
+    : "";
   const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -161,15 +224,24 @@ async function open(
     const font = join(figtree, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
+    const groupRead = groupAnswer(path, new URL(route.request().url()));
+    if (groupRead) return route.fulfill({ json: groupRead });
     if (path.startsWith("/api/"))
       return route.fulfill({ status: 404, json: { detail: "Not found." } });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
+      body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>${early}</style></head><body class="bg-background text-foreground"><div id="root"></div><script type="module" src="/transcript.js"></script></body></html>`,
     });
   });
   await page.goto(`${ORIGIN}/?${query}`);
-  await page.locator("[data-message-id]").first().waitFor({ timeout: 15_000 });
+  await page
+    .locator(
+      query.includes("screen=group")
+        ? "[data-transcript-column] p"
+        : "[data-message-id]",
+    )
+    .first()
+    .waitFor({ timeout: 15_000 });
   await style(page);
   return page;
 }
@@ -276,6 +348,78 @@ describe.skipIf(!asked)("a long conversation", () => {
               await page.close();
             }
           }, 60_000);
+
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const width of WIDTHS)
+        test(`a group opens at its newest line and reads older lines with the reader held in place, in ${engine}, ${theme}, at ${width}px`, async () => {
+          groupReads.length = 0;
+          const page = await open(engine, theme, width, "screen=group");
+          const name = `group-${engine}-${theme}-${width}`;
+          /** Where a line sits below the top of the group's scrolling view. */
+          const lineTop = (text: string) =>
+            page.evaluate((wanted) => {
+              const column = document.querySelector("[data-transcript-column]");
+              const view = column?.parentElement as HTMLElement;
+              const line = [...(column?.querySelectorAll("*") ?? [])].find(
+                (element) =>
+                  element.childElementCount === 0 &&
+                  element.textContent?.startsWith(wanted),
+              );
+              if (!line) throw new Error(`no line ${wanted}`);
+              return (
+                line.getBoundingClientRect().top -
+                view.getBoundingClientRect().top
+              );
+            }, text);
+          try {
+            await page
+              .getByText(`Line ${GROUP_LINES - 1}.`, { exact: false })
+              .waitFor();
+            await shoot(page, `${name}-open`);
+            // Opened with its newest page alone: one read, and no older line drawn.
+            expect(
+              groupReads.filter((read) => read.includes("cursor")),
+            ).toEqual([]);
+            expect(
+              await page
+                .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
+                .count(),
+            ).toBe(0);
+
+            // Back to the top with the wheel: the page before is read, and goes in above.
+            const view = page.locator("[data-transcript-column]").locator("..");
+            const box = await view.boundingBox();
+            if (!box) throw new Error("no view");
+            await page.mouse.move(
+              box.x + box.width / 2,
+              box.y + box.height / 2,
+            );
+            for (let tries = 0; tries < 40; tries += 1) {
+              await page.mouse.wheel(0, -3_000);
+              await page.waitForTimeout(40);
+              if (
+                (await page
+                  .locator('[data-older-messages="reading"]')
+                  .count()) > 0
+              )
+                break;
+            }
+            const held = `Line ${GROUP_LINES - 100}:`;
+            const before = await lineTop(held);
+            await shoot(page, `${name}-loading`);
+            await page
+              .getByText(`Line ${GROUP_LINES - 101}.`, { exact: false })
+              .waitFor({ state: "attached", timeout: 10_000 });
+            await page.waitForTimeout(200);
+            expect(
+              Math.abs((await lineTop(held)) - before),
+            ).toBeLessThanOrEqual(4);
+            await shoot(page, `${name}-older`);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
 
   for (const engine of engines)
     for (const theme of THEMES)

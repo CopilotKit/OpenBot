@@ -196,8 +196,18 @@ export function GroupChat({ channelId }: { channelId: string }) {
   }, [oldestId]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs after each page lands, which is a change of `oldestId`.
   useEffect(() => {
-    // After each page lands (or the first), a view still near the top reads the next one.
-    if (!olderLines.isPending) readOlderRef.current();
+    /*
+     * After each page lands (or the first), only a view the lines don't fill yet reads the next one
+     * by itself; otherwise it is the reader scrolling back that asks. Asked on every landing, a group
+     * opening while its replies were still being laid out read three pages it never showed.
+     */
+    const element = viewportRef.current;
+    if (
+      !olderLines.isPending &&
+      element !== null &&
+      element.scrollHeight <= element.clientHeight + OLDER_LINES_MARGIN_PX
+    )
+      readOlderRef.current();
   }, [oldestId, olderLines.isPending]);
   useLayoutEffect(() => {
     const element = viewportRef.current;
