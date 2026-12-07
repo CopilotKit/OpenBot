@@ -56,6 +56,7 @@ import { Route as AuthedAdminProactiveRouteImport } from './routes/_authed/admin
 import { Route as AuthedAdminProvidersRouteImport } from './routes/_authed/admin/providers'
 import { Route as AuthedAdminSkillsRouteImport } from './routes/_authed/admin/skills'
 import { Route as AuthedAdminTeamsRouteImport } from './routes/_authed/admin/teams'
+import { Route as AuthedAdminUsageRouteImport } from './routes/_authed/admin/usage'
 import { Route as AuthedAdminWhatIfRouteImport } from './routes/_authed/admin/what-if'
 import { Route as AuthedSettingsIndexRouteImport } from './routes/_authed/settings/index'
 import { Route as AuthedSettingsPersonalRouteImport } from './routes/_authed/settings/_personal'
@@ -74,6 +75,7 @@ import { Route as AuthedSettingsSetupRouteImport } from './routes/_authed/settin
 import { Route as AuthedSettingsSkillsRouteImport } from './routes/_authed/settings/skills'
 import { Route as AuthedSettingsTeamsRouteImport } from './routes/_authed/settings/teams'
 import { Route as AuthedSettingsThisComputerRouteImport } from './routes/_authed/settings/this-computer'
+import { Route as AuthedSettingsUsageRouteImport } from './routes/_authed/settings/usage'
 import { Route as AuthedSettingsVaultRouteImport } from './routes/_authed/settings/vault'
 import { Route as AuthedSignInRequestIdRouteImport } from './routes/_authed/sign-in/$requestId'
 import { Route as AuthedAppAgentsIndexRouteImport } from './routes/_authed/_app/agents/index'
@@ -402,6 +404,11 @@ const AuthedAdminTeamsRoute = AuthedAdminTeamsRouteImport.update({
   path: '/teams',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminUsageRoute = AuthedAdminUsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
+  getParentRoute: () => AuthedAdminRouteRoute,
+} as any)
 const AuthedAdminWhatIfRoute = AuthedAdminWhatIfRouteImport.update({
   id: '/what-if',
   path: '/what-if',
@@ -495,6 +502,11 @@ const AuthedSettingsThisComputerRoute =
     path: '/this-computer',
     getParentRoute: () => AuthedSettingsRouteRoute,
   } as any)
+const AuthedSettingsUsageRoute = AuthedSettingsUsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
+  getParentRoute: () => AuthedSettingsRouteRoute,
+} as any)
 const AuthedSettingsVaultRoute = AuthedSettingsVaultRouteImport.update({
   id: '/vault',
   path: '/vault',
@@ -1055,6 +1067,7 @@ export interface FileRoutesByFullPath {
   '/admin/providers': typeof AuthedAdminProvidersRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
   '/admin/teams': typeof AuthedAdminTeamsRoute
+  '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
   '/settings/approvals': typeof AuthedSettingsApprovalsRoute
@@ -1071,6 +1084,7 @@ export interface FileRoutesByFullPath {
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/settings/teams': typeof AuthedSettingsTeamsRoute
   '/settings/this-computer': typeof AuthedSettingsThisComputerRoute
+  '/settings/usage': typeof AuthedSettingsUsageRoute
   '/settings/vault': typeof AuthedSettingsVaultRoute
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/admin/': typeof AuthedAdminIndexRoute
@@ -1207,6 +1221,7 @@ export interface FileRoutesByTo {
   '/admin/providers': typeof AuthedAdminProvidersRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
   '/admin/teams': typeof AuthedAdminTeamsRoute
+  '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/settings': typeof AuthedSettingsIndexRoute
   '/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -1224,6 +1239,7 @@ export interface FileRoutesByTo {
   '/settings/skills': typeof AuthedSettingsSkillsRoute
   '/settings/teams': typeof AuthedSettingsTeamsRoute
   '/settings/this-computer': typeof AuthedSettingsThisComputerRoute
+  '/settings/usage': typeof AuthedSettingsUsageRoute
   '/settings/vault': typeof AuthedSettingsVaultRoute
   '/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/admin': typeof AuthedAdminIndexRoute
@@ -1363,6 +1379,7 @@ export interface FileRoutesById {
   '/_authed/admin/providers': typeof AuthedAdminProvidersRoute
   '/_authed/admin/skills': typeof AuthedAdminSkillsRoute
   '/_authed/admin/teams': typeof AuthedAdminTeamsRoute
+  '/_authed/admin/usage': typeof AuthedAdminUsageRoute
   '/_authed/admin/what-if': typeof AuthedAdminWhatIfRoute
   '/_authed/settings/_personal': typeof AuthedSettingsPersonalRouteWithChildren
   '/_authed/settings/api-keys': typeof AuthedSettingsApiKeysRoute
@@ -1380,6 +1397,7 @@ export interface FileRoutesById {
   '/_authed/settings/skills': typeof AuthedSettingsSkillsRoute
   '/_authed/settings/teams': typeof AuthedSettingsTeamsRoute
   '/_authed/settings/this-computer': typeof AuthedSettingsThisComputerRoute
+  '/_authed/settings/usage': typeof AuthedSettingsUsageRoute
   '/_authed/settings/vault': typeof AuthedSettingsVaultRoute
   '/_authed/sign-in/$requestId': typeof AuthedSignInRequestIdRoute
   '/_authed/_app/': typeof AuthedAppIndexRoute
@@ -1521,6 +1539,7 @@ export interface FileRouteTypes {
     | '/admin/providers'
     | '/admin/skills'
     | '/admin/teams'
+    | '/admin/usage'
     | '/admin/what-if'
     | '/settings/api-keys'
     | '/settings/approvals'
@@ -1537,6 +1556,7 @@ export interface FileRouteTypes {
     | '/settings/skills'
     | '/settings/teams'
     | '/settings/this-computer'
+    | '/settings/usage'
     | '/settings/vault'
     | '/sign-in/$requestId'
     | '/admin/'
@@ -1673,6 +1693,7 @@ export interface FileRouteTypes {
     | '/admin/providers'
     | '/admin/skills'
     | '/admin/teams'
+    | '/admin/usage'
     | '/admin/what-if'
     | '/settings'
     | '/settings/api-keys'
@@ -1690,6 +1711,7 @@ export interface FileRouteTypes {
     | '/settings/skills'
     | '/settings/teams'
     | '/settings/this-computer'
+    | '/settings/usage'
     | '/settings/vault'
     | '/sign-in/$requestId'
     | '/admin'
@@ -1828,6 +1850,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/providers'
     | '/_authed/admin/skills'
     | '/_authed/admin/teams'
+    | '/_authed/admin/usage'
     | '/_authed/admin/what-if'
     | '/_authed/settings/_personal'
     | '/_authed/settings/api-keys'
@@ -1845,6 +1868,7 @@ export interface FileRouteTypes {
     | '/_authed/settings/skills'
     | '/_authed/settings/teams'
     | '/_authed/settings/this-computer'
+    | '/_authed/settings/usage'
     | '/_authed/settings/vault'
     | '/_authed/sign-in/$requestId'
     | '/_authed/_app/'
@@ -2282,6 +2306,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAdminTeamsRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
+    '/_authed/admin/usage': {
+      id: '/_authed/admin/usage'
+      path: '/usage'
+      fullPath: '/admin/usage'
+      preLoaderRoute: typeof AuthedAdminUsageRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
     '/_authed/admin/what-if': {
       id: '/_authed/admin/what-if'
       path: '/what-if'
@@ -2406,6 +2437,13 @@ declare module '@tanstack/react-router' {
       path: '/this-computer'
       fullPath: '/settings/this-computer'
       preLoaderRoute: typeof AuthedSettingsThisComputerRouteImport
+      parentRoute: typeof AuthedSettingsRouteRoute
+    }
+    '/_authed/settings/usage': {
+      id: '/_authed/settings/usage'
+      path: '/usage'
+      fullPath: '/settings/usage'
+      preLoaderRoute: typeof AuthedSettingsUsageRouteImport
       parentRoute: typeof AuthedSettingsRouteRoute
     }
     '/_authed/settings/vault': {
@@ -3060,6 +3098,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminProvidersRoute: typeof AuthedAdminProvidersRoute
   AuthedAdminSkillsRoute: typeof AuthedAdminSkillsRoute
   AuthedAdminTeamsRoute: typeof AuthedAdminTeamsRoute
+  AuthedAdminUsageRoute: typeof AuthedAdminUsageRoute
   AuthedAdminWhatIfRoute: typeof AuthedAdminWhatIfRoute
   AuthedAdminIndexRoute: typeof AuthedAdminIndexRoute
   AuthedAdminApprovalsDescribeRoute: typeof AuthedAdminApprovalsDescribeRoute
@@ -3107,6 +3146,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminProvidersRoute: AuthedAdminProvidersRoute,
   AuthedAdminSkillsRoute: AuthedAdminSkillsRoute,
   AuthedAdminTeamsRoute: AuthedAdminTeamsRoute,
+  AuthedAdminUsageRoute: AuthedAdminUsageRoute,
   AuthedAdminWhatIfRoute: AuthedAdminWhatIfRoute,
   AuthedAdminIndexRoute: AuthedAdminIndexRoute,
   AuthedAdminApprovalsDescribeRoute: AuthedAdminApprovalsDescribeRoute,
@@ -3180,6 +3220,7 @@ interface AuthedSettingsRouteRouteChildren {
   AuthedSettingsSkillsRoute: typeof AuthedSettingsSkillsRoute
   AuthedSettingsTeamsRoute: typeof AuthedSettingsTeamsRoute
   AuthedSettingsThisComputerRoute: typeof AuthedSettingsThisComputerRoute
+  AuthedSettingsUsageRoute: typeof AuthedSettingsUsageRoute
   AuthedSettingsVaultRoute: typeof AuthedSettingsVaultRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
   AuthedSettingsComponentsGalleryNameRoute: typeof AuthedSettingsComponentsGalleryNameRoute
@@ -3211,6 +3252,7 @@ const AuthedSettingsRouteRouteChildren: AuthedSettingsRouteRouteChildren = {
   AuthedSettingsSkillsRoute: AuthedSettingsSkillsRoute,
   AuthedSettingsTeamsRoute: AuthedSettingsTeamsRoute,
   AuthedSettingsThisComputerRoute: AuthedSettingsThisComputerRoute,
+  AuthedSettingsUsageRoute: AuthedSettingsUsageRoute,
   AuthedSettingsVaultRoute: AuthedSettingsVaultRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
   AuthedSettingsComponentsGalleryNameRoute:

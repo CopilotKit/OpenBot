@@ -189,6 +189,7 @@ tags:
   - { name: Artifact presence, description: "Who has an artifact open right now, shown as their pictures in the viewer. An admin can turn it off." }
   - { name: Artifact pages, description: "What a page artifact may use while a person views it, with their yes first: data it keeps, the model, their connected apps, and who they are." }
   - { name: Bug reports, description: "A person reporting something that went wrong, with what they expected and a screenshot or file if they like. OpenBot adds what is needed to look into it by itself, and never answers that part back. Each person sees their own reports and where each stands; an admin sees everybody's." }
+  - { name: Token usage, description: "How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -653,6 +654,8 @@ paths:
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}' }
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/parts/{partNumber}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1parts~1{partNumber}' }
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1complete' }
+  /api/v2/organizations/{organizationId}/token-usage: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage' }
+  /api/v2/organizations/{organizationId}/token-usage/export: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage~1export' }
 components:
   securitySchemes:
     webSession:
@@ -851,6 +854,7 @@ components:
             artifact-pages:write: Allow or refuse page artifacts a capability, and write page data, ask the model and run app actions for a page, as the signed-in person.
             bug-reports:read: Read the signed-in person's bug reports and download their files, and for an administrator every bug report in the organization.
             bug-reports:write: Report a bug as the signed-in person.
+            token-usage:read: Read how many tokens the signed-in person's model calls used, and for an administrator everybody's in the organization.
     apiKey:
       type: http
       scheme: bearer

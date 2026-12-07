@@ -32,6 +32,8 @@ export interface Deployment {
   durableHistory: boolean;
   /** The social sign-ins offered, by id. */
   authProviders: DeploymentAuthProvidersItem[];
+  /** Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts. */
+  tokenUsage?: boolean;
   /** Whether people sign in through OpenBot by CopilotKit's own sign-in, with their account there. The sign-in starts at /api/auth/hosted/sign-in. Absent or false, people sign in only the ways authProviders and ssoConfigured say. */
   hostedSignIn?: boolean;
   /** Whether a company's own identity provider is registered, so an email address can be sent to it. Never which. Always false where hostedSignIn is true. */
