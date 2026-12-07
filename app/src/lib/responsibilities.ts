@@ -37,7 +37,9 @@ import type {
   UpdateGoalRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
+import { optimisticallyAcross } from "@/lib/optimistic-lists";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 import {
   everyPage,
@@ -272,8 +274,11 @@ export function setTriggerEnabled(trigger: TriggerRef, enabled: boolean) {
   );
 }
 
+/** The GitHub event sources read again behind the screen, whatever the write came to. */
 const settleGithub = (queryClient: QueryClient) => () =>
-  queryClient.invalidateQueries({ queryKey: responsibilityKeys.bindings });
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: responsibilityKeys.bindings }),
+  );
 
 export function createGithubBindingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -284,18 +289,45 @@ export function createGithubBindingMutationOptions(queryClient: QueryClient) {
       repository: string;
       secret: string;
     }) => createGithubBinding(repository, secret),
+    // On the list at once, as the server answered it.
+    onSuccess: (binding) =>
+      queryClient.setQueryData<GithubBindingRecord[]>(
+        responsibilityKeys.bindings,
+        (bindings) =>
+          bindings && [
+            ...bindings.filter((one) => one.id !== binding.id),
+            binding,
+          ],
+      ),
     onSettled: settleGithub(queryClient),
   });
 }
 export function removeGithubBindingMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: removeGithubBinding,
+    // Off the list once the server has disconnected it.
+    onSuccess: (_done, id) =>
+      queryClient.setQueryData<GithubBindingRecord[]>(
+        responsibilityKeys.bindings,
+        (bindings) => bindings?.filter((one) => one.id !== id),
+      ),
     onSettled: settleGithub(queryClient),
   });
 }
 
-const settleResponsibilities = (queryClient: QueryClient) => () =>
-  queryClient.invalidateQueries({ queryKey: responsibilityKeys.all });
+/** Every goal read again behind the screen: a write here is done when the server answers. */
+const settleResponsibilities = (queryClient: QueryClient) =>
+  inBackground(
+    queryClient.invalidateQueries({ queryKey: responsibilityKeys.all }),
+  );
+
+/** A goal as the server just answered it, on the list of goals its page and Routines read. */
+function putGoal(queryClient: QueryClient, goal: ResponsibilityRecord) {
+  queryClient.setQueryData<ResponsibilityRecord[]>(
+    responsibilityKeys.all,
+    (goals) => goals?.map((one) => (one.id === goal.id ? goal : one)),
+  );
+}
 
 export function updateResponsibilityMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -306,32 +338,70 @@ export function updateResponsibilityMutationOptions(queryClient: QueryClient) {
       id: string;
       patch: { title: string; instruction: string; successCriteria: string };
     }) => updateResponsibility(id, patch),
-    onSuccess: settleResponsibilities(queryClient),
+    onSuccess: (answer) => {
+      if (answer?.goal) putGoal(queryClient, answer.goal);
+      settleResponsibilities(queryClient);
+    },
   });
 }
 
-/** Pause, resume, complete or run a responsibility now. */
+/** The writes that pause and resume goals, so the refetch after them waits for the last. */
+export const responsibilityActionMutationKey = [
+  ...responsibilityKeys.all,
+  "action",
+] as const;
+
+type GoalAction = {
+  id: string;
+  action: "pause" | "resume" | "complete" | "run";
+};
+
+/**
+ * Pause, resume, complete or run a responsibility now.
+ *
+ * PAUSE AND RESUME ARE ITS ON SWITCH (here and on Routines): the goal says the pressed state from the
+ * frame it is pressed in, the switch waits while the server decides, and a refusal puts it back. The
+ * goals are read again behind the screen once the last of them is settled.
+ *
+ * COMPLETE IS SHOWN WHEN THE SERVER HAS DONE IT. Its answer says nothing of the goal, and completing
+ * switches off the routines that serve it, on the server, before the answer returns. So the list of
+ * goals alone is read before the press lets go, and the rest (the routines, every goal's runs and
+ * triggers) behind the screen. A run can also complete a goal, but it is accepted (202) and finishes
+ * later, so refreshing routines now would see nothing new: the server's `routines` hint reads them
+ * once it has. Pause and resume leave routines as they were.
+ */
 export function responsibilityActionMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: ({
-      id,
-      action,
-    }: {
-      id: string;
-      action: "pause" | "resume" | "complete" | "run";
-    }) => responsibilityAction(id, action),
-    onSuccess: (_data, { action }) => {
-      const goals = settleResponsibilities(queryClient)();
-      // Completing a goal switches off the routines that serve it, on the server, before this
-      // response returns, so only "complete" refreshes them. A run can also complete a goal, but
-      // it is accepted (202) and finishes later, so refreshing routines now would see nothing
-      // new: the server's `routines` hint reads them once it has. Pause and resume leave routines
-      // as they were.
-      if (action !== "complete") return goals;
-      return Promise.all([
-        goals,
+    mutationFn: ({ id, action }: GoalAction) =>
+      responsibilityAction(id, action),
+    ...optimisticallyAcross<GoalAction>(queryClient, {
+      mutationKey: responsibilityActionMutationKey,
+      queryKey: () => responsibilityKeys.all,
+      apply: (data, { id, action }) =>
+        // The list of goals, and none of the runs, triggers or sources under the same key.
+        Array.isArray(data) && (action === "pause" || action === "resume")
+          ? (data as ResponsibilityRecord[]).map((goal) =>
+              goal.id === id
+                ? { ...goal, status: action === "pause" ? "paused" : "active" }
+                : goal,
+            )
+          : undefined,
+      refresh: ({ action }) =>
+        action === "complete" ? [] : [responsibilityKeys.all],
+    }),
+    onSuccess: async (_data, { action }) => {
+      if (action !== "complete") return;
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: responsibilityKeys.all,
+          predicate: (query) => query.queryKey.length > 1,
+        }),
         queryClient.invalidateQueries({ queryKey: routineKeys.all }),
-      ]);
+      );
+      await queryClient.invalidateQueries({
+        queryKey: responsibilityKeys.all,
+        exact: true,
+      });
     },
   });
 }
@@ -354,21 +424,48 @@ export function deleteResponsibilityMutationOptions(queryClient: QueryClient) {
     onSuccess: (_result, id) => {
       queryClient.removeQueries({ queryKey: responsibilityKeys.runs(id) });
       queryClient.removeQueries({ queryKey: responsibilityKeys.triggers(id) });
-      return Promise.all([
+      // Off the list once the server has deleted it; the lists read again behind the screen.
+      queryClient.setQueryData<ResponsibilityRecord[]>(
+        responsibilityKeys.all,
+        (goals) => goals?.filter((goal) => goal.id !== id),
+      );
+      inBackground(
         queryClient.invalidateQueries({
           queryKey: responsibilityKeys.all,
           predicate: (query) => query.queryKey[1] !== id,
         }),
         queryClient.invalidateQueries({ queryKey: routineKeys.all }),
-      ]);
+      );
     },
   });
 }
 
+/** A goal's triggers read again behind the screen. */
 const settleTriggers = (queryClient: QueryClient, responsibilityId: string) =>
-  queryClient.invalidateQueries({
-    queryKey: responsibilityKeys.triggers(responsibilityId),
-  });
+  inBackground(
+    queryClient.invalidateQueries({
+      queryKey: responsibilityKeys.triggers(responsibilityId),
+    }),
+  );
+
+/** A goal's triggers with `change` made to them, as the server just answered. */
+const onTriggers = (
+  queryClient: QueryClient,
+  goalId: string,
+  change: (triggers: TriggerRecord[]) => TriggerRecord[],
+) =>
+  queryClient.setQueryData<TriggerRecord[]>(
+    responsibilityKeys.triggers(goalId),
+    (triggers) => triggers && change(triggers),
+  );
+
+/** One trigger as the server just answered it, in place on its goal's list, or added last. */
+const putTrigger = (queryClient: QueryClient, trigger: TriggerRecord) =>
+  onTriggers(queryClient, trigger.goalId, (triggers) =>
+    triggers.some((one) => one.id === trigger.id)
+      ? triggers.map((one) => (one.id === trigger.id ? trigger : one))
+      : [...triggers, trigger],
+  );
 
 /**
  * Add a trigger. A new trigger is a new way a shared app gets called, so the approval it needs may
@@ -383,11 +480,14 @@ export function createTriggerMutationOptions(queryClient: QueryClient) {
       responsibilityId: string;
       input: { config: TriggerConfig; secret?: string };
     }) => createTrigger(responsibilityId, input),
-    onSuccess: async (_created, { responsibilityId }) => {
-      await settleTriggers(queryClient, responsibilityId);
-      await queryClient.invalidateQueries({
-        queryKey: sharedUseKeys.requests(),
-      });
+    onSuccess: (created, { responsibilityId }) => {
+      if (created?.trigger) putTrigger(queryClient, created.trigger);
+      settleTriggers(queryClient, responsibilityId);
+      inBackground(
+        queryClient.invalidateQueries({
+          queryKey: sharedUseKeys.requests(),
+        }),
+      );
     },
   });
 }
@@ -411,30 +511,47 @@ export function setTriggerSecretMutationOptions(queryClient: QueryClient) {
       trigger: TriggerRef;
       secret?: string;
     }) => setTriggerSecret(trigger, secret),
-    onSuccess: (_result, { trigger }) =>
-      settleTriggers(queryClient, trigger.goalId),
+    onSuccess: (result, { trigger }) => {
+      if (result?.trigger) putTrigger(queryClient, result.trigger);
+      settleTriggers(queryClient, trigger.goalId);
+    },
   });
 }
 
 export function removeTriggerMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (trigger: TriggerRef) => removeTrigger(trigger),
-    onSuccess: (_result, trigger) =>
-      settleTriggers(queryClient, trigger.goalId),
+    // Off its goal's list once the server has removed it.
+    onSuccess: (_result, trigger) => {
+      onTriggers(queryClient, trigger.goalId, (triggers) =>
+        triggers.filter((one) => one.id !== trigger.id),
+      );
+      settleTriggers(queryClient, trigger.goalId);
+    },
   });
 }
 
-/** Switch a trigger on or off; a paused trigger acknowledges deliveries but never starts a run. */
+type TriggerSwitch = { trigger: TriggerRef; enabled: boolean };
+
+/**
+ * Switch a trigger on or off; a paused trigger acknowledges deliveries but never starts a run. The
+ * switch says the pressed state at once, waits while the server decides, and goes back on a
+ * refusal; the goal's triggers are read again behind the screen.
+ */
 export function setTriggerEnabledMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: ({
-      trigger,
-      enabled,
-    }: {
-      trigger: TriggerRef;
-      enabled: boolean;
-    }) => setTriggerEnabled(trigger, enabled),
-    onSuccess: (_result, { trigger }) =>
-      settleTriggers(queryClient, trigger.goalId),
+    mutationFn: ({ trigger, enabled }: TriggerSwitch) =>
+      setTriggerEnabled(trigger, enabled),
+    ...optimisticallyAcross<TriggerSwitch>(queryClient, {
+      mutationKey: [...responsibilityKeys.all, "trigger-switch"],
+      queryKey: ({ trigger }) => responsibilityKeys.triggers(trigger.goalId),
+      apply: (data, { trigger, enabled }) =>
+        (data as TriggerRecord[]).map((one) =>
+          one.id === trigger.id ? { ...one, enabled } : one,
+        ),
+    }),
+    onSuccess: (result) => {
+      if (result?.trigger) putTrigger(queryClient, result.trigger);
+    },
   });
 }

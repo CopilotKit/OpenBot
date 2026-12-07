@@ -278,8 +278,9 @@ test("an Install pressed before the disk is looked at builds nothing on a disk t
   }) as HTMLButtonElement;
   expect(install.disabled).toBe(false);
   await userEvent.click(install);
-  // Waiting for the answer, it can't be pressed twice.
+  // Waiting for the answer, which can take seconds, it says so and can't be pressed twice.
   expect(install.disabled).toBe(true);
+  expect(install.textContent).toBe("Checking…");
   await act(async () => {
     for (const listener of downloadListeners)
       listener({ payload: WINDOWS_F_SHORT });

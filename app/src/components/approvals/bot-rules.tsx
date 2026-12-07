@@ -17,7 +17,7 @@ import {
 } from "@/lib/approvals";
 import { failureSaid } from "@/lib/load-failure";
 import { queryClient } from "@/query-client";
-import { RuleForm, RuleRow } from "./rules";
+import { RuleForm, RuleRow, useRuleWrites } from "./rules";
 
 /**
  * The person's approval rules for one Bot, and the team rules that reach it, locked, as one card of
@@ -31,6 +31,7 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
     updateApprovalRuleMutationOptions(queryClient),
   );
   const revoke = useMutation(revokeApprovalRuleMutationOptions(queryClient));
+  const rowWrites = useRuleWrites();
   const error = inbox.error ?? changeRule.error ?? revoke.error;
   if (inbox.isPending && !error) return null;
   const rulesOff = inbox.data?.team?.customRulesEnabled === false;
@@ -95,7 +96,7 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
             <Fragment key={rule.id}>
               {team.length + index > 0 ? <Separator /> : null}
               <RuleRow
-                disabled={revoke.isPending || changeRule.isPending}
+                {...rowWrites(rule.id)}
                 locked={rulesOff}
                 onChange={(behaviour) =>
                   changeRule.mutate({ id: rule.id, behaviour })

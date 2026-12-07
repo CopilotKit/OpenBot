@@ -276,7 +276,11 @@ export function WindowsAllowlistSection() {
                       type="button"
                       variant="ghost"
                     >
-                      Remove
+                      {/* Still on the list until the server has taken it off. */}
+                      {saving &&
+                      save.variables?.apps.includes(program) === false
+                        ? "Removing…"
+                        : "Remove"}
                     </Button>
                   </ItemActions>
                 </Item>

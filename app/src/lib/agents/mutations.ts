@@ -20,8 +20,9 @@ import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { botAgentKeys } from "@/lib/bot-agents/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { inBackground } from "@/lib/in-background";
+import { optimistically } from "@/lib/optimistic";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
-import { type AgentProfile, agentKeys } from "./queries";
+import { type AgentProfile, agentKeys, type HandoffGrants } from "./queries";
 
 /**
  * What a Bot is created or changed with: api/openapi.yaml's `CreateBotRequest`, generated from the
@@ -236,6 +237,9 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
  * The token is in this response and nowhere else, ever again, so the caller has to show it to the
  * person immediately. Calling this on a Bot that already has one rotates it, which is how a leaked
  * token is retired.
+ *
+ * The key is shown on the server's answer, which also says the Bot now has one; the Bot is read
+ * again behind it, so the press does not wait on a second round trip.
  */
 export function issueCallbackTokenMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
@@ -245,19 +249,29 @@ export function issueCallbackTokenMutationOptions(queryClient: QueryClient) {
           fallback: FALLBACK,
         })
       ).token,
-    onSuccess: () => invalidateAgents(queryClient),
+    onSuccess: (_token, agentId) => {
+      patchBot(queryClient, agentId, { hasCallbackToken: true });
+      inBackground(invalidateAgents(queryClient));
+    },
   });
 }
 
-/** Take the credential away. The Bot may still talk; it may not reach anything outside a chat. */
+/**
+ * Take the credential away. The Bot may still talk; it may not reach anything outside a chat. The
+ * server answers with the Bot as it now is, without one, which the screen draws at once.
+ */
 export function revokeCallbackTokenMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (agentId: string) => {
-      await revokeBotCallbackToken(organizationId(), agentId, once(), {
-        fallback: FALLBACK,
-      });
+    mutationFn: async (agentId: string): Promise<AgentProfile> =>
+      (
+        await revokeBotCallbackToken(organizationId(), agentId, once(), {
+          fallback: FALLBACK,
+        })
+      ).bot,
+    onSuccess: (bot) => {
+      putBot(queryClient, bot);
+      inBackground(invalidateAgents(queryClient));
     },
-    onSuccess: () => invalidateAgents(queryClient),
   });
 }
 
@@ -290,16 +304,29 @@ export function removeAgentKeyMutationOptions(queryClient: QueryClient) {
  *
  * DIRECTIONAL, and the two ids are easy to swap: `agentId` is the Bot doing the asking and `ref` is
  * the Bot it may reach. Granted the other way round it reads as working and hands over nothing.
+ *
+ * The switch moves in the frame it is pressed in (`optimistically`) and is dimmed until the server
+ * answers: what a Bot may reach is never shown settled before the server says so. A refusal puts it
+ * back. Each write is keyed by the asking Bot ({@link handoffGrantWriteKey}), so a row can tell its
+ * own write is out without the others waiting on it.
  */
-export function setHandoffGrantMutationOptions(queryClient: QueryClient) {
+export function setHandoffGrantMutationOptions(
+  queryClient: QueryClient,
+  agentId: string,
+) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      /** The Bot doing the asking. */
-      agentId: string;
-      /** The Bot it may reach. */
-      ref: string;
-      granted: boolean;
-    }) => {
+    ...optimistically<HandoffGrantChange, HandoffGrants>(queryClient, {
+      mutationKey: handoffGrantWriteKey(agentId),
+      queryKey: agentKeys.handoff(agentId),
+      apply: (handoff, { ref, granted }) => ({
+        ...handoff,
+        reachable: granted
+          ? [...handoff.reachable.filter((id) => id !== ref), ref]
+          : handoff.reachable.filter((id) => id !== ref),
+      }),
+      refresh: [agentKeys.all],
+    }),
+    mutationFn: async (variables: HandoffGrantChange) => {
       const grant = {
         kind: "bot" as const,
         ref: variables.ref,
@@ -311,6 +338,18 @@ export function setHandoffGrantMutationOptions(queryClient: QueryClient) {
       }
       await revokePlugin(grant);
     },
-    onSuccess: () => invalidateAgents(queryClient),
   });
 }
+
+/** One handoff switch pressed. */
+export type HandoffGrantChange = {
+  /** The Bot doing the asking. */
+  agentId: string;
+  /** The Bot it may reach. */
+  ref: string;
+  granted: boolean;
+};
+
+/** Every handoff write for one asking Bot, so its rows can tell which of them is out. */
+export const handoffGrantWriteKey = (agentId: string) =>
+  [...agentKeys.handoff(agentId), "write"] as const;
