@@ -372,8 +372,10 @@ changes, for every screen at once, in a change agreed first.
    (`card`). A card has a hairline border in light and in dark. Every line (`border`, a field's
    `input`, the sidebar's `sidebar-border`) is one opaque gray, the design's `Lines/border`:
    #E7E7E8 in light and #2B323A in dark, about 1.24:1 against a card in light and 1.38:1 in dark,
-   fainter on a gray fill. A line is never the only cue of a control: a checkbox's edge is
-   `muted-foreground`.
+   fainter on a gray fill. That is a field's edge at rest: under the pointer it darkens to
+   `foreground/30`. An invalid field keeps its surface and takes a `destructive` edge, with no fill,
+   and a read-only one a `muted` fill. A line is never the only cue of a control: a checkbox's edge
+   is `muted-foreground`.
 5. **Shadows.** A shadow says how far something floats, as Linear draws it, and Tailwind's own
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
