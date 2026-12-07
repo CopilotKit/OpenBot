@@ -29,6 +29,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillPath, skillsResponse } from "./skills-api";
+import { answerTeamsApi } from "./team-grants-api";
 
 /**
  * The Admin screens where a rule or a grant names a team hold their layout, wide and on a phone, in
@@ -466,8 +467,9 @@ function answer(method: string, url: URL, body?: string): Response | undefined {
       },
       version: "v1.0.4",
     });
-  if (path === `${ORGANIZATION}/teams`)
-    return json({ teams: TEAMS, canCreate: true, nextCursor: null });
+  // The teams searched and paged as the server does, and one team read by its id (or 404 when gone).
+  const teams = answerTeamsApi(url.href, { method }, TEAMS);
+  if (teams) return teams;
   if (path === `${ORGANIZATION}/what-if/vocabulary`) {
     // Bots and people left out when asked, as the server answers `omit`: the pickers page them.
     const omit = (url.searchParams.get("omit") ?? "").split(",");

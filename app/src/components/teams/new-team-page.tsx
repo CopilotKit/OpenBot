@@ -1,6 +1,6 @@
 import { IconUsersGroup } from "@/components/icons";
 import { useForm } from "@tanstack/react-form";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { TeamPage } from "@/components/edition/for-a-team";
 import { PageCard, PageEmpty, PageShell } from "@/components/layout/page-shell";
@@ -13,14 +13,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   NO_PARENT,
@@ -29,8 +21,9 @@ import {
   teamInputFrom,
 } from "@/lib/teams/form";
 import { createTeamMutationOptions } from "@/lib/teams/mutations";
-import { possibleParents, teamListQueryOptions } from "@/lib/teams/queries";
+import { teamPickerPagesQueryOptions } from "@/lib/teams/queries";
 import { queryClient } from "@/query-client";
+import { TeamCombobox, useNoParentToChoose } from "./team-combobox";
 import {
   backToTeams,
   type TeamPaths,
@@ -41,16 +34,6 @@ import { failureSaid } from "@/lib/load-failure";
 
 const DESCRIPTION = "Name the team. You add its people on the next screen.";
 
-/** What the parent Select shows for each value: without it the trigger would draw a team's id. */
-export function parentLabels(
-  teams: readonly { id: string; name: string }[],
-): Record<string, string> {
-  return {
-    [NO_PARENT]: "None",
-    ...Object.fromEntries(teams.map((team) => [team.id, team.name])),
-  };
-}
-
 /**
  * Creating a team, on a screen of its own reached from the list's New team. On success the person
  * lands on the new team's page, where its people are added.
@@ -58,9 +41,11 @@ export function parentLabels(
 function NewTeam({ paths }: { paths: TeamPaths }) {
   const back = backToTeams(paths);
   const navigate = useNavigate();
-  const list = useQuery(teamListQueryOptions());
+  // The first short page of teams: the server's verdict on creating one, and whether one may be a
+  // parent. The parent picker searches the rest; nothing reads every team.
+  const first = useInfiniteQuery(teamPickerPagesQueryOptions()).data?.pages[0];
   const createTeam = useMutation(createTeamMutationOptions(queryClient));
-  const parents = possibleParents(list.data?.teams ?? []);
+  const offerParent = useNoParentToChoose() === false;
   const defaultValues: TeamFormValues = {
     name: "",
     description: "",
@@ -76,7 +61,7 @@ function NewTeam({ paths }: { paths: TeamPaths }) {
   });
 
   // Reached by its address by somebody the server would refuse: say so before they fill it in.
-  if (list.data && !list.data.canCreate) {
+  if (first && !first.canCreate) {
     return (
       <PageShell backButton={back} title="New team">
         <PageEmpty
@@ -171,7 +156,7 @@ function NewTeam({ paths }: { paths: TeamPaths }) {
               }}
             </form.Field>
             {/* Offered once there is a team to put this one under. */}
-            {parents.length > 0 ? (
+            {offerParent ? (
               <form.Field name="parentTeamId">
                 {(field) => (
                   <Field>
@@ -180,27 +165,20 @@ function NewTeam({ paths }: { paths: TeamPaths }) {
                       People in this team can also use everything the parent
                       team is given.
                     </FieldDescription>
-                    <Select
-                      items={parentLabels(parents)}
-                      onValueChange={(value) =>
-                        field.handleChange(String(value))
+                    <TeamCombobox
+                      className="w-full"
+                      id={field.name}
+                      none="None"
+                      onChange={(team) =>
+                        field.handleChange(team?.id ?? NO_PARENT)
                       }
-                      value={field.state.value}
-                    >
-                      <SelectTrigger className="w-full" id={field.name}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value={NO_PARENT}>None</SelectItem>
-                          {parents.map((team) => (
-                            <SelectItem key={team.id} value={team.id}>
-                              {team.name}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+                      parents
+                      value={
+                        field.state.value === NO_PARENT
+                          ? null
+                          : field.state.value
+                      }
+                    />
                   </Field>
                 )}
               </form.Field>
