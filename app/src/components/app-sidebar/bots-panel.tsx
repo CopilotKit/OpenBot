@@ -71,7 +71,7 @@ const HeldReads = createContext<(botId: string, held: unknown) => void>(
 
 /** The rows under a Bot that are not a conversation: New conversation, and Show more. */
 const BOT_LIST_ACTION_ROW =
-  "w-full justify-start pr-3 pl-1.5 font-normal text-muted-foreground text-sm";
+  "w-full justify-start pr-3 pl-1.5 font-normal text-muted-foreground text-sm hover:bg-sidebar-accent";
 
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
@@ -232,7 +232,7 @@ function BotRow({
        * space around it included; only the gear sits above it.
        */}
       <div
-        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-md transition-colors hover:bg-sidebar-accent/50"
+        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-md transition-colors hover:bg-sidebar-accent"
         data-slot="bot-row"
       >
         <ContextMenu>

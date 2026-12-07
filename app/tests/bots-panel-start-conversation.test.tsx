@@ -752,6 +752,59 @@ describe.skipIf(!asked)("starting a conversation from the Bots panel", () => {
     }
   }, 120_000);
 
+  /*
+   * The design fills the row under the pointer with `sidebar-accent`, the whole of it, as it fills
+   * the open conversation. The panel drew half of it. A Bot's row, the New conversation row under an
+   * open Bot and a conversation's row each take the token itself under the pointer.
+   */
+  test("a Bot's row, its New conversation row and a conversation's row are filled with the whole of the sidebar's accent under the pointer", async () => {
+    for (const [engine, browser] of engines) {
+      const page = await open(browser);
+      try {
+        await botLink(page, "Chief of Staff").click();
+        const chief = botItem(page, "Chief of Staff");
+        await chief.getByText("Weekly priorities").waitFor();
+        await still(page);
+        const accent = await page.evaluate(() => {
+          const probe = document.createElement("span");
+          probe.style.backgroundColor = "var(--sidebar-accent)";
+          document.body.append(probe);
+          const fill = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return fill;
+        });
+        const rows = {
+          bot: botItem(page, "General Assistant").locator(
+            '[data-slot="bot-row"]',
+          ),
+          "new conversation": chief.getByRole("link", {
+            name: "New conversation with Chief of Staff",
+          }),
+          conversation: chief.getByRole("link", { name: /Weekly priorities/ }),
+        };
+        for (const [name, row] of Object.entries(rows)) {
+          const at = await row.boundingBox();
+          await page.mouse.move(
+            (at?.x ?? 0) + (at?.width ?? 0) / 2,
+            (at?.y ?? 0) + (at?.height ?? 0) / 2,
+            { steps: 4 },
+          );
+          await still(page);
+          const fill = await row.evaluate(
+            (element) => getComputedStyle(element).backgroundColor,
+          );
+          expect({ engine, row: name, fill }).toEqual({
+            engine,
+            row: name,
+            fill: accent,
+          });
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }, 120_000);
+
   test("one Bot is open at a time, and a Bot with no conversations says so with nothing more to press", async () => {
     for (const [engine, browser] of engines) {
       const page = await open(browser);

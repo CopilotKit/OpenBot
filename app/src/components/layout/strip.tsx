@@ -88,7 +88,7 @@ export const stripItemClassName = cn(
  * The look of one section on the strip: its icon in a circle that fills with the sidebar's accent
  * on hover, the whole of it, as the design draws it (Figma's item hover is the `sidebar-accent`).
  * The strip marks its open section with a notch, not a fill, so the circle says only where the
- * pointer is, and a row's half fill would read as nothing on the strip. Every section's icon is in
+ * pointer is, as a row's fill does in the panel. Every section's icon is in
  * the text's color, as the design draws them; the open section's is filled where it has a filled
  * face (`openIcon`), and a notch marks the sidebar's edge beside it (`OpenNotch`). The button is as
  * wide as the strip, so the notch at the strip's edge is part of it.

@@ -826,7 +826,7 @@ test("a Bot's row is filled only on hover, not for being where the page is", asy
   const row = bot.closest("[data-slot=bot-row]") as HTMLElement;
   expect(bot.className.split(/\s+/)).not.toContain("bg-sidebar-accent/50");
   expect(row.className.split(/\s+/)).not.toContain("bg-sidebar-accent/50");
-  expect(row.className.split(/\s+/)).toContain("hover:bg-sidebar-accent/50");
+  expect(row.className.split(/\s+/)).toContain("hover:bg-sidebar-accent");
 });
 
 test("right-clicking a Bot offers its page, Manage", async () => {

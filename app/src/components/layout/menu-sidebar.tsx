@@ -71,10 +71,11 @@ export const menuSidebarLabelClassName =
 
 /**
  * A page in the menu (`SidebarMenuButton size="page"`): an 18px icon, 12px before its name, and the
- * sidebar's hover, half of a chosen row's tint. The chosen page has no fill: its notch marks it.
+ * sidebar's hover, a row's whole tint (`sidebar-accent`), as the design draws it. The chosen page has
+ * no fill: its notch marks it.
  */
 export const menuSidebarButtonClassName =
-  "gap-3 hover:bg-sidebar-accent/50 active:bg-sidebar-accent/50 [&_svg]:size-4.5";
+  "gap-3 hover:bg-sidebar-accent active:bg-sidebar-accent [&_svg]:size-4.5";
 
 /** What the chosen page's link carries (`activeProps`): its name a little heavier. */
 export const menuSidebarActiveProps = { className: "font-medium" };

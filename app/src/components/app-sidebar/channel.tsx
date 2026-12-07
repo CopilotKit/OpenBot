@@ -115,8 +115,9 @@ export const Channel = memo(function Channel({
             data-slot={slot}
             type="button"
             className={cn(
-              // `group/row`: what a row shows on hover or focus. A row hovers half of the tint it has once chosen.
-              "group/row flex flex-row pl-1.5 pr-3 gap-2 items-center w-full not-data-[status=active]:hover:bg-sidebar-accent/50 rounded-md [content-visibility:auto]",
+              // `group/row`: what a row shows on hover or focus. A row under the pointer takes the tint
+              // the open one has, the whole of it, as the design draws both.
+              "group/row flex flex-row pl-1.5 pr-3 gap-2 items-center w-full hover:bg-sidebar-accent rounded-md [content-visibility:auto]",
               view === "compact"
                 ? "py-1.5 [contain-intrinsic-size:auto_2.25rem]"
                 : "py-2 [contain-intrinsic-size:auto_3.25rem]",

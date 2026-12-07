@@ -734,6 +734,46 @@ describe.skipIf(!asked)("a sidebar with thousands of conversations", () => {
       }
     }, 240_000);
 
+  /*
+   * THE ROW UNDER THE POINTER TAKES THE OPEN ROW'S TINT, ALL OF IT. The design fills a hovered row
+   * with `sidebar-accent`, the fill of the open conversation; the panel drew half of it, which read
+   * as almost nothing. Measured in the real panel, light and dark: the hovered row's fill is the
+   * token itself, as this engine resolves it.
+   */
+  test("the row under the pointer is filled with the whole of the sidebar's accent", async () => {
+    for (const [engine, browser] of engines)
+      for (const theme of ["light", "dark"] as const) {
+        const { page, server } = await open(browser, { total: 50, theme });
+        try {
+          await still(page);
+          const row = page.locator('a[href="/channel/c1"]');
+          const at = await row.boundingBox();
+          await page.mouse.move(
+            (at?.x ?? 0) + (at?.width ?? 0) / 2,
+            (at?.y ?? 0) + (at?.height ?? 0) / 2,
+            { steps: 4 },
+          );
+          await still(page);
+          const fills = await row.evaluate((element) => {
+            const probe = document.createElement("span");
+            probe.style.backgroundColor = "var(--sidebar-accent)";
+            document.body.append(probe);
+            const accent = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return { row: getComputedStyle(element).backgroundColor, accent };
+          });
+          expect({ engine, theme, fill: fills.row }).toEqual({
+            engine,
+            theme,
+            fill: fills.accent,
+          });
+          noPageErrors(server);
+        } finally {
+          await page.close();
+        }
+      }
+  }, 240_000);
+
   // The screens a person sees, for the eye: short and long, deep, pinned, search, light and dark,
   // two lines a row, and the phone's sheet. Saved only with OPENBOT_APP_SHOTS.
   test.skipIf(!shots)(

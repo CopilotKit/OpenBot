@@ -247,7 +247,7 @@ export function SettingsSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              className="hover:bg-sidebar-accent/50"
+              className="hover:bg-sidebar-accent"
               render={(props) => (
                 <Link {...appLinkOptions} {...props}>
                   <MenuSidebarBack />

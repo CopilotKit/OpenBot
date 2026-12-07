@@ -521,7 +521,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
       hidden={hidden}
       title="Conversations"
       actions={
-        // The sidebar's own hover, half of a chosen row's tint, as everything in it hovers.
+        // A button's hover in the sidebar: half of a row's tint, so it reads apart from the rows.
         <Button
           aria-label="New conversation"
           aria-keyshortcuts="Shift+N"

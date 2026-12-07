@@ -28,7 +28,7 @@ import { test } from "./renderer-crash";
  * Chosen from the account menu, /invitations is no section's page: no section says it is, and no
  * square is filled but the open one's, whatever the pointer was left resting on. With the pointer
  * moved onto a section afterwards, its square fills as hover always did, with the whole of the
- * sidebar's accent, as the design draws it (Figma's item hover), not the half a panel's row takes.
+ * sidebar's accent, as the design draws it (Figma's item hover), as a panel's row takes it too.
  *
  * The whole app, as main.tsx mounts it on app/src/routeTree.gen.ts, against a stand-in server
  * (sidebar-current-row.fixture.tsx), in a real Chromium and WebKit, where hover is the browser's
